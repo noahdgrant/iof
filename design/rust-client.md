@@ -53,6 +53,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 |---|---|
 | `create_flag`, `delete_flag` | `POST /v1/flags`, `DELETE /v1/flags/{name}` |
 | `create_flag_from` | `POST /v1/flags` with a [template](templates.md) |
+| `create_flags` | `POST /v1/flag-batches` |
 | `templates`, `template`, `create_template`, `set_template`, `remove_template` | `GET /v1/flag-templates`, `/v1/flag-templates/{name}`, `POST`, `PUT`, `DELETE` |
 | `template_requirement`, `require_templates` | `GET`, `PUT /v1/flag-template-requirement` |
 | `set_limits` | `PUT /v1/flags/{name}/limits` |

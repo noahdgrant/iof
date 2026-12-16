@@ -7,15 +7,15 @@
 | Reviewers | Noah Grant: every decision, above all what closing does to devices and what the stale report measures |
 | Kind | Proposal |
 | Google Doc | None yet |
-| Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, and IOF-295 for these |
-| Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`api/moves.rs`](../server/iof-server/src/api/moves.rs), [`0024_close_with_an_outcome.sql`](../server/iof-server/migrations/0024_close_with_an_outcome.sql), [`check.rs`](../server/iof-cli/src/check.rs) |
+| Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, IOF-374 to IOF-377, and IOF-295 for these |
+| Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`api/moves.rs`](../server/iof-server/src/api/moves.rs), [`0024_close_with_an_outcome.sql`](../server/iof-server/migrations/0024_close_with_an_outcome.sql), [`check.rs`](../server/iof-cli/src/check.rs), [`ci/flag-sync`](../ci/flag-sync) |
 | Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [freezing design](freezing.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
 
 Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md), among them [where a deleted name is kept and what a disabled flag does when it is closed](lifecycle/decisions/2026-12-14-deleted-names-and-disabled-flags.md).
 
 ## Summary
 
-A flag is `active` while its behaviour is being proven. An operator then closes it: `kept`, the behaviour stays in the firmware, or `dropped`, it comes out. Either way the flag's check is removed from the firmware, and until every device has the new firmware the server keeps giving the closed flag's answer: on for kept, off for dropped. A closed flag can be reopened. A report measures every flag against what the caller counts as stale, and `iof flag check` tells a firmware's CI what it still declares.
+A flag is `active` while its behaviour is being proven. An operator then closes it: `kept`, the behaviour stays in the firmware, or `dropped`, it comes out. Either way the flag's check is removed from the firmware, and until every device has the new firmware the server keeps giving the closed flag's answer: on for kept, off for dropped. A closed flag can be reopened. A report measures every flag against what the caller counts as stale, `iof flag check` tells a firmware's CI what it still declares, and `iof flag sync` creates, off, the flags a firmware's CI finds new.
 
 ## Problem
 
@@ -126,6 +126,18 @@ Each flag lists the criteria it meets in `stale`; meeting any one makes it stale
 `iof flag check <folder>` reads a folder of flag files as the firmware build does. It warns of each declared flag that is closed, saying whether to keep or delete the behaviour, and exits 1 for a declared flag the server does not have, and with `--strict` for a closed one too. It exits 2 for a folder the build would not read.
 
 The web UI closes, reopens and deletes a flag from the flag's page, each after a confirmation with its warnings. Its stale page lists the stale flags once a criterion is given, and keeps the last criteria in the browser, not on the server. Its list shows active flags unless the person asks for closed ones. The MCP tools `setFlagState` and `listStaleFlags` come from the OpenAPI document.
+
+### Creating a firmware's flags from its CI
+
+`iof flag sync <folder>` reads the folder as `iof flag check` does, in the same code, and creates each flag it declares that the project lacks, in one call to `POST /v1/flag-batches`, so one transaction creates every flag or none (IOF-374). A new flag has no settings, so it is off for every device until an operator sets it; that is why CI may create flags with no person watching, and why a key whose role holds only `flags.create` runs it. It changes no flag that exists. It warns of each declared flag that is closed, as `iof flag check` does, and `--dry-run` says what it would create and creates nothing.
+
+A new flag's description is the text of the first `#` comment line of its flag file with text in it, which the agent's build already passes over, or none when the file has none, so a template's description is not used for it (IOF-375). `--template NAME` starts each new flag from the template, and a project that requires one refuses a sync without it before any flag is created, a dry run included. `--min-firmware VERSION` gives each new flag the limit `VERSION..`, which narrows a template's limits as limits given at creation do ([server design](server.md#narrowing-limits)). CI passes the version it builds, which is the first to declare the flag; the [decision](../requirements/iof/decisions/2026-12-16-flag-limits-at-creation-in-bulk-and-from-ci.md) chose that over a version written in each flag file.
+
+It lists each active flag of the project that the folder does not declare, and closes, deletes and changes none of them (IOF-376): one firmware's folder may not declare every flag of the project, and whether such a flag is kept or dropped decides what older firmware runs, so a person closes it.
+
+Its output is for people and for CI alike: one JSON object on stdout, `{"dry_run", "new", "closed", "undeclared"}`, and the warnings and notes on stderr, each a line starting `iof:`. It exits 0 when it did what it was asked, whatever it found, 1 when the server refused or the project requires a template and none was given, and 2 for a folder the build would not read.
+
+`ci/flag-sync` in the repository holds a composite GitHub Action and a GitLab CI file to include that run it (IOF-377), sharing `sync.sh`, which runs `iof` and turns its JSON into the Markdown a person reads. On a change request they run `iof flag sync --dry-run` and comment that Markdown: the Action changes its earlier comment, the GitLab file adds one. Not `iof flag check`, which fails on the flag the change request adds. On the default branch they run `iof flag sync`, then `iof flag check`. The Action downloads `iof` from the release it is given and checks its checksum, or takes a path to one. CI's Flag sync job runs the Action itself against a test server and a stand-in for GitHub's comments API, as on a change request and on the default branch, and the `flag-sync` part runs the same scripts anywhere (`scripts/test-flag-sync.sh`). [`docs/ci.md`](../docs/ci.md) is the guide.
 
 ## Rollout and back-out
 

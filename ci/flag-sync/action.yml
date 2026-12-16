@@ -1,0 +1,143 @@
+# Creates the flags a firmware's flag files declare that its IoF project lacks (IOF-377).
+# On a pull request it runs `iof flag sync --dry-run` and comments what merging would create,
+# the closed flags the firmware declares and the active flags it no longer declares. On a
+# push to the default branch it runs `iof flag sync`, then `iof flag check`. docs/ci.md in
+# IoF's repository says how to use it.
+name: IoF flag sync
+description: Create a firmware's new IoF flags, off, from its flag files
+inputs:
+  folder:
+    description: The firmware's folder of flag files, NAME.live or NAME.restart
+    required: true
+  server:
+    description: The IoF server's URL
+    required: true
+  key:
+    description: An operator key whose role has flags.create; pass it from a secret
+    required: true
+  project:
+    description: The project to sync to. Without it, the key's own
+    required: false
+    default: ''
+  template:
+    description: The flag template each new flag starts from
+    required: false
+    default: ''
+  min-firmware:
+    description: The firmware version being built, which each new flag needs at least
+    required: false
+    default: ''
+  iof-version:
+    description: The IoF release whose iof command to download, such as 0.3.0. Not needed with iof
+    required: false
+    default: ''
+  iof:
+    description: The path of an iof command already on the runner, used in place of a download
+    required: false
+    default: ''
+  mode:
+    description: >-
+      dry-run or sync. auto, the default, dry-runs on a pull request and syncs on a push to the
+      default branch, and fails on any other event
+    required: false
+    default: auto
+  comment:
+    description: Whether a dry run on a pull request comments its report there
+    required: false
+    default: 'true'
+  github-token:
+    description: The token that comments, which needs pull-requests write
+    required: false
+    default: ${{ github.token }}
+  pull-request:
+    description: The pull request to comment on. Without it, the event's
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  repository:
+    description: The repository of the pull request, owner/name
+    required: false
+    default: ${{ github.repository }}
+  github-api-url:
+    description: GitHub's REST API, which differs on GitHub Enterprise Server
+    required: false
+    default: ${{ github.api_url }}
+outputs:
+  report:
+    description: The Markdown file of what the sync found
+    value: ${{ steps.sync.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - name: Install iof
+      id: install
+      shell: bash
+      env:
+        IOF_GIVEN: ${{ inputs.iof }}
+        VERSION: ${{ inputs.iof-version }}
+      run: |
+        set -euo pipefail
+        if [ -n "$IOF_GIVEN" ]; then
+          echo "iof=$(realpath "$IOF_GIVEN")" >>"$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -z "$VERSION" ]; then
+          echo "::error::give iof-version, the IoF release whose iof command to use, or iof"
+          exit 2
+        fi
+        if [ "$RUNNER_OS" != Linux ]; then
+          echo "::error::the iof release archives are for Linux runners"
+          exit 2
+        fi
+        archive="iof-$VERSION-$(uname -m)-unknown-linux-musl"
+        cd "$RUNNER_TEMP"
+        for file in "$archive.tar.gz" "$archive.tar.gz.sha256"; do
+          curl -fsSL --retry 3 -O "https://github.com/noahdgrant/iof/releases/download/v$VERSION/$file"
+        done
+        sha256sum -c "$archive.tar.gz.sha256"
+        tar -xzf "$archive.tar.gz"
+        echo "iof=$RUNNER_TEMP/$archive/iof" >>"$GITHUB_OUTPUT"
+    - name: Sync the flags
+      id: sync
+      shell: bash
+      env:
+        IOF: ${{ steps.install.outputs.iof }}
+        IOF_SERVER: ${{ inputs.server }}
+        IOF_KEY: ${{ inputs.key }}
+        IOF_PROJECT: ${{ inputs.project }}
+        IOF_FLAGS_FOLDER: ${{ inputs.folder }}
+        IOF_TEMPLATE: ${{ inputs.template }}
+        IOF_MIN_FIRMWARE: ${{ inputs.min-firmware }}
+        MODE: ${{ inputs.mode }}
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        PULL_REQUEST: ${{ inputs.pull-request }}
+        COMMENT: ${{ inputs.comment }}
+        IOF_GITHUB_TOKEN: ${{ inputs.github-token }}
+        IOF_GITHUB_REPOSITORY: ${{ inputs.repository }}
+        IOF_GITHUB_API: ${{ inputs.github-api-url }}
+      run: |
+        set -euo pipefail
+        if [ "$MODE" = auto ]; then
+          case "$EVENT" in
+            pull_request | pull_request_target) MODE=dry-run ;;
+            push)
+              if [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+                echo "::error::a push syncs only on the default branch, $DEFAULT_BRANCH"
+                exit 2
+              fi
+              MODE=sync
+              ;;
+            *)
+              echo "::error::run it on pull_request or push, or give mode"
+              exit 2
+              ;;
+          esac
+        fi
+        export IOF_SYNC_REPORT="$RUNNER_TEMP/iof-flag-sync.md"
+        echo "report=$IOF_SYNC_REPORT" >>"$GITHUB_OUTPUT"
+        "$GITHUB_ACTION_PATH/sync.sh" "$MODE"
+        cat "$IOF_SYNC_REPORT" >>"$GITHUB_STEP_SUMMARY"
+        if [ "$MODE" = dry-run ] && [ "$COMMENT" = true ] && [ -n "$PULL_REQUEST" ]; then
+          "$GITHUB_ACTION_PATH/post-github.sh" "$IOF_SYNC_REPORT" "$PULL_REQUEST"
+        fi

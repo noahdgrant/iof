@@ -17,11 +17,11 @@ use iof_client::{
     FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, Group,
     GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts,
     ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
-    ListedTemplateSettings, Member, MemberChanges, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer,
-    Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project,
-    ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role,
-    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team,
-    TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    ListedTemplateSettings, Member, MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag,
+    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview,
+    Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf,
+    Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag,
+    Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -324,6 +324,60 @@ async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
         server.client.narrow_limits(&every, &one_x).await,
         Err(Error::Conflict(why)) if why.contains("\"radio-a\"") && why.contains("\"radio-b\"")
     ));
+}
+
+/// IOF-374, IOF-375.
+#[tokio::test]
+async fn many_flags_are_created_in_one_change_or_none() {
+    let server = Server::start().await;
+    let limits = Limits {
+        firmware: vec![FirmwareLimit::Range {
+            min: Some("2.1.0".to_owned()),
+            max: None,
+        }],
+        hardware: Vec::new(),
+    };
+    let flags = [
+        NamedFlag {
+            name: "new-radio",
+            description: Some("Uses the new radio profile"),
+        },
+        NamedFlag {
+            name: "new-led",
+            description: None,
+        },
+    ];
+    let created = server
+        .client
+        .create_flags(&flags, None, &limits)
+        .await
+        .unwrap();
+    let made: Vec<(&str, &str)> = created
+        .flags
+        .iter()
+        .map(|flag| (flag.name.as_str(), flag.description.as_str()))
+        .collect();
+    assert_eq!(
+        made,
+        [("new-radio", "Uses the new radio profile"), ("new-led", "")]
+    );
+    assert_eq!(
+        created.flags[0].limits.firmware,
+        vec![json!({"min": "2.1.0"})]
+    );
+
+    let again = [
+        NamedFlag {
+            name: "other",
+            description: None,
+        },
+        flags[1],
+    ];
+    assert!(matches!(
+        server.client.create_flags(&again, None, &limits).await,
+        Err(Error::Conflict(why)) if why.contains("\"new-led\" already exists")
+    ));
+    assert_eq!(server.client.flags().await.unwrap().flags.len(), 2);
 }
 
 #[tokio::test]

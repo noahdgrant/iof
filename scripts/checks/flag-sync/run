@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The flag sync a firmware repository's CI runs (ci/flag-sync, IOF-377): the Action's scripts
+# against a test iof-server and a stand-in for GitHub's comments API. CI's Flag sync job also
+# runs the Action itself, in .github/workflows/check-flag-sync.yml.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+for tool in curl jq python3; do
+  if ! command -v "$tool" >/dev/null; then
+    if [ -n "${CI:-}" ]; then
+      echo "$tool is not installed, so CI would not check the flag sync" >&2
+      exit 1
+    fi
+    pass_not_kept "Flag sync not checked: $tool is not installed"
+    exit 0
+  fi
+done
+scripts/test-flag-sync.sh

@@ -1,0 +1,91 @@
+name: Flag sync
+
+# The flag sync a firmware repository's CI runs (the flag-sync part, IOF-377). The Action in
+# ci/flag-sync runs here against a test iof-server and a stand-in for GitHub's comments API,
+# as a firmware repository runs it on a change request, where it comments and creates
+# nothing, and on the default branch, where it creates the new flags. It runs before the part
+# does, so a failure of the Action keeps the part from passing.
+#
+# check.yml calls it when a part it runs has changed, with the changed parts.
+
+on:
+  workflow_call:
+    inputs:
+      parts:
+        description: Every part to run, separated by spaces
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  flag-sync:
+    name: Flag sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # The server job's build, which holds what this one builds, with its paths.
+      - uses: ./.github/actions/rust-cache/restore
+        with:
+          name: server
+          paths: |
+            server/target
+            server/plugins/target
+            tests/poor-link/device/target
+      - name: Build the server and iof
+        run: cd server && cargo build --locked -p iof-server -p iof-cli
+      - name: Start the test server
+        run: scripts/test-flag-sync.sh start "$RUNNER_TEMP/flag-sync"
+      - name: Run the Action as on a change request
+        id: dry-run
+        uses: ./ci/flag-sync
+        with:
+          folder: ${{ env.FLAG_SYNC_FOLDER }}
+          server: ${{ env.FLAG_SYNC_SERVER }}
+          key: ${{ env.FLAG_SYNC_KEY }}
+          min-firmware: 2.4.0
+          iof: server/target/debug/iof
+          mode: dry-run
+          pull-request: '7'
+          repository: firmware/app
+          github-token: test-token
+          github-api-url: ${{ env.FLAG_SYNC_GITHUB }}
+      - name: Check the change request's comment
+        env:
+          REPORT: ${{ steps.dry-run.outputs.report }}
+        run: scripts/test-flag-sync.sh dry-run-done "$RUNNER_TEMP/flag-sync" "$REPORT"
+      - name: Run the Action as on the default branch
+        id: sync
+        uses: ./ci/flag-sync
+        with:
+          folder: ${{ env.FLAG_SYNC_FOLDER }}
+          server: ${{ env.FLAG_SYNC_SERVER }}
+          key: ${{ env.FLAG_SYNC_KEY }}
+          min-firmware: 2.4.0
+          iof: server/target/debug/iof
+          mode: sync
+      - name: Check the flags created
+        env:
+          REPORT: ${{ steps.sync.outputs.report }}
+        run: |
+          scripts/test-flag-sync.sh synced "$RUNNER_TEMP/flag-sync" "$REPORT"
+          scripts/test-flag-sync.sh stop "$RUNNER_TEMP/flag-sync"
+      - name: Check the flag sync
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: |
+          read -ra parts <<<"$PARTS"
+          scripts/check.sh --job flag-sync "${parts[@]}"
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep

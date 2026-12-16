@@ -1,9 +1,10 @@
 # The scripts CI installs with, and the check of how it installs, which also runs on every
-# run of scripts/check.sh, with the workflows it reads.
+# run of scripts/check.sh, with the workflows it reads and the Action ci/flag-sync, which one uses.
 ^\.github/actions/rust-cache/
 ^\.github/workflows/
 ^\.github/workflows/check-docs\.yml$
 ^\.nightshift/check$
+^ci/flag-sync/
 ^scripts/(test-)?check-ci-installs\.(py|sh)$
 ^scripts/(test-)?check-new-base\.sh$
 ^scripts/(test-)?fetch-(arm-toolchain|zephyr-sdk)\.sh$

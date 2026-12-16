@@ -597,6 +597,12 @@ fn narrowed(template: &Limits, given: &Limits, flag: &str) -> Result<Limits, Err
         .map_err(|emptied| Error::Conflict(emptied.refusal(flag)))
 }
 
+/// A flag to create: its name and, when given, its description.
+pub(super) struct Creating {
+    pub name: String,
+    pub description: Option<String>,
+}
+
 /// Creates `flag`, with what the template `from` gives when there is one, in one transaction,
 /// and answers the flag as it then is. `description` takes the place of the template's, and
 /// `given` limits narrow the template's (IOF-368 to IOF-370).
@@ -608,6 +614,32 @@ pub(super) async fn create_flag(
     from: Option<&str>,
     given: Option<&Limits>,
 ) -> Answer {
+    let flags = [Creating {
+        name: flag.to_owned(),
+        description,
+    }];
+    let mut created = create_flags(api, caller, &flags, from, given).await?;
+    let created = created.pop().unwrap_or_default();
+    // A flag given anything beyond a name and description is answered as listed.
+    let created = if from.is_some() || given.is_some() {
+        created
+    } else {
+        json!({"name": created["name"], "description": created["description"],
+            "created_at": created["created_at"]})
+    };
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// Creates every one of `flags` as `create_flag` creates one, all in one transaction that a
+/// refusal of any leaves undone (IOF-374), and answers each as listed, in the order given.
+/// The decision hooks are asked once, about every flag a template turns on.
+pub(super) async fn create_flags(
+    api: &Api,
+    caller: &Caller,
+    flags: &[Creating],
+    from: Option<&str>,
+    given: Option<&Limits>,
+) -> Result<Vec<Value>, Error> {
     const NEEDS: Needs<'static> = Needs {
         permissions: &[Permission::FlagsCreate],
         reach: Reach::Any,
@@ -623,9 +655,14 @@ pub(super) async fn create_flag(
     }
     if let Some(from) = from {
         (template, _) = read(&mut transaction, &caller.project, from).await?;
-        may_use(&mut transaction, &caller, flag, from, &template).await?;
-        limits = narrowed(&template.limits, &limits, flag)?;
-        let asking = proposed(flag, from, &template.settings);
+        let mut asking = Vec::new();
+        for flag in flags {
+            may_use(&mut transaction, &caller, &flag.name, from, &template).await?;
+            asking.extend(proposed(&flag.name, from, &template.settings));
+        }
+        // The same for every flag, so a refusal names the first.
+        let first = flags.first().map_or(from, |flag| flag.name.as_str());
+        limits = narrowed(&template.limits, &limits, first)?;
         (transaction, caller) = api.decided(transaction, &caller, NEEDS, asking).await?;
         // The hooks were asked about the template as it was.
         match read(&mut transaction, &caller.project, from).await {
@@ -638,60 +675,63 @@ pub(super) async fn create_flag(
             }
             Err(error) => return Err(error),
         }
-        may_use(&mut transaction, &caller, flag, from, &template).await?;
+        for flag in flags {
+            may_use(&mut transaction, &caller, &flag.name, from, &template).await?;
+        }
     }
     let caller = &caller;
 
     let now = (api.clock)();
     let project = caller.project.clone();
-    let description = description.unwrap_or_else(|| template.description.clone());
-    super::distinct_identifier(&mut transaction, &project, flag).await?;
-    write_flag(&mut transaction, caller, flag, &description, now).await?;
-    if let Some(from) = from {
-        sqlx::query("UPDATE flags SET template = $1 WHERE project = $2 AND name = $3")
-            .bind(from)
-            .bind(&project)
-            .bind(flag)
-            .execute(&mut *transaction)
-            .await?;
-    }
-    write_limits(&mut transaction, &project, flag, &limits).await?;
-    for owner in &template.owners {
-        teams::add_owner(&mut transaction, &project, flag, *owner)
-            .await
-            .map_err(super::ownership::team_error)?;
-    }
-    fields::write_flag_values(&mut transaction, &project, flag, &template.fields).await?;
-    for (scope, group, value) in template.settings.targets() {
-        let target = (scope, group);
-        write_setting(&mut transaction, &project, flag, target, Some(value)).await?;
-    }
-    let mut detail = match from {
-        Some(from) => {
-            let mut detail = json!(template);
-            detail["template"] = json!(from);
-            detail
+    let mut created = Vec::with_capacity(flags.len());
+    for Creating {
+        name: flag,
+        description,
+    } in flags
+    {
+        let description = description
+            .clone()
+            .unwrap_or_else(|| template.description.clone());
+        super::distinct_identifier(&mut transaction, &project, flag).await?;
+        write_flag(&mut transaction, caller, flag, &description, now).await?;
+        if let Some(from) = from {
+            sqlx::query("UPDATE flags SET template = $1 WHERE project = $2 AND name = $3")
+                .bind(from)
+                .bind(&project)
+                .bind(flag)
+                .execute(&mut *transaction)
+                .await?;
         }
-        None => json!({}),
-    };
-    if from.is_some() || given.is_some() {
-        detail["limits"] = json!(limits);
+        write_limits(&mut transaction, &project, flag, &limits).await?;
+        for owner in &template.owners {
+            teams::add_owner(&mut transaction, &project, flag, *owner)
+                .await
+                .map_err(super::ownership::team_error)?;
+        }
+        fields::write_flag_values(&mut transaction, &project, flag, &template.fields).await?;
+        for (scope, group, value) in template.settings.targets() {
+            let target = (scope, group);
+            write_setting(&mut transaction, &project, flag, target, Some(value)).await?;
+        }
+        let mut detail = match from {
+            Some(from) => {
+                let mut detail = json!(template);
+                detail["template"] = json!(from);
+                detail
+            }
+            None => json!({}),
+        };
+        if from.is_some() || given.is_some() {
+            detail["limits"] = json!(limits);
+        }
+        detail["name"] = json!(flag);
+        detail["description"] = json!(description);
+        detail["created_at"] = json!(now);
+        api.log(&mut transaction, caller, "create_flag", detail)
+            .await?;
+        let listed = listed(&mut transaction, caller, &Page::one(flag)).await?;
+        created.push(json!(listed.into_iter().next()));
     }
-    detail["name"] = json!(flag);
-    detail["description"] = json!(description);
-    detail["created_at"] = json!(now);
-    api.log(&mut transaction, caller, "create_flag", detail)
-        .await?;
-    // A flag given anything beyond a name and description is answered as listed.
-    let created = if from.is_some() || given.is_some() {
-        json!(
-            listed(&mut transaction, caller, &Page::one(flag))
-                .await?
-                .pop()
-        )
-    } else {
-        json!({"name": flag, "description": description, "created_at": now})
-    };
     transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(created)).into_response())
+    Ok(created)
 }
