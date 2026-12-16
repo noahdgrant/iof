@@ -967,8 +967,7 @@ dependencies = [
 [[package]]
 name = "nrf-mpsl"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c3fae25579f57d60d5cbc9b1838bc0c7f13539a5ede1667dc2e27fc0f539d2"
+source = "git+https://github.com/alexmoon/nrf-sdc?rev=383afedd40964b31313cc983ff3aaf7c2e74e188#383afedd40964b31313cc983ff3aaf7c2e74e188"
 dependencies = [
  "cfg-if",
  "cortex-m",
@@ -984,8 +983,7 @@ dependencies = [
 [[package]]
 name = "nrf-mpsl-sys"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7e0f91bc35e6d8192106f8d2c24be600e97769024e82f1babc6b4fd5b7b8995"
+source = "git+https://github.com/alexmoon/nrf-sdc?rev=383afedd40964b31313cc983ff3aaf7c2e74e188#383afedd40964b31313cc983ff3aaf7c2e74e188"
 dependencies = [
  "bindgen",
  "doxygen-rs",
