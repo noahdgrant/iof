@@ -1,0 +1,6 @@
+production
+export.json
+--segments
+segments.json
+--firmware-version-field
+appVersion

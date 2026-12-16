@@ -1,0 +1,15 @@
+{
+  "segments": [
+    {
+      "id": 1,
+      "name": "beta-sites",
+      "description": "Sites that take new firmware first",
+      "project": null,
+      "constraints": [
+        {"contextName": "site", "operator": "IN", "values": ["oslo", "bergen"], "inverted": false, "caseInsensitive": false}
+      ],
+      "createdBy": "admin",
+      "createdAt": "2026-10-02T09:14:51.000Z"
+    }
+  ]
+}

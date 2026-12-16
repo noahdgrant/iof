@@ -1,0 +1,125 @@
+{
+  "source": "unleash",
+  "converted": {
+    "flags": [
+      "adaptive-tx",
+      "smart-scan",
+      "fast-join",
+      "fast-join-v2",
+      "night-mode",
+      "spare-flag"
+    ],
+    "groups": [
+      "unleash-adaptive-tx-1"
+    ],
+    "fields": [
+      "region"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "screen-theme",
+      "why": "not_on_or_off",
+      "detail": "it has the variants \"blue\", \"green\", whose values are not on and off"
+    },
+    {
+      "flag": "adaptive-tx",
+      "rule": "strategy 1, flexibleRollout (Serials from the new line)",
+      "setting": {
+        "target": "group",
+        "value": "30%"
+      },
+      "why": "no_equal",
+      "detail": "the constraint serialNumber STR_STARTS_WITH"
+    },
+    {
+      "flag": "adaptive-tx",
+      "rule": "strategy 2, default (Strong links)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the constraint linkMargin NUM_GTE"
+    },
+    {
+      "flag": "smart-scan",
+      "rule": "strategy 1, flexibleRollout (Q3 trial)",
+      "setting": {
+        "target": "group",
+        "value": "20%"
+      },
+      "why": "no_equal",
+      "detail": "the rollout's group ID \"q3-trial\", which other flags' rollouts may share to pick the same devices"
+    },
+    {
+      "flag": "smart-scan",
+      "setting": {
+        "target": "all_devices",
+        "value": "50%"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"strategy 1, flexibleRollout (Q3 trial)\""
+    },
+    {
+      "flag": "fast-join",
+      "rule": "strategy 1, default (After the maintenance window)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the constraint currentTime DATE_AFTER"
+    },
+    {
+      "flag": "fast-join",
+      "rule": "strategy 2, flexibleRollout (Beta sites)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the segment 1, whose constraints an export file does not hold: give them with --segments"
+    },
+    {
+      "flag": "fast-join-v2",
+      "rule": "its dependency on fast-join",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a dependency on the flag \"fast-join\""
+    },
+    {
+      "flag": "fast-join-v2",
+      "rule": "strategy 1, flexibleRollout",
+      "setting": {
+        "target": "group",
+        "value": "40%"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"its dependency on fast-join\""
+    },
+    {
+      "flag": "night-mode",
+      "rule": "strategy 1, batteryAbove (Charged devices)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the custom strategy \"batteryAbove\""
+    },
+    {
+      "flag": "spare-flag",
+      "why": "source",
+      "detail": "it is enabled in \"production\" with no strategy, which Unleash's SDKs do not all read alike, so it is written as off"
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": [
+    "region"
+  ]
+}

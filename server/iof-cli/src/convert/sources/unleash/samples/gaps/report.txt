@@ -1,0 +1,16 @@
+Converted from unleash: 6 flags, 1 group, 1 field and settings for 0 devices.
+
+Left out:
+  screen-theme: the flag, as it has the variants "blue", "green", whose values are not on and off
+  adaptive-tx: rule "strategy 1, flexibleRollout (Serials from the new line)" and its setting 30%, as IoF has no equal for the constraint serialNumber STR_STARTS_WITH
+  adaptive-tx: rule "strategy 2, default (Strong links)" and its setting on, as IoF has no equal for the constraint linkMargin NUM_GTE
+  smart-scan: rule "strategy 1, flexibleRollout (Q3 trial)" and its setting 20%, as IoF has no equal for the rollout's group ID "q3-trial", which other flags' rollouts may share to pick the same devices
+  smart-scan: the setting 50% for all devices, as it comes after rule "strategy 1, flexibleRollout (Q3 trial)", which held devices back from it
+  fast-join: rule "strategy 1, default (After the maintenance window)" and its setting on, as IoF has no equal for the constraint currentTime DATE_AFTER
+  fast-join: rule "strategy 2, flexibleRollout (Beta sites)" and its setting on, as IoF has no equal for the segment 1, whose constraints an export file does not hold: give them with --segments
+  fast-join-v2: rule "its dependency on fast-join" and its setting off, as IoF has no equal for a dependency on the flag "fast-join"
+  fast-join-v2: its setting 40% of rule "strategy 1, flexibleRollout", as it comes after rule "its dependency on fast-join", which held devices back from it
+  night-mode: rule "strategy 1, batteryAbove (Charged devices)" and its setting on, as IoF has no equal for the custom strategy "batteryAbove"
+  spare-flag: it is enabled in "production" with no strategy, which Unleash's SDKs do not all read alike, so it is written as off
+
+Devices report only their ID and versions. Supply each device's values of: region

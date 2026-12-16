@@ -1,0 +1,5 @@
+production
+--project
+firmware
+--firmware-version-field
+appVersion

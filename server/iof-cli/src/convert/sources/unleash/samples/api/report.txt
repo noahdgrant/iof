@@ -1,0 +1,8 @@
+Converted from unleash: 6 flags, 5 groups, 4 fields and settings for 0 devices.
+
+Warnings:
+  new-radio: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  ota-delta: IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  ota-delta: strategy 1, flexibleRollout sticks to "serialNumber", where IoF's percentage sticks to the device
+
+Devices report only their ID and versions. Supply each device's values of: hwRevision, modemVersion, region, site
