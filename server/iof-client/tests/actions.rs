@@ -21,7 +21,8 @@ use iof_client::{
     OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview,
     Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf,
     Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag,
-    Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates,
+    Webhook,
 };
 use iof_server_test_support::component::component;
 
