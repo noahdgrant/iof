@@ -33,7 +33,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 
 ### Non-goals
 
-- **Reading other flag tools' files** (IOF-300). The [guide](../docs/import.md#write-a-converter) shows how to write a converter.
+- **Reading other flag tools' files** (IOF-300). `iof convert` writes an import file from them, outside the server (IOF-378 to IOF-384, [decision](../requirements/iof/decisions/2026-12-16-converters-from-other-tools.md)).
 - **History, access and the install:** the change log, keys, people, roles, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
 - **A backup.** It restores no device state, so `iof-server backup` stays the way to keep an install.
 - **Removing what the file leaves out** (IOF-276).
