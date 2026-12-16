@@ -238,6 +238,25 @@ async fn a_flag_is_created_with_its_limits() {
     assert_eq!(created["limits"], limits);
 }
 
+/// IOF-371 to IOF-373.
+#[tokio::test]
+async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    for name in ["radio-a", "radio-b"] {
+        done(&client, "createFlag", json!({"body": {"name": name}})).await;
+    }
+    let body = json!({"flags": {"name": "radio-*"}, "limits": {"hardware": ["B"]}});
+    let previewed = done(&client, "previewNarrowing", json!({"body": body})).await;
+    assert_eq!(
+        previewed["flags"].as_array().unwrap().len(),
+        2,
+        "{previewed}"
+    );
+    let narrowed = done(&client, "narrowLimits", json!({"body": body})).await;
+    assert_eq!(narrowed["flags"][1]["after"], json!({"hardware": ["B"]}));
+}
+
 #[tokio::test]
 async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     let server = Server::start().await;
@@ -533,6 +552,9 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "f", "body": {"hardware": ["B"]}}),
     )
     .await;
+    let narrowing = json!({"flags": {"names": ["f"]}, "limits": {"hardware": ["B"]}});
+    run("previewNarrowing", json!({"body": narrowing})).await;
+    run("narrowLimits", json!({"body": narrowing})).await;
     run("createGroup", json!({"body": {"name": "g"}})).await;
     run(
         "setGroupDevices",

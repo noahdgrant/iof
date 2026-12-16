@@ -66,6 +66,7 @@ mod lifecycle;
 use lifecycle::{Lifecycle, Takes};
 mod listing;
 mod moves;
+mod narrow_many;
 mod narrowing;
 use listing::{Key, List, Listing, number, text};
 mod ownership;
@@ -271,6 +272,7 @@ fn routes() -> Router<Api> {
         .merge(plugins::routes())
         .merge(status::routes())
         .merge(templates::routes())
+        .merge(narrow_many::routes())
         .layer(middleware::from_fn(arrived))
 }
 
@@ -288,6 +290,8 @@ enum Error {
     Unable(String),
     /// A file is refused for what is on this line of it.
     Line(StatusCode, Refusal),
+    /// A change to many flags is refused for these of them.
+    Flags(StatusCode, String, Vec<String>),
     Internal(String),
 }
 
@@ -296,6 +300,10 @@ impl IntoResponse for Error {
         let (status, message) = match self {
             Error::Line(status, Refusal { line, message }) => {
                 let body = json!({"error": format!("line {line}: {message}"), "line": line});
+                return (status, Json(body)).into_response();
+            }
+            Error::Flags(status, message, flags) => {
+                let body = json!({"error": message, "flags": flags});
                 return (status, Json(body)).into_response();
             }
             Error::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
@@ -486,7 +494,7 @@ impl Api {
         .bind(&caller.project)
         .fetch_one(&mut **transaction)
         .await?;
-        if action == import::LOGGED {
+        if names_flags(action) {
             sqlx::query(
                 "INSERT INTO change_log_flags (project, flag, entry)
                  SELECT $1, value, $2 FROM json_each($3)",
@@ -523,6 +531,12 @@ impl Api {
         .await?;
         Ok(())
     }
+}
+
+/// Whether the change log entry of `action` is of many flags, which its detail's `flags`
+/// names, as an import's and a narrowing's are.
+fn names_flags(action: &str) -> bool {
+    action == import::LOGGED || action == narrow_many::LOGGED
 }
 
 /// Refuses a name that is empty or only spaces.
@@ -1051,6 +1065,8 @@ async fn last_changes(
             let mut entry = entries.get(&id)?.clone();
             if entry["action"] == import::LOGGED {
                 entry["detail"] = json!({"flags": [flag]});
+            } else if entry["action"] == narrow_many::LOGGED {
+                import::only_of(&mut entry["detail"], &flag);
             }
             Some((flag, entry))
         })
@@ -2785,7 +2801,7 @@ async fn change_log(
     let mut entries = entries(rows);
     if let Some(flag) = flag.filter(|flag| !flag.is_empty()) {
         for entry in &mut entries {
-            if entry["action"] == import::LOGGED {
+            if entry["action"].as_str().is_some_and(names_flags) {
                 import::only_of(&mut entry["detail"], &flag);
             }
         }

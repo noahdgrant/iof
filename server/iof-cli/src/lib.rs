@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, NewFlag, OnNoAnswer, Page, Party,
-    PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink, TemplateParts,
-    TemplateSettings, publisher_fingerprint,
+    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, NewFlag, OnNoAnswer,
+    Page, Party, PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink,
+    TemplateParts, TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -217,12 +217,41 @@ pub enum FlagVerb {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Replace the flag's firmware and hardware limits. With none, the flag has no limits
+    /// Replace the flag's firmware and hardware limits. With none, the flag has no limits.
+    /// With --narrow, narrow the limits of every flag chosen instead, in one change: each
+    /// may then run only where both its limits and those given allow. Nothing is narrowed
+    /// when any flag would be left nowhere to run
     #[command(
-        after_help = "Example:\n  iof flag limit dark-mode --firmware 2.0.0-rc1 --firmware-range 2.1.0.. --hardware B"
+        after_help = "Example:\n  iof flag limit dark-mode --firmware 2.0.0-rc1 --firmware-range 2.1.0.. --hardware B\n  \
+                      iof flag limit --narrow --matching 'radio-*' --state active --firmware-range 2.1.0.. --dry-run"
     )]
     Limit {
-        name: String,
+        /// The flag. With --narrow, the flags to narrow, if any
+        #[arg(value_name = "NAME")]
+        names: Vec<String>,
+        /// Narrow the limits of the flags chosen by name and the options below, which must
+        /// all hold, instead of replacing one flag's
+        #[arg(long)]
+        narrow: bool,
+        /// With --narrow, choose every flag
+        #[arg(long, requires = "narrow")]
+        all: bool,
+        /// With --narrow, choose the flags whose name matches, where * stands for any text
+        /// and ? for any one character
+        #[arg(long, value_name = "PATTERN", requires = "narrow")]
+        matching: Option<String>,
+        /// With --narrow, choose the flags in this lifecycle state
+        #[arg(long, value_enum, requires = "narrow")]
+        state: Option<ListedState>,
+        /// With --narrow, choose the flags made from this flag template
+        #[arg(long, requires = "narrow")]
+        template: Option<String>,
+        /// With --narrow, choose the flags this owns, as KIND:ID, such as team:3
+        #[arg(long, value_name = "KIND:ID", value_parser = owner, requires = "narrow")]
+        owner: Option<Party>,
+        /// With --narrow, choose the flags with this value of a flag field
+        #[arg(long, value_name = "NAME=VALUE", value_parser = pair, requires = "narrow")]
+        field: Option<(String, String)>,
         /// A firmware version the flag may run on, exactly
         #[arg(long = "firmware", value_name = "VERSION")]
         firmware: Vec<String>,
@@ -1767,13 +1796,40 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 Ok(None)
             }
             FlagVerb::Limit {
-                name,
+                names,
+                narrow,
+                all,
+                matching,
+                state,
+                template,
+                owner,
+                field,
                 firmware,
                 firmware_range,
                 hardware,
                 dry_run,
             } => {
                 let limits = limits(firmware, firmware_range, hardware)?;
+                if *narrow {
+                    let chosen = FlagSelector {
+                        all: *all,
+                        names: (!names.is_empty()).then(|| names.clone()),
+                        name: matching.clone(),
+                        state: state.map(FlagState::from),
+                        template: template.clone(),
+                        owner: *owner,
+                        field: field.clone(),
+                    };
+                    if *dry_run {
+                        return printed(client.preview_narrowing(&chosen, &limits).await?);
+                    }
+                    return printed(client.narrow_limits(&chosen, &limits).await?);
+                }
+                let [name] = names.as_slice() else {
+                    return Err(Error::CannotRun(
+                        "give one flag's name, or --narrow to narrow the limits of many".to_owned(),
+                    ));
+                };
                 if *dry_run {
                     return preview(client, name, FlagChange::Limits(&limits)).await;
                 }

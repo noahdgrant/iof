@@ -373,7 +373,7 @@ def test_the_flag_list_is_searched_filtered_and_sorted(app, seeded):
 
     page.get_by_role("button", name="Flag", exact=True).click()
     expect(app.names()).to_have_text(["zeta", "new-ui", "fast-boot"])
-    expect(page.get_by_role("columnheader", name="Flag")).to_have_attribute("aria-sort", "descending")
+    expect(page.get_by_role("columnheader", name="Flag", exact=True)).to_have_attribute("aria-sort", "descending")
 
     owner = page.get_by_label("Owner", exact=True)
     app.row("zeta").get_by_role("button", name="seed", exact=True).click()

@@ -22,10 +22,11 @@ import { isOn, rolledOut, sameRules, status, targeting, type Flag } from "./desc
 import { Confirm, CreateFlag, Rollout, switchOf, type Switch } from "./dialogs.tsx";
 import { Freeze, Unfreeze } from "./freeze.tsx";
 import { CLOSED } from "./lifecycle.ts";
+import { NarrowLimits } from "./narrow.tsx";
 import { flagsQuery, flagsSearch, type FlagsSearch } from "./search.ts";
 
 /** Each column's width, as the mockup has them. The flag's takes what is left. */
-const WIDTHS: Record<string, string> = { on: "92px", targeting: "25%", health: "17%", owners: "10%", changed: "11%" };
+const WIDTHS: Record<string, string> = { pick: "40px", on: "92px", targeting: "25%", health: "17%", owners: "10%", changed: "11%" };
 
 /** The statuses the switch does not already say, and their tags. */
 const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
@@ -65,6 +66,42 @@ interface Cells {
   rollOut: (flag: Flag) => void;
   freeze: (flag: Flag) => void;
   filterByOwner: (owner: string) => void;
+}
+
+interface Picking {
+  chosen: Set<string>;
+  /** Whether the person may narrow this flag's limits. */
+  may: (flag: Flag) => boolean;
+  choose: (names: string[], chosen: boolean) => void;
+}
+
+/** The column of boxes that choose flags, headed by one that chooses those of the page. */
+function pickColumn({ chosen, may, choose }: Picking, rows: Flag[]) {
+  const mine = rows.filter(may).map((flag) => flag.name);
+  const all = mine.length > 0 && mine.every((name) => chosen.has(name));
+  return column.display({
+    id: "pick",
+    header: () => (
+      <input
+        type="checkbox"
+        aria-label="Choose every flag on this page"
+        className="size-4 cursor-pointer align-middle"
+        disabled={mine.length === 0}
+        checked={all}
+        onChange={(event) => choose(mine, event.target.checked)}
+      />
+    ),
+    cell: ({ row: { original } }) => (
+      <input
+        type="checkbox"
+        aria-label={`Choose ${original.name}`}
+        className="size-4 cursor-pointer align-middle"
+        disabled={!may(original)}
+        checked={chosen.has(original.name)}
+        onChange={(event) => choose([original.name], event.target.checked)}
+      />
+    ),
+  });
 }
 
 function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut, freeze, filterByOwner }: Cells) {
@@ -254,6 +291,26 @@ export function FlagsPage() {
   const [rolling, setRolling] = useState<Flag>();
   // As it was when asked: read again frozen, the dialog that froze it would turn into the other.
   const [freezing, setFreezing] = useState<Flag>();
+  // The flags chosen to narrow their limits, kept from page to page, and the project they are of.
+  const [chosen, setChosen] = useState<{ project: string | undefined; names: Set<string> }>({ project: search.project, names: new Set() });
+  const picked = chosen.project === search.project ? chosen.names : new Set<string>();
+  const [narrowing, setNarrowing] = useState(false);
+  // Narrowing needs flags.limits for every device, and some people may narrow only the flags they own.
+  const picking = mayEverywhere(session.data, "flags.limits")
+    ? {
+        chosen: picked,
+        may: (flag: Flag) => !session.data?.own_flags || flag.owned,
+        choose: (names: string[], add: boolean) => {
+          const next = new Set(picked);
+          for (const name of names) {
+            if (add) next.add(name);
+            else next.delete(name);
+          }
+          setChosen({ project: search.project, names: next });
+        },
+      }
+    : undefined;
+  const clearChosen = () => setChosen({ project: search.project, names: new Set() });
 
   const filtered = Boolean(search.q || search.show || search.disabled || search.frozen || search.owner);
   const activeOnly = statusValue(search) === "active";
@@ -297,6 +354,15 @@ export function FlagsPage() {
         </select>
       </ListFilters>
 
+      {picking && picked.size > 0 && (
+        <div role="group" aria-label="Chosen flags" className="mb-2 flex flex-wrap items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2">
+          <span className="mr-auto">{picked.size === 1 ? "1 flag chosen" : `${picked.size} flags chosen`}</span>
+          <Button onClick={clearChosen}>Clear</Button>
+          <ChangeButton offer="Narrow limits of chosen flags" variant="primary" onClick={() => setNarrowing(true)}>
+            Narrow limits
+          </ChangeButton>
+        </div>
+      )}
       {failed && <p role="alert">{failed.message}</p>}
       {page.isPending && <p>Loading…</p>}
       {page.data && (
@@ -305,7 +371,9 @@ export function FlagsPage() {
           name="Flags"
           page={page.data}
           stale={page.isPlaceholderData}
-          columns={columns({
+          columns={[
+            ...(picking ? [pickColumn(picking, page.data.rows)] : []),
+            ...columns({
             project: search.project,
             readsDevices,
             counted: counts.data,
@@ -316,7 +384,8 @@ export function FlagsPage() {
             rollOut: setRolling,
             freeze: setFreezing,
             filterByOwner: (owner) => ask({ owner }),
-          })}
+            }),
+          ]}
           rowKey={(flag) => flag.name}
           widths={WIDTHS}
           sorts={{ name: "name" }}
@@ -339,6 +408,18 @@ export function FlagsPage() {
       )}
       {freezing && session.data && (
         <FreezeOrEnd flag={freezing} readsDevices={readsDevices} project={search.project} csrf={session.data.csrf} onClose={() => setFreezing(undefined)} />
+      )}
+      {narrowing && session.data && (
+        <NarrowLimits
+          names={[...picked].sort()}
+          project={search.project}
+          csrf={session.data.csrf}
+          onClose={() => setNarrowing(false)}
+          onDone={() => {
+            setNarrowing(false);
+            clearChosen();
+          }}
+        />
       )}
       {creating && session.data && (
         <CreateFlag project={search.project} csrf={session.data.csrf} onClose={() => setCreating(false)} />

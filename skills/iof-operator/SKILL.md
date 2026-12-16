@@ -46,7 +46,10 @@ iof flag set dark-mode on --device sensor-17
 iof flag set dark-mode unset --device sensor-17
 iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
+iof flag limit --narrow --matching 'radio-*' --state active --firmware-range 2.1.0.. --dry-run
 ```
+
+`iof flag limit --narrow` narrows the limits of every flag chosen, by name and by `--all`, `--matching`, `--state`, `--template`, `--owner` or `--field`, which must all hold, in one change: each flag keeps its limits and runs only where these allow too. It never widens. Nothing is narrowed when any chosen flag would be left nowhere to run, and the error names each. Run it with `--dry-run` first and tell the person how many devices each flag turns off for.
 
 <!-- x-release-please-start-version -->With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags](https://github.com/noahdgrant/iof/blob/v0.2.0/design/server.md#resolving-a-devices-flags). Suggest a small group before all devices.<!-- x-release-please-end -->
 

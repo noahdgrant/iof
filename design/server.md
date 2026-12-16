@@ -28,7 +28,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-1, IOF-4, IOF-5 to IOF-11, IOF-94: flags, groups and settings at three levels, with a fixed order of precedence.
 - IOF-34, IOF-35, IOF-70 to IOF-72: disable, enable and the restore option ([why they are called that](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 - IOF-74 to IOF-81, IOF-98, IOF-99: version and hardware limits.
-- IOF-368 to IOF-370, IOF-373: limits given when a flag is created, and [narrowing](#narrowing-limits) one set of limits by another.
+- IOF-368 to IOF-373: limits given when a flag is created, [narrowing](#narrowing-limits) one set of limits by another, and narrowing the limits of many flags in one change.
 - IOF-30, IOF-116, IOF-117: a flag IoF knows was reverted stays out of that device's set until retried.
 - IOF-12, IOF-13, IOF-14, IOF-95, IOF-96: devices appear at first check-in and can be removed.
 - IOF-15, IOF-19, IOF-113, IOF-114, IOF-126: new sets only when the content changed, and a full report on request.
@@ -125,6 +125,10 @@ A flag's limits are an allow-list: it may run on any firmware version and any ha
 
 A result with no firmware version or no hardware revision is refused, naming the flag and which is empty: a flag that can run nowhere is a mistake, not a choice. Creating a flag from a template with `limits` narrows the template's limits by them, and `POST /v1/flag-templates/{name}/preview` takes the same `limits` and narrows the same way. Either refuses an empty result with 409. Giving limits at creation needs only `flags.create`: a new flag is on for no device until a setting turns it on, and limits only restrict where it may run (IOF-368). The `create_flag` entry of the change log records the limits the flag got.
 
+**Narrowing many flags.** `POST /v1/flag-limits/narrowing` takes `{"flags": selector, "limits": limits}` and narrows the limits of every flag the selector chooses by `limits`, in one transaction (IOF-371). The selector is `{"all": true}`, or any of `names` (a list, each of which must exist), `name` (a pattern in which `*` is any text and `?` any one character), `state`, `template` (the template a flag was made from), `owner` (`KIND:ID`) and `field` (`NAME=VALUE` of a flag field), which must all hold. One that chooses no flag is refused with 404, and limits with no firmware version and no hardware revision with 400, since they would narrow nothing. It only narrows, with the function above: no flag is let run where it could not before, and flags created later are not narrowed. When any chosen flag would be left nowhere to run, nothing is narrowed and it answers 409 naming each such flag and what it would lack, with their names in `flags`.
+
+It needs `flags.limits` and no limit to groups (IOF-161). A caller limited to its own flags is refused the whole change with 403 when it chooses a flag it does not own, naming those flags in the error and in `flags` (IOF-173). It moves devices only toward off, so no decision hook is asked ([decision hooks design](decision-hooks.md#what-is-asked-about)). The change log has one `narrow_limits` entry: `flags` names each flag, as an import's entry does, so that the flag's history and its last change find it, `limits` what it narrowed by, and `changes` each flag with its limits `before` and `after`. Each flag's `flag.limits_set` event is sent as for a change to it alone (IOF-372). `POST /v1/flag-limits/narrowing/preview` takes the same body, refuses what the narrowing would, and answers each flag with its limits before and after and, for a caller with `devices.read`, its `effect` counted as `POST /v1/flags/{name}/preview` counts a change of limits, and the number of `devices` it reaches; it changes and logs nothing (IOF-320, IOF-372). `iof flag limit --narrow`, `iof-client`, the MCP server and the web UI's flag list, which narrows the flags chosen in it, call them (IOF-373).
+
 ### What happens at a check-in
 
 1. The connector's key is checked (IOF-40), and its project is the device's. A device ID not yet known in the project is created (IOF-12).
@@ -167,6 +171,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `GET /v1/flags/{name}/reverts` | Count the devices that report the flag reverted by [what they have in common](#a-flags-reverts) | IOF-117, IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
 | `PUT /v1/flags/{name}/limits` | Set firmware version and hardware limits | IOF-76, IOF-77 |
+| `POST /v1/flag-limits/narrowing`, `POST /v1/flag-limits/narrowing/preview` | [Narrow the limits of many flags](#narrowing-limits) in one change, or say what it would do to each flag and its devices | IOF-320, IOF-370 to IOF-373 |
 | `PUT /v1/flags/{name}/settings/all` | `on`, `off`, `unset` or a percentage such as `25%` | IOF-5, IOF-57 |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | Same, for a group | IOF-7, IOF-57 |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `on`, `off` or `unset`, for one device | IOF-8 |
@@ -319,7 +324,7 @@ SQLite tables, created by forward-only migrations:
 | `plugin_maximum` | The install's maximum memory and call time for a plugin, in one row |
 | `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether an install admin key |
 | `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
-| `change_log_flags` | The flags each import changed, by its entry in the change log |
+| `change_log_flags` | The flags each import or narrowing of many flags changed, by its entry in the change log |
 | `meta` | The last set number issued, for every project, and the one up to which a set not yet stored is decided again |
 
 Each table a project owns has a `project` column that begins its keys.

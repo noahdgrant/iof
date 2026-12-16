@@ -239,3 +239,65 @@ def test_the_switch_is_for_those_who_may_change_the_flag_for_every_device(app, s
     app.listed()
     expect(switch.and_(app.page.get_by_label("new-ui on", exact=True))).to_be_enabled()
     expect(switch.and_(app.page.get_by_label("fast-boot on", exact=True))).to_be_disabled()
+
+
+@pytest.mark.changes("POST /v1/flag-limits/narrowing")
+def test_the_flags_chosen_have_their_limits_narrowed_after_the_counts_are_shown(app, seeded):
+    """IOF-371 to IOF-373: the list narrows the flags chosen in it, and says first what that
+    does to each flag and its devices."""
+    seeded.api("POST", "/v1/flags", {"name": "old-only", "limits": {"firmware": [{"max": "1.9.9"}]}})
+    app.sign_in()
+    app.page.get_by_label("Choose new-ui", exact=True).check()
+    app.page.get_by_label("Choose old-only", exact=True).check()
+    chosen = app.page.get_by_role("group", name="Chosen flags")
+    expect(chosen).to_contain_text("2 flags chosen")
+
+    app.button("Narrow limits").click()
+    dialog = app.dialog()
+    expect(dialog).to_contain_text("Narrow the limits of 2 flags")
+    dialog.get_by_role("button", name="Add firmware").click()
+    dialog.get_by_label("Kind").select_option("range")
+    # One flag left nowhere to run refuses the whole change before anything is changed.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flag-limits/narrowing/preview", 409)
+    dialog.get_by_label("Lowest").fill("2.0.0")
+    expect(dialog.get_by_role("alert")).to_contain_text('"old-only" would leave it no firmware version')
+    expect(dialog.get_by_role("button", name="Narrow")).to_be_disabled()
+    app.button("Cancel").click()
+
+    app.page.get_by_label("Choose old-only", exact=True).uncheck()
+    app.page.get_by_label("Choose fast-boot", exact=True).check()
+    app.button("Narrow limits").click()
+    dialog.get_by_role("button", name="Add firmware").click()
+    dialog.get_by_label("Kind").select_option("range")
+    dialog.get_by_label("Lowest").fill("2.0.0")
+    outcome = dialog.get_by_role("list", name="What it does to each flag")
+    # sensor-1, in lab, has new-ui on and runs firmware 1.4.0.
+    expect(outcome).to_contain_text("new-ui: no limits becomes firmware 2.0.0 and later.")
+    expect(outcome).to_contain_text("Turns it off for 1 device and on for none at its next check-in.")
+    expect(outcome).to_contain_text("fast-boot: no limits becomes firmware 2.0.0 and later. No device changes")
+    app.check("narrow-limits")
+    app.confirm("Narrow")
+    expect(chosen).to_have_count(0)
+
+    for name in ["new-ui", "fast-boot"]:
+        assert seeded.api("GET", f"/v1/flags/{name}")["limits"] == {"firmware": [{"min": "2.0.0"}], "hardware": []}
+    by, logged = app.logged("narrow_limits")
+    assert (by, logged["flags"]) == ("Ada Admin", ["fast-boot", "new-ui"])
+
+
+def test_only_those_who_may_narrow_a_flag_s_limits_can_choose_it(app, seeded):
+    app.sign_in(VIEWER)
+    seeded.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
+    boxes = app.page.get_by_role("checkbox")
+
+    app.listed()
+    expect(boxes).to_have_count(0)
+
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    app.listed()
+    expect(boxes).to_have_count(0)
+
+    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+    app.listed()
+    expect(app.page.get_by_label("Choose new-ui", exact=True)).to_be_enabled()
+    expect(app.page.get_by_label("Choose fast-boot", exact=True)).to_be_disabled()
