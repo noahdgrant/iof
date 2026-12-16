@@ -58,6 +58,7 @@ jobs:
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
           outputs="$(scripts/changed-parts.sh --outputs "$HEAD")"

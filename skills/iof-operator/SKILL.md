@@ -5,21 +5,21 @@ description: Turn IoF flags on and off with the `iof` command, as an IoF operato
 
 # Operate IoF with `iof`
 
-<!-- x-release-please-start-version -->The words used here (flag set, report, operator, device server, check-in, on trial, reverted, retry) mean what the [Terms of the requirements](https://github.com/noahdgrant/iof/blob/v0.2.0/requirements/iof.md#terms) say.<!-- x-release-please-end -->
+The words used here (flag set, report, operator, device server, check-in, on trial, reverted, retry) mean what the [Terms of the requirements][requirements/iof.md#terms] say.
 
 ## Before you start
 
-<!-- x-release-please-start-version -->`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/install.md#7-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.<!-- x-release-please-end -->
+`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide][docs/install.md#7-check-it-with-iof] sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 
-<!-- x-release-please-start-version -->A key has a role and may be limited to groups and to the flags it owns (the [roles design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/roles.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.<!-- x-release-please-end -->
+A key has a role and may be limited to groups and to the flags it owns (the [roles design][design/roles.md]). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
 
-<!-- x-release-please-start-version -->A project may have [decision hooks](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/plugins.md): do not turn it off or change its grant to get past it.<!-- x-release-please-end -->
+A project may have [decision hooks][docs/decision-hooks.md], which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin][docs/plugins.md]: do not turn it off or change its grant to get past it.
 
 ## Over MCP instead
 
-<!-- x-release-please-start-version -->If your tools already include IoF's [MCP server](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `unfreezeFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:<!-- x-release-please-end -->
+If your tools already include IoF's [MCP server][docs/mcp.md], use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `unfreezeFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -27,7 +27,7 @@ iof mcp
 
 ## Projects
 
-<!-- x-release-please-start-version -->An install can serve several independent products, each a [project](https://github.com/noahdgrant/iof/blob/v0.3.0/design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and disabling a flag reach only the devices of that project.<!-- x-release-please-end -->
+An install can serve several independent products, each a [project][design/projects.md]. Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and disabling a flag reach only the devices of that project.
 
 ```sh
 iof project list
@@ -51,9 +51,9 @@ iof flag limit --narrow --matching 'radio-*' --state active --firmware-range 2.1
 
 `iof flag limit --narrow` narrows the limits of every flag chosen, by name and by `--all`, `--matching`, `--state`, `--template`, `--owner` or `--field`, which must all hold, in one change: each flag keeps its limits and runs only where these allow too. It never widens. Nothing is narrowed when any chosen flag would be left nowhere to run, and the error names each. Run it with `--dry-run` first and tell the person how many devices each flag turns off for.
 
-<!-- x-release-please-start-version -->With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags](https://github.com/noahdgrant/iof/blob/v0.2.0/design/server.md#resolving-a-devices-flags). Suggest a small group before all devices.<!-- x-release-please-end -->
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags][design/server.md#resolving-a-devices-flags]. Suggest a small group before all devices.
 
-<!-- x-release-please-start-version -->A percentage such as `10%` turns the flag on for about that share of all devices, or of a group, and off for the rest ([percentage rollout](https://github.com/noahdgrant/iof/blob/v0.3.0/design/percentage.md)). The share is approximate: each device's place comes from a hash of its ID, so 10% of 80 devices may be 7. Tell the person the number it picks of the devices there are now, and only the approximate share of those that check in later. For all devices it picks among the remaining devices, those no group or device setting decides for. Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many it picks, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.<!-- x-release-please-end -->
+A percentage such as `10%` turns the flag on for about that share of all devices, or of a group, and off for the rest ([percentage rollout][design/percentage.md]). The share is approximate: each device's place comes from a hash of its ID, so 10% of 80 devices may be 7. Tell the person the number it picks of the devices there are now, and only the approximate share of those that check in later. For all devices it picks among the remaining devices, those no group or device setting decides for. Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many it picks, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
 Before a change to a flag, run it with `--dry-run`: `effect` has how many devices it turns the flag on (`turns_on`) and off (`turns_off`) for at their next check-in, and for a percentage `picked` has how many devices it picks (`in`) of those it decides for (`devices`). Tell the person both counts, not the size of the target.
 
@@ -77,7 +77,7 @@ iof flag list --frozen
 iof device list --keeps dark-mode
 ```
 
-<!-- x-release-please-start-version -->Freezing a flag keeps it on for the devices that have it and gives it to no other, whatever its settings say, later members of a group or a percentage included ([freezing design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/freezing.md)). Use it when a rollout may have a problem and the person wants no new device to get the flag; disable the flag when they want it off everywhere. A device has the flag when the last flag set the server made for it has it on, reported or not. `--dry-run` says how many devices keep it.<!-- x-release-please-end -->
+Freezing a flag keeps it on for the devices that have it and gives it to no other, whatever its settings say, later members of a group or a percentage included ([freezing design][design/freezing.md]). Use it when a rollout may have a problem and the person wants no new device to get the flag; disable the flag when they want it off everywhere. A device has the flag when the last flag set the server made for it has it on, reported or not. `--dry-run` says how many devices keep it.
 
 A setting changed while a flag is frozen does nothing until it is unfrozen, so say so when asked for one. Disabling a frozen flag turns it off everywhere, enabling it again ends the freeze along with the settings it clears, and closing it ends the freeze. Unfreezing returns the flag to its settings, which can turn it on or off on many devices: run it without `--yes` first, which says how many, and tell the person. A frozen flag's schedule is paused, and unfreezing does not resume it.
 
@@ -93,7 +93,7 @@ iof flag sync flags --dry-run
 iof flag delete dark-mode --yes
 ```
 
-<!-- x-release-please-start-version -->A flag is active until someone closes it ([lifecycle design](https://github.com/noahdgrant/iof/blob/v0.3.0/design/lifecycle.md)). Closed as kept, the behaviour stays in the firmware and the flag is on for every device that declares it, older firmware included. Closed as dropped, the behaviour comes out and the flag is off on every device. Ask the person which. A closed flag's settings can't be changed; reopening returns the flag to them, which can turn it on or off on many devices.<!-- x-release-please-end -->
+A flag is active until someone closes it ([lifecycle design][design/lifecycle.md]). Closed as kept, the behaviour stays in the firmware and the flag is on for every device that declares it, older firmware included. Closed as dropped, the behaviour comes out and the flag is off on every device. Ask the person which. A closed flag's settings can't be changed; reopening returns the flag to them, which can turn it on or off on many devices.
 
 `iof flag close`, `iof flag reopen` and `iof flag delete` say how many devices they turn on and off, and what firmware declares the flag, and do nothing without `--yes`. Run them without it first, and tell the person what they say. For a flag closed as kept, tell them too that firmware without the flag runs the behaviour with no automatic revert.
 
@@ -101,7 +101,7 @@ To finish with a flag, close it. Deleting is only for one made by mistake: it re
 
 IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag the server does not have, and warns of each closed one, or fails on those too with `--strict`; it is for the firmware repository's CI.
 
-<!-- x-release-please-start-version -->`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/ci.md), which makes a role with only `flags.create` for the CI's key.<!-- x-release-please-end -->
+`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which makes a role with only `flags.create` for the CI's key.
 
 ## Groups and devices
 
@@ -118,7 +118,7 @@ iof device report sensor-17
 
 ## Custom fields
 
-<!-- x-release-please-start-version -->A device or a flag can carry [custom fields](https://github.com/noahdgrant/iof/blob/v0.3.0/design/fields/decisions/2026-12-10-fields-devices-report.md), and a group can hold the devices whose fields meet its conditions instead of a list.<!-- x-release-please-end -->
+A device or a flag can carry [custom fields][design/fields/decisions/2026-12-10-fields-devices-report.md], and a group can hold the devices whose fields meet its conditions instead of a list.
 
 ```sh
 iof field list
@@ -156,7 +156,7 @@ iof import fleet.json --dry-run
 iof import fleet.json
 ```
 
-<!-- x-release-please-start-version -->A file in the [import format](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/import.md) creates what it names, changes what exists to match, and removes nothing. Run the dry run first and tell the person how much it changes, how many devices each flag in `counts` turns on and off for, and every entry of `warnings`; import only when they agree. `counts` is null when the devices could not be counted, and stderr says why: tell them that, and never that none is reached. Over MCP, `countImport` gives the counts of what `previewImport` showed; give `importProject` the preview's `digest` as the expected one, so it does what they saw or nothing. A file with an error is refused whole, naming the line. A group's `devices` in a file replace the ones it has.<!-- x-release-please-end -->
+A file in the [import format][docs/import.md] creates what it names, changes what exists to match, and removes nothing. Run the dry run first and tell the person how much it changes, how many devices each flag in `counts` turns on and off for, and every entry of `warnings`; import only when they agree. `counts` is null when the devices could not be counted, and stderr says why: tell them that, and never that none is reached. Over MCP, `countImport` gives the counts of what `previewImport` showed; give `importProject` the preview's `digest` as the expected one, so it does what they saw or nothing. A file with an error is refused whole, naming the line. A group's `devices` in a file replace the ones it has.
 
 ## Why a device refused a set or reverted a flag
 
@@ -185,3 +185,20 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 ## Removing things
 
 `iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device remove`, `iof flag enable`, `iof flag unfreeze`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+
+<!-- x-release-please-start-version -->
+[design/fields/decisions/2026-12-10-fields-devices-report.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/fields/decisions/2026-12-10-fields-devices-report.md
+[design/freezing.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/freezing.md
+[design/lifecycle.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/lifecycle.md
+[design/percentage.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/percentage.md
+[design/projects.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/projects.md
+[design/roles.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/roles.md
+[design/server.md#resolving-a-devices-flags]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/server.md#resolving-a-devices-flags
+[docs/ci.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/ci.md
+[docs/decision-hooks.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/decision-hooks.md
+[docs/import.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/import.md
+[docs/install.md#7-check-it-with-iof]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/install.md#7-check-it-with-iof
+[docs/mcp.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/mcp.md
+[docs/plugins.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/plugins.md
+[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.3.0/requirements/iof.md#terms
+<!-- x-release-please-end -->
