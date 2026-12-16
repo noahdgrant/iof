@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, OnNoAnswer, Page, Party,
+    FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, NewFlag, OnNoAnswer, Page, Party,
     PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink, TemplateParts,
     TemplateSettings, publisher_fingerprint,
 };
@@ -179,7 +179,8 @@ pub enum FlagVerb {
     #[command(
         visible_alias = "create",
         after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"\n  \
-                      iof flag create dark-mode --template radio"
+                      iof flag create dark-mode --template radio\n  \
+                      iof flag new dark-mode --firmware-range 2.1.0.. --hardware B"
     )]
     New {
         name: String,
@@ -190,6 +191,16 @@ pub enum FlagVerb {
         /// values and first settings
         #[arg(long)]
         template: Option<String>,
+        /// A firmware version the flag may run on, exactly. With --template, the limits
+        /// narrow the template's
+        #[arg(long = "firmware", value_name = "VERSION")]
+        firmware: Vec<String>,
+        /// A range of major.minor.patch versions the flag may run on: MIN..MAX, MIN.. or ..MAX
+        #[arg(long = "firmware-range", value_name = "RANGE")]
+        firmware_range: Vec<String>,
+        /// A hardware revision the flag may run on
+        #[arg(long = "hardware", value_name = "REVISION")]
+        hardware: Vec<String>,
     },
     /// Delete a flag made by mistake, with its settings, limits and retries. To finish with
     /// a flag, close it: that keeps its record
@@ -1724,21 +1735,23 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             FlagVerb::New {
                 name,
                 description,
-                template: None,
-            } => printed(
-                client
-                    .create_flag(name, description.as_deref().unwrap_or_default())
-                    .await?,
-            ),
-            FlagVerb::New {
-                name,
-                description,
-                template: Some(template),
-            } => printed(
-                client
-                    .create_flag_from(name, template, description.as_deref())
-                    .await?,
-            ),
+                template,
+                firmware,
+                firmware_range,
+                hardware,
+            } => {
+                let limits = limits(firmware, firmware_range, hardware)?;
+                if template.is_none() && limits == Limits::default() {
+                    let description = description.as_deref().unwrap_or_default();
+                    return printed(client.create_flag(name, description).await?);
+                }
+                let new = NewFlag {
+                    description: description.as_deref(),
+                    template: template.as_deref(),
+                    limits: &limits,
+                };
+                printed(client.create_flag_with(name, &new).await?)
+            }
             FlagVerb::Delete {
                 name,
                 force,

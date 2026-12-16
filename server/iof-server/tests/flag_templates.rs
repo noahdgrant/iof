@@ -1,5 +1,5 @@
-//! Flag templates, and creating a flag from one (IOF-353 to IOF-359). See
-//! `design/templates.md`. The decision hooks listen on a local port.
+//! Flag templates, and creating a flag from one (IOF-353 to IOF-359) or with limits of its
+//! own (IOF-368 to IOF-370). See `design/templates.md`. The decision hooks listen on a local port.
 
 use iof_server_test_support::database as test_database;
 
@@ -833,6 +833,20 @@ async fn a_preview_counts_the_devices_a_new_flag_turns_on_and_asks_no_hook() {
     assert!(asked(&server).await.is_empty());
     assert!(install.flags().await.is_empty());
 
+    // Limits given with the template narrow it, as creating the flag does (IOF-369).
+    let limited = async |limits: Value| {
+        let body = json!({"flag": "new-radio", "limits": limits});
+        let path = "/v1/flag-templates/everyone/preview";
+        install.send(Method::POST, path, Some(body)).await
+    };
+    let (status, later) = limited(json!({"firmware": [{"min": "2.0.0"}]})).await;
+    assert_eq!(status, StatusCode::OK, "{later}");
+    assert_eq!(turns_on(&later), Some(0));
+    assert_eq!(
+        turns_on(&limited(json!({"hardware": ["B"]})).await.1),
+        Some(2)
+    );
+
     // It refuses what creating the flag would.
     install
         .ok(Method::POST, "/v1/flags", Some(json!({"name": "taken"})))
@@ -844,6 +858,15 @@ async fn a_preview_counts_the_devices_a_new_flag_turns_on_and_asks_no_hook() {
     assert_eq!(
         install.preview("gone", "new-radio").await.0,
         StatusCode::NOT_FOUND
+    );
+    install
+        .template(json!({"name": "board-b", "limits": {"hardware": ["B"]}}))
+        .await;
+    let body = json!({"flag": "new-radio", "limits": {"hardware": ["C"]}});
+    let path = "/v1/flag-templates/board-b/preview";
+    assert_eq!(
+        install.send(Method::POST, path, Some(body)).await.0,
+        StatusCode::CONFLICT
     );
     let viewer = install.key("viewer", json!({"role": "viewer"})).await;
     let (status, _) = install
@@ -1252,5 +1275,130 @@ async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged(
     assert_eq!(
         entries,
         [&json!({"required": true}), &json!({"required": false})]
+    );
+}
+
+/// IOF-368.
+#[tokio::test]
+async fn a_flag_is_given_its_limits_when_created_with_only_the_permission_to_create() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
+        )
+        .await;
+    let creator = install.key("ci", json!({"role": "creator"})).await;
+    let limits = json!({
+        "firmware": [{"exact": "1.4.2"}, {"min": "2.0.0", "max": "2.9.0"}, {"exact": "nightly-7"}],
+        "hardware": ["B", "C"],
+    });
+    let body = json!({"name": "new-radio", "limits": limits});
+
+    let (status, created) = install
+        .call(&creator, "default", Method::POST, "/v1/flags", Some(body))
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["name"], "new-radio");
+    assert_eq!(created["limits"], limits);
+    let shown = install.ok(Method::GET, "/v1/flags/new-radio", None).await;
+    assert_eq!(shown["limits"], limits);
+    let (action, detail) = install.log().await.pop().unwrap();
+    assert_eq!(action, "create_flag");
+    assert_eq!(detail["limits"], limits);
+
+    // Limits that could not be set are refused, and no flag is made.
+    let backwards =
+        json!({"name": "other", "limits": {"firmware": [{"min": "3.0.0", "max": "2.0.0"}]}});
+    let (status, answer) = install
+        .call(
+            &creator,
+            "default",
+            Method::POST,
+            "/v1/flags",
+            Some(backwards),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(install.flags().await.len(), 1);
+}
+
+/// IOF-369, IOF-370.
+#[tokio::test]
+async fn limits_given_with_a_template_narrow_its_limits_and_never_leave_nothing() {
+    let install = Install::new().await;
+    install
+        .template(json!({"name": "radio",
+            "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]}}))
+        .await;
+    let create = async |flag: &str, limits: Value| {
+        let body = json!({"name": flag, "template": "radio", "limits": limits});
+        install.send(Method::POST, "/v1/flags", Some(body)).await
+    };
+
+    let (status, overlapping) = create(
+        "overlapping",
+        json!({"firmware": [{"min": "1.0.0", "max": "3.0.0"}], "hardware": ["A", "B"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{overlapping}");
+    assert_eq!(
+        overlapping["limits"],
+        json!({"firmware": [{"min": "2.0.0", "max": "3.0.0"}], "hardware": ["B"]})
+    );
+    let inside = json!({"firmware": [{"min": "2.1.0", "max": "2.2.0"}], "hardware": ["B"]});
+    let (status, answer) = create("inside", inside.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let shown = install.ok(Method::GET, "/v1/flags/inside", None).await;
+    assert_eq!(shown["limits"], inside);
+    let (action, detail) = install.log().await.pop().unwrap();
+    assert_eq!(action, "create_flag");
+    assert_eq!(detail["limits"], inside);
+
+    let (status, answer) = create("older", json!({"firmware": [{"max": "1.5.0"}]})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        answer["error"],
+        "narrowing the limits of the flag \"older\" would leave it no firmware version to run on"
+    );
+    let (status, answer) = create("other-board", json!({"hardware": ["C"]})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("\"other-board\" would leave it no hardware revision"),
+        "{answer}"
+    );
+    let names: Vec<Value> = install
+        .flags()
+        .await
+        .iter()
+        .map(|flag| flag["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("inside"), json!("overlapping")]);
+}
+
+/// IOF-370.
+#[tokio::test]
+async fn a_free_form_version_survives_narrowing_only_where_both_name_it() {
+    let install = Install::new().await;
+    install
+        .template(json!({"name": "nightly", "limits": {"firmware": [{"exact": "nightly-7"}]}}))
+        .await;
+    let create = async |flag: &str, firmware: Value| {
+        let body = json!({"name": flag, "template": "nightly", "limits": {"firmware": firmware}});
+        install.send(Method::POST, "/v1/flags", Some(body)).await
+    };
+
+    let (status, answer) = create("by-range", json!([{"min": "1.0.0"}])).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let (status, answer) = create("by-name", json!([{"exact": "nightly-7"}])).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    assert_eq!(
+        answer["limits"],
+        json!({"firmware": [{"exact": "nightly-7"}], "hardware": []})
     );
 }

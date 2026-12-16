@@ -625,6 +625,17 @@ pub struct Party {
     pub id: i64,
 }
 
+/// What a new flag starts with beside its name, for [`Client::create_flag_with`].
+#[derive(Debug, Clone, Copy)]
+pub struct NewFlag<'a> {
+    /// What the flag turns on. Left out, it is the template's, or empty with none.
+    pub description: Option<&'a str>,
+    /// The flag template the flag starts from.
+    pub template: Option<&'a str>,
+    /// The flag's limits, which narrow the template's. Empty lists add none.
+    pub limits: &'a Limits,
+}
+
 /// A flag's firmware and hardware limits. Empty lists mean no limits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Limits {
@@ -1771,9 +1782,29 @@ impl Client {
         template: &str,
         description: Option<&str>,
     ) -> Result<FlagDetail, Error> {
-        let mut body = json!({"name": name, "template": template});
-        if let Some(description) = description {
+        let new = NewFlag {
+            description,
+            template: Some(template),
+            limits: &Limits::default(),
+        };
+        self.create_flag_with(name, &new).await
+    }
+
+    /// Creates a flag with its limits from the start, written in the same change, and
+    /// answers the flag as [`Client::flag`] has it. With a template, the limits narrow the
+    /// template's; one that would leave the flag no firmware version or no hardware revision
+    /// is refused with [`Error::Conflict`].
+    pub async fn create_flag_with(
+        &self,
+        name: &str,
+        new: &NewFlag<'_>,
+    ) -> Result<FlagDetail, Error> {
+        let mut body = json!({"name": name, "limits": new.limits});
+        if let Some(description) = new.description {
             body["description"] = json!(description);
+        }
+        if let Some(template) = new.template {
+            body["template"] = json!(template);
         }
         self.answer(Method::POST, &["flags"], Some(body)).await
     }

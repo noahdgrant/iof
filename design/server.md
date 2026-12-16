@@ -28,6 +28,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-1, IOF-4, IOF-5 to IOF-11, IOF-94: flags, groups and settings at three levels, with a fixed order of precedence.
 - IOF-34, IOF-35, IOF-70 to IOF-72: disable, enable and the restore option ([why they are called that](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 - IOF-74 to IOF-81, IOF-98, IOF-99: version and hardware limits.
+- IOF-368 to IOF-370, IOF-373: limits given when a flag is created, and [narrowing](#narrowing-limits) one set of limits by another.
 - IOF-30, IOF-116, IOF-117: a flag IoF knows was reverted stays out of that device's set until retried.
 - IOF-12, IOF-13, IOF-14, IOF-95, IOF-96: devices appear at first check-in and can be removed.
 - IOF-15, IOF-19, IOF-113, IOF-114, IOF-126: new sets only when the content changed, and a full report on request.
@@ -114,6 +115,16 @@ Step 6a looks at the field and not at who the group holds: the device may be one
 
 The same function answers API reads. "Pending" (IOF-21) is the desired content compared with the set number the device last reported holding and its reported states. Deleting a flag removes its settings, limits and retries, disabled or not.
 
+### Narrowing limits
+
+A flag's limits are an allow-list: it may run on any firmware version and any hardware revision they name, and an empty list allows any. **Narrowing** one set of limits by another keeps only what both allow (IOF-369, IOF-370), and one server function does it for every change that narrows:
+
+- Firmware: each part of one side is met with each part of the other. Two ranges keep their overlap, the higher lowest end and the lower highest end. A single version stays where the other side's part admits it as a device's check-in would, so a version in a form a range does not compare (IOF-99) stays only where both sides name it exactly. A part another part of the result already allows is dropped.
+- Hardware: the revisions both name.
+- A side with no limits of a kind takes the other's, so a flag with no limits narrowed by others gets the others.
+
+A result with no firmware version or no hardware revision is refused, naming the flag and which is empty: a flag that can run nowhere is a mistake, not a choice. Creating a flag from a template with `limits` narrows the template's limits by them, and `POST /v1/flag-templates/{name}/preview` takes the same `limits` and narrows the same way. Either refuses an empty result with 409. Giving limits at creation needs only `flags.create`: a new flag is on for no device until a setting turns it on, and limits only restrict where it may run (IOF-368). The `create_flag` entry of the change log records the limits the flag got.
+
 ### What happens at a check-in
 
 1. The connector's key is checked (IOF-40), and its project is the device's. A device ID not yet known in the project is created (IOF-12).
@@ -146,7 +157,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 
 | Route | Does | Requirement |
 |---|---|---|
-| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused. With `template`, the flag starts with what a [flag template](templates.md) gives | IOF-1, IOF-94, IOF-188, IOF-354 |
+| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused. With `template`, the flag starts with what a [flag template](templates.md) gives. With `limits`, in the shape `PUT /v1/flags/{name}/limits` takes, the flag has them from the transaction that creates it, narrowing a template's, with only `flags.create`, and the answer is the flag as `GET /v1/flags/{name}` has it | IOF-1, IOF-94, IOF-188, IOF-354, IOF-368, IOF-369 |
 | `GET`, `POST /v1/flag-templates`, `GET`, `PUT`, `DELETE /v1/flag-templates/{name}` | List, make, read, replace and delete [flag templates](templates.md) | IOF-353 |
 | `POST /v1/flag-templates/{name}/preview` | How many devices a flag of the name given, created from the template, would turn on at their next check-in, counted as `POST /v1/flags/{name}/preview` counts, without creating it: nothing is changed or logged and no decision hook is asked. It refuses what the creation would before the hooks are asked ([templates design](templates.md#what-a-new-flag-would-turn-on)) | IOF-357, IOF-362 |
 | `GET`, `PUT /v1/flag-template-requirement` | Whether every new flag must be created from a template, and set it | IOF-360 |
