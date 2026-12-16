@@ -71,7 +71,7 @@ On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let
 - publish each message that `check_in` or `report_send` hands you, at QoS 1 and not retained, when your own policy says;
 - call `published` on the PUBACK of the latest one, and `gave_up` when your client gives it up, after a lost connection or an MQTT 5 PUBACK of 0x80 or more.
 
-The sample's [`session.rs`](../../samples/embassy/mqtt/src/session.rs) makes these calls with [rust-mqtt](https://github.com/obabec/rust-mqtt). It has not been run on a board.
+The sample's [`session.rs`](../../samples/embassy/mqtt/src/session.rs) makes these calls with [rust-mqtt](https://github.com/obabec/rust-mqtt), and runs on the STM32L476 Discovery kit.
 
 ## BLE
 

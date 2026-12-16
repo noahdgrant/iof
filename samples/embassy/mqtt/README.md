@@ -4,7 +4,7 @@ A Rust firmware on Embassy for the STM32L476 Discovery kit that checks in with I
 
 The board's user USB port is an Ethernet adapter (CDC-NCM) on your computer, and the firmware reaches an MQTT broker there with [`embassy-net`](https://crates.io/crates/embassy-net) and [rust-mqtt](https://github.com/obabec/rust-mqtt), on MQTT 5. The [MQTT connector](../../../connectors/mqtt/README.md) takes its check-ins from the broker to `iof-server`. The firmware uses the [Rust bindings](../../../agent/rust/README.md), the [Rust MQTT transport](../../../agent/rust/mqtt-link/src/lib.rs) and the platform of the [serial sample](../serial/README.md).
 
-The checks build this sample, and run its [MQTT session](src/session.rs) on a computer against Mosquitto, the connector and the server. **It has not been run on a board.**
+The checks build this sample, and run its [MQTT session](src/session.rs) on a computer against Mosquitto, the connector and the server.
 
 ## What you need
 
@@ -102,6 +102,17 @@ mosquitto -c "$demo/mosquitto.conf" 2>"$demo/mosquitto.log" &
 ```
 
 `ip addr show enx...` shows your computer's address there. When it is not `10.42.0.1`, use it in the broker's configuration and the next step, and build and flash again with it in `IOF_BROKER`.
+
+A computer without NetworkManager, such as a Raspberry Pi on Raspberry Pi OS 11, which runs `dhcpcd`, names the interface `usb0` and gives it no address the board can use. There, give it the address yourself and serve DHCP on it with `dnsmasq` (`sudo apt install dnsmasq-base`), in place of the two `nmcli` commands:
+
+```sh
+sudo dhcpcd -x usb0 && sleep 3
+sudo ip addr add 10.42.0.1/24 dev usb0
+sudo dnsmasq --conf-file=/dev/null --keep-in-foreground --port=0 --interface=usb0 --bind-dynamic \
+  --dhcp-range=10.42.0.10,10.42.0.20,255.255.255.0,1h --dhcp-option=3 --dhcp-option=6 &
+```
+
+`dhcpcd -x` stops `dhcpcd` taking the interface, and the wait lets it finish before the address is added. The board's USB link starts again with each reset or flash, and the interface with it, so add the address again after each. Debian puts `mosquitto` in `/usr/sbin`, which may not be on your `PATH`. Instead of `nmcli connection delete`, end `dnsmasq` and give the interface back with `sudo dhcpcd -n usb0`.
 
 A firewall on your computer must let DHCP and port 1883 in on that interface. The broker takes anyone on it, which is only the board.
 
