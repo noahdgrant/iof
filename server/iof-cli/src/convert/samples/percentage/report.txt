@@ -1,0 +1,4 @@
+Converted from test: 3 flags, 1 group, 0 fields and settings for 0 devices.
+
+Warnings:
+  fast-join: IoF picks other devices for 50% and 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on

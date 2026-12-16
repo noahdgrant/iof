@@ -1,0 +1,28 @@
+{
+  "source": "generic",
+  "converted": {
+    "flags": [
+      "dark-mode",
+      "new-radio",
+      "fast-join"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 2
+  },
+  "left_out": [
+    {
+      "flag": "theme",
+      "why": "not_on_or_off",
+      "detail": "its state is \"blue\""
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "dark-mode",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": []
+}

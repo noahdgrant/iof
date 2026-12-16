@@ -1,0 +1,51 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "new-radio"
+    ],
+    "groups": [
+      "test-new-radio-1",
+      "test-new-radio-2"
+    ],
+    "fields": [
+      "region"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "new-radio",
+      "rule": "not in the store",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a regular expression on the device's name"
+    },
+    {
+      "flag": "new-radio",
+      "rule": "europe",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"not in the store\""
+    },
+    {
+      "flag": "new-radio",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"not in the store\""
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": [
+    "region"
+  ]
+}

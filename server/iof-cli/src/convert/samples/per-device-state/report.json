@@ -1,0 +1,15 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "new-codec",
+      "low-power"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 3
+  },
+  "left_out": [],
+  "warnings": [],
+  "fields_to_supply": []
+}

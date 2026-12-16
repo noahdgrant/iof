@@ -1,0 +1,7 @@
+flag,state,percentage,device,description
+dark-mode,on,25%,,A darker screen
+new-radio,off,,,
+new-radio,on,,sensor-1,
+new-radio,off,,sensor-2,
+theme,blue,,,
+fast-join,true,,,"Joins faster, with fewer retries"

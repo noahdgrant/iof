@@ -1,0 +1,42 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "new-modem",
+      "new-screen"
+    ],
+    "groups": [
+      "test-new-modem-1",
+      "test-new-modem-2",
+      "test-new-screen-1"
+    ],
+    "fields": [
+      "modem",
+      "site"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "new-modem",
+      "rule": "by region code",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the property \"region.code\", whose name can't be a field's"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "new-modem",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "modem",
+    "site"
+  ]
+}

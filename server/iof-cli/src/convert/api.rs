@@ -1,0 +1,216 @@
+//! The one client every source calls its API with. It repeats a call that failed for a
+//! reason that can pass, and no other, and its errors never hold a header. See "Calling an
+//! API" in design/converters.md.
+
+use std::time::Duration;
+
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Method, StatusCode, Url};
+use serde_json::Value;
+
+use super::source::Secret;
+use crate::Error;
+
+/// How long one attempt waits for the whole answer.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How much of a refusal's body an error quotes.
+const QUOTED: usize = 200;
+
+/// A source's API, at one base URL.
+pub struct Api {
+    http: reqwest::Client,
+    base: String,
+    headers: HeaderMap,
+    first_wait: Duration,
+}
+
+impl Api {
+    /// `url` is the API's base, such as `https://flags.example.net/api`; a path is joined
+    /// to it. `first_wait` is the wait before the first repeat, doubled each time.
+    pub fn new(url: &str, first_wait: Duration) -> Result<Self, Error> {
+        Url::parse(url)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+            .ok_or_else(|| {
+                Error::CannotRun(format!("the URL \"{url}\" is not an http or https URL"))
+            })?;
+        let http = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|error| Error::CannotRun(format!("cannot set up calls: {error}")))?;
+        Ok(Self {
+            http,
+            base: url.trim_end_matches('/').to_owned(),
+            headers: HeaderMap::new(),
+            first_wait,
+        })
+    }
+
+    /// Sends a header that is no secret with every call.
+    pub fn header(mut self, name: &'static str, value: &str) -> Result<Self, Error> {
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| Error::CannotRun(format!("the {name} header is not valid")))?;
+        self.headers.insert(HeaderName::from_static(name), value);
+        Ok(self)
+    }
+
+    /// Sends a credential as a header with every call, such as `authorization`.
+    pub fn secret_header(mut self, name: &'static str, secret: &Secret) -> Result<Self, Error> {
+        let mut value = HeaderValue::from_str(secret.expose()).map_err(|_| {
+            Error::CannotRun(format!("the credential for the {name} header is not valid"))
+        })?;
+        value.set_sensitive(true);
+        self.headers.insert(HeaderName::from_static(name), value);
+        Ok(self)
+    }
+
+    /// GETs `path` and answers its JSON.
+    pub async fn get(&self, path: &str) -> Result<Value, Error> {
+        self.call(Method::GET, path, None).await
+    }
+
+    /// POSTs `body` to `path` and answers its JSON. Only for a call that reads, such as a
+    /// query, since it may be made more than once.
+    pub async fn post(&self, path: &str, body: &Value) -> Result<Value, Error> {
+        self.call(Method::POST, path, Some(body)).await
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value, Error> {
+        let url = format!("{}/{}", self.base, path.trim_start_matches('/'));
+        let mut wait = self.first_wait;
+        let mut attempt = 1;
+        loop {
+            let mut request = self
+                .http
+                .request(method.clone(), &url)
+                .headers(self.headers.clone());
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+            let failure = match request.send().await {
+                Ok(answer) if answer.status().is_success() => {
+                    return answer.json().await.map_err(|error| {
+                        Error::CannotRun(format!("{url} answered what is not JSON: {error}"))
+                    });
+                }
+                Ok(answer) => {
+                    let status = answer.status();
+                    let text = answer.text().await.unwrap_or_default();
+                    let quoted: String = text.chars().take(QUOTED).collect();
+                    let failure = format!("{url} answered {status}: {quoted}");
+                    if !(status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS) {
+                        return Err(Error::CannotRun(failure));
+                    }
+                    failure
+                }
+                Err(error) if error.is_connect() || error.is_timeout() => {
+                    format!("cannot reach {url}: {error}")
+                }
+                Err(error) => return Err(Error::CannotRun(format!("cannot call {url}: {error}"))),
+            };
+            if attempt >= iof_client::ATTEMPTS {
+                return Err(Error::CannotRun(failure));
+            }
+            eprintln!(
+                "iof: {failure}; retrying ({} of {})",
+                attempt + 1,
+                iof_client::ATTEMPTS
+            );
+            tokio::time::sleep(wait).await;
+            wait *= 2;
+            attempt += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use axum::Router;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::get;
+    use serde_json::json;
+
+    use super::{Api, Duration};
+    use crate::convert::source::Secret;
+
+    fn run<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    /// A stand-in that fails with `status` the first `failures` times and then answers.
+    async fn stand_in(status: StatusCode, failures: u32) -> (String, Arc<AtomicU32>) {
+        let calls = Arc::new(AtomicU32::new(0));
+        let counted = calls.clone();
+        let router = Router::new().route(
+            "/api/flags",
+            get(move |headers: HeaderMap| {
+                let calls = counted.clone();
+                async move {
+                    let n = calls.fetch_add(1, Ordering::SeqCst);
+                    let token = headers.get("authorization").map(|v| v.to_str().unwrap());
+                    if n < failures {
+                        (status, axum::Json(json!({"error": "not now"})))
+                    } else {
+                        (StatusCode::OK, axum::Json(json!({"token": token})))
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        (url, calls)
+    }
+
+    #[test]
+    fn a_call_that_can_pass_is_repeated_with_its_header() {
+        run(async {
+            let (url, calls) = stand_in(StatusCode::SERVICE_UNAVAILABLE, 2).await;
+            let api = Api::new(&url, Duration::ZERO)
+                .unwrap()
+                .secret_header("authorization", &Secret::new("t0ken".to_owned()))
+                .unwrap();
+            assert_eq!(api.get("flags").await.unwrap(), json!({"token": "t0ken"}));
+            assert_eq!(calls.load(Ordering::SeqCst), 3);
+        });
+    }
+
+    #[test]
+    fn a_refusal_stops_at_once_and_names_no_header() {
+        run(async {
+            let (url, calls) = stand_in(StatusCode::NOT_FOUND, 1).await;
+            let api = Api::new(&url, Duration::ZERO)
+                .unwrap()
+                .secret_header("authorization", &Secret::new("t0ken".to_owned()))
+                .unwrap();
+            let error = api.get("/flags").await.unwrap_err().to_string();
+            assert!(error.contains("404"), "{error}");
+            assert!(!error.contains("t0ken"), "{error}");
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn a_call_that_keeps_failing_stops_after_the_attempts() {
+        run(async {
+            let (url, calls) = stand_in(StatusCode::TOO_MANY_REQUESTS, 10).await;
+            let api = Api::new(&url, Duration::ZERO).unwrap();
+            assert!(
+                api.get("flags")
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("429")
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), iof_client::ATTEMPTS);
+        });
+    }
+}

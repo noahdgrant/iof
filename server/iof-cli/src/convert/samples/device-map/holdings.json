@@ -1,0 +1,14 @@
+{
+  "flags": [
+    {
+      "name": "new-codec",
+      "rules": [
+        {"name": "bench", "selects": {"devices": ["thing-1", "thing-2"]}, "serves": "on"}
+      ],
+      "devices": [
+        {"id": "thing-1", "on": false},
+        {"id": "thing-9", "on": true}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "new-codec",
+      "settings": {
+        "devices": {
+          "sensor-1": "on",
+          "sensor-2": "off",
+          "sensor-3": "on"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "devices": {
+          "sensor-2": "on"
+        }
+      }
+    }
+  ]
+}

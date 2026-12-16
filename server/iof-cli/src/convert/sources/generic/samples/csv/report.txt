@@ -1,0 +1,7 @@
+Converted from generic: 3 flags, 0 groups, 0 fields and settings for 2 devices.
+
+Left out:
+  theme: the flag, as its state is "blue"
+
+Warnings:
+  dark-mode: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "dark-mode",
+      "description": "A darker screen",
+      "settings": {
+        "all_devices": "25%"
+      }
+    },
+    {
+      "name": "new-radio",
+      "settings": {
+        "all_devices": "off",
+        "devices": {
+          "sensor-1": "on",
+          "sensor-2": "off"
+        }
+      }
+    },
+    {
+      "name": "fast-join",
+      "description": "Joins faster, with fewer retries",
+      "settings": {
+        "all_devices": "on"
+      }
+    }
+  ]
+}

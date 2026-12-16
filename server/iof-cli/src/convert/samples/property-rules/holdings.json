@@ -1,0 +1,41 @@
+{
+  "flags": [
+    {
+      "name": "new-modem",
+      "rules": [
+        {
+          "name": "new modems in oslo",
+          "selects": {"conditions": {"conditions": [
+            {"field": "site", "test": {"equals": "oslo"}},
+            {"field": "modem", "test": {"at_least": "2.1.0"}}
+          ]}},
+          "serves": "on"
+        },
+        {
+          "name": "recent firmware anywhere but the lab",
+          "selects": {"conditions": {"any": true, "conditions": [
+            {"field": "firmware.version", "test": {"range": ["1.4.0", "2.0.0"]}},
+            {"field": "site", "test": {"not_in": ["lab", "store"]}}
+          ]}},
+          "serves": {"percent": 10}
+        },
+        {
+          "name": "by region code",
+          "selects": {"conditions": {"conditions": [{"field": "region.code", "test": {"equals": "47"}}]}},
+          "serves": "on"
+        }
+      ],
+      "default": "off"
+    },
+    {
+      "name": "new-screen",
+      "rules": [
+        {
+          "name": "oslo",
+          "selects": {"conditions": {"conditions": [{"field": "site", "test": {"equals": "oslo"}}]}},
+          "serves": "on"
+        }
+      ]
+    }
+  ]
+}

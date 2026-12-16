@@ -1,0 +1,4 @@
+Converted from test: 1 flag, 1 group, 0 fields and settings for 2 devices.
+
+Warnings:
+  the device map has no "thing-9", so it is written as it is

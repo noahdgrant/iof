@@ -1,0 +1,11 @@
+{
+  "flags": [
+    {
+      "name": "beta",
+      "rules": [
+        {"name": "segment vip", "selects": {"no_equal": "membership of a segment"}, "serves": {"percent": 20}}
+      ],
+      "default": "off"
+    }
+  ]
+}

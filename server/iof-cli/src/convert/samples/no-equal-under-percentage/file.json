@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "beta",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+Converted from test: 2 flags, 3 groups, 2 fields and settings for 0 devices.
+
+Left out:
+  new-modem: rule "by region code" and its setting on, as IoF has no equal for the property "region.code", whose name can't be a field's
+
+Warnings:
+  new-modem: IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+
+Devices report only their ID and versions. Supply each device's values of: modem, site

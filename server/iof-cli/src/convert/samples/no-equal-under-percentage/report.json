@@ -1,0 +1,25 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "beta"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "beta",
+      "rule": "segment vip",
+      "setting": {
+        "target": "group",
+        "value": "20%"
+      },
+      "why": "no_equal",
+      "detail": "membership of a segment"
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": []
+}

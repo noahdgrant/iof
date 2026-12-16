@@ -1,0 +1,8 @@
+{
+  "flags": [
+    {"name": "theme", "kind": {"other": "its values are strings"}, "default": "on"},
+    {"name": "retries", "kind": {"other": "its values are numbers"}},
+    {"name": "codec", "kind": {"other": "it has three variants"}},
+    {"name": "dark-mode", "default": "on"}
+  ]
+}

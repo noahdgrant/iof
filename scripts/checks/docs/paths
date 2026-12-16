@@ -60,6 +60,7 @@
 ^scripts/test-end-to-end-scenarios\.sh$
 ^scripts/test-end-to-end\.sh$
 ^server/iof-(cli|server)/src/mcp\.rs$
+^server/iof-cli/(build|src/convert)\.rs$
 ^server/iof-cli/src/check\.rs$
 ^server/iof-mcp/src/lib\.rs$
 ^server/iof-plugin/wit/plugin\.wit$
