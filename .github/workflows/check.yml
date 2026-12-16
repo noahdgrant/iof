@@ -28,9 +28,9 @@ name: Check
 # was skipped, the first one included.
 #
 # Release-please's release change request (branch release-please--branches--*) runs
-# no part: it changes only versions and the changelog, the push to main that made it
-# ran every part, and the release runs its own steps before it publishes. Its jobs
-# are skipped, and All checks passes, so it can still merge.
+# only docs: it changes only versions and the changelog, and the push to main that made
+# it ran every part, but docs checks that the release moved every pinned version, which
+# would otherwise fail first on main once it merged (scripts/changed-parts.sh).
 #
 # Maven Central throttles downloads (429 Too Many Requests), so the jobs that run Maven,
 # Connectors (Java) and End to end's LwM2M shards, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
@@ -96,7 +96,6 @@ defaults:
 jobs:
   changed:
     name: Changed parts
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     uses: ./.github/workflows/changed-parts.yml
 
   docs:

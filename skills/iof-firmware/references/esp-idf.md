@@ -1,7 +1,6 @@
-<!-- x-release-please-start-version -->
 # ESP-IDF
 
-Follow the [ESP-IDF guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/esp-idf.md), and copy from the [MQTT sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/mqtt), the [BLE sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/ble) or the [serial sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/serial).
+Follow the [ESP-IDF guide][docs/esp-idf.md], and copy from the [MQTT sample][samples/esp-idf/mqtt], the [BLE sample][samples/esp-idf/ble] or the [serial sample][samples/esp-idf/serial].
 
 Use `idf.py add-dependency noahdgrant/iof` only when the ESP Component Registry has the component. When it does not, add it from a checkout with `EXTRA_COMPONENT_DIRS`.
 
@@ -28,13 +27,21 @@ Ask for each Kconfig setting:
 
 **Crash:** nothing to call. Keep the panic handler on a setting that reboots and run a watchdog.
 
-**Transports:** [MQTT](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h) is ready on the application's esp-mqtt client. Set `CONFIG_IOF_MQTT`, call `iof_esp_idf_mqtt_start` after `iof_init` and before the client starts, pass every client event to `iof_esp_idf_mqtt_event`, and call `iof_esp_idf_mqtt_check_in` when the product's policy says. Ask for the topic root; it and the device ID have no default. It has not been built on ESP-IDF 6 or run on a board.
+**Transports:** [MQTT][agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h] is ready on the application's esp-mqtt client. Set `CONFIG_IOF_MQTT`, call `iof_esp_idf_mqtt_start` after `iof_init` and before the client starts, pass every client event to `iof_esp_idf_mqtt_event`, and call `iof_esp_idf_mqtt_check_in` when the product's policy says. Ask for the topic root; it and the device ID have no default. It has not been built on ESP-IDF 6 or run on a board.
 
 BLE is ready too, on NimBLE: set `CONFIG_IOF_BLE`, call `iof_ble_init` before the NimBLE host runs, advertise with `iof_ble_advertise`, pass each GAP event to `iof_ble_gap_event`, and send with `iof_ble_report_send`. `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION` makes a gateway encrypt the link first. Bluedroid is not supported, and no board run is recorded.
 
-The [serial link](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos-common/include/iof/freertos_serial.h) is ready too. The FreeRTOS task carries any other link (`iof_freertos_task_start`, `iof_freertos_deliver`). For LwM2M the link is code to write.
+The [serial link][agent/ports/freertos-common/include/iof/freertos_serial.h] is ready too. The FreeRTOS task carries any other link (`iof_freertos_task_start`, `iof_freertos_deliver`). For LwM2M the link is code to write.
 
 **Signatures:** the component checks them with mbedTLS.
 
 **Check:** `idf.py build`.
+
+<!-- x-release-please-start-version -->
+[agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h
+[agent/ports/freertos-common/include/iof/freertos_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos-common/include/iof/freertos_serial.h
+[docs/esp-idf.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/esp-idf.md
+[samples/esp-idf/ble]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/ble
+[samples/esp-idf/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/mqtt
+[samples/esp-idf/serial]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/serial
 <!-- x-release-please-end -->

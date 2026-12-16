@@ -67,6 +67,12 @@ FILE_NAME = re.compile(r'[\w./-]*\.(?:h|c|rs|md|py|sh|cmake|toml|conf|yml|yaml|b
 LINK = re.compile(r'\]\(([^)\s]+)\)')
 VERSION = re.compile(r'\b\d+\.\d+\.\d+\b')
 MARKED = re.compile(r'<!-- x-release-please-start-version -->(.*?)<!-- x-release-please-end -->', re.S)
+# A reference definition, `[label]: target`, and a use of one, `[text][label]`.
+DEFINITION = re.compile(r'^\[([^\]]+)\]:\s+(\S+)\s*$', re.M)
+REFERENCE = re.compile(r'\]\[([^\]]+)\]')
+# Every version on a line, as release-please finds them: in `v0.2.0` too.
+ANY_VERSION = re.compile(r'\d+\.\d+\.\d+')
+FENCE = re.compile(r'^```.*?^```', re.M | re.S)
 
 problems = []
 
@@ -199,11 +205,27 @@ def check_links():
             if found != version:
                 problems.append(f'{path}: {found} is between the x-release-please markers, '
                                 'where a release overwrites it')
+        # release-please moves only the first version on each line between the markers.
+        for line in marked.splitlines():
+            if len(ANY_VERSION.findall(line)) > 1:
+                problems.append(f'{path}: a line between the x-release-please markers holds more '
+                                f'than one version, and a release moves only the first: {line.strip()[:60]}')
+        prose = FENCE.sub('', text)
+        defined = {label.lower(): target for label, target in DEFINITION.findall(prose)}
+        for label in sorted(set(REFERENCE.findall(prose))):
+            if label.lower() not in defined:
+                problems.append(f'{path}: [{label}] has no reference definition')
         pinned = False
-        for target in LINK.findall(text):
+        inline = LINK.findall(text)
+        for target in inline + list(defined.values()):
             if target.startswith('#'):
                 continue
             url = re.match(rf'{re.escape(REPOSITORY)}/(?:blob|tree)/([^/#]+)/?([^#]*)(?:#(.*))?$', target)
+            if url and target in inline:
+                pinned = True
+                problems.append(f'{path}: {target}: pin a link in a reference definition, one to a '
+                                'line between the x-release-please markers, so that a release moves it')
+                continue
             if url:
                 pinned = True
                 tag, linked, anchor = url.groups()

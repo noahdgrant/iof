@@ -24,7 +24,8 @@
 # out the merge of that head into the base branch, and the changes are those between the
 # merge's first parent, the base branch as it was merged into, and the merge. They are the
 # pull request's alone however far the branch is behind, and the same when an old run is run
-# again. When HEAD is not the merge of that head, every part runs.
+# again. When HEAD is not the merge of that head, every part runs. Release-please's release
+# change request, named by HEAD_REF and HEAD_REPO, runs docs alone.
 #
 # With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
 # matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
@@ -243,6 +244,14 @@ fi
 cannot_tell() { echo "changed-parts: $1, so every part runs" >&2; every; }
 
 if "$outputs"; then
+  # Release-please's release change request changes only versions and the changelog, and the
+  # push to main that made it ran every part. It runs docs alone, which checks that the release
+  # moved every pinned version (scripts/check-skills.py, scripts/check-release-version.py).
+  if [[ "${HEAD_REF:-}" == release-please--branches--* && -n "${HEAD_REPO:-}" &&
+    "${HEAD_REPO:-}" == "${GITHUB_REPOSITORY:-}" ]]; then
+    print_parts docs
+    exit 0
+  fi
   # The parents as the commit itself names them: git leaves out those a shallow clone lacks.
   head="$base"
   mapfile -t parents < <(git cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')

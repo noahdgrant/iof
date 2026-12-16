@@ -55,7 +55,7 @@ repo() {
     put "skills/iof-firmware/references/$platform.md" '# %s\n\nSet `%s`.\n' "$platform" "$(names "$platform")"
     extra+="[$platform](references/$platform.md) "
   done
-  put skills/iof-firmware/SKILL.md '---\nname: iof-firmware\ndescription: Use it.\n---\n\n<!-- x-release-please-start-version -->\n# Skill\n\nSet `IOF_SLOT_SIZE`, call `iof_flag_is_on`. See [install](%s/docs/install.md#1-make-a-key-and-keep-it).\n%s\n<!-- x-release-please-end -->\n' "$url" "$extra"
+  put skills/iof-firmware/SKILL.md '---\nname: iof-firmware\ndescription: Use it.\n---\n\n<!-- x-release-please-start-version -->\n# Skill\n\nSet `IOF_SLOT_SIZE`, call `iof_flag_is_on`. See [install][docs/install.md#1-make-a-key-and-keep-it].\n%s\n\n[docs/install.md#1-make-a-key-and-keep-it]: %s/docs/install.md#1-make-a-key-and-keep-it\n<!-- x-release-please-end -->\n' "$extra" "$url"
   files='{"type": "generic", "path": "skills/iof-firmware/SKILL.md"}'
   put release-please-config.json '{"packages": {".": {"extra-files": [%s]}}}\n' "$files"
 }
@@ -206,7 +206,7 @@ say skills/iof-operator/SKILL.md '[guide](../../docs/install.md)'
 check 'a link out of the operator skill' fail "skills/iof-operator/SKILL.md: ../../docs/install.md leaves the skill's folder, so it breaks in a copy"
 
 repo
-say skills/iof-integrator/SKILL.md "[guide]($url/docs/install.md)"
+say skills/iof-integrator/SKILL.md "[guide]: $url/docs/install.md"
 check 'a pinned link of the integrator skill release-please would not move' fail "skills/iof-integrator/SKILL.md: has a pinned link but is not in the extra-files of release-please-config.json"
 
 repo
@@ -214,11 +214,11 @@ say "$skill" '[guide](../../docs/install.md)'
 check 'a link out of the folder' fail "$skill: ../../docs/install.md leaves the skill's folder, so it breaks in a copy"
 
 repo
-say "$skill" "[guide]($url/docs/gone.md)"
+say "$skill" "[gone]: $url/docs/gone.md"
 check 'a link to a file that is gone' fail "$skill: $url/docs/gone.md: docs/gone.md does not exist"
 
 repo
-say "$skill" "[guide]($url/docs/install.md#2-gone)"
+say "$skill" "[gone]: $url/docs/install.md#2-gone"
 check 'a link to a heading that is gone' fail "$skill: $url/docs/install.md#2-gone: docs/install.md has no heading #2-gone"
 
 repo
@@ -226,7 +226,19 @@ sed -i 's|blob/v0.2.0|blob/main|' "$work/repo/$skill"
 check 'a link not pinned to the release' fail "not pinned to v0.2.0"
 
 repo
-say "$refs/linux.md" "[guide]($url/docs/install.md)"
+say "$skill" "See the [guide]($url/docs/install.md)."
+check 'a pinned link written inline' fail "$skill: $url/docs/install.md: pin a link in a reference definition"
+
+repo
+say "$skill" "See the [guide][docs/nowhere.md]."
+check 'a reference with no definition' fail "$skill: [docs/nowhere.md] has no reference definition"
+
+repo
+say "$skill" "Use 0.2.0, as the [tag](https://example.net/v0.2.0) says."
+check 'two versions on one line' fail "$skill: a line between the x-release-please markers holds more than one version, and a release moves only the first"
+
+repo
+say "$refs/linux.md" "[guide]: $url/docs/install.md"
 check 'a pinned link release-please would not move' fail "$refs/linux.md: has a pinned link but is not in the extra-files of release-please-config.json"
 
 repo
