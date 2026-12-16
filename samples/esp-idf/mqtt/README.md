@@ -4,7 +4,7 @@ An ESP-IDF firmware for the ESP32 that checks in with IoF over MQTT, and lights 
 
 The board joins your Wi-Fi network and talks to an MQTT broker. The [MQTT connector](../../../connectors/mqtt/README.md) takes its check-ins from the broker to `iof-server`.
 
-The checks build this sample and run it on QEMU for the ESP32, over QEMU's emulated Ethernet, against Mosquitto, the connector and the server. QEMU emulates neither the LED nor Wi-Fi. **These steps have not been run on a real board yet.**
+The checks build this sample and run it on QEMU for the ESP32, over QEMU's emulated Ethernet, against Mosquitto, the connector and the server. QEMU emulates neither the LED nor Wi-Fi. These steps have been run on an ESP32-WROOM-32 board with ESP-IDF 5.4.2: the flag went from off to confirmed and back, and the console printed each change.
 
 ## What you need
 
@@ -100,6 +100,8 @@ idf.py -C samples/esp-idf/mqtt -B "$demo/firmware" \
 ```
 
 The build stops while the broker, or the Wi-Fi network's name or password, is unset. Ctrl+] closes the monitor.
+
+The client starts before the board has joined the network, so the console shows `Host is unreachable` and `mqtt_client: Error transport connect` once at boot. That is expected: the client connects at its next try, once the board has an address.
 
 Within a few seconds of joining the network the board has checked in. From a second shell with step 1's `PATH` and the same `IOF_SERVER` and `IOF_KEY`, list it. Its ID is the chip's factory MAC address:
 
