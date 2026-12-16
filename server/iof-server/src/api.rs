@@ -66,6 +66,7 @@ mod lifecycle;
 use lifecycle::{Lifecycle, Takes};
 mod listing;
 mod moves;
+mod narrowing;
 use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
@@ -695,6 +696,9 @@ struct NewFlag {
     /// The flag template the flag starts from.
     #[serde(default)]
     template: Option<String>,
+    /// The flag's limits from the start, which narrow the template's (IOF-368, IOF-369).
+    #[serde(default)]
+    limits: Option<Limits>,
 }
 
 async fn create_flag(
@@ -710,6 +714,7 @@ async fn create_flag(
         &flag.name,
         flag.description,
         flag.template.as_deref(),
+        flag.limits.as_ref(),
     )
     .await
 }

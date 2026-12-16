@@ -223,6 +223,21 @@ async fn a_change_is_made_and_logged_under_the_key() {
     );
 }
 
+/// IOF-368, IOF-373.
+#[tokio::test]
+async fn a_flag_is_created_with_its_limits() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    let limits = json!({"firmware": [{"min": "2.1.0"}], "hardware": ["B"]});
+    let created = done(
+        &client,
+        "createFlag",
+        json!({"body": {"name": "dark-mode", "limits": limits}}),
+    )
+    .await;
+    assert_eq!(created["limits"], limits);
+}
+
 #[tokio::test]
 async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     let server = Server::start().await;

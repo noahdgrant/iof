@@ -1,6 +1,6 @@
 """Flag templates in the web application (design/templates.md, IOF-362): the page that manages
-them, the new-flag form that offers them, and a flag's page,
-which names the template it came from."""
+them, the new-flag form that offers them and the limits a new flag is given (IOF-368, IOF-369,
+IOF-373), and a flag's page, which names the template it came from."""
 import pytest
 from playwright.sync_api import expect
 
@@ -175,6 +175,46 @@ def test_a_flag_from_a_template_says_what_it_turns_on_and_its_page_names_the_tem
     expect(app.page.get_by_role("main")).to_contain_text("From the template everyone")
     app.settle()
     app.check("flag-page")
+
+
+@pytest.mark.changes("POST /v1/flags")
+def test_a_new_flag_is_given_limits_that_narrow_its_template_s(app, seeded):
+    seeded.api("POST", "/v1/flag-templates", {"name": "board-b", "limits": {"hardware": ["rev-b"]}})
+    app.sign_in()
+    dialog = app.dialog()
+
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("radio")
+    dialog.get_by_label("Template").select_option("board-b")
+    expect(dialog).to_contain_text("Limits, which narrow those of board-b")
+    dialog.get_by_role("button", name="Add firmware").click()
+    dialog.get_by_label("Kind").select_option("range")
+    dialog.get_by_label("Lowest").fill("2.1.0")
+    hardware = dialog.get_by_label("Hardware revisions it works on, one a line")
+    # Limits the template's leave nothing of are refused before anything is made.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flag-templates/board-b/preview", 409)
+    hardware.fill("rev-c")
+    expect(dialog.get_by_role("alert")).to_contain_text("no hardware revision")
+    expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
+    hardware.fill("rev-b\nrev-c")
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    app.check("create-with-limits")
+    app.confirm("Create")
+    expect(app.row("radio")).to_be_visible()
+    made = seeded.api("GET", "/v1/flags/radio")
+    assert made["limits"] == {"firmware": [{"min": "2.1.0"}], "hardware": ["rev-b"]}
+    by, logged = app.logged("create_flag")
+    assert (by, logged["limits"]) == ("Ada Admin", made["limits"])
+
+    # With no template, the limits are the flag's own.
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("sleep")
+    dialog.get_by_label("Template").select_option("")
+    dialog.get_by_role("button", name="Add firmware").click()
+    dialog.get_by_label("Version", exact=True).fill("nightly-7")
+    app.confirm("Create")
+    expect(app.row("sleep")).to_be_visible()
+    assert seeded.api("GET", "/v1/flags/sleep")["limits"] == {"firmware": [{"exact": "nightly-7"}], "hardware": []}
 
 
 def test_a_template_a_decision_hook_refuses_makes_no_flag(app, seeded):

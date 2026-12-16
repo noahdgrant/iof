@@ -25,6 +25,7 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-360: a project requires a template for every new flag.
 - IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's and carries the templates and the requirement ([import design](import.md#templates-and-the-requirement)).
 - IOF-362: templates, creating a flag from one and the requirement through the API, `iof`, the web UI and the MCP server.
+- IOF-368 to IOF-370, IOF-373: limits given when creating a flag narrow the template's, and a result that leaves the flag nowhere to run is refused.
 
 ## Design
 
@@ -44,9 +45,9 @@ A template can name only what the project has: its groups, flag fields and owner
 
 ### Creating a flag from one
 
-`POST /v1/flags` takes `name`, `template` and, to take the place of the template's, `description`. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values and settings. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
+`POST /v1/flags` takes `name`, `template`, to take the place of the template's, `description`, and `limits`. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values and settings. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
 
-The request has no other way to change what the template gives: the flag changes as usual once it exists.
+The `limits` given [narrow](server.md#narrowing-limits) the template's: the flag may run only where both allow, so a creator can tighten what a template gives and never widen it (IOF-369). Limits that would leave the flag no firmware version or no hardware revision are refused with 409, naming the flag and which is empty, before any hook is asked (IOF-370). The request has no other way to change what the template gives: the flag changes as usual once it exists.
 
 A group, field or owner a template names can be removed after the template is written. Creating from the template is then refused with 409, which names the template and what is gone. No part is dropped, since the flag would be missing a restriction an admin chose. The admin sets the template again.
 
@@ -68,7 +69,7 @@ The limits, owners and field values are asked about in no question of their own.
 
 ### What is recorded
 
-The change log has `create_flag_template` and `set_flag_template`, each with the whole template, and `delete_flag_template` with its name. The `create_flag` entry of a flag from a template has `template`, the flag's description and everything the template gave (IOF-359). No separate `set_setting` or `add_owner` entry is made for what was given, so a [webhook](webhooks.md) hears one `flag.created`.
+The change log has `create_flag_template` and `set_flag_template`, each with the whole template, and `delete_flag_template` with its name. The `create_flag` entry of a flag from a template has `template`, the flag's description and everything the template gave, with `limits` as the flag got them after narrowing (IOF-359, IOF-369). No separate `set_setting` or `add_owner` entry is made for what was given, so a [webhook](webhooks.md) hears one `flag.created`.
 
 A flag keeps the template's name after the template changes or goes. A template deleted and made again under the same name is not told apart from the first.
 
@@ -95,17 +96,17 @@ Saying the setting it already has changes nothing and writes no log entry. A cha
 
 ### What a new flag would turn on
 
-`POST /v1/flag-templates/{name}/preview` with `{"flag": "<name>"}` counts the devices a flag of that name, created from the template, would turn on at their next check-in, as `POST /v1/flags/{name}/preview` counts a change: `{"effect": {...}}`, with no effect for a caller that may not read devices, and among the devices it reaches for one limited to groups. The flag's name is needed, since a percentage picks devices by it. It takes `flags.create`, refuses what creating the flag would refuse before the hooks are asked, asks no hook and writes nothing ([decision](templates/decisions/2026-12-15-templates-in-the-web-ui.md)).
+`POST /v1/flag-templates/{name}/preview` with `{"flag": "<name>"}`, and the `limits` the flag would be given, counts the devices a flag of that name, created from the template, would turn on at their next check-in, as `POST /v1/flags/{name}/preview` counts a change: `{"effect": {...}}`, with no effect for a caller that may not read devices, and among the devices it reaches for one limited to groups. The flag's name is needed, since a percentage picks devices by it. It takes `flags.create`, refuses what creating the flag would refuse before the hooks are asked, asks no hook and writes nothing ([decision](templates/decisions/2026-12-15-templates-in-the-web-ui.md)).
 
 ### The web UI
 
 `/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template is changed in a form that starts from all it has, since saving replaces it whole. The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
 
-The new-flag form offers the project's templates, and only them while the project requires one. A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
+The new-flag form offers the project's templates, and only them while the project requires one. It takes the flag's limits, a row for each firmware version or range and the hardware revisions one a line, which narrow a chosen template's (IOF-373). A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on with those limits, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
 
 ### `iof`, `iof-client` and MCP
 
-`iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
+`iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `iof flag new` takes `--firmware`, `--firmware-range` and `--hardware` as `iof flag limit` does, and `iof-client`'s `create_flag_with` the same limits (IOF-373). `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
 
 ## Security
 

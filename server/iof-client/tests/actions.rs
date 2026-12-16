@@ -17,11 +17,11 @@ use iof_client::{
     FlagQuery, FlagReverts, FlagState, FlagStatus, FlagTemplate, Flags, Group, GroupDetail,
     GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
     ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
-    ListedTemplateSettings, Member, MemberChanges, OnNoAnswer, Owner, Page, Party, PartyKind,
-    People, Person, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported,
-    Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts,
-    Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, TemplateParts,
-    TemplateRequirement, TemplateSettings, Templates, Webhook,
+    ListedTemplateSettings, Member, MemberChanges, NewFlag, OnNoAnswer, Owner, Page, Party,
+    PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal,
+    Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout,
+    Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
+    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -190,6 +190,61 @@ async fn create_flag_answers_the_flag() {
             created_at: NOW,
         })
     );
+}
+
+/// IOF-368, IOF-369, IOF-373.
+#[tokio::test]
+async fn a_flag_is_created_with_limits_that_narrow_its_template_s() {
+    let server = Server::start().await;
+    let limits = Limits {
+        firmware: vec![
+            FirmwareLimit::Exact("nightly-7".to_owned()),
+            FirmwareLimit::Range {
+                min: Some("2.0.0".to_owned()),
+                max: None,
+            },
+        ],
+        hardware: vec!["B".to_owned()],
+    };
+    let new = NewFlag {
+        description: Some("A darker screen"),
+        template: None,
+        limits: &limits,
+    };
+    let flag = server
+        .client
+        .create_flag_with("dark-mode", &new)
+        .await
+        .unwrap();
+    assert_eq!(flag.description, "A darker screen");
+    assert_eq!(
+        flag.limits,
+        ListedLimits {
+            firmware: vec![json!({"exact": "nightly-7"}), json!({"min": "2.0.0"})],
+            hardware: vec!["B".to_owned()],
+        }
+    );
+
+    let parts = TemplateParts {
+        limits: Limits {
+            firmware: Vec::new(),
+            hardware: vec!["A".to_owned()],
+        },
+        ..TemplateParts::default()
+    };
+    server
+        .client
+        .create_template("radio", &parts)
+        .await
+        .unwrap();
+    let from = NewFlag {
+        template: Some("radio"),
+        ..new
+    };
+    assert!(matches!(
+        server.client.create_flag_with("new-radio", &from).await,
+        Err(Error::Conflict(why)) if why.contains("no hardware revision")
+    ));
 }
 
 #[tokio::test]

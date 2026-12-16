@@ -40,6 +40,7 @@ When the person's request could mean more than one project, ask which. A flag na
 
 ```sh
 iof flag new dark-mode --description "A darker screen"
+iof flag new radio-v2 --firmware-range 2.1.0.. --hardware B
 iof flag set dark-mode on --group beta
 iof flag set dark-mode on --device sensor-17
 iof flag set dark-mode unset --device sensor-17

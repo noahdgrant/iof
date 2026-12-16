@@ -546,6 +546,9 @@ fn made(from: &str, template: &Template) -> moves::Flag {
 #[serde(deny_unknown_fields)]
 struct Previewed {
     flag: String,
+    /// The limits the flag is given, which narrow the template's.
+    #[serde(default)]
+    limits: Limits,
 }
 
 /// How many devices a flag created from the template would be on for at their next
@@ -555,7 +558,7 @@ async fn preview(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
-    Body(Previewed { flag }): Body<Previewed>,
+    Body(Previewed { flag, limits }): Body<Previewed>,
 ) -> Answer {
     let Path(from) = name?;
     allowed(roles::permission(&caller, Permission::FlagsCreate))?;
@@ -564,8 +567,9 @@ async fn preview(
         .plugins
         .snapshots()
         .read(async move |transaction| {
-            let (template, _) = read(transaction, &caller.project, &from).await?;
+            let (mut template, _) = read(transaction, &caller.project, &from).await?;
             may_use(transaction, &caller, &flag, &from, &template).await?;
+            template.limits = narrowed(&template.limits, &limits, &flag)?;
             if !roles::has(&caller, Permission::DevicesRead) {
                 return Ok(json!({}));
             }
@@ -584,14 +588,25 @@ async fn preview(
     Ok(Json(answer).into_response())
 }
 
+/// The template's limits narrowed by those `flag` is given, or why it would be left nowhere to
+/// run.
+fn narrowed(template: &Limits, given: &Limits, flag: &str) -> Result<Limits, Error> {
+    given.rows()?;
+    template
+        .narrowed(given)
+        .map_err(|emptied| Error::Conflict(emptied.refusal(flag)))
+}
+
 /// Creates `flag`, with what the template `from` gives when there is one, in one transaction,
-/// and answers the flag as it then is. `description` takes the place of the template's.
+/// and answers the flag as it then is. `description` takes the place of the template's, and
+/// `given` limits narrow the template's (IOF-368 to IOF-370).
 pub(super) async fn create_flag(
     api: &Api,
     caller: &Caller,
     flag: &str,
     description: Option<String>,
     from: Option<&str>,
+    given: Option<&Limits>,
 ) -> Answer {
     const NEEDS: Needs<'static> = Needs {
         permissions: &[Permission::FlagsCreate],
@@ -601,12 +616,15 @@ pub(super) async fn create_flag(
     let mut transaction = api.begin().await?;
     let mut caller = caller.clone();
     let mut template = Template::default();
+    let mut limits = given.cloned().unwrap_or_default();
+    limits.rows()?;
     if from.is_none() && required(&mut transaction, &caller.project).await? {
         return Err(needs_one());
     }
     if let Some(from) = from {
         (template, _) = read(&mut transaction, &caller.project, from).await?;
         may_use(&mut transaction, &caller, flag, from, &template).await?;
+        limits = narrowed(&template.limits, &limits, flag)?;
         let asking = proposed(flag, from, &template.settings);
         (transaction, caller) = api.decided(transaction, &caller, NEEDS, asking).await?;
         // The hooks were asked about the template as it was.
@@ -637,7 +655,7 @@ pub(super) async fn create_flag(
             .execute(&mut *transaction)
             .await?;
     }
-    write_limits(&mut transaction, &project, flag, &template.limits).await?;
+    write_limits(&mut transaction, &project, flag, &limits).await?;
     for owner in &template.owners {
         teams::add_owner(&mut transaction, &project, flag, *owner)
             .await
@@ -656,18 +674,23 @@ pub(super) async fn create_flag(
         }
         None => json!({}),
     };
+    if from.is_some() || given.is_some() {
+        detail["limits"] = json!(limits);
+    }
     detail["name"] = json!(flag);
     detail["description"] = json!(description);
     detail["created_at"] = json!(now);
     api.log(&mut transaction, caller, "create_flag", detail)
         .await?;
-    let created = match from {
-        Some(_) => json!(
+    // A flag given anything beyond a name and description is answered as listed.
+    let created = if from.is_some() || given.is_some() {
+        json!(
             listed(&mut transaction, caller, &Page::one(flag))
                 .await?
                 .pop()
-        ),
-        None => json!({"name": flag, "description": description, "created_at": now}),
+        )
+    } else {
+        json!({"name": flag, "description": description, "created_at": now})
     };
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(created)).into_response())

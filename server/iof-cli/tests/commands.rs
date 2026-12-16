@@ -264,6 +264,47 @@ fn template_commands_and_a_flag_created_from_a_template() {
     ]);
     assert_eq!(flag["description"], "Mine");
 
+    // Limits given with a template narrow its limits (IOF-368, IOF-369, IOF-373).
+    let flag = server.ok(&[
+        "flag",
+        "new",
+        "limited",
+        "--template",
+        "radio",
+        "--firmware",
+        "1.0.0",
+        "--firmware-range",
+        "2.1.0..2.4.0",
+        "--hardware",
+        "A",
+        "--hardware",
+        "B",
+    ]);
+    assert_eq!(
+        flag["limits"],
+        json!({"firmware": [{"min": "2.1.0", "max": "2.4.0"}], "hardware": ["B"]})
+    );
+    let flag = server.ok(&["flag", "new", "plain", "--firmware", "nightly-7"]);
+    assert_eq!(
+        flag["limits"],
+        json!({"firmware": [{"exact": "nightly-7"}], "hardware": []})
+    );
+    let output = server.iof(&[
+        "flag",
+        "new",
+        "nowhere",
+        "--template",
+        "radio",
+        "--hardware",
+        "C",
+    ]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        stderr(&output).contains("no hardware revision"),
+        "{}",
+        stderr(&output)
+    );
+
     let twice = ["--group", "beta=on", "--group", "beta=off"];
     let output = server.iof(&[["template", "new", "two"].as_slice(), &twice].concat());
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));

@@ -15,6 +15,8 @@ import { useDeviceSearch, useGroupSearch, useTemplateRequirement, useTemplates }
 import { useSettled } from "../lib/settled.ts";
 import { creates as createsWords, gives, turnsOn } from "../templates/template.ts";
 import type { Flag } from "./describe.ts";
+import { LimitsFields } from "./limits-fields.tsx";
+import { limited, limitsOf, type Draft, type Limits } from "./limits.ts";
 import { Waits } from "./waits.tsx";
 import { does, picks, retries, shareTyped, type Preview } from "./reach.ts";
 
@@ -272,25 +274,26 @@ export function Retry(props: Context & { flag: string; device?: string; asks?: b
   );
 }
 
-/** What creating `flag` from `template` does to devices, read once both rest. */
-function useCreates(flag: string, template: string, { project, csrf }: Context) {
+/** What creating `flag` from `template` with `limits` does to devices, read once all rest. */
+function useCreates(flag: string, template: string, limits: Limits | undefined, { project, csrf }: Context) {
   return useQuery({
     ...ONCE,
-    queryKey: [PREVIEW, project, "template", template, flag],
-    enabled: flag !== "" && template !== "",
+    queryKey: [PREVIEW, project, "template", template, flag, limits],
+    enabled: flag !== "" && template !== "" && limits !== undefined,
     queryFn: () =>
       answered(
         operator(project).POST("/v1/flag-templates/{name}/preview", {
           params: { path: { name: template } },
           headers: { "X-IoF-CSRF": csrf },
-          body: { flag },
+          body: { flag, limits },
         }),
       ),
   });
 }
 
 /** Creates a flag, from one of the project's templates where it has any: only from one
- * where the project requires it (IOF-362). A template that turns the flag on says first how
+ * where the project requires it (IOF-362). Limits given here are the flag's from the start,
+ * and narrow a template's (IOF-368, IOF-369). A template that turns the flag on says first how
  * many devices it does, and a decision hook's refusal is shown here. */
 export function CreateFlag(props: Context) {
   const { project, csrf, onClose } = props;
@@ -311,11 +314,17 @@ export function CreateFlag(props: Context) {
   // Where one is required and there is only one, it is the one.
   const template = picked ?? (required && gone === undefined && offered.length === 1 ? (offered[0]?.name ?? "") : "");
   const chosen = offered.find((each) => each.name === template);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [hardware, setHardware] = useState("");
+  const limits = limitsOf(drafts, hardware);
   const flag = name.trim();
-  const settled = useSettled(flag);
-  const creates = useCreates(chosen && flag === settled ? settled : "", chosen?.name ?? "", props);
+  // The name and limits as they rest, so a preview is not read for each key typed.
+  const typed = JSON.stringify([flag, limits]);
+  const settled = useSettled(typed);
+  const rests = typed === settled;
+  const creates = useCreates(chosen && rests ? flag : "", chosen?.name ?? "", limits, props);
   const needs = required && !chosen;
-  const ready = flag !== "" && !needs && gone === undefined && (!chosen || (flag === settled && creates.isSuccess));
+  const ready = flag !== "" && limits !== undefined && !needs && gone === undefined && (!chosen || (rests && creates.isSuccess));
   return (
     <ChangeDialog
       title="Create flag"
@@ -326,7 +335,7 @@ export function CreateFlag(props: Context) {
       refused={
         gone !== undefined
           ? `The template ${gone} was deleted. Choose another.`
-          : (templates.error ?? requirement.error ?? (chosen && flag === settled ? creates.error : null))?.message
+          : (templates.error ?? requirement.error ?? (chosen && rests ? creates.error : null))?.message
       }
       change={() =>
         operator(project).POST("/v1/flags", {
@@ -336,6 +345,7 @@ export function CreateFlag(props: Context) {
             ...(chosen ? { template: chosen.name } : {}),
             // Left empty, a template's own description is the flag's.
             ...(chosen && description.trim() === "" ? {} : { description: description.trim() }),
+            ...(limits && limited(limits) ? { limits } : {}),
           },
         })
       }
@@ -388,8 +398,15 @@ export function CreateFlag(props: Context) {
           )}
         </div>
       )}
+      <LimitsFields
+        legend={chosen ? `Limits, which narrow those of ${chosen.name}` : "Limits: the firmware and hardware it works on"}
+        drafts={drafts}
+        hardware={hardware}
+        onDrafts={setDrafts}
+        onHardware={setHardware}
+      />
       <ReachLine>
-        {chosen && creates.data && flag === settled && (
+        {chosen && creates.data && rests && (
           <>
             <span className="block">{createsWords(creates.data.effect)}</span>
             {turnsOn(chosen) && <span className="block font-normal text-ink-muted">Decision hooks are asked before the flag is made.</span>}

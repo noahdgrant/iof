@@ -432,7 +432,7 @@
         "operationId": "previewFlagTemplate",
         "x-iof-read-only": true,
         "summary": "Say how many devices a flag created from the template would be on for, without creating it",
-        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs flags.create, and refuses what creating the flag from the template would refuse before a decision hook is asked: a flag of that name, a template that names what is gone, or for a caller limited to groups a setting past them. It counts the devices the new flag would turn on and off at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs flags.create, and refuses what creating the flag from the template would refuse before a decision hook is asked: a flag of that name, a template that names what is gone, limits that leave the template's no firmware version or no hardware revision, or for a caller limited to groups a setting past them. It counts the devices the new flag would turn on and off at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
         "parameters": [
           {
             "name": "name",
@@ -460,6 +460,10 @@
                   "flag": {
                     "type": "string",
                     "description": "The name of the flag to create, which decides the devices a percentage picks"
+                  },
+                  "limits": {
+                    "$ref": "#/components/schemas/Limits",
+                    "description": "The limits the flag would be given, which narrow the template's as createFlag narrows them"
                   }
                 },
                 "additionalProperties": false
@@ -542,7 +546,7 @@
       "post": {
         "operationId": "createFlag",
         "summary": "Create a flag",
-        "description": "With a `template`, the flag has what the template gives it from the start, and the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
+        "description": "With a `template`, the flag has what the template gives it from the start, and with `limits` it has those limits, narrowing the template's; with either, the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
         "requestBody": {
           "required": true,
           "content": {
@@ -575,7 +579,7 @@
             }
           },
           "409": {
-            "description": "A flag with that name exists, or a deleted one that devices have declared had it, or the template names something that is gone, or it or the flag changed while the decision hooks decided",
+            "description": "A flag with that name exists, or a deleted one that devices have declared had it, or the template names something that is gone, or it or the flag changed while the decision hooks decided, or the limits given leave the template's no firmware version or no hardware revision",
             "content": {
               "application/json": {
                 "schema": {
@@ -9073,6 +9077,10 @@
           "template": {
             "type": "string",
             "description": "The flag template the flag starts from. It then has that template's description, unless one is given here, its limits, owners beside the caller, field values and settings"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The flag's firmware and hardware limits from the start, written in the transaction that creates it. With a template they narrow the template's limits: the flag may run only where both allow, a free-form version stays only where both name it, and a result with no firmware version or no hardware revision is refused with 409"
           }
         },
         "additionalProperties": false

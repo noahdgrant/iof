@@ -8,7 +8,7 @@ import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { FirmwareRow } from "../flags/limits-dialog.tsx";
+import { FirmwareRow } from "../flags/limits-fields.tsx";
 import { draftOf, BLANK, limitsOf, type Draft } from "../flags/limits.ts";
 import { KINDS, useFound, type Kind } from "../flags/owners.tsx";
 import { cn } from "../lib/cn.ts";
