@@ -205,6 +205,10 @@ def check_links():
             if found != version:
                 problems.append(f'{path}: {found} is between the x-release-please markers, '
                                 'where a release overwrites it')
+        # A release tag outside the markers stays behind when a release moves the rest.
+        for found in sorted(set(re.findall(r'\bv\d+\.\d+\.\d+\b', MARKED.sub('', text)))):
+            problems.append(f'{path}: {found} is outside the x-release-please markers, so a '
+                            'release leaves it behind')
         # release-please moves only the first version on each line between the markers.
         for line in marked.splitlines():
             if len(ANY_VERSION.findall(line)) > 1:

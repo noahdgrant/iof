@@ -4,9 +4,11 @@ Follow the [Rust guide][agent/rust/README.md], and copy from the Embassy [MQTT s
 
 Use `cargo add iof-agent` when crates.io has the crate. When it does not, take it from git, pinned to a release tag:
 
+<!-- x-release-please-start-version -->
 ```sh
 cargo add --git https://github.com/noahdgrant/iof --tag v0.3.0 iof-agent
 ```
+<!-- x-release-please-end -->
 
 The settings are environment variables in `.cargo/config.toml`, the shared ones and `IOF_FLAGS_DIR`.
 
@@ -18,9 +20,11 @@ The settings are environment variables in `.cargo/config.toml`, the shared ones 
 
 **Transports:** [MQTT][agent/rust/mqtt-link/src/lib.rs] is ready on the application's own MQTT client and executor, as the `iof-mqtt-link` crate. It is not on crates.io, and one build can't hold a git `iof-agent` and a crates.io one, so take both from git, at the same tag:
 
+<!-- x-release-please-start-version -->
 ```sh
 cargo add --git https://github.com/noahdgrant/iof --tag v0.3.0 iof-agent iof-mqtt-link
 ```
+<!-- x-release-please-end -->
 
 Make a `Link` after the agent starts, subscribe to `flag_set_topic` and `refusal_topic` on every connection, pass what arrives to `receive`, publish what `check_in` or `report_send` returns when the product's policy says, call `published` on the PUBACK of the latest publish and `gave_up` when the client gives it up, and call `iof_agent::tick`. Ask for the topic root and the sizes of the report and topic buffers; they and the device ID have no default. It has not been run on a board.
 
