@@ -2,7 +2,7 @@
 
 A Rust firmware on Embassy for the Qorvo DWM3001CDK (an nRF52833) that checks in with IoF over BLE, through a gateway, and lights the green LED (D9) while the flag `new-led` is on (IOF-330). Copy it as the start of your own firmware.
 
-The checks build this sample and do not run it: no radio runs in CI. **These steps have not been run on a real board yet.**
+The checks build this sample and do not run it: no radio runs in CI.
 
 The board advertises the [BLE design's](../../../design/ble.md) service, and a [gateway](../../../connectors/ble-gateway/README.md) in radio range connects and talks to `iof-server`. The firmware uses the [Rust bindings](../../../agent/rust/README.md) and the [Rust BLE transport](../../../agent/rust/ble-link/src/lib.rs), on [TrouBLE](https://github.com/embassy-rs/trouble) and Nordic's SoftDevice Controller.
 
@@ -82,7 +82,7 @@ The last command prints the gateway's key, once. Keep it for step 4.
   IOF_OPERATOR_KEY="$demo/operator-key.bin" cargo run --release --locked)
 ```
 
-`cargo run` builds, flashes through the board's J-Link and stays attached. The agent keeps its state in the last 32 KB of the chip's flash, from `0x78000`. A board that ran another IoF firmware there starts clean after `probe-rs erase --chip nRF52833_xxAA`; flash again afterwards.
+`cargo run` builds, flashes through the board's J-Link and stays attached. The firmware logs nothing, so all it prints is probe-rs's warning that the firmware has no RTT; press Ctrl-C to go on in the same shell, and the board keeps running. The agent keeps its state in the last 32 KB of the chip's flash, from `0x78000`. A board that ran another IoF firmware there starts clean after `probe-rs erase --chip nRF52833_xxAA`; flash again afterwards.
 
 ## 4. Start the gateway
 
@@ -112,7 +112,7 @@ iof device show <the ID iof device list printed>
 
 `new-led` shows `"state": "confirmed"` and `"pending": false`. Turn it off again with `iof flag set new-led off`, and the LED goes dark.
 
-Pushing SW2 panics the firmware, which the next start counts as a crash. A crash reverts a flag that was read while on trial; this firmware confirms `new-led` as soon as the LED is lit, so the flag stays on.
+Pushing SW2 panics the firmware, which the next start counts as a crash. A crash reverts a flag that was read while on trial; this firmware confirms `new-led` as soon as the LED is lit, so the flag stays on. A flag a device reverted stays off on it until you retry it: `iof flag retry new-led --device <the ID>`.
 
 Stop the gateway and the server with `kill %2 %1`.
 

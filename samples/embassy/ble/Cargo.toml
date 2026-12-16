@@ -34,3 +34,11 @@ trouble-host = { version = "0.8.0", default-features = false, features = ["gatt"
 debug = 2
 opt-level = "s"
 lto = true
+
+# nrf-mpsl 0.4.0's lock on the flash's state masks only TIMER0, so a flash timeslot signal
+# in RTC0's handler finds the state borrowed and panics (#538). No release has the fix yet:
+# nrf-mpsl comes from an upstream commit that has it, with nrf-mpsl-sys from the same
+# commit, so that one copy of Nordic's library links. Back to crates.io once a release does.
+[patch.crates-io]
+nrf-mpsl = { git = "https://github.com/alexmoon/nrf-sdc", rev = "383afedd40964b31313cc983ff3aaf7c2e74e188" }
+nrf-mpsl-sys = { git = "https://github.com/alexmoon/nrf-sdc", rev = "383afedd40964b31313cc983ff3aaf7c2e74e188" }
