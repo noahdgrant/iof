@@ -9,13 +9,13 @@ description: Turn IoF flags on and off with the `iof` command, as an IoF operato
 
 ## Before you start
 
-<!-- x-release-please-start-version -->`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/install.md#7-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/install.md#7-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.<!-- x-release-please-end -->
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 
 <!-- x-release-please-start-version -->A key has a role and may be limited to groups and to the flags it owns (the [roles design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/roles.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.<!-- x-release-please-end -->
 
-<!-- x-release-please-start-version -->A project may have [decision hooks](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/plugins.md): do not turn it off or change its grant to get past it.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->A project may have [decision hooks](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/plugins.md): do not turn it off or change its grant to get past it.<!-- x-release-please-end -->
 
 ## Over MCP instead
 
@@ -27,7 +27,7 @@ iof mcp
 
 ## Projects
 
-<!-- x-release-please-start-version -->An install can serve several independent products, each a [project](https://github.com/noahdgrant/iof/blob/v0.2.0/design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and disabling a flag reach only the devices of that project.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->An install can serve several independent products, each a [project](https://github.com/noahdgrant/iof/blob/v0.3.0/design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and disabling a flag reach only the devices of that project.<!-- x-release-please-end -->
 
 ```sh
 iof project list
@@ -53,7 +53,7 @@ iof flag limit --narrow --matching 'radio-*' --state active --firmware-range 2.1
 
 <!-- x-release-please-start-version -->With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags](https://github.com/noahdgrant/iof/blob/v0.2.0/design/server.md#resolving-a-devices-flags). Suggest a small group before all devices.<!-- x-release-please-end -->
 
-<!-- x-release-please-start-version -->A percentage such as `10%` turns the flag on for about that share of all devices, or of a group, and off for the rest ([percentage rollout](https://github.com/noahdgrant/iof/blob/v0.2.0/design/percentage.md)). The share is approximate: each device's place comes from a hash of its ID, so 10% of 80 devices may be 7. Tell the person the number it picks of the devices there are now, and only the approximate share of those that check in later. For all devices it picks among the remaining devices, those no group or device setting decides for. Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many it picks, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->A percentage such as `10%` turns the flag on for about that share of all devices, or of a group, and off for the rest ([percentage rollout](https://github.com/noahdgrant/iof/blob/v0.3.0/design/percentage.md)). The share is approximate: each device's place comes from a hash of its ID, so 10% of 80 devices may be 7. Tell the person the number it picks of the devices there are now, and only the approximate share of those that check in later. For all devices it picks among the remaining devices, those no group or device setting decides for. Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many it picks, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.<!-- x-release-please-end -->
 
 Before a change to a flag, run it with `--dry-run`: `effect` has how many devices it turns the flag on (`turns_on`) and off (`turns_off`) for at their next check-in, and for a percentage `picked` has how many devices it picks (`in`) of those it decides for (`devices`). Tell the person both counts, not the size of the target.
 
@@ -87,13 +87,13 @@ A setting changed while a flag is frozen does nothing until it is unfrozen, so s
 iof flag close dark-mode --kept --yes
 iof flag reopen dark-mode --yes
 iof flag close dark-mode --dropped --yes
-iof flag stale --kept-days 30 --on-at-least 100 --not-declared-from 2.0.0
+iof flag stale --kept-days 30 --on-at-least 100 --not-declared-from 0.3.0
 iof flag check flags
 iof flag sync flags --dry-run
 iof flag delete dark-mode --yes
 ```
 
-<!-- x-release-please-start-version -->A flag is active until someone closes it ([lifecycle design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/lifecycle.md)). Closed as kept, the behaviour stays in the firmware and the flag is on for every device that declares it, older firmware included. Closed as dropped, the behaviour comes out and the flag is off on every device. Ask the person which. A closed flag's settings can't be changed; reopening returns the flag to them, which can turn it on or off on many devices.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->A flag is active until someone closes it ([lifecycle design](https://github.com/noahdgrant/iof/blob/v0.3.0/design/lifecycle.md)). Closed as kept, the behaviour stays in the firmware and the flag is on for every device that declares it, older firmware included. Closed as dropped, the behaviour comes out and the flag is off on every device. Ask the person which. A closed flag's settings can't be changed; reopening returns the flag to them, which can turn it on or off on many devices.<!-- x-release-please-end -->
 
 `iof flag close`, `iof flag reopen` and `iof flag delete` say how many devices they turn on and off, and what firmware declares the flag, and do nothing without `--yes`. Run them without it first, and tell the person what they say. For a flag closed as kept, tell them too that firmware without the flag runs the behaviour with no automatic revert.
 
@@ -118,7 +118,7 @@ iof device report sensor-17
 
 ## Custom fields
 
-<!-- x-release-please-start-version -->A device or a flag can carry [custom fields](https://github.com/noahdgrant/iof/blob/v0.2.0/design/fields/decisions/2026-12-10-fields-devices-report.md), and a group can hold the devices whose fields meet its conditions instead of a list.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->A device or a flag can carry [custom fields](https://github.com/noahdgrant/iof/blob/v0.3.0/design/fields/decisions/2026-12-10-fields-devices-report.md), and a group can hold the devices whose fields meet its conditions instead of a list.<!-- x-release-please-end -->
 
 ```sh
 iof field list

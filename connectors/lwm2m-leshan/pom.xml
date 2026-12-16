@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.noahdgrant</groupId>
   <artifactId>iof-connector-leshan</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <packaging>jar</packaging>
   <name>IoF connector for Eclipse Leshan</name>
   <description>Carries IoF flag sets and reports between an Eclipse Leshan server and IoF.</description>
