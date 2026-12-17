@@ -2,6 +2,7 @@
 //! the firmware and hardware limits, each as a table of literal cases.
 
 use Setting::{Off, On};
+use iof_protocol::flag_set::Protocol;
 use iof_server::resolve::{
     Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed, keeps_some_off,
     percentage, resolve, setting_for, takes_in,
@@ -301,6 +302,7 @@ fn firmware_limits() {
             firmware_limits: limits.clone(),
             firmware_version: firmware.map(str::to_owned),
             device_setting: Some(On),
+            protocol: Protocol::V2_1,
             ..declared()
         };
         let expected = if inside {
@@ -434,6 +436,7 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                                     all_devices_setting,
                                     firmware_limits: firmware_limits.clone(),
                                     firmware_version: Some("1.0.0".to_owned()),
+                                    protocol: Protocol::V2_1,
                                 };
                                 let blocked =
                                     disabled || reverted || *hardware_outside || *firmware_outside;
@@ -504,6 +507,49 @@ fn what_runs_and_what_the_set_lists_on() {
     for (resolution, on, listed) in cases {
         assert_eq!(resolution.is_on(), on, "{resolution:?} runs");
         assert_eq!(resolution.listed_on(), listed, "{resolution:?} listed");
+    }
+}
+
+/// IOF-81, IOF-98: an agent before [2, 1] runs a flag off where it can't be sent the
+/// flag's limits, or where its firmware version is not three numbers and so matches no
+/// range, and resolution says so.
+#[test]
+fn firmware_limits_as_an_older_agent_matches_them() {
+    #[rustfmt::skip]
+    let cases: Vec<(Vec<Limit>, &str, bool, bool)> = vec![
+        // Limits, firmware, inside for an agent before [2, 1], and at [2, 1].
+        (vec![range(Some("1.2.3.4"), None)],  "2.0.0",     false, true),
+        (vec![range(Some("38.0"), None)],     "38.30",     false, true),
+        (vec![range(Some("38.0"), None)],     "38.30.0",   true,  true),
+        (vec![range(Some("1.2.3.0"), None)],  "1.2.3",     true,  true),
+        (vec![exact("38.30")],                "38.30",     true,  true),
+        (vec![exact("38.30"), range(Some("1.2.3.4"), None)], "38.30", false, true),
+        (vec![],                              "38.30",     true,  true),
+    ];
+    for (limits, firmware, older, newer) in cases {
+        for (protocol, inside) in [
+            (Protocol::V1, older),
+            (Protocol::V2, older),
+            (Protocol::V2_1, newer),
+        ] {
+            let inputs = Inputs {
+                firmware_limits: limits.clone(),
+                firmware_version: Some(firmware.to_owned()),
+                device_setting: Some(On),
+                protocol,
+                ..declared()
+            };
+            let expected = if inside {
+                Resolution::On(Level::Device)
+            } else {
+                Resolution::OutsideFirmwareLimits(Level::Device)
+            };
+            assert_eq!(
+                resolve(&inputs),
+                expected,
+                "{limits:?}, version {firmware}, {protocol:?}"
+            );
+        }
     }
 }
 

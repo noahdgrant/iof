@@ -497,7 +497,7 @@ impl Count {
             if self.groups.is_some() && !reached.contains(&device.0) {
                 continue;
             }
-            let shared = (device.1.clone(), device.2.clone(), device.3.clone());
+            let shared = fleet::runs(&device);
             let gates = match alike.gates.entry(shared) {
                 std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
                 std::collections::hash_map::Entry::Vacant(new) => {

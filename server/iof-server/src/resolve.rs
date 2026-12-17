@@ -44,7 +44,7 @@ pub enum Level {
     AllDevices,
 }
 
-pub use iof_protocol::flag_set::{Limit, Version};
+pub use iof_protocol::flag_set::{Limit, Protocol, Version};
 
 /// The percentage a setting's text gives, such as 25 for `25%`: a whole number from 0 to
 /// 100 with no sign, space or leading zero, so one percentage is written one way.
@@ -120,6 +120,9 @@ pub struct Inputs {
     pub firmware_limits: Vec<Limit>,
     /// The version the device last reported, `None` before it reports one.
     pub firmware_version: Option<String>,
+    /// The protocol the device's agent last reported, which says which limits it can be
+    /// sent and which firmware versions it matches to a range (IOF-98).
+    pub protocol: Protocol,
 }
 
 /// The outcome for one device and one flag, with the reason an operator is shown.
@@ -136,8 +139,9 @@ pub enum Resolution {
     /// Off and left out: the device reverted the flag and no retry exists.
     Reverted,
     /// The level's setting is on, but the device's firmware version is outside the flag's
-    /// limits, so the device runs it off (IOF-78, IOF-79, IOF-81). The set still lists the
-    /// flag on with its limits, so the device enforces them after a firmware change.
+    /// limits as its agent matches them, so the device runs it off (IOF-78, IOF-79, IOF-81).
+    /// The set still lists the flag on with its limits, so the device enforces them after a
+    /// firmware change, unless its agent can't be sent them (IOF-98).
     OutsideFirmwareLimits(Level),
     /// On, by this level.
     On(Level),
@@ -151,7 +155,8 @@ impl Resolution {
         matches!(self, Self::On(_))
     }
 
-    /// The flag set lists the flag on, with its firmware limits.
+    /// The flag set lists the flag on, with its firmware limits, when its agent can be sent
+    /// them ([`Protocol::carries`]).
     pub fn listed_on(self) -> bool {
         matches!(self, Self::On(_) | Self::OutsideFirmwareLimits(_))
     }
@@ -187,11 +192,15 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     match setting {
         Setting::Off => Resolution::Off(Some(level)),
         Setting::On => {
-            let firmware = inside(
-                &inputs.firmware_limits,
-                inputs.firmware_version.as_deref(),
-                Limit::admits,
-            );
+            // An agent that can't be sent the limits doesn't get the flag, and one before
+            // [2, 1] matches a range only to a firmware version of three numbers.
+            let protocol = inputs.protocol;
+            let firmware = protocol.carries(&inputs.firmware_limits)
+                && inside(
+                    &inputs.firmware_limits,
+                    inputs.firmware_version.as_deref(),
+                    |limit: &Limit, firmware| limit.admits_on(firmware, protocol),
+                );
             if firmware {
                 Resolution::On(level)
             } else {

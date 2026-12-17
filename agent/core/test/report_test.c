@@ -814,8 +814,10 @@ static void test_refusals_match_the_shared_vectors(const char *dir)
         CHECK(rc == reason);
         CHECK(ready_once());
         CHECK(load_vector(dir, names[reason - 1]));
-        if (!took(1))
+        if (!took(1)) {
             printf("for %s\n", names[reason - 1]);
+            CHECK(false);
+        }
         iof_test_platform_free(port);
     }
 }

@@ -485,6 +485,7 @@ async fn content(
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
             firmware_limits: firmware_limits.clone(),
             firmware_version: device.firmware_version.clone(),
+            protocol,
             ..settings.remove(&name).unwrap_or_default()
         };
         let resolution = resolve(&inputs);

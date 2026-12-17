@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use iof_protocol::flag_set::Protocol;
 use iof_protocol::report::{FlagState, RevertReason};
 use serde::Serialize;
 use sqlx::any::{AnyArguments, AnyRow};
@@ -16,11 +17,36 @@ use crate::resolve::{self, Level, Outcome, Setting};
 /// How many devices a part of the fleet has.
 const SLICE: i64 = 5_000;
 
-/// A device's ID, firmware version, hardware revision and declared flags, as stored.
-pub(super) type DeviceRow = (String, Option<String>, Option<String>, Option<String>);
+/// A device's ID, firmware version, hardware revision, declared flags and the major and
+/// minor protocol version its agent last reported, as stored.
+pub(super) type DeviceRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+);
 
-/// What a device row says a device runs: all of it but the ID.
-pub(super) type Runs = (Option<String>, Option<String>, Option<String>);
+/// What a device row says a device runs: all of it but the ID, its agent as the protocol
+/// it reads.
+pub(super) type Runs = (Option<String>, Option<String>, Option<String>, Protocol);
+
+/// What `device` runs.
+pub(super) fn runs(device: &DeviceRow) -> Runs {
+    (
+        device.1.clone(),
+        device.2.clone(),
+        device.3.clone(),
+        protocol(device),
+    )
+}
+
+/// The protocol the agent of `device` reads, from the version it last reported.
+fn protocol(device: &DeviceRow) -> Protocol {
+    let reported = device.4.zip(device.5);
+    Protocol::of_reported(reported.map(|(major, minor)| (major as u64, minor as u64)))
+}
 
 /// The devices after the device `after`, up to [`SLICE`] of them, and the last when more
 /// may follow. Every ID is above the empty one.
@@ -30,7 +56,8 @@ pub(super) async fn devices(
     after: &str,
 ) -> Result<(Vec<DeviceRow>, Option<String>), Error> {
     let devices: Vec<DeviceRow> = sqlx::query_as(
-        "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
+        "SELECT id, firmware_version, hardware_revision, declared_flags, protocol_major,
+             protocol_minor FROM devices
          WHERE project = $1 AND id > $2 ORDER BY id LIMIT $3",
     )
     .bind(project)
@@ -87,6 +114,7 @@ impl Rules {
                 all_devices_setting: Some(Setting::On),
                 firmware_version: device.1.clone(),
                 hardware_revision: device.2.clone(),
+                protocol: protocol(device),
                 ..self.inputs.clone()
             };
             resolve::resolve(&inputs).is_on()

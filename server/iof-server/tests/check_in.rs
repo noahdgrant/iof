@@ -11,7 +11,7 @@ use p256::ecdsa::{Signature, VerifyingKey};
 use sqlx::AnyPool;
 
 use iof_protocol::flag_set::{
-    Flag, FlagSet, Limit, Protocol, Version, encode, protected, to_be_signed,
+    Flag, FlagSet, Limit, Protocol, Version, encode, listed_on, protected, to_be_signed,
 };
 use iof_protocol::report::{
     Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
@@ -1075,6 +1075,70 @@ async fn a_held_set_is_not_sent_again_to_a_2_1_agent() {
         .await;
 
     assert_eq!(sent, None);
+}
+
+/// A device whose firmware goes back to an agent before [2, 1] gets a new set: the flag
+/// limited by an end of four numbers is left out, and the shorter end is padded.
+#[tokio::test]
+async fn a_device_going_back_to_2_0_gets_a_set_it_can_read() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1);
+             INSERT INTO settings (flag, scope, scope_id, value)
+                 VALUES ('a', 'all', '', 'on'), ('b', 'all', '', 'on');
+             INSERT INTO flag_limits (flag, kind, range_min, range_max)
+                 VALUES ('a', 'firmware_range', '38.30', NULL),
+                        ('b', 'firmware_range', '1.2.3.4', NULL);",
+        )
+        .await;
+    let held = setup.check_in(Some(&full_v2_1(1, None)), T).await.unwrap();
+    assert!(listed_on(&held, "b").unwrap().is_some());
+
+    let sent = setup
+        .check_in(Some(&full_v2(2, Some(T as u64))), T + 1)
+        .await
+        .unwrap();
+
+    assert_eq!(listed_on(&sent, "b").unwrap(), None);
+    assert!(listed_on(&sent, "a").unwrap().is_some());
+    assert_eq!(&payload(&sent)[..5], &[0xa5, 0x00, 0x82, 0x02, 0x00]);
+    // [[38, 30, 0], null]
+    assert!(limits_bytes(&sent).starts_with(&[0x82, 0x83, 0x18, 38, 0x18, 30, 0x00, 0xf6]));
+}
+
+/// A device at [2, 1] that holds a set built for [2, 0] gets a new one once a flag limited
+/// by an end of four numbers is turned on, which the held set could not carry.
+#[tokio::test]
+async fn a_2_1_device_holding_a_2_0_set_gets_a_flag_with_a_long_end() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1);
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');
+             INSERT INTO flag_limits (flag, kind, range_min, range_max)
+                 VALUES ('b', 'firmware_range', '1.2.3.4', NULL);",
+        )
+        .await;
+    setup.check_in(Some(&full_v2(1, None)), T).await.unwrap();
+    assert_eq!(
+        setup
+            .check_in(Some(&full_v2_1(2, Some(T as u64))), T + 1)
+            .await,
+        None
+    );
+    setup
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on');")
+        .await;
+
+    let sent = setup
+        .check_in(Some(&full_v2_1(3, Some(T as u64))), T + 2)
+        .await
+        .unwrap();
+
+    assert_eq!(&payload(&sent)[..5], &[0xa5, 0x00, 0x82, 0x02, 0x01]);
+    assert!(listed_on(&sent, "a").unwrap().is_some());
+    assert!(listed_on(&sent, "b").unwrap().is_some());
 }
 
 /// A device that reports version 2 is sent identifiers, one that reports version 1 names

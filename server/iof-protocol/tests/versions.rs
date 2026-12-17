@@ -189,3 +189,56 @@ fn a_set_reads_back_with_the_versions_it_was_given() {
     };
     assert_eq!(max.numbers(), &[1, 2, 3, 9]);
 }
+
+/// An end longer than three numbers only by zeros at its end is the same version as its
+/// first three, so an agent before [2, 1] is told it as those.
+#[test]
+fn an_end_longer_only_by_zeros_is_said_to_an_older_agent_as_three_numbers() {
+    let limits = vec![range(Some("1.2.3.0"), Some("4.0.0.0.0"))];
+    for protocol in [Protocol::V1, Protocol::V2] {
+        assert!(protocol.carries(&limits), "{protocol:?}");
+        // [[1, 2, 3], [4, 0, 0]]
+        assert!(
+            limits_bytes(&set(protocol, limits.clone()))
+                .starts_with(&[0x82, 0x83, 1, 2, 3, 0x83, 4, 0, 0]),
+            "{protocol:?}"
+        );
+    }
+    // As written to an agent at [2, 1].
+    assert!(
+        limits_bytes(&set(Protocol::V2_1, limits.clone()))
+            .starts_with(&[0x82, 0x84, 1, 2, 3, 0, 0x85, 4, 0, 0, 0, 0])
+    );
+    assert!(!Protocol::V2.carries(&[range(Some("1.2.3.0.1"), None)]));
+}
+
+/// An agent before [2, 1] matches a range only to a firmware version of exactly three
+/// numbers, and an exact limit to any text; one at [2, 1] as `Limit::admits` does.
+#[test]
+fn what_an_agent_of_each_protocol_admits() {
+    #[rustfmt::skip]
+    let cases = [
+        (range(Some("38.0"), None),          "38.30",     false, true),
+        (range(Some("38.0"), None),          "38.30.0",   true,  true),
+        (range(Some("38.0"), None),          "38.30.0.0", false, true),
+        (range(Some("1.2.3"), None),         "1.2.4",     true,  true),
+        (range(Some("1.2.3"), None),         "1.2.2",     false, false),
+        (Limit::Exact("38.30".to_owned()),   "38.30",     true,  true),
+        (Limit::Exact("1.2-rc".to_owned()),  "1.2-rc",    true,  true),
+    ];
+    for (limit, firmware, older, newer) in cases {
+        for protocol in [Protocol::V1, Protocol::V2] {
+            assert_eq!(
+                limit.admits_on(firmware, protocol),
+                older,
+                "{limit:?} {firmware} {protocol:?}"
+            );
+        }
+        assert_eq!(
+            limit.admits_on(firmware, Protocol::V2_1),
+            newer,
+            "{limit:?} {firmware}"
+        );
+        assert_eq!(limit.admits(firmware), newer, "{limit:?} {firmware}");
+    }
+}

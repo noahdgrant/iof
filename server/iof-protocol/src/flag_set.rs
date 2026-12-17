@@ -9,9 +9,10 @@ use minicbor::{Decoder, Encoder, decode};
 
 /// The protocol version a set is written in. A device is sent sets of the major version it
 /// last reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Protocol {
-    /// `[1, 0]`: a set names each flag.
+    /// `[1, 0]`: a set names each flag. A device that has not reported is sent this.
+    #[default]
     V1,
     /// `[2, 0]`: a set carries each flag's identifier, `flag_id` of its name.
     V2,
@@ -31,18 +32,25 @@ impl Protocol {
     }
 
     /// Whether an agent of this protocol can be told `limits`. One before `[2, 1]` reads a
-    /// range end of exactly three numbers, so a shorter end is padded with zeros for it and a
-    /// longer one can't be said: a flag with such limits is left out of its set, which keeps
+    /// range end of exactly three numbers, so a shorter end is padded with zeros for it, and
+    /// one longer only by zeros at its end is cut to three, which are the same version. Any
+    /// other end can't be said: a flag with such limits is left out of its set, which keeps
     /// it off there (IOF-98).
     pub fn carries(self, limits: &[Limit]) -> bool {
-        self == Protocol::V2_1
+        self.reads_any_length()
             || limits.iter().all(|limit| match limit {
                 Limit::Exact(_) => true,
                 Limit::Range { min, max } => [min, max]
                     .into_iter()
                     .flatten()
-                    .all(|end| end.numbers().len() <= 3),
+                    .all(|end| end.significant().len() <= 3),
             })
+    }
+
+    /// Whether its agent reads, and matches firmware versions to, range ends of any number
+    /// of numbers.
+    fn reads_any_length(self) -> bool {
+        self == Protocol::V2_1
     }
 }
 
@@ -103,6 +111,17 @@ pub enum Limit {
 }
 
 impl Limit {
+    /// Whether an agent of `protocol` running the firmware version `firmware` matches this
+    /// limit. One before `[2, 1]` matches a range only to a version of exactly three
+    /// numbers, so any other runs the flag off there.
+    pub fn admits_on(&self, firmware: &str, protocol: Protocol) -> bool {
+        let readable = || {
+            protocol.reads_any_length()
+                || Version::parse(firmware).is_some_and(|version| version.numbers().len() == 3)
+        };
+        self.admits(firmware) && (matches!(self, Limit::Exact(_)) || readable())
+    }
+
     /// Whether the firmware version `firmware` matches this limit (IOF-98, IOF-99).
     pub fn admits(&self, firmware: &str) -> bool {
         match self {
@@ -146,7 +165,7 @@ impl Version {
     }
 
     /// The numbers with no zeros at the end, which is what decides the order.
-    fn significant(&self) -> &[u64] {
+    pub fn significant(&self) -> &[u64] {
         let kept = self.0.iter().rposition(|&n| n != 0).map_or(0, |at| at + 1);
         &self.0[..kept]
     }
@@ -233,15 +252,14 @@ fn encode_name(e: &mut Encoder<Vec<u8>>, protocol: Protocol, name: &str) {
     .expect(INFALLIBLE);
 }
 
-/// A range end. To an agent before `[2, 1]` a shorter one is padded with zeros to three
-/// numbers, which it reads alike; a longer one is written as it is, so its caller leaves out
-/// a flag [`Protocol::carries`] refuses.
+/// A range end. To an agent before `[2, 1]` it is written without zeros at its end, padded
+/// with zeros to three numbers, which it reads alike; a longer one is written as it is, so
+/// its caller leaves out a flag [`Protocol::carries`] refuses.
 fn encode_version(e: &mut Encoder<Vec<u8>>, protocol: Protocol, version: &Version) {
-    let numbers = version.numbers();
-    let padded = if protocol == Protocol::V2_1 {
-        numbers.len()
+    let (numbers, padded) = if protocol.reads_any_length() {
+        (version.numbers(), version.numbers().len())
     } else {
-        numbers.len().max(3)
+        (version.significant(), version.significant().len().max(3))
     };
     e.array(padded as u64).expect(INFALLIBLE);
     for at in 0..padded {

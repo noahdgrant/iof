@@ -51,7 +51,7 @@ use crate::roles::{self, Access, Permission, Role};
 use crate::signer::Signing;
 use crate::teams;
 use crate::webhooks::Registration;
-use iof_protocol::flag_set::flag_id;
+use iof_protocol::flag_set::{Protocol, flag_id};
 
 mod export;
 mod fields;
@@ -2983,6 +2983,7 @@ async fn load_inputs(
                 frozen: frozen.then_some(*keeps),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),
+                protocol: Protocol::of_reported(device.protocol_version),
                 reverted_without_retry: device
                     .flags
                     .iter()

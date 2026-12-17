@@ -485,6 +485,20 @@ static void test_version_limits(void)
     CHECK(on_under(any, 1, "1.2.3.4"));
     CHECK(on_under(any, 1, "1.2.3.18446744073709551615"));
     CHECK(!on_under(any, 1, "1.2.3.18446744073709551616")); /* 2^64 */
+    /* The ends of a number's range, and numbers past an end's. */
+    static const struct limit from_max[] = {{NULL, "18446744073709551615", NULL}};
+    CHECK(on_under(from_max, 1, "18446744073709551615"));
+    CHECK(!on_under(from_max, 1, "18446744073709551614"));
+    static const struct limit to_max[] = {{NULL, NULL, "18446744073709551615"}};
+    CHECK(on_under(to_max, 1, "18446744073709551614"));
+    CHECK(on_under(to_max, 1, "18446744073709551615"));
+    CHECK(!on_under(to_max, 1, "18446744073709551615.0.1"));
+    static const struct limit to_1_2[] = {{NULL, NULL, "1.2"}};
+    CHECK(!on_under(to_1_2, 1, "1.2.0.0.1"));
+    CHECK(on_under(to_1_2, 1, "1.2.0.0.0"));
+    static const struct limit from_1_2[] = {{NULL, "1.2", NULL}};
+    CHECK(on_under(from_1_2, 1, "1.2.0.0.1"));
+    CHECK(!on_under(from_1_2, 1, "1.1.99.99.99"));
     static const struct limit pre_release[] = {{"1.2.3-rc.1", NULL, NULL}, {NULL, "1.2.4", NULL}};
     CHECK(on_under(pre_release, 2, "1.2.3-rc.1"));
     CHECK(!on_under(pre_release, 2, "1.2.4-rc.1"));

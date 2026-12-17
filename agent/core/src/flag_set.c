@@ -432,8 +432,10 @@ static bool bound_allows(zcbor_state_t *s, const struct firmware *fw, int sign, 
     size_t count = 0;
     *ok = zcbor_list_start_decode(s);
     while (*ok && !zcbor_array_at_end(s)) {
-        uint64_t end, ours = 0;
+        uint64_t end = 0, ours = 0;
         *ok = zcbor_uint64_decode(s, &end);
+        if (!*ok)
+            break;
         if (*text != '\0')
             (void)next_number(&text, &ours);
         if (compared == 0 && ours != end)

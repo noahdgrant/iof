@@ -339,7 +339,7 @@ impl Moves {
             if self.only.as_ref().is_some_and(|only| !only.contains(id)) {
                 continue;
             }
-            let runs = (device.1.clone(), device.2.clone(), device.3.clone());
+            let runs = fleet::runs(device);
             let alike = match alike.entry(runs) {
                 Entry::Occupied(known) => known.into_mut(),
                 Entry::Vacant(new) => new.insert(Alike::of(&self.sides, &places, device)?),

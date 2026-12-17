@@ -123,6 +123,7 @@ fn each_refusal_carries_its_set_its_reason_and_the_held_set() {
             held_set: Some(7),
             refusal: Some(Refusal { set, reason }),
             key_ids,
+            version: (2, 1),
             ..minimal()
         };
         assert_eq!(decode(&read(name)).unwrap(), expected, "{name}");
