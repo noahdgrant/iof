@@ -48,6 +48,38 @@ export function gives(template: Template): string[] {
   return said;
 }
 
+/** What a saved change to a template does that can be applied to the open flags made from it
+ * (IOF-392): each target whose setting became off, `null` for all devices, and the limits once
+ * they changed. */
+export interface OffOnly {
+  offs: (string | null)[];
+  limits?: Limits;
+}
+
+/** What the change from `before` to `after` turns off, or `undefined` where it does anything
+ * else to who a flag is on for: a setting that became anything but off, or limits removed.
+ * The rest of a template, such as its description or owners, is not applied. */
+export function offOnly(before: Template, after: Parts): OffOnly | undefined {
+  const was = before.settings;
+  const now = after.settings ?? {};
+  const limits = after.limits ?? {};
+  const groups = [...new Set([...Object.keys(was.groups ?? {}), ...Object.keys(now.groups ?? {})])].sort();
+  const targets: [string | null, string | null, string | null][] = [
+    [null, was.all_devices ?? null, now.all_devices ?? null],
+    ...groups.map((group): [string, string | null, string | null] => [group, was.groups?.[group] ?? null, now.groups?.[group] ?? null]),
+  ];
+  const offs: (string | null)[] = [];
+  for (const [target, from, to] of targets) {
+    if (from === to) continue;
+    if (to !== "off") return undefined;
+    offs.push(target);
+  }
+  const same = limitsWords(before.limits) === limitsWords(limits);
+  if (!same && !limited(limits)) return undefined;
+  if (offs.length === 0 && same) return undefined;
+  return same ? { offs } : { offs, limits };
+}
+
 /** An owner by name, or by kind and ID once it is gone. */
 export const ownerWords = ({ kind, id, name }: Owner) => name || `${kind} ${id}, which is gone`;
 

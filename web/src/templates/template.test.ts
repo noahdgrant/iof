@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { creates, gives, serveOf, turnsOn, valueOf, type Template } from "./template.ts";
+import { creates, gives, offOnly, serveOf, turnsOn, valueOf, type Template } from "./template.ts";
 
 const template = (given: Partial<Template>): Template => ({
   name: "t",
@@ -54,4 +54,22 @@ it("counts the devices a new flag turns on, or says who may know", () => {
   expect(creates(effect(1))).toBe("Turns it on for 1 device that has declared it so far, at its next check-in.");
   expect(creates(effect(1200))).toBe("Turns it on for 1,200 devices that have declared it so far, at their next check-in.");
   expect(creates(undefined)).toContain("who may read devices");
+});
+
+it("offers to apply a change that only sets settings off or narrows the limits, and no other", () => {
+  const before = template({ limits: { firmware: [{ min: "1.0.0" }], hardware: [] }, settings: { all_devices: null, groups: { beta: "on" } } });
+  const after = (given: Partial<Template>) => ({ ...before, ...given });
+  const vip = { all_devices: null, groups: { beta: "on", vip: "off" } };
+  expect(offOnly(before, after({ settings: vip }))).toEqual({ offs: ["vip"] });
+  expect(offOnly(before, after({ settings: { all_devices: "off", groups: { beta: "off" } } }))).toEqual({ offs: [null, "beta"] });
+  const narrower = { firmware: [{ min: "2.0.0" }], hardware: [] };
+  expect(offOnly(before, after({ limits: narrower }))).toEqual({ offs: [], limits: narrower });
+  expect(offOnly(before, after({ settings: vip, limits: narrower }))).toEqual({ offs: ["vip"], limits: narrower });
+  // Nothing to apply, or something that can turn a device on.
+  expect(offOnly(before, after({ description: "Quieter" }))).toBeUndefined();
+  expect(offOnly(before, after({ settings: { all_devices: null, groups: { beta: "on", vip: "on" } } }))).toBeUndefined();
+  expect(offOnly(before, after({ settings: { all_devices: null, groups: { beta: "50%" } } }))).toBeUndefined();
+  expect(offOnly(before, after({ settings: { all_devices: null, groups: {} } }))).toBeUndefined();
+  expect(offOnly(before, after({ settings: { ...vip, all_devices: "10%" } }))).toBeUndefined();
+  expect(offOnly(before, after({ limits: { firmware: [], hardware: [] } }))).toBeUndefined();
 });

@@ -15,7 +15,7 @@ import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
 import { useFields, useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
-import { NO_SETTING, ownerWords, serveOf, valueOf, type Owner, type Parts, type Serve, type Template } from "./template.ts";
+import { NO_SETTING, offOnly, ownerWords, serveOf, valueOf, type OffOnly, type Owner, type Parts, type Serve, type Template } from "./template.ts";
 
 const remove = "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-crit";
 
@@ -149,29 +149,19 @@ function start(template: Template | undefined) {
 
 /** Makes a template, or with `template` replaces that one whole: what the form leaves out is
  * gone from it. `last` is the template as last read, to say when it changes meanwhile, and
- * `onDelete` asks to delete it instead. */
-export function EditTemplate(props: Context & { session: Session; template?: Template; last?: Template; onDelete?: () => void }) {
-  const { session, template, last, onDelete, project, csrf, onClose } = props;
+ * `onDelete` asks to delete it instead. A saved change that only turns flags off goes to
+ * `onOffOnly`, to offer it to the flags made from the template (IOF-392). */
+type Editing = Context & { session: Session; template?: Template; last?: Template; onDelete?: () => void; onOffOnly?: (offer: OffOnly) => void };
+
+export function EditTemplate(props: Editing) {
+  const { template, last } = props;
   const [times, setTimes] = useState(0);
   const from = times === 0 ? template : last;
-  return (
-    <TemplateForm
-      key={times}
-      session={session}
-      template={template}
-      from={from}
-      last={last}
-      project={project}
-      csrf={csrf}
-      onClose={onClose}
-      onReload={template && (() => setTimes(times + 1))}
-      onDelete={onDelete}
-    />
-  );
+  return <TemplateForm key={times} {...props} from={from} onReload={template && (() => setTimes(times + 1))} />;
 }
 
-function TemplateForm(props: Context & { session: Session; template?: Template; from?: Template; last?: Template; onReload?: () => void; onDelete?: () => void }) {
-  const { session, template, from, last, onReload, onDelete, project, csrf, onClose } = props;
+function TemplateForm(props: Editing & { from?: Template; onReload?: () => void }) {
+  const { session, template, from, last, onReload, onDelete, onOffOnly, project, csrf, onClose } = props;
   const [begun] = useState(() => start(from));
   const [name, setName] = useState("");
   const [description, setDescription] = useState(begun.description);
@@ -225,6 +215,11 @@ function TemplateForm(props: Context & { session: Session; template?: Template; 
           </Button>
         )
       }
+      onDone={() => {
+        const offer = from && onOffOnly && offOnly(from, parts());
+        if (offer) onOffOnly!(offer);
+        else onClose();
+      }}
       change={() =>
         template
           ? operator(project).PUT("/v1/flag-templates/{name}", { params: { path: { name: template.name } }, headers, body: parts() })
@@ -232,7 +227,8 @@ function TemplateForm(props: Context & { session: Session; template?: Template; 
       }
     >
       <p className="mb-3 text-ink-muted">
-        A new flag made from it starts with all it gives. The flag then changes as any flag does: changing the template later changes no flag.
+        A new flag made from it starts with all it gives. The flag then changes as any flag does: changing the template later changes no flag, but a change that only
+        turns flags off can then be applied to the open flags made from it.
       </p>
       {!template && (
         <Labelled label="Name">
