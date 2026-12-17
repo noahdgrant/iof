@@ -1,0 +1,6 @@
+Converted from flagd: 5 flags, 4 groups, 2 fields and settings for 0 devices.
+
+Warnings:
+  low-power-radio: IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+
+Devices report only their ID and versions. Supply each device's values of: hardwareRevision, site

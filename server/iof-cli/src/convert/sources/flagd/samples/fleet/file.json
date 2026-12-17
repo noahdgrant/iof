@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "hardwareRevision",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "flagd-led-heartbeat-1",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "3.0.0-0"
+        },
+        {
+          "field": "firmware.version",
+          "op": "below",
+          "value": "4.0.0-0"
+        },
+        {
+          "field": "site",
+          "op": "not_in",
+          "values": [
+            "lab",
+            "store"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "flagd-low-power-radio-1",
+      "conditions": [
+        {
+          "field": "hardwareRevision",
+          "op": "equals",
+          "value": "C"
+        }
+      ]
+    },
+    {
+      "name": "flagd-new-modem-driver-1",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "in",
+          "values": [
+            "oslo",
+            "bergen"
+          ]
+        },
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "2.4.0"
+        }
+      ]
+    },
+    {
+      "name": "flagd-new-modem-driver-2",
+      "devices": [
+        "sensor-0042",
+        "sensor-0107"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "fast-join",
+      "description": "Joins the network with fewer retries",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "led-heartbeat",
+      "settings": {
+        "groups": {
+          "flagd-led-heartbeat-1": "on"
+        }
+      }
+    },
+    {
+      "name": "low-power-radio",
+      "settings": {
+        "all_devices": "20%",
+        "groups": {
+          "flagd-low-power-radio-1": "off"
+        }
+      }
+    },
+    {
+      "name": "new-modem-driver",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "flagd-new-modem-driver-1": "on",
+          "flagd-new-modem-driver-2": "on"
+        }
+      }
+    },
+    {
+      "name": "ota-delta-updates",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

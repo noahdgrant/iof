@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "cellular-fallback"
+    },
+    {
+      "name": "sensor-batching",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "wifi-roaming"
+    }
+  ]
+}

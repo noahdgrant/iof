@@ -1,0 +1,56 @@
+{
+  "$schema": "https://flagd.dev/schema/v0/flags.json",
+  "flags": {
+    "display-theme": {
+      "state": "ENABLED",
+      "variants": {"light": "#ffffff", "dark": "#1e1e1e"},
+      "defaultVariant": "light"
+    },
+    "upload-interval": {
+      "state": "ENABLED",
+      "variants": {"fast": 30, "slow": 300},
+      "defaultVariant": "slow"
+    },
+    "wifi-roaming": {
+      "state": "ENABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "on",
+      "targeting": {
+        "if": [
+          {"starts_with": [{"var": "site"}, "lab-"]},
+          "off",
+          {"==": [{"var": "site"}, "oslo"]},
+          "on",
+          null
+        ]
+      }
+    },
+    "cellular-fallback": {
+      "state": "ENABLED",
+      "variants": {"on": true, "canary": true, "off": false},
+      "defaultVariant": "off",
+      "targeting": {
+        "fractional": [
+          ["on", 10],
+          ["canary", 5],
+          ["off", 85]
+        ]
+      }
+    },
+    "sensor-batching": {
+      "state": "ENABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "off",
+      "targeting": {
+        "if": [
+          {"and": [
+            {"==": [{"var": "region"}, "eu"]},
+            {"or": [{"==": [{"var": "site"}, "oslo"]}, {"==": [{"var": "site"}, "bergen"]}]}
+          ]},
+          "on",
+          "off"
+        ]
+      }
+    }
+  }
+}
