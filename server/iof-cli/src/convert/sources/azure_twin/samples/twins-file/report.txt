@@ -1,0 +1,12 @@
+Converted from azure-twin: 3 flags, 0 groups, 2 fields and settings for 4 devices.
+
+Left out:
+  display-theme: the flag, as its value for the device "therm-0001" is "dark", not a boolean
+  the device "therm-0003" has no desired or reported features, so it has no flag of its own
+  the module twin "gw-0001/flag-agent" holds features, which is not carried: IoF's flags are a device's, not a module's
+
+Warnings:
+  fast-join: the device "therm-0002" has the desired value true and reported false: the desired value is written
+  the device "therm-0004" has the tag location.region ["eu-north","eu-west"], which is not one value, so it has no value of the field region
+  eco-mode: the device "therm-0004" has no desired value and reports true: the reported value is written
+  fast-join: the device "therm-0004" has no desired value and reports false: the reported value is written

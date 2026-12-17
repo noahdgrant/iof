@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": false
+    }
+  ],
+  "flags": [
+    {
+      "name": "burst-upload",
+      "settings": {
+        "devices": {
+          "meter-0001": "on",
+          "meter-0002": "on",
+          "meter-0003": "on",
+          "meter-0004": "off",
+          "meter-0005": "off"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "devices": {
+          "meter-0001": "off",
+          "meter-0002": "on",
+          "meter-0003": "off",
+          "meter-0004": "on",
+          "meter-0005": "off"
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "meter-0001",
+      "fields": {
+        "region": "eu-west"
+      }
+    },
+    {
+      "id": "meter-0002",
+      "fields": {
+        "region": "eu-west"
+      }
+    },
+    {
+      "id": "meter-0003",
+      "fields": {
+        "region": "us-east"
+      }
+    },
+    {
+      "id": "meter-0004",
+      "fields": {
+        "region": "us-east"
+      }
+    },
+    {
+      "id": "meter-0005",
+      "fields": {
+        "region": "us-east"
+      }
+    },
+    {
+      "id": "meter-0006",
+      "fields": {
+        "region": "us-east"
+      }
+    }
+  ]
+}

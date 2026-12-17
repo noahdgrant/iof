@@ -1,0 +1,1 @@
+IOTHUB_CONNECTION_STRING=HostName=contoso-fleet.azure-devices.net;SharedAccessKeyName=registryRead;SharedAccessKey=c2VjcmV0LWtleS1mb3ItdGhlLXRlc3QtMDEyMzQ1Njc4OQ==

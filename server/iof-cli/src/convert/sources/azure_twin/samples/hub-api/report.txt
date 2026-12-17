@@ -1,0 +1,5 @@
+Converted from azure-twin: 2 flags, 0 groups, 1 field and settings for 5 devices.
+
+Left out:
+  the device "meter-0006" has no desired or reported config.flags, so it has no flag of its own
+  the module twin "meter-0001/sensor-io" holds config.flags, which is not carried: IoF's flags are a device's, not a module's
