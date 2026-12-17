@@ -433,6 +433,7 @@ impl Reader<'_> {
             "==" | "===" => self.compare(&arguments, false),
             "!=" | "!==" => self.compare(&arguments, true),
             "in" => self.within_list(&arguments),
+            "starts_with" => self.starts_with(&arguments),
             "sem_ver" => self.version(&arguments),
             other => Select::NoEqual(format!("the JsonLogic operator \"{other}\"")),
         }
@@ -500,6 +501,27 @@ impl Reader<'_> {
                 field,
                 test: Test::In(texts),
             }),
+        }
+    }
+
+    /// `starts_with`, of a property and a text, which compares case as IoF does.
+    fn starts_with(&self, arguments: &[Value]) -> Select {
+        let not_fitting = || {
+            Select::NoEqual("starts_with that is not of a property and a text".to_owned())
+        };
+        let [property, Value::String(prefix)] = arguments else {
+            return not_fitting();
+        };
+        match self.property(property) {
+            Some(Ok(Property::Field(field))) => Select::one(Condition {
+                field,
+                test: Test::StartsWith(vec![prefix.clone()]),
+            }),
+            Some(Ok(Property::Device)) => {
+                Select::NoEqual(format!("starts_with on {TARGETING_KEY}"))
+            }
+            Some(Err(detail)) => Select::NoEqual(detail),
+            None => not_fitting(),
         }
     }
 
@@ -683,6 +705,9 @@ fn negate(select: Select) -> Select {
                 Test::NotEquals(value) => Test::Equals(value),
                 Test::In(values) => Test::NotIn(values),
                 Test::NotIn(values) => Test::In(values),
+                Test::StartsWith(_) => {
+                    return Select::NoEqual("\"!\" of a starts_with".to_owned());
+                }
                 _ => return Select::NoEqual("\"!\" of a sem_ver".to_owned()),
             };
             Select::one(Condition { field, test })

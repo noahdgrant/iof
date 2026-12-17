@@ -121,6 +121,8 @@ pub enum Test {
     NotEquals(String),
     In(Vec<String>),
     NotIn(Vec<String>),
+    /// Starts with one of these, compared as text, case included.
+    StartsWith(Vec<String>),
     AtLeast(String),
     Below(String),
     Range(String, String),

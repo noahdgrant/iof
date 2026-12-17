@@ -14,13 +14,17 @@ export const OPS: Record<Op, string> = {
   not_equals: "is not",
   in: "is one of",
   not_in: "is none of",
+  starts_with: "starts with",
   at_least: "is at least",
   below: "is below",
   range: "is in the range",
 };
 
 const VERSION_OPS: Op[] = ["at_least", "below", "range"];
-const TEXT_OPS: Op[] = ["equals", "not_equals", "in", "not_in"];
+const TEXT_OPS: Op[] = ["equals", "not_equals", "in", "not_in", "starts_with"];
+
+/** Whether the test is against a list of values, which its form takes with commas between. */
+export const listed = (op: Op): boolean => op === "in" || op === "not_in" || op === "starts_with";
 
 /** The tests a field takes: only a version is compared, and firmware is only compared. */
 export function opsOf(field: string, versions: string[]): Op[] {
@@ -37,7 +41,9 @@ export const conditionsOf = ({ match = {}, conditions = [] }: Partial<Group>): C
 
 export function conditionWords({ field, op, value, values, min, max }: Condition): string {
   const name = field === FIRMWARE ? "firmware" : field;
-  if (op === "in" || op === "not_in") return `${name} ${OPS[op]} ${values?.join(", ")}`;
+  // "or" between prefixes would read as the "or" between a group's conditions.
+  if (op === "starts_with" && values && values.length > 1) return `${name} starts with one of ${values.join(", ")}`;
+  if (listed(op)) return `${name} ${OPS[op]} ${values?.join(", ")}`;
   if (op === "range") return `${name} is from ${min} to ${max}`;
   return `${name} ${OPS[op]} ${value}`;
 }
@@ -60,7 +66,7 @@ export const draftOf = ({ field, op, value, values, min, max }: Condition): Draf
 /** The condition a form holds, or nothing while a part of it is missing. */
 export function conditionOf({ field, op, value, max }: Draft): Condition | undefined {
   if (field === "") return undefined;
-  if (op === "in" || op === "not_in") {
+  if (listed(op)) {
     const values = value.split(",").map((each) => each.trim()).filter(Boolean);
     return values.length > 0 ? { field, op, values } : undefined;
   }

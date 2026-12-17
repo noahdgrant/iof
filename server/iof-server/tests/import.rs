@@ -305,7 +305,7 @@ async fn the_sample_in_the_guide_is_imported() {
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
     let mut summary = json!({
-        "fields": count(5), "groups": count(5), "templates": count(1), "flags": count(4),
+        "fields": count(5), "groups": count(6), "templates": count(1), "flags": count(4),
     });
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
@@ -336,6 +336,9 @@ async fn the_sample_in_the_guide_is_imported() {
                     {"field": "site", "op": "equals", "value": "depot"},
                 ]},
                 {"name": "bench", "devices": ["sensor-1", "sensor-2"]},
+                {"name": "eu-sites", "conditions": [
+                    {"field": "site", "op": "starts_with", "values": ["eu-", "emea-"]},
+                ]},
                 {"name": "new-modems", "conditions": [
                     {"field": "modem", "op": "at_least", "value": "2.1.0"},
                     {"field": "site", "op": "not_in", "values": ["lab", "store"]},
@@ -521,7 +524,7 @@ async fn an_import_changes_what_the_file_names_and_removes_nothing() {
     );
     let mut expected = before;
     expected["groups"][1]["devices"] = json!(["sensor-2", "sensor-3"]);
-    expected["groups"][3] = json!({"name": "oslo", "devices": ["sensor-4"]});
+    expected["groups"][4] = json!({"name": "oslo", "devices": ["sensor-4"]});
     expected["flags"][0]["limits"] = json!({"hardware": ["C"]});
     expected["flags"][0]["settings"]["all_devices"] = json!("30%");
     expected["devices"][0]["fields"]["site"] = json!("bergen");
@@ -1754,8 +1757,8 @@ async fn what_a_file_says_of_a_device_waits_for_its_first_check_in() {
         .await;
     assert_eq!(shown["fields"], json!({"modem": "2.1.3", "site": "oslo"}));
     let groups = install.ok(Method::GET, "/v1/groups", Value::Null).await;
-    assert_eq!(groups["groups"][3]["name"], "oslo");
-    assert_eq!(groups["groups"][3]["devices"], json!(["sensor-1"]));
+    assert_eq!(groups["groups"][4]["name"], "oslo");
+    assert_eq!(groups["groups"][4]["devices"], json!(["sensor-1"]));
 
     install
         .ok(Method::DELETE, "/v1/devices/sensor-1", Value::Null)

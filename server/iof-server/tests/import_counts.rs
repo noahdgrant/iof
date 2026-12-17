@@ -198,7 +198,10 @@ fn any_fleet(numbers: &mut Numbers) -> Vec<Device> {
 
 fn any_condition(numbers: &mut Numbers) -> Value {
     let version = numbers.of(&VERSIONS);
-    match numbers.below(9) {
+    // Prefixes that LIKE would take as patterns, or as any case, hold the import's count to
+    // the database's exact comparison.
+    let prefixes = numbers.of(&[&["os"][..], &["o_", "berg"], &["OSLO", "la%"], &["lab"]]);
+    match numbers.below(10) {
         0 => json!({"field": "site", "op": "equals", "value": numbers.of(&SITES)}),
         1 => json!({"field": "site", "op": "not_equals", "value": numbers.of(&SITES)}),
         2 => json!({"field": "site", "op": "in", "values": ["oslo", "bergen"]}),
@@ -207,6 +210,7 @@ fn any_condition(numbers: &mut Numbers) -> Value {
         5 => json!({"field": "modem", "op": "below", "value": version}),
         6 => json!({"field": "modem", "op": "range", "min": "1.0.0-rc.1", "max": "1.5.0"}),
         7 => json!({"field": "firmware.version", "op": "at_least", "value": version}),
+        8 => json!({"field": "site", "op": "starts_with", "values": prefixes}),
         _ => json!({"field": "firmware.version", "op": "below", "value": version}),
     }
 }

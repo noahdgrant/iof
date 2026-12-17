@@ -2673,6 +2673,54 @@ fn group_match_takes_conditions_any_of_them_and_a_field_marked_as_a_version() {
 }
 
 #[test]
+fn group_match_takes_a_prefix_compared_as_text_case_included() {
+    let server = Server::start();
+    server.ok(&["field", "new", "device", "database"]);
+    for (device, database) in [
+        ("pump-1", Some("ups_eu")),
+        ("pump-2", Some("ups_")),
+        ("pump-3", Some("upsx")),
+        ("pump-4", Some("UPS_EU")),
+        ("pump-5", Some("ups%a")),
+        ("pump-6", Some("1FTX")),
+        ("pump-7", None),
+    ] {
+        server.device(device);
+        if let Some(database) = database {
+            server.ok(&["device", "fields", device, &format!("database={database}")]);
+        }
+    }
+    server.ok(&["group", "new", "ups"]);
+
+    for (conditions, devices) in [
+        (&["database^=ups_"][..], json!(["pump-1", "pump-2"])),
+        (
+            &["database^=ups_,1FT"][..],
+            json!(["pump-1", "pump-2", "pump-6"]),
+        ),
+        (&["database^=ups%"][..], json!(["pump-5"])),
+        (&["database^=UPS"][..], json!(["pump-4"])),
+    ] {
+        let mut args = vec!["group", "match", "ups"];
+        args.extend(conditions);
+        server.ok(&args);
+        let group = &server.ok(&["group", "list"])["groups"][0];
+        assert_eq!(group["devices"], devices, "{conditions:?}");
+    }
+    assert_eq!(
+        server.ok(&["group", "list"])["groups"][0]["conditions"],
+        json!([{"field": "database", "op": "starts_with", "values": ["UPS"]}])
+    );
+    let output = server.iof(&["group", "match", "ups", "database^=a,,b"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        "iof: the server refused the request (400): a listed value of the field \"database\" \
+         is empty\n"
+    );
+}
+
+#[test]
 fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     let server = Server::start();
     let admin = server.install_admin();

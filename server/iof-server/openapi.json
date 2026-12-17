@@ -10744,7 +10744,7 @@
       },
       "Condition": {
         "type": "object",
-        "description": "A condition on a device field, or on firmware.version, which only at_least, below and range take. equals, not_equals, at_least and below take value; in and not_in take values; range takes min and max, both in it",
+        "description": "A condition on a device field, or on firmware.version, which only at_least, below and range take. equals, not_equals, at_least and below take value; in, not_in and starts_with take values; range takes min and max, both in it. starts_with holds when the value starts with one of its values, compared as text, case included, with no wildcard",
         "required": [
           "field",
           "op"
@@ -10760,6 +10760,7 @@
               "not_equals",
               "in",
               "not_in",
+              "starts_with",
               "at_least",
               "below",
               "range"
@@ -10791,7 +10792,7 @@
         "oneOf": [
           {
             "type": "string",
-            "description": "One line: name=value, name!=value, name in a,b, name not in a,b, name>=version, name<version or name range MIN..MAX"
+            "description": "One line: name=value, name!=value, name in a,b, name not in a,b, name^=a,b, name>=version, name<version or name range MIN..MAX"
           },
           {
             "$ref": "#/components/schemas/Condition"

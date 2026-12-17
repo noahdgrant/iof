@@ -132,6 +132,26 @@ fn each_sem_ver_operator_keeps_flagd_order() {
 }
 
 #[test]
+fn starts_with_becomes_a_prefix_condition() {
+    assert_eq!(
+        rule(json!({"starts_with": [{"var": "serial"}, "SN-7"]})),
+        tests(false, vec![("serial", Test::StartsWith(vec!["SN-7".to_owned()]))])
+    );
+    assert_eq!(
+        rule(json!({"!": {"starts_with": [{"var": "serial"}, "SN-7"]}})),
+        no_equal("\"!\" of a starts_with")
+    );
+    assert_eq!(
+        rule(json!({"starts_with": [{"var": "targetingKey"}, "s-"]})),
+        no_equal("starts_with on targetingKey")
+    );
+    assert_eq!(
+        rule(json!({"starts_with": ["SN-7", {"var": "serial"}]})),
+        no_equal("starts_with that is not of a property and a text")
+    );
+}
+
+#[test]
 fn what_iof_has_no_equal_for_is_said() {
     assert_eq!(
         rule(json!({"ends_with": [{"var": "site"}, "-lab"]})),
