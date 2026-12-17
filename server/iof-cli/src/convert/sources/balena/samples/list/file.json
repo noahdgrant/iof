@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "FEATURE_NEW_RADIO",
+      "settings": {
+        "all_devices": "on",
+        "devices": {
+          "91d3b7c5e2a84f06b1c9d8e3a7f2054b": "off"
+        }
+      }
+    },
+    {
+      "name": "FEATURE_OTA_DELTA",
+      "settings": {
+        "devices": {
+          "7c1f0e3b9a2d4c58b6e1f0a9d3c27b45": "on"
+        }
+      }
+    }
+  ]
+}

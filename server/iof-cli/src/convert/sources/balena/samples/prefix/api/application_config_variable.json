@@ -1,0 +1,20 @@
+{
+  "d": [
+    {
+      "id": 2114685,
+      "application": {
+        "__id": 1834212
+      },
+      "name": "BALENA_HOST_CONFIG_gpu_mem",
+      "value": "16"
+    },
+    {
+      "id": 2114722,
+      "application": {
+        "__id": 1834212
+      },
+      "name": "BALENA_SUPERVISOR_POLL_INTERVAL",
+      "value": "900000"
+    }
+  ]
+}

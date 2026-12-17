@@ -1,0 +1,25 @@
+{
+  "d": [
+    {
+      "id": 2115018,
+      "created_at": "2026-05-24T10:38:02.358Z",
+      "service_install": [
+        {
+          "id": 2115055,
+          "device": [
+            {
+              "uuid": "4f6e2a1d8c3b4b79a0e5d2c7f81b9a46"
+            }
+          ],
+          "installs__service": [
+            {
+              "service_name": "uplink"
+            }
+          ]
+        }
+      ],
+      "name": "FEATURE_FAST_JOIN",
+      "value": "0"
+    }
+  ]
+}

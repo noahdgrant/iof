@@ -1,0 +1,14 @@
+{
+  "d": [
+    {
+      "id": 2114981,
+      "device": [
+        {
+          "uuid": "7c1f0e3b9a2d4c58b6e1f0a9d3c27b45"
+        }
+      ],
+      "name": "BALENA_HOST_CONFIG_dtoverlay",
+      "value": "\"vc4-kms-v3d\""
+    }
+  ]
+}

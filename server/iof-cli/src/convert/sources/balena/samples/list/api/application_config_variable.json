@@ -1,0 +1,12 @@
+{
+  "d": [
+    {
+      "id": 2115203,
+      "application": {
+        "__id": 1834212
+      },
+      "name": "BALENA_SUPERVISOR_DELTA",
+      "value": "1"
+    }
+  ]
+}

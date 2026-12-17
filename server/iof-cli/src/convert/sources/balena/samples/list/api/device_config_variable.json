@@ -1,0 +1,14 @@
+{
+  "d": [
+    {
+      "id": 2115314,
+      "device": [
+        {
+          "uuid": "91d3b7c5e2a84f06b1c9d8e3a7f2054b"
+        }
+      ],
+      "name": "BALENA_SUPERVISOR_DELTA",
+      "value": "0"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "source": "balena",
+  "converted": {
+    "flags": [
+      "FEATURE_NEW_RADIO",
+      "FEATURE_OTA_DELTA"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 2
+  },
+  "left_out": [
+    {
+      "flag": "BALENA_SUPERVISOR_DELTA",
+      "why": "source",
+      "detail": "the fleet's BALENA_SUPERVISOR_DELTA is a configuration variable, which sets up the host OS or the supervisor and is no flag"
+    },
+    {
+      "flag": "BALENA_SUPERVISOR_DELTA",
+      "why": "source",
+      "detail": "the device \"91d3b7c5e2a84f06b1c9d8e3a7f2054b\"'s BALENA_SUPERVISOR_DELTA is a configuration variable, which sets up the host OS or the supervisor and is no flag"
+    },
+    {
+      "flag": "FEATURE_OTA_DELTA",
+      "why": "source",
+      "detail": "the fleet's value \"yes\" of FEATURE_OTA_DELTA is neither on nor off, so the setting for all devices is left out"
+    },
+    {
+      "flag": "FEATURE_NEW_RADIO",
+      "why": "source",
+      "detail": "the device \"91d3b7c5e2a84f06b1c9d8e3a7f2054b\"'s value \"auto\" of FEATURE_NEW_RADIO is neither on nor off, so it is left out and the device is written off"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "FEATURE_MISSING",
+      "why": "source",
+      "detail": "no variable of the fleet or its devices has this name"
+    }
+  ],
+  "fields_to_supply": []
+}

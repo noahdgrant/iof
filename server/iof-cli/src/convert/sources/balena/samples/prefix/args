@@ -1,0 +1,10 @@
+--fleet
+acme/sensors
+--prefix
+FEATURE_
+--on
+1,true
+--off
+0,false
+--device-map
+map.csv

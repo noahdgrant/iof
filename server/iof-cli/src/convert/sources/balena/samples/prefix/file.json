@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "FAST_JOIN",
+      "settings": {
+        "all_devices": "on",
+        "devices": {
+          "b5a93f2e7d1c4806b9e2a4f1c3d58e67": "off",
+          "gateway-0004": "off"
+        }
+      }
+    },
+    {
+      "name": "LOW_POWER"
+    },
+    {
+      "name": "NEW_RADIO",
+      "settings": {
+        "all_devices": "off",
+        "devices": {
+          "sensor-0001": "on",
+          "sensor-0002": "on"
+        }
+      }
+    }
+  ]
+}
