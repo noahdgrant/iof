@@ -1,0 +1,46 @@
+{
+  "source": "growthbook",
+  "converted": {
+    "flags": [
+      "new-radio",
+      "low-power",
+      "beta-ota",
+      "gated"
+    ],
+    "groups": [
+      "growthbook-beta-ota-1",
+      "growthbook-gated-1"
+    ],
+    "fields": [
+      "tier"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "new-radio",
+      "rule": "rule 1, force (fr_1)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the attribute \"id\" beside other conditions, which one group can't hold"
+    },
+    {
+      "flag": "led-colour",
+      "why": "not_on_or_off",
+      "detail": "its values are strings"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "tier"
+  ]
+}

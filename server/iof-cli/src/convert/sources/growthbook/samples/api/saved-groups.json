@@ -1,0 +1,18 @@
+[
+ {
+  "id": "grp_testers",
+  "name": "Bench testers",
+  "type": "list",
+  "attributeKey": "id",
+  "values": [
+   "dev-0001",
+   "dev-0002"
+  ]
+ },
+ {
+  "id": "grp_more",
+  "name": "Unused",
+  "type": "condition",
+  "condition": "{\"model\": \"X1\"}"
+ }
+]

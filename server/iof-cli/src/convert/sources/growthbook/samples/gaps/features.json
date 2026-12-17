@@ -1,0 +1,367 @@
+{
+ "features": [
+  {
+   "id": "led-colour",
+   "description": "",
+   "archived": false,
+   "valueType": "string",
+   "defaultValue": "\"blue\"",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "\"blue\""
+    }
+   },
+   "prerequisites": [],
+   "rules": []
+  },
+  {
+   "id": "sample-rate",
+   "description": "",
+   "archived": false,
+   "valueType": "number",
+   "defaultValue": "10",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "10"
+    }
+   },
+   "prerequisites": [],
+   "rules": []
+  },
+  {
+   "id": "checkout",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "false",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "false"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_1",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "{\"country\": \"US\"}",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "experiment",
+     "coverage": 1,
+     "value": [
+      {
+       "value": "true",
+       "weight": 0.5,
+       "name": "on"
+      },
+      {
+       "value": "false",
+       "weight": 0.5,
+       "name": "off"
+      }
+     ]
+    },
+    {
+     "id": "fr_2",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "{\"country\": \"CA\"}",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "force",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "id": "serial-check",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "false",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "false"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_3",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "{\"serial\": {\"$regex\": \"^SN\"}}",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "force",
+     "value": "true"
+    },
+    {
+     "id": "fr_4",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "{\"$or\": [{\"$and\": [{\"a\": \"1\"}, {\"$or\": [{\"b\": \"2\"}]}]}]}",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "rollout",
+     "value": "true",
+     "coverage": 0.5
+    }
+   ]
+  },
+  {
+   "id": "rollout-off",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "true",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "true"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_5",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "rollout",
+     "value": "false",
+     "coverage": 0.3
+    }
+   ]
+  },
+  {
+   "id": "remote-group",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "true",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "true"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_6",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [
+      {
+       "matchType": "any",
+       "savedGroups": [
+        "grp_remote"
+       ]
+      }
+     ],
+     "prerequisites": [],
+     "type": "force",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "scheduled",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "false",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "false"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_7",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "force",
+     "value": "true",
+     "scheduleType": "schedule",
+     "scheduleRules": [
+      {
+       "timestamp": "2027-01-01T00:00:00Z",
+       "enabled": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gated",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "false",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "false"
+    }
+   },
+   "prerequisites": [
+    "serial-check"
+   ],
+   "rules": [
+    {
+     "id": "fr_8",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "rollout",
+     "value": "true",
+     "coverage": 0.5
+    }
+   ]
+  },
+  {
+   "id": "held-out",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "true",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "true"
+    }
+   },
+   "prerequisites": [],
+   "rules": [],
+   "holdout": {
+    "id": "hld_1",
+    "value": "false"
+   }
+  },
+  {
+   "id": "empty-list",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "false",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "false"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_9",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [
+      {
+       "matchType": "all",
+       "savedGroups": [
+        "grp_empty"
+       ]
+      }
+     ],
+     "prerequisites": [],
+     "type": "force",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "id": "safe",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "true",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "true"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_10",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "{\"tier\": {\"$gt\": 3}}",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "safe-rollout",
+     "controlValue": "false",
+     "variationValue": "true"
+    }
+   ]
+  },
+  {
+   "id": "by-project",
+   "description": "",
+   "archived": false,
+   "valueType": "boolean",
+   "defaultValue": "true",
+   "environments": {
+    "production": {
+     "enabled": true,
+     "defaultValue": "true"
+    }
+   },
+   "prerequisites": [],
+   "rules": [
+    {
+     "id": "fr_11",
+     "description": "",
+     "enabled": true,
+     "allEnvironments": true,
+     "condition": "",
+     "savedGroupTargeting": [],
+     "prerequisites": [],
+     "type": "force",
+     "value": "false",
+     "allProjects": false,
+     "projects": [
+      "prj_web"
+     ]
+    }
+   ]
+  }
+ ],
+ "limit": 100,
+ "offset": 0,
+ "count": 12,
+ "total": 12,
+ "hasMore": false,
+ "nextOffset": null
+}

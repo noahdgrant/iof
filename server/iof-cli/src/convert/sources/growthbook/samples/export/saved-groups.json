@@ -1,0 +1,8 @@
+{
+  "savedGroups": [
+    {"id": "grp_testers", "name": "Bench testers", "type": "list", "attributeKey": "id", "values": ["dev-0001", "dev-0002"]},
+    {"id": "grp_recalled", "name": "Recalled batches", "type": "list", "attributeKey": "batch", "values": ["B7", "B9"]},
+    {"id": "grp_x1", "name": "X1 boards", "type": "condition", "condition": "{\"model\": \"X1\"}"}
+  ],
+  "limit": 10, "offset": 0, "count": 3, "total": 3, "hasMore": false, "nextOffset": null
+}

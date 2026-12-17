@@ -1,0 +1,74 @@
+{
+  "source": "growthbook",
+  "converted": {
+    "flags": [
+      "new-radio",
+      "beta-ota",
+      "low-power",
+      "always-on",
+      "fast-boot",
+      "eco-mode"
+    ],
+    "groups": [
+      "growthbook-new-radio-1",
+      "growthbook-beta-ota-1",
+      "growthbook-beta-ota-2",
+      "growthbook-beta-ota-3",
+      "growthbook-beta-ota-4",
+      "growthbook-beta-ota-5",
+      "growthbook-fast-boot-1",
+      "growthbook-fast-boot-2"
+    ],
+    "fields": [
+      "batch",
+      "country",
+      "model",
+      "region"
+    ],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "beta-ota",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 33% and 33% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "fast-boot",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 40% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "eco-mode",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "beta-ota",
+      "why": "source",
+      "detail": "rule 3, rollout (fr_5) rolls out to 33.3%, which IoF rounds down to 33%"
+    },
+    {
+      "flag": "fast-boot",
+      "why": "source",
+      "detail": "rule 3, rollout (fr_10) picks its share by the attribute \"deviceId\", where IoF's percentage picks by the device"
+    },
+    {
+      "flag": "eco-mode",
+      "why": "source",
+      "detail": "rule 1, rollout (X1 first) is a rollout: GrowthBook gave the devices outside its share that no later rule took the default, on, and IoF gives them off"
+    }
+  ],
+  "fields_to_supply": [
+    "batch",
+    "country",
+    "model",
+    "region"
+  ]
+}

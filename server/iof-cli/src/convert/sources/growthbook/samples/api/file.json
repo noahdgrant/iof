@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "tier",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "growthbook-beta-ota-1",
+      "devices": [
+        "dev-0001",
+        "dev-0002"
+      ]
+    },
+    {
+      "name": "growthbook-gated-1",
+      "conditions": [
+        {
+          "field": "tier",
+          "op": "not_in",
+          "values": [
+            "free",
+            "trial"
+          ]
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "description": "The new radio stack",
+      "settings": {
+        "all_devices": "10%"
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "beta-ota",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "growthbook-beta-ota-1": "on"
+        }
+      }
+    },
+    {
+      "name": "gated",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "growthbook-gated-1": "on"
+        }
+      }
+    }
+  ]
+}

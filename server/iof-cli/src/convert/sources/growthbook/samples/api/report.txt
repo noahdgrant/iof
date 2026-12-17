@@ -1,0 +1,10 @@
+Converted from growthbook: 4 flags, 2 groups, 1 field and settings for 0 devices.
+
+Left out:
+  new-radio: rule "rule 1, force (fr_1)" and its setting on, as IoF has no equal for the attribute "id" beside other conditions, which one group can't hold
+  led-colour: the flag, as its values are strings
+
+Warnings:
+  new-radio: IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+
+Devices report only their ID and versions. Supply each device's values of: tier
