@@ -15,7 +15,9 @@ Two changes to a group's setting are asked about that were not:
 - **A group's `off` replaced by a percentage, `0%` included.** The other groups that hold one of its devices count toward its share: the highest of their settings, if above the percentage.
 - **A first setting for a group.** What its devices get without it is the all-devices setting only when every other group that holds one of them sets the flag `on`. Otherwise it is none, so any share above 0 is asked about.
 
-The import judges a group's setting the same way, from the groups it reads, and the route and the import share one function for it.
+The import judges a group's setting the same way, and the route and the import share one function for it.
+
+A setting is judged against its group's members as they are stored. A change of members in the same import is not asked about, as no change of members is (IOF-221). So a file that adds a device to a group and sets the group `on` can turn the device on unasked, as setting the group `on` and then adding the device does.
 
 ## Context
 
