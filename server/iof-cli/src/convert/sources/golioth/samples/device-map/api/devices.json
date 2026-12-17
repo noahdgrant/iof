@@ -1,0 +1,5 @@
+[
+  {"id": "65b0c1d2e3f4a5b6c7d8e901", "name": "sensor-001", "hardwareIds": ["a4cf12f0e001"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1", "enabled": true},
+  {"id": "65b0c1d2e3f4a5b6c7d8e902", "name": "sensor-002", "hardwareIds": ["a4cf12f0e002"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1", "enabled": true},
+  {"id": "65b0c1d2e3f4a5b6c7d8e906", "name": "bench-001", "hardwareIds": ["a4cf12f0e006"], "enabled": true}
+]
