@@ -47,11 +47,14 @@ iof flag set dark-mode unset --device sensor-17
 iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 iof flag limit --narrow --matching 'radio-*' --state active --firmware-range 2.1.0.. --dry-run
+iof flag set --all --state active --group vip-devices off --skip-set --dry-run
 ```
 
 A firmware range's ends are versions of one or more dot-separated numbers, such as `38.30` or `1.2.3.4`, compared number by number with a missing number counting as 0, so `2.3` is `2.3.0`. Give a version in any other form, a pre-release such as `2.1.0-rc.1` included, with `--firmware`, which matches it exactly. A device whose agent predates such ranges gets a range end of more than three numbers as no flag at all, so the flag stays off there until its firmware updates the agent; tell the person so when they give one.
 
 `iof flag limit --narrow` narrows the limits of every flag chosen, by name and by `--all`, `--matching`, `--state`, `--template`, `--owner` or `--field`, which must all hold, in one change: each flag keeps its limits and runs only where these allow too. It never widens. Nothing is narrowed when any chosen flag would be left nowhere to run, and the error names each. Run it with `--dry-run` first and tell the person how many devices each flag turns off for.
+
+`iof flag set` with several flags' names, or with none and `--all`, `--matching`, `--state`, `--template`, `--owner` or `--field`, chosen as `--narrow` chooses them, gives every flag chosen the same setting in one change. A closed flag takes no setting, so add `--state active`. `--skip-set` leaves each flag that has its own setting for the group, device or all devices as it is. A change that can turn devices on goes to the decision hooks flag by flag, and one denial refuses it all. Run it with `--dry-run` first and tell the person how many devices each flag turns on and off for, and which flags it skips.
 
 With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags][design/server.md#resolving-a-devices-flags]. Suggest a small group before all devices.
 

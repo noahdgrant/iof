@@ -29,6 +29,7 @@ An operator may have rules IoF does not know, such as a release freeze or a tick
 - IOF-222: a denial refuses the change, and its reason is shown and recorded.
 - IOF-223: each hook has an operator-set timeout and rule, with no default.
 - IOF-224, IOF-372: a change that can only move devices toward off, narrowing many flags' limits among them, is never asked about.
+- IOF-390: a setting given to many flags is asked about flag by flag, and one denial refuses it whole.
 - IOF-59, IOF-166, IOF-230: through the API, `iof` and the web UI.
 
 ### Non-goals
@@ -64,6 +65,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
 | Set `off`, set `0%` other than in place of a group's `off`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | [Narrow the limits of many flags](server.md#narrowing-limits) | Never (IOF-224, IOF-372): it only narrows, so it can only move devices toward off | |
+| [Give many flags one setting](server.md#setting-many-flags) | For each flag, when setting it alone would be asked, all in one round as an import's changes are; one denial refuses the whole change (IOF-390) | `flag.setting_set` |
 | Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
 | Create a flag that is off everywhere | Never | |
 | Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
@@ -167,6 +169,7 @@ Whoever can manage a project's hooks can remove them, which needs the admin role
 
 - API tests ask a local service about each kind of change in the table, and about none of the others, with a service that denies everything and one that never answers (IOF-221, IOF-224).
 - An API test narrows many flags' limits with a hook that denies everything: it is not asked and the narrowing is made (IOF-372).
+- An API test sets a group off on many flags with a hook that denies everything, which is not asked, and on, which is asked about each flag it can turn on and changes none (IOF-390).
 - Tests cover allow, deny with a reason, a timeout and an unreachable service under each rule, an answer that is no decision, retries and signatures (IOF-222, IOF-223).
 - Tests hold a hook open, then turn the flag off, remove the device, or take away the caller's key, session, permission, group, device or ownership, and then allow.
 - API, `iof` and web UI tests manage hooks and refuse every other role and a group-limited admin (IOF-240).

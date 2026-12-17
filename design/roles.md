@@ -174,6 +174,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `PUT /v1/flags/{name}/limits` | `flags.limits` | Refused (IOF-76, IOF-77) | Owned flags |
 | `POST /v1/flag-limits/narrowing`, `POST /v1/flag-limits/narrowing/preview` | `flags.limits` | Refused (IOF-161, IOF-372) | Only when it owns every flag chosen; otherwise refused whole, naming the others (IOF-173, IOF-372) |
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |
+| `POST /v1/flag-settings`, `POST /v1/flag-settings/preview` | What the target needs: `flags.set` for a group or device, `flags.set-all` for all devices | Only its groups and devices it reaches; refused for all devices | Only when it owns every flag chosen; otherwise refused whole, naming the others (IOF-173, IOF-390) |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | `flags.set` | Only its groups | Owned flags |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `flags.set` | Only a device it reaches | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/disable` | `flags.disable`; also `flags.set-all` to enable one closed as kept | Refused (IOF-34, IOF-70) | Owned flags |

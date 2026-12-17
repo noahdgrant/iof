@@ -201,6 +201,15 @@ export const ACTIONS: Record<Action, Words> = {
     if (names.length === 1 && name !== undefined) return say`narrowed the limits of ${flagOf({ flag: name })}`;
     return say`narrowed the limits of ${count(names.length)} ${names.length === 1 ? "flag" : "flags"}`;
   }),
+  set_settings: flags("Setting changed on many flags", (given) => {
+    // The log of one flag holds only that flag of those set.
+    const { flags: names = [], value = "" } = given;
+    const [name] = names;
+    const of = names.length === 1 && name !== undefined ? flagOf({ flag: name }) : say`${count(names.length)} flags`;
+    if (value === "unset") return say`cleared the setting of ${of} for ${target(given)}`;
+    if (value === "on" || value === "off") return say`turned ${of} ${value} for ${target(given)}`;
+    return say`set ${of} to ${value} of ${target(given)}`;
+  }),
   deny_change: flags("Change denied", (given) => {
     const why = reasons(given);
     return say`was denied a change to ${flagOf(given)} by ${hooksOf(given)}${why ? `: ${why}` : ""}`;

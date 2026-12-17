@@ -14,15 +14,15 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, Group,
-    GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts,
-    ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
-    ListedTemplateSettings, Member, MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag,
-    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview,
-    Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf,
-    Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag,
-    Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates,
-    Webhook,
+    FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, FlagsSet,
+    Group, GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange,
+    ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
+    ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges, NamedFlag,
+    NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
+    PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported, Retried,
+    RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
+    SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
+    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -326,6 +326,71 @@ async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
     assert!(matches!(
         server.client.narrow_limits(&every, &one_x).await,
         Err(Error::Conflict(why)) if why.contains("\"radio-a\"") && why.contains("\"radio-b\"")
+    ));
+}
+
+/// IOF-389, IOF-391.
+#[tokio::test]
+async fn one_setting_is_given_to_many_flags_after_a_dry_run() {
+    let server = Server::start().await;
+    server.client.create_group("vip").await.unwrap();
+    for flag in ["radio-a", "radio-b", "screen"] {
+        server.client.create_flag(flag, "").await.unwrap();
+    }
+    let group = Scope::Group("vip");
+    server
+        .client
+        .set_flag("radio-b", group, Setting::On)
+        .await
+        .unwrap();
+    let many = ManySetting {
+        flags: FlagSelector {
+            name: Some("radio-*".to_owned()),
+            ..FlagSelector::default()
+        },
+        scope: group,
+        setting: Setting::Off,
+        skip_set: true,
+    };
+    let skipped = vec![SkippedFlag {
+        flag: "radio-b".to_owned(),
+        setting: "on".to_owned(),
+    }];
+    let preview = server.client.preview_set_flags(&many).await.unwrap();
+    assert_eq!(preview.devices, Some(0));
+    assert_eq!(preview.skipped, skipped);
+    assert_eq!(preview.flags.len(), 1);
+    assert!(preview.flags[0].effect.is_some());
+    let made = server.client.set_flags(&many).await.unwrap();
+    assert_eq!(
+        made,
+        FlagsSet {
+            devices: None,
+            flags: vec![SetFlag {
+                flag: "radio-a".to_owned(),
+                before: "unset".to_owned(),
+                after: "off".to_owned(),
+                effect: None,
+            }],
+            skipped,
+        }
+    );
+    let radio = server.client.flag("radio-a").await.unwrap();
+    assert_eq!(
+        radio.settings.groups.get("vip").map(String::as_str),
+        Some("off")
+    );
+
+    let missing = ManySetting {
+        flags: FlagSelector {
+            names: Some(vec!["gone".to_owned()]),
+            ..FlagSelector::default()
+        },
+        ..many
+    };
+    assert!(matches!(
+        server.client.set_flags(&missing).await,
+        Err(Error::NotFound(_))
     ));
 }
 

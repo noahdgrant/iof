@@ -696,8 +696,10 @@ pub(super) fn only_of(detail: &mut Value, flag: &str) {
     if let Some(flags) = detail["flags"].as_array_mut() {
         flags.retain(|name| name == flag);
     }
-    if let Some(changes) = detail["changes"].as_array_mut() {
-        changes.retain(|change| change["flag"] == flag);
+    for list in ["changes", "skipped"] {
+        if let Some(changes) = detail[list].as_array_mut() {
+            changes.retain(|change| change["flag"] == flag);
+        }
     }
 }
 

@@ -1031,6 +1031,57 @@ fn flag_limit_narrow_narrows_the_flags_chosen_after_a_dry_run() {
     assert_eq!(server.last().1["flags"], json!(["screen"]));
 }
 
+/// IOF-389, IOF-391.
+#[test]
+fn flag_set_on_many_flags_sets_the_flags_chosen_after_a_dry_run() {
+    let server = Server::start();
+    server.ok(&["group", "new", "vip-devices"]);
+    for flag in ["radio-a", "radio-b", "screen"] {
+        server.ok(&["flag", "new", flag]);
+    }
+    server.ok(&["flag", "set", "radio-b", "on", "--group", "vip-devices"]);
+    let args = [
+        "flag",
+        "set",
+        "--all",
+        "--state",
+        "active",
+        "--group",
+        "vip-devices",
+        "off",
+        "--skip-set",
+    ];
+    let none = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
+        "not_yet_reported": 0, "declaring": 0, "versions": [],
+        "kept_off_now": [], "kept_off_after": []});
+    let set = |flag: &str| json!({"flag": flag, "before": "unset", "after": "off"});
+    let skipped = json!([{"flag": "radio-b", "setting": "on"}]);
+    let preview = server.ok(&[&args[..], &["--dry-run"]].concat());
+    let mut flags = json!([set("radio-a"), set("screen")]);
+    for flag in flags.as_array_mut().unwrap() {
+        flag["effect"] = none.clone();
+    }
+    assert_eq!(
+        preview,
+        json!({"devices": 0, "flags": flags, "skipped": skipped})
+    );
+    assert_eq!(server.last().0, "set_setting");
+
+    assert_eq!(
+        server.ok(&args),
+        json!({"flags": [set("radio-a"), set("screen")], "skipped": skipped})
+    );
+    let (action, detail) = server.last();
+    assert_eq!(action, "set_settings");
+    assert_eq!(detail["flags"], json!(["radio-a", "screen"]));
+
+    // Two names set both; one name alone sets it as before.
+    server.ok(&["flag", "set", "radio-a", "screen", "on"]);
+    assert_eq!(server.last().1["flags"], json!(["radio-a", "screen"]));
+    assert_eq!(server.ok(&["flag", "set", "screen", "off"]), Value::Null);
+    assert_eq!(server.last().0, "set_setting");
+}
+
 #[test]
 fn flag_limit_without_narrow_takes_one_flag_and_no_selector() {
     let server = Server::start();
