@@ -20,8 +20,10 @@ if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   # Pulled first, where a registry's bad moment is tried again; docker run tries nothing again.
   scripts/retry.sh docker pull -q "$image" >/dev/null
   # Each test makes a database of its own, and the tests run at once, so the server takes
-  # more connections than it does by default. Nothing it holds is kept.
-  container="$(docker run -d --rm -e POSTGRES_PASSWORD=iof -p 127.0.0.1::5432 "$image" \
+  # more connections than it does by default. Nothing it holds is kept. Docker gives a
+  # container 64 MiB of /dev/shm, which PostgreSQL's shared memory for that many
+  # connections outgrows ("could not resize shared memory segment"), so it gets more.
+  container="$(docker run -d --rm --shm-size=1g -e POSTGRES_PASSWORD=iof -p 127.0.0.1::5432 "$image" \
     -c max_connections=1000 -c fsync=off)"
   # -v, or the volume the image keeps its data in stays on the disk after every run.
   trap 'docker rm -fv "$container" >/dev/null' EXIT
