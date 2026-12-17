@@ -98,6 +98,7 @@ function Row({ schedule, session, project, ask }: { schedule: Schedule; session:
         <Steps schedule={schedule} />
         <span className="mt-1 block truncate text-xs text-ink-muted" title={rule(schedule)}>
           {rule(schedule)}
+          {schedule.preset && ` · from the preset ${schedule.preset}`}
         </span>
       </TableCell>
       <TableCell>

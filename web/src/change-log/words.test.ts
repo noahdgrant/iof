@@ -99,6 +99,9 @@ it("says what was done to a schedule, and by name what another plugin did", () =
   expect(words("plugin_action", { ...schedule, action: "start", group: null })).toBe("started the rollout schedule of new-ui for all devices");
   expect(words("plugin_action", { ...schedule, action: "stop", group: "lab" })).toBe("stopped the rollout schedule of new-ui for the group lab");
   expect(words("plugin_action", { plugin: "canary", action: "probe", flag: "new-ui" })).toBe("used probe of the plugin canary on new-ui");
+  // An action that names no flag.
+  expect(words("plugin_action", { plugin: "rollout-schedules", action: "preset-new", flag: null, group: null })).toBe("made a rollout schedule preset");
+  expect(words("plugin_action", { plugin: "canary", action: "tidy", flag: null, group: null })).toBe("used tidy of the plugin canary");
 });
 
 it("has words for every action, whatever its detail lacks, and for one it does not know", () => {

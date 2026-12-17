@@ -111,6 +111,42 @@ def test_a_schedule_is_started_paused_resumed_and_stopped(app, schedules_on, qui
     expect(app.page.locator("tbody tr").first).to_contain_text("stopped the rollout schedule of new-ui for all devices")
 
 
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_a_schedule_is_started_from_a_preset(app, schedules_on):
+    preset = {
+        "name": "standard",
+        "steps": [{"percent": 50, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}],
+        "confirmed_percent": 90,
+        "revert_limit": 2,
+    }
+    schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/preset-new", preset)
+    sign_in(app)
+    app.button("Start").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Flag").fill("new-ui")
+    dialog.get_by_label("Preset").select_option("standard")
+    # The preset gives the steps, the share and the revert limit, which are not typed.
+    expect(dialog.get_by_role("group", name="Step 1")).to_have_count(0)
+    expect(dialog.get_by_label("Must confirm")).to_have_count(0)
+    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    expect(dialog).to_contain_text("90% must confirm · pauses past 2 reverts. The schedule keeps these if the preset changes later.")
+    expect(dialog).to_contain_text("Sets 50% for all devices now.")
+    expect(dialog).to_contain_text("It pauses itself once more than 2 devices have reverted the flag.")
+    app.check("preset")
+    app.confirm("Start")
+
+    expect(app.row("new-ui")).to_contain_text("90% must confirm · pauses past 2 reverts · from the preset standard")
+    held = schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/list", {})["schedules"][0]
+    assert (held["preset"], held["steps"]) == ("standard", preset["steps"])
+
+    # None gives the steps back to be typed.
+    schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/stop", {"flag": "new-ui"})
+    app.page.reload()
+    app.button("Start").click()
+    dialog.get_by_label("Preset").select_option("")
+    expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
+
+
 def test_a_start_the_plugin_refuses_keeps_what_was_typed(app, schedules_on):
     step = {"percent": 50, "wait_seconds": 3600}
     start = "/v1/plugins/rollout-schedules/actions/start"

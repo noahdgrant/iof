@@ -91,7 +91,9 @@ world plugin {
         /// Read devices in the project.
         reading,
         /// Set the flag the request's `flag` names, for the group its `group` names or for
-        /// every device without one: the access the routes that set a flag need.
+        /// every device without one: the access the routes that set a flag need. A request
+        /// with no `flag` is about every flag, and needs setting any flag for every device,
+        /// limited neither to groups nor to owned flags.
         setting-a-flag,
     }
 

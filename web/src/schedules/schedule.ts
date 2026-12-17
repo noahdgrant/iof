@@ -30,23 +30,30 @@ export interface Schedule {
   /** Why a running one waits. */
   waiting: string;
   started_by: string;
+  /** The preset its steps were copied from when it started, if any. */
+  preset: string | null;
 }
 
-/** What `start` takes. */
-export interface Start {
-  flag: string;
-  group?: string;
+/** A named set of steps, share and revert limit that a start copies. */
+export interface Preset {
+  name: string;
   steps: Step[];
   confirmed_percent: number;
-  revert_limit?: number;
+  revert_limit: number | null;
 }
+
+/** What `start` takes: steps of its own, or a preset's. */
+export type Start = { flag: string; group?: string } & (
+  | { steps: Step[]; confirmed_percent: number; revert_limit?: number }
+  | { preset: string }
+);
 
 /** Calls an action of the plugin. The API's document leaves what each takes and answers to
  * the plugin, so the types here are the plugin's. */
 export const act = <Answer = unknown>(
   project: string | undefined,
   csrf: string,
-  action: "start" | "pause" | "resume" | "stop" | "list",
+  action: "start" | "pause" | "resume" | "stop" | "list" | "preset-list",
   body: object,
 ) =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", {
@@ -98,6 +105,10 @@ export function why({ state, reason, waiting, since, step, steps }: Schedule, no
 /** What each step needs before the next, in one line. */
 export const rule = ({ confirmed_percent: share, revert_limit: limit }: Pick<Schedule, "confirmed_percent" | "revert_limit">) =>
   `${share}% must confirm · ${limit === null ? "no revert limit" : `pauses past ${count(limit)} ${limit === 1 ? "revert" : "reverts"}`}`;
+
+/** A preset's steps in one line: `10% for 1 day, then 50% for 1 day, then 100%`. */
+export const ladder = (steps: Step[]) =>
+  steps.map(({ percent, wait_seconds: wait }, at) => (at === steps.length - 1 && wait === 0 ? `${percent}%` : `${percent}% for ${duration(wait)}`)).join(", then ");
 
 export const targetOf = (group: string | null | undefined) => (group ? `the group ${group}` : "all devices");
 

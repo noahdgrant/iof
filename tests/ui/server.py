@@ -39,10 +39,11 @@ class Server:
     # The database and the admin key `iof-server init` made for this process's first server.
     _new_install = None
 
-    def __init__(self, directory, environment=None, sign_in=True, refresh_seconds=None):
+    def __init__(self, directory, environment=None, sign_in=True, refresh_seconds=None, tables=""):
         """`environment` adds variables to those the server runs with. With `sign_in` off
         the configuration has no `[oidc]` table. `refresh_seconds` is how often a page
-        reads again, the server's default when left out."""
+        reads again, the server's default when left out. `tables` adds to the
+        configuration."""
         program = os.environ.get("IOF_SERVER")
         if not program:
             raise RuntimeError("IOF_SERVER names no iof-server; run the tests with scripts/check.sh ui")
@@ -100,6 +101,7 @@ keep_seconds = 3600
 
 {f"[ui]{chr(10)}refresh_seconds = {refresh_seconds}" if refresh_seconds else ""}
 {oidc if sign_in else ""}
+{tables}
 """
         )
         self.admin_key = self._init(program, config, directory / "iof.db")

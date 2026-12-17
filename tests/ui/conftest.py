@@ -73,11 +73,10 @@ def source(tmp_path, server):
     running.close()
 
 
-@pytest.fixture
-def schedules_on(seeded, component):
-    """The plugin installed, granted the default project and turned on, as an install admin
-    does it, so the page is offered."""
-    seeded.api(
+def turn_on_schedules(server, component):
+    """Installs the rollout schedules plugin, grants it the default project and turns it on,
+    as an install admin does it."""
+    server.api(
         "POST",
         "/v1/plugins",
         {
@@ -85,12 +84,18 @@ def schedules_on(seeded, component):
             "component": base64.b64encode(component.with_name("iof_plugin_rollout_schedules.wasm").read_bytes()).decode(),
         },
     )
-    seeded.api(
+    server.api(
         "PUT",
         "/v1/plugins/rollout-schedules/grant",
         {"projects": ["default"], "role": "operator", "storage_bytes": 1_048_576, "clock": True},
     )
-    seeded.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": True})
+    server.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": True})
+
+
+@pytest.fixture
+def schedules_on(seeded, component):
+    """The plugin on, so the page is offered."""
+    turn_on_schedules(seeded, component)
     return seeded
 
 

@@ -1387,7 +1387,11 @@ pub enum ScheduleVerb {
         after_help = "Example:\n  iof schedule start dark-mode --step 5:3600 --step 25:3600 \
                       --step 100:0 --confirmed 90 --revert-limit 2\n\nA step is PERCENT:WAIT_SECONDS. \
                       The schedule pauses when more devices than the revert limit reverted the flag, \
-                      and with no limit it never pauses on reverts. `--group` makes it the group's."
+                      and with no limit it never pauses on reverts. `--group` makes it the group's.\n\n  \
+                      iof schedule start dark-mode --preset standard\n  iof schedule start dark-mode\n\n\
+                      `--preset` copies a preset's steps, share and revert limit. With neither steps \
+                      nor a preset, the preset is the one the flag's field names, where the plugin's \
+                      setting preset_field names that field."
     )]
     Start {
         flag: String,
@@ -1403,6 +1407,9 @@ pub enum ScheduleVerb {
         /// The group the rollout is for; without it, all devices
         #[arg(long)]
         group: Option<String>,
+        /// The preset whose steps, share and revert limit to copy
+        #[arg(long, conflicts_with_all = ["steps", "confirmed", "revert_limit"])]
+        preset: Option<String>,
     },
     /// Pause a schedule, which then takes no step until it is resumed
     #[command(after_help = "Example:\n  iof schedule pause dark-mode")]
@@ -1425,6 +1432,75 @@ pub enum ScheduleVerb {
         #[arg(long)]
         group: Option<String>,
     },
+    /// Make, change, list and remove presets, which a start can name
+    #[command(subcommand)]
+    Preset(PresetVerb),
+}
+
+#[derive(Subcommand)]
+pub enum PresetVerb {
+    /// List the project's presets
+    #[command(after_help = "Example:\n  iof schedule preset list")]
+    List,
+    /// Make a preset: the steps, share and revert limit a start can name
+    #[command(
+        after_help = "Example:\n  iof schedule preset new standard --step 10:86400 --step 50:86400 \
+                      --step 100:0 --confirmed 90 --revert-limit 20"
+    )]
+    New(PresetOptions),
+    /// Replace a preset. A schedule started from it keeps what it copied
+    #[command(
+        after_help = "Example:\n  iof schedule preset set standard --step 10:86400 --step 100:0 \
+                      --confirmed 95"
+    )]
+    Set(PresetOptions),
+    /// Remove a preset. A schedule started from it goes on
+    #[command(after_help = "Example:\n  iof schedule preset remove standard")]
+    Remove { name: String },
+}
+
+#[derive(Args)]
+pub struct PresetOptions {
+    name: String,
+    /// A step as PERCENT:WAIT_SECONDS; give once for each, in order
+    #[arg(long = "step", value_name = "PERCENT:WAIT_SECONDS", value_parser = step)]
+    steps: Vec<(u8, u64)>,
+    /// The share of a step's devices that must have confirmed the flag, of 100
+    #[arg(long, value_name = "PERCENT")]
+    confirmed: Option<u8>,
+    /// Pause when more devices than this have reverted the flag
+    #[arg(long)]
+    revert_limit: Option<u64>,
+}
+
+fn steps_body(steps: &[(u8, u64)]) -> Vec<Value> {
+    steps
+        .iter()
+        .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
+        .collect()
+}
+
+fn preset_body(options: &PresetOptions) -> Result<Value, Error> {
+    if options.steps.is_empty() {
+        return Err(Error::CannotRun(
+            "a preset needs --step PERCENT:WAIT_SECONDS, once for each step".to_owned(),
+        ));
+    }
+    Ok(json!({
+        "name": options.name,
+        "steps": steps_body(&options.steps),
+        "confirmed_percent": confirmed_share(options.confirmed)?,
+        "revert_limit": options.revert_limit,
+    }))
+}
+
+/// No share is assumed: a wrong default would let a rollout run unwatched.
+fn confirmed_share(confirmed: Option<u8>) -> Result<u8, Error> {
+    confirmed.ok_or_else(|| {
+        Error::CannotRun(
+            "--confirmed is the share of a step's devices that must confirm".to_owned(),
+        )
+    })
 }
 
 /// `PERCENT:WAIT_SECONDS`, the percent with or without its `%`.
@@ -1653,25 +1729,28 @@ async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>,
             confirmed,
             revert_limit,
             group,
+            preset,
         } => {
-            // No share is assumed: a wrong default would let a rollout run unwatched.
-            let confirmed = confirmed.ok_or_else(|| {
-                Error::CannotRun(
-                    "--confirmed is the share of a step's devices that must confirm".to_owned(),
-                )
-            })?;
-            let steps: Vec<Value> = steps
-                .iter()
-                .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
-                .collect();
-            let mut body = json!({"flag": flag, "steps": steps, "confirmed_percent": confirmed});
-            if let Some(limit) = revert_limit {
-                body["revert_limit"] = json!(limit);
+            let mut body = json!({"flag": flag});
+            if let Some(preset) = preset {
+                body["preset"] = json!(preset);
+            } else if !steps.is_empty() || confirmed.is_some() || revert_limit.is_some() {
+                body["steps"] = json!(steps_body(steps));
+                body["confirmed_percent"] = json!(confirmed_share(*confirmed)?);
+                if let Some(limit) = revert_limit {
+                    body["revert_limit"] = json!(limit);
+                }
             }
             if let Some(group) = group {
                 body["group"] = json!(group);
             }
             ("start", body)
+        }
+        ScheduleVerb::Preset(PresetVerb::List) => ("preset-list", json!({})),
+        ScheduleVerb::Preset(PresetVerb::New(options)) => ("preset-new", preset_body(options)?),
+        ScheduleVerb::Preset(PresetVerb::Set(options)) => ("preset-set", preset_body(options)?),
+        ScheduleVerb::Preset(PresetVerb::Remove { name }) => {
+            ("preset-remove", json!({"name": name}))
         }
         ScheduleVerb::Pause { flag, group } => ("pause", of_flag(flag, group)),
         ScheduleVerb::Resume { flag, group } => ("resume", of_flag(flag, group)),

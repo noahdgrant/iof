@@ -1461,11 +1461,22 @@ async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
     // A connector's key has no role.
     let (status, _) = act(&install, &install.connector, "default", "look", json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // Nothing missing: a flag, a group, or the flag's name.
+    // An action that names no flag is about every flag, so it needs setting any flag for all
+    // devices, limited to no group.
+    let (status, answer) = act(&install, &beta, "default", "change", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("not limited to groups")
+    );
+    // Nothing missing: a flag, a group, or the flag's name, and no group without a flag.
     for (body, expected) in [
         (change("nope", None), StatusCode::NOT_FOUND),
         (change("radio", Some("nope")), StatusCode::NOT_FOUND),
-        (json!({}), StatusCode::BAD_REQUEST),
+        (json!({"flag": 3}), StatusCode::BAD_REQUEST),
+        (json!({"group": "beta"}), StatusCode::BAD_REQUEST),
         (
             json!({"flag": "radio", "group": 3}),
             StatusCode::BAD_REQUEST,

@@ -19,10 +19,12 @@ import {
   act,
   barred,
   confirmedBy,
+  ladder,
   limitOf,
   pausesOn,
   placeOf,
   resumes,
+  rule,
   settingNow,
   shareNow,
   shareOf,
@@ -30,6 +32,7 @@ import {
   targetOf,
   UNITS,
   type Draft,
+  type Preset,
   type Schedule,
   type Start,
   type Unit,
@@ -129,11 +132,20 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   const [drafts, setDrafts] = useState<Draft[]>([BLANK, BLANK]);
   const [share, setShare] = useState("");
   const [limit, setLimit] = useState("");
+  const [presetName, setPresetName] = useState("");
   const [flag, group] = [typed.trim(), groupTyped.trim()];
   const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
-  const steps = drafts.map(stepOf).filter((step) => step !== undefined);
-  const confirmed = shareOf(share);
-  const reverts = limitOf(limit);
+  // Presets are read by whoever may read devices, as the schedules are.
+  const presets = useQuery({
+    queryKey: ["schedule-presets", project],
+    enabled: reads,
+    refetchInterval: false,
+    queryFn: () => answered(act<{ presets: Preset[] }>(project, csrf, "preset-list", {})),
+  });
+  const preset = presets.data?.presets.find(({ name }) => name === presetName);
+  const steps = preset ? preset.steps : drafts.map(stepOf).filter((step) => step !== undefined);
+  const confirmed = preset ? preset.confirmed_percent : shareOf(share);
+  const reverts = preset ? preset.revert_limit : limitOf(limit);
   const targeted = flag !== "" && (everywhere || group !== "");
 
   const found = useQuery({
@@ -150,7 +162,7 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
   const bar = held && barred(held);
-  const first = stepOf(drafts[0]!);
+  const first = preset ? preset.steps[0] : stepOf(drafts[0]!);
   const reach = useReach(
     flag,
     held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined,
@@ -167,16 +179,15 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
       className="w-[min(560px,94%)]"
       label="Start"
       danger={lowers}
-      ready={held !== undefined && reach.isSuccess && steps.length === drafts.length && confirmed !== undefined && reverts !== undefined}
-      refused={(settled ? (read.error?.message ?? bar ?? reach.error?.message) : undefined) ?? suggested.error?.message}
+      ready={
+        held !== undefined && reach.isSuccess && (preset !== undefined || (steps.length === drafts.length && confirmed !== undefined && reverts !== undefined))
+      }
+      refused={(settled ? (read.error?.message ?? bar ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? presets.error?.message}
       change={() => {
-        const body: Start = {
-          flag,
-          steps,
-          confirmed_percent: confirmed!,
-          ...(group ? { group } : {}),
-          ...(reverts === null ? {} : { revert_limit: reverts }),
-        };
+        const target = { flag, ...(group ? { group } : {}) };
+        const body: Start = preset
+          ? { ...target, preset: preset.name }
+          : { ...target, steps, confirmed_percent: confirmed!, ...(reverts === null || reverts === undefined ? {} : { revert_limit: reverts }) };
         return act(project, csrf, "start", body);
       }}
     >
@@ -205,28 +216,49 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
           />
         )}
       </Labelled>
-      <fieldset className="mb-3">
-        <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
-        {drafts.map((draft, at) => (
-          <StepRow
-            // Rows hold nothing of their own, so their place tells them apart.
-            key={at}
-            draft={draft}
-            number={at + 1}
-            onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
-            onRemove={drafts.length > 1 ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
-          />
-        ))}
-        <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)!.unit }])}>Add step</Button>
-      </fieldset>
-      <div className="flex flex-wrap gap-x-5">
-        <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
-          <input type="number" required min={0} max={100} className={field} value={share} onChange={(event) => setShare(event.target.value)} />
+      {(presets.data?.presets.length ?? 0) > 0 && (
+        <Labelled label="Preset">
+          <select className={field} value={presetName} onChange={(event) => setPresetName(event.target.value)}>
+            <option value="">None: give its steps here</option>
+            {presets.data!.presets.map(({ name }) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
         </Labelled>
-        <Labelled label="Pause when more devices than this revert" className="flex-1 basis-40">
-          <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => setLimit(event.target.value)} />
-        </Labelled>
-      </div>
+      )}
+      {preset ? (
+        <div className="mb-3">
+          <p>Steps: {ladder(preset.steps)}.</p>
+          <p className="text-xs text-ink-muted">{rule(preset)}. The schedule keeps these if the preset changes later.</p>
+        </div>
+      ) : (
+        <>
+          <fieldset className="mb-3">
+            <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
+            {drafts.map((draft, at) => (
+              <StepRow
+                // Rows hold nothing of their own, so their place tells them apart.
+                key={at}
+                draft={draft}
+                number={at + 1}
+                onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
+                onRemove={drafts.length > 1 ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
+              />
+            ))}
+            <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)!.unit }])}>Add step</Button>
+          </fieldset>
+          <div className="flex flex-wrap gap-x-5">
+            <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
+              <input type="number" required min={0} max={100} className={field} value={share} onChange={(event) => setShare(event.target.value)} />
+            </Labelled>
+            <Labelled label="Pause when more devices than this revert" className="flex-1 basis-40">
+              <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => setLimit(event.target.value)} />
+            </Labelled>
+          </div>
+        </>
+      )}
       <div className="flex min-h-5 flex-col gap-1" aria-live="polite">
         {held && !bar && <p>{settingNow(held, group)}</p>}
         {first && reach.isSuccess && (
@@ -238,7 +270,7 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
         {lowers && <p className="text-warn">This lowers the share from {now}%, so devices that have the flag on lose it.</p>}
       </div>
       <p className="mt-2 text-xs text-ink-muted">
-        {drafts.length > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
+        {(preset ? preset.steps.length : drafts.length) > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
         {reverts !== undefined && pausesOn(reverts)}
       </p>
     </ChangeDialog>
