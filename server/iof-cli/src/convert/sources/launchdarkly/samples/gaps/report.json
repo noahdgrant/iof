@@ -1,0 +1,170 @@
+{
+  "source": "launchdarkly",
+  "converted": {
+    "flags": [
+      "adaptive-tx",
+      "smart-scan",
+      "org-gate",
+      "beta-cohort",
+      "fast-join-v2",
+      "staged-rollout"
+    ],
+    "groups": [
+      "launchdarkly-fast-join-v2-1"
+    ],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "screen-theme",
+      "why": "not_on_or_off",
+      "detail": "it is a multivariate flag whose variations are \"blue\", \"green\", which are not on and off"
+    },
+    {
+      "flag": "adaptive-tx",
+      "rule": "rule 1 (New line)",
+      "setting": {
+        "target": "group",
+        "value": "30%"
+      },
+      "why": "no_equal",
+      "detail": "the clause serial endsWith"
+    },
+    {
+      "flag": "adaptive-tx",
+      "rule": "rule 2",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1 (New line)\""
+    },
+    {
+      "flag": "smart-scan",
+      "rule": "rule 1",
+      "setting": {
+        "target": "group",
+        "value": "20%"
+      },
+      "why": "no_equal",
+      "detail": "an experiment's allocation of devices"
+    },
+    {
+      "flag": "smart-scan",
+      "setting": {
+        "target": "all_devices",
+        "value": "50%"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1\""
+    },
+    {
+      "flag": "org-gate",
+      "rule": "rule 1",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the clause plan in, on the context kind \"organization\""
+    },
+    {
+      "flag": "beta-cohort",
+      "rule": "rule 1, segment blocked",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the segment \"blocked\", which excludes keys"
+    },
+    {
+      "flag": "beta-cohort",
+      "rule": "rule 2, segment sampled, rule 1",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a rule of the segment \"sampled\" that takes a share of its contexts"
+    },
+    {
+      "flag": "beta-cohort",
+      "rule": "rule 2, segment big",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "the segment \"big\", a big segment, whose members the API does not answer"
+    },
+    {
+      "flag": "beta-cohort",
+      "rule": "rule 3",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 2, segment sampled, rule 1\""
+    },
+    {
+      "flag": "beta-cohort",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 2, segment sampled, rule 1\""
+    },
+    {
+      "flag": "fast-join-v2",
+      "rule": "its prerequisites",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "the prerequisite flag \"adaptive-tx\", which serves devices differently"
+    },
+    {
+      "flag": "fast-join-v2",
+      "rule": "its targets served true",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"its prerequisites\""
+    },
+    {
+      "flag": "fast-join-v2",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"its prerequisites\""
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "staged-rollout",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 10% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "org-gate",
+      "why": "source",
+      "detail": "its targets of the context kind \"organization\" are left out: they never match a context of the kind \"device\""
+    },
+    {
+      "flag": "staged-rollout",
+      "why": "source",
+      "detail": "it has a progressive rollout, whose current weights are carried and whose stages are not"
+    }
+  ],
+  "fields_to_supply": []
+}

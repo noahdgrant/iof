@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "key": "beta-sites",
+      "name": "Beta sites",
+      "included": [],
+      "excluded": [],
+      "includedContexts": [
+        {
+          "contextKind": "device",
+          "values": [
+            "pump-3",
+            "pump-4"
+          ]
+        }
+      ],
+      "excludedContexts": [],
+      "rules": [
+        {
+          "_id": "s",
+          "clauses": [
+            {
+              "_id": "c",
+              "attribute": "site",
+              "op": "in",
+              "values": [
+                "lab"
+              ],
+              "negate": false,
+              "contextKind": "device"
+            }
+          ]
+        }
+      ],
+      "unbounded": false,
+      "version": 2
+    }
+  ],
+  "totalCount": 1,
+  "_links": {
+    "self": {
+      "href": "/api/v2/x"
+    }
+  }
+}

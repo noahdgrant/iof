@@ -1,0 +1,54 @@
+{
+  "source": "launchdarkly",
+  "converted": {
+    "flags": [
+      "new-radio",
+      "ota-delta",
+      "low-power",
+      "radio-base",
+      "night-mode",
+      "fast-join"
+    ],
+    "groups": [
+      "launchdarkly-new-radio-1",
+      "launchdarkly-new-radio-2",
+      "launchdarkly-new-radio-3",
+      "launchdarkly-new-radio-4",
+      "launchdarkly-night-mode-1"
+    ],
+    "fields": [
+      "region",
+      "serial",
+      "site"
+    ],
+    "devices": 2
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% and 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "ota-delta",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 33% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "ota-delta",
+      "why": "source",
+      "detail": "the fallthrough serves true to 33.333%, rounded down to 33%"
+    },
+    {
+      "flag": "ota-delta",
+      "why": "source",
+      "detail": "the fallthrough buckets by \"serial\", where IoF's percentage sticks to the device"
+    }
+  ],
+  "fields_to_supply": [
+    "region",
+    "serial",
+    "site"
+  ]
+}

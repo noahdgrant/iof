@@ -78,6 +78,23 @@ impl Given {
         })
     }
 
+    /// The paths an argument that takes several names, each read from the base when
+    /// relative, in the order given.
+    pub fn paths(&self, id: &str) -> Vec<PathBuf> {
+        self.matches
+            .get_many::<String>(id)
+            .into_iter()
+            .flatten()
+            .map(|given| {
+                if given == "-" {
+                    PathBuf::from("-")
+                } else {
+                    self.base.join(given)
+                }
+            })
+            .collect()
+    }
+
     /// The text of the file the argument `id` names, or of standard input for `-`.
     pub fn read_file(&self, id: &str) -> Result<String, Error> {
         let path = self

@@ -1,0 +1,35 @@
+{
+  "source": "launchdarkly",
+  "converted": {
+    "flags": [
+      "dark-display",
+      "eco-mode"
+    ],
+    "groups": [
+      "launchdarkly-dark-display-1",
+      "launchdarkly-eco-mode-1"
+    ],
+    "fields": [
+      "appVersion",
+      "country"
+    ],
+    "devices": 1
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "eco-mode",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 50% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "legacy-ui",
+      "why": "source",
+      "detail": "it is archived, so it is not converted"
+    }
+  ],
+  "fields_to_supply": [
+    "appVersion",
+    "country"
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "items": [
+    {
+      "key": "dark-display",
+      "name": "Dark display",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [
+            {
+              "values": [
+                "dev-1"
+              ],
+              "variation": 0
+            }
+          ],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "segmentMatch",
+                  "op": "segmentMatch",
+                  "values": [
+                    "testers"
+                  ],
+                  "negate": false
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "eco-mode",
+      "name": "Eco mode",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "country",
+                  "op": "in",
+                  "values": [
+                    "de"
+                  ],
+                  "negate": false
+                },
+                {
+                  "_id": "c",
+                  "attribute": "appVersion",
+                  "op": "semVerLessThan",
+                  "values": [
+                    "3.1"
+                  ],
+                  "negate": true
+                }
+              ],
+              "trackEvents": false,
+              "rollout": {
+                "variations": [
+                  {
+                    "variation": 0,
+                    "weight": 50000
+                  },
+                  {
+                    "variation": 1,
+                    "weight": 50000
+                  }
+                ]
+              }
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    }
+  ],
+  "totalCount": 3,
+  "_links": {
+    "self": {
+      "href": "/api/v2/flags/firmware"
+    },
+    "next": {
+      "href": "/api/v2/flags/firmware?offset=2"
+    }
+  }
+}
