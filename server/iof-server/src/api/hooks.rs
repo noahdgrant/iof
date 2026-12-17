@@ -123,9 +123,20 @@ async fn setting_share(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
-    (scope, scope_id): (&str, &str),
+    target: (&str, &str),
 ) -> Result<Option<u8>, sqlx::Error> {
-    let value: Option<String> = sqlx::query_scalar(
+    let value = setting_value(connection, project, flag, target).await?;
+    Ok(value.as_deref().map(decision_hooks::share))
+}
+
+/// The stored setting of `flag` at one target.
+async fn setting_value(
+    connection: &mut AnyConnection,
+    project: &str,
+    flag: &str,
+    (scope, scope_id): (&str, &str),
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT value FROM settings
          WHERE project = $1 AND flag = $2 AND scope = $3 AND scope_id = $4",
     )
@@ -134,8 +145,7 @@ async fn setting_share(
     .bind(scope)
     .bind(scope_id)
     .fetch_optional(connection)
-    .await?;
-    Ok(value.as_deref().map(decision_hooks::share))
+    .await
 }
 
 /// 100 when the settings of `device`'s groups, or else of all devices, turn `flag` on for
@@ -183,7 +193,10 @@ pub(super) fn taken(
     let resolved = resolve::resolve(&resolve::Inputs {
         declared: true,
         missing_field,
-        group_settings: groups.iter().map(|value| of_device(value)).collect(),
+        group_settings: groups
+            .iter()
+            .map(|value| resolve::group_setting_for(value, flag, device))
+            .collect(),
         all_devices_setting: all.map(of_device),
         ..resolve::Inputs::default()
     });
@@ -199,6 +212,7 @@ pub(super) async fn setting_change(
     new: Option<&str>,
 ) -> Result<Change, sqlx::Error> {
     let mut current = setting_share(connection, project, flag, target).await?;
+    let mut new_share = new.map(decision_hooks::share);
     let beneath = match target {
         ("device", device) => beneath_device(connection, project, flag, device).await?,
         ("group", group) => {
@@ -215,6 +229,19 @@ pub(super) async fn setting_change(
             if holds {
                 current = Some(0);
             }
+            // A group's off holds its members off over their other groups' on, and a
+            // percentage leaves a member it does not take in to them (IOF-57). So replacing
+            // an off with a percentage, even 0%, can turn on a member another group turns on.
+            let unmasks = new.is_some_and(|new| new != "off")
+                && setting_value(connection, project, flag, target)
+                    .await?
+                    .as_deref()
+                    == Some("off");
+            if unmasks {
+                let others = members_other_groups(connection, project, flag, group).await?;
+                let unmasked = others.iter().map(|value| decision_hooks::share(value));
+                new_share = new_share.map(|new| unmasked.fold(new, u8::max));
+            }
             let others: Vec<String> = match new {
                 Some(_) => Vec::new(),
                 None if holds => {
@@ -228,20 +255,7 @@ pub(super) async fn setting_change(
                     .fetch_all(connection)
                     .await?
                 }
-                None => {
-                    sqlx::query_scalar(
-                        "SELECT value FROM settings
-                         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3
-                           AND scope_id IN (SELECT group_name FROM group_members
-                               WHERE project = $1 AND device_id IN (SELECT device_id
-                                   FROM group_members WHERE project = $1 AND group_name = $3))",
-                    )
-                    .bind(project)
-                    .bind(flag)
-                    .bind(group)
-                    .fetch_all(connection)
-                    .await?
-                }
+                None => members_other_groups(connection, project, flag, group).await?,
             };
             others
                 .iter()
@@ -250,14 +264,35 @@ pub(super) async fn setting_change(
         }
         _ => 0,
     };
-    Ok(match new {
+    Ok(match new_share {
         Some(new) => Change::Set {
             current,
-            new: decision_hooks::share(new),
+            new,
             beneath,
         },
         None => Change::Unset { current, beneath },
     })
+}
+
+/// The settings of `flag` of the other groups of `group`'s members.
+async fn members_other_groups(
+    connection: &mut AnyConnection,
+    project: &str,
+    flag: &str,
+    group: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT value FROM settings
+         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3
+           AND scope_id IN (SELECT group_name FROM group_members
+               WHERE project = $1 AND device_id IN (SELECT device_id
+                   FROM group_members WHERE project = $1 AND group_name = $3))",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(group)
+    .fetch_all(connection)
+    .await
 }
 
 /// What replacing the limits of `flag` with `new`, already checked, does.

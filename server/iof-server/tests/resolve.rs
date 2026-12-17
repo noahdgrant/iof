@@ -4,9 +4,14 @@
 use Setting::{Off, On};
 use iof_protocol::flag_set::Protocol;
 use iof_server::resolve::{
-    Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed, keeps_some_off,
-    percentage, resolve, setting_for, takes_in,
+    GroupSetting, Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed,
+    group_setting_for, keeps_some_off, percentage, resolve, setting_for, takes_in,
 };
+
+/// Groups' settings of on and off, as a group's setting.
+fn of_groups(settings: &[Setting]) -> Vec<GroupSetting> {
+    settings.iter().map(|&setting| setting.into()).collect()
+}
 
 fn version(numbers: &[u64]) -> Version {
     Version::from_numbers(numbers.to_vec()).unwrap()
@@ -91,7 +96,7 @@ fn settings_resolve_device_then_groups_then_all_devices() {
     for (device, groups, all, expected) in cases {
         let inputs = Inputs {
             device_setting: *device,
-            group_settings: groups.to_vec(),
+            group_settings: of_groups(groups),
             all_devices_setting: *all,
             ..declared()
         };
@@ -110,7 +115,7 @@ fn on_everywhere() -> Inputs {
         hardware_limits: vec!["B".to_owned()],
         hardware_revision: Some("B".to_owned()),
         device_setting: Some(On),
-        group_settings: vec![On],
+        group_settings: vec![GroupSetting::On],
         all_devices_setting: Some(On),
         firmware_limits: vec![range(Some("1.0.0"), Some("2.0.0"))],
         firmware_version: Some("1.5.0".to_owned()),
@@ -333,7 +338,7 @@ fn outside_firmware_limits_names_the_level_that_set_it_on() {
     for (device, groups, all, expected) in cases {
         let inputs = Inputs {
             device_setting: *device,
-            group_settings: groups.to_vec(),
+            group_settings: of_groups(groups),
             all_devices_setting: *all,
             firmware_limits: vec![exact("2.0.0")],
             firmware_version: Some("1.0.0".to_owned()),
@@ -384,7 +389,7 @@ fn a_group_or_all_devices_setting_never_beats_a_disable_a_limit_or_a_revert() {
     ];
     for (groups, all, change, expected) in cases {
         let mut inputs = Inputs {
-            group_settings: groups.to_vec(),
+            group_settings: of_groups(groups),
             all_devices_setting: all,
             ..declared()
         };
@@ -399,7 +404,17 @@ fn a_group_or_all_devices_setting_never_beats_a_disable_a_limit_or_a_revert() {
 #[test]
 fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
     let settings = [None, Some(On), Some(Off)];
-    let groups: [&[Setting]; 5] = [&[], &[On], &[Off], &[On, Off], &[On, On]];
+    use GroupSetting::NotTakenIn;
+    let groups: [&[GroupSetting]; 8] = [
+        &[],
+        &[GroupSetting::On],
+        &[GroupSetting::Off],
+        &[GroupSetting::On, GroupSetting::Off],
+        &[GroupSetting::On, GroupSetting::On],
+        &[NotTakenIn],
+        &[GroupSetting::On, NotTakenIn],
+        &[GroupSetting::Off, NotTakenIn],
+    ];
     let hardware = [
         (vec![], false),
         (vec!["B".to_owned()], false),
@@ -442,14 +457,18 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                                     disabled || reverted || *hardware_outside || *firmware_outside;
                                 // On when some level sets it on and nothing blocks it: the
                                 // device's own setting, else off for a missing field that must be
-                                // known, else the groups agreeing, else all devices.
+                                // known, else the groups (any off wins, else any on), else all
+                                // devices.
                                 let set_on = match device_setting {
                                     Some(setting) => setting == On,
                                     None if missing_field => false,
                                     None if group_settings.is_empty() => {
                                         all_devices_setting == Some(On)
                                     }
-                                    None => group_settings.iter().all(|s| *s == On),
+                                    None => {
+                                        !group_settings.contains(&GroupSetting::Off)
+                                            && group_settings.contains(&GroupSetting::On)
+                                    }
                                 };
                                 let resolution = resolve(&inputs);
                                 assert_eq!(
@@ -468,10 +487,10 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
             }
         }
     }
-    assert_eq!(checked, 2 * 2 * 2 * 3 * 3 * 3 * 5 * 3);
-    // 22 of the 45 combinations of settings set the flag on, and 15, those with the device's
+    assert_eq!(checked, 2 * 2 * 2 * 3 * 3 * 3 * 8 * 3);
+    // 34 of the 72 combinations of settings set the flag on, and 24, those with the device's
     // own on, where a field is missing; 32 of the 36 of disabled, revert and limits block it.
-    assert_eq!(blocked_on, (22 + 15) * 32);
+    assert_eq!(blocked_on, (34 + 24) * 32);
 }
 
 /// A group's setting holds off devices that may be its own unless it turns all of them on.
@@ -662,6 +681,87 @@ fn a_stored_setting_comes_to_on_or_off_on_one_device() {
     assert_eq!(setting_for("101%", "new_ui", "d1"), Off);
 }
 
+/// IOF-57: a group's percentage turns the flag on for a member it takes in, and is not
+/// taken in, not off, for the others. A value that is none of the three is off.
+#[test]
+fn a_groups_stored_setting_on_one_device() {
+    assert_eq!(group_setting_for("on", "new_ui", "d1"), GroupSetting::On);
+    assert_eq!(group_setting_for("off", "new_ui", "d1"), GroupSetting::Off);
+    // d1 is bucket 29 of new_ui.
+    assert_eq!(group_setting_for("30%", "new_ui", "d1"), GroupSetting::On);
+    assert_eq!(
+        group_setting_for("29%", "new_ui", "d1"),
+        GroupSetting::NotTakenIn
+    );
+    assert_eq!(
+        group_setting_for("0%", "new_ui", "d1"),
+        GroupSetting::NotTakenIn
+    );
+    assert_eq!(group_setting_for("101%", "new_ui", "d1"), GroupSetting::Off);
+}
+
+/// IOF-57, IOF-11: a device in a group at on, at off or at a percentage, and in another
+/// group at a percentage that does or does not take it in, under all devices unset, on and at
+/// a percentage. A percentage that does not take the device in leaves it to its other groups,
+/// and a group at a percentage that takes it in for none keeps all devices from deciding.
+#[test]
+fn a_groups_percentage_leaves_a_device_it_does_not_take_in_to_its_other_groups() {
+    // d1 is bucket 29 of new_ui: 30% takes it in, 29% and 0% do not.
+    #[rustfmt::skip]
+    let cases: &[(&[&str], Option<&str>, bool)] = &[
+        // A group at on, with a percentage that takes the device in or does not: on.
+        (&["on", "30%"],  None,         true),
+        (&["on", "29%"],  None,         true),
+        (&["on", "0%"],   None,         true),
+        (&["on", "29%"],  Some("on"),   true),
+        (&["on", "29%"],  Some("off"),  true),
+        (&["on", "29%"],  Some("30%"),  true),
+        (&["on", "29%"],  Some("29%"),  true),
+        // A group at off wins, whatever the percentage (IOF-11).
+        (&["off", "30%"], None,         false),
+        (&["off", "29%"], None,         false),
+        (&["off", "30%"], Some("on"),   false),
+        (&["off", "30%"], Some("30%"),  false),
+        // Two percentages: on when either takes the device in.
+        (&["30%", "29%"], None,         true),
+        (&["29%", "30%"], Some("off"),  true),
+        (&["29%", "30%"], Some("29%"),  true),
+        (&["29%", "0%"],  None,         false),
+        // Taken in by none of its groups: off, and all devices does not decide.
+        (&["29%", "0%"],  Some("on"),   false),
+        (&["29%", "0%"],  Some("30%"),  false),
+        (&["29%"],        Some("on"),   false),
+        (&["0%"],         Some("100%"), false),
+        // With no group setting, all devices decide.
+        (&[],             Some("on"),   true),
+        (&[],             Some("30%"),  true),
+        (&[],             Some("29%"),  false),
+    ];
+    for (groups, all, on) in cases {
+        let inputs = Inputs {
+            group_settings: groups
+                .iter()
+                .map(|value| group_setting_for(value, "new_ui", "d1"))
+                .collect(),
+            all_devices_setting: all.map(|value| setting_for(value, "new_ui", "d1")),
+            ..declared()
+        };
+        let resolution = resolve(&inputs);
+        assert_eq!(resolution.is_on(), *on, "groups {groups:?}, all {all:?}");
+        let level = if groups.is_empty() {
+            Level::AllDevices
+        } else {
+            Level::Group
+        };
+        let expected = if *on {
+            Resolution::On(level)
+        } else {
+            Resolution::Off(Some(level))
+        };
+        assert_eq!(resolution, expected, "groups {groups:?}, all {all:?}");
+    }
+}
+
 /// IOF-265: nothing turns a flag closed as dropped on, a device's own setting included, and
 /// it is left out of the set rather than listed as disabled.
 #[test]
@@ -672,7 +772,7 @@ fn a_flag_closed_as_dropped_is_off_whatever_its_settings_say() {
             closed: Some(Outcome::Dropped),
             disabled,
             device_setting: Some(On),
-            group_settings: vec![On],
+            group_settings: vec![GroupSetting::On],
             all_devices_setting: Some(On),
             ..Inputs::default()
         };
@@ -697,7 +797,7 @@ fn a_flag_closed_as_kept_is_on_unless_disabled_reverted_or_outside_its_limits() 
         ..Inputs::default()
     };
     for setting in [None, Some(On), Some(Off)] {
-        for group_settings in [vec![], vec![On, Off]] {
+        for group_settings in [vec![], of_groups(&[On, Off])] {
             let inputs = Inputs {
                 device_setting: setting,
                 group_settings,

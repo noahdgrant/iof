@@ -508,7 +508,7 @@ export function Rules(props: {
           // The flag's own answer says, without reading the group's members.
           const size = flag.group_sizes?.[group];
           const percent = value.endsWith("%") ? percentOf(value) : undefined;
-          const partial = percent !== undefined && percent > 0 && percent < 100;
+          const partial = percent !== undefined && percent < 100;
           const rollout = percent !== undefined ? flag.rollouts?.groups[group] : undefined;
           return (
             <Setting
@@ -527,7 +527,7 @@ export function Rules(props: {
               value={value}
               // The group's size, which is not how many it turns on: a device's own setting
               // or another group's off decides for some of them.
-              about={partial ? "the rest of the group off" : size === undefined ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
+              about={partial ? "the rest left to their other groups" : size === undefined ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
               note={rollout && percent !== undefined ? picks(rollout, percent, true) : undefined}
               may={may.setGroup(group)}
               unused={closed}

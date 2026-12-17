@@ -54,7 +54,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 
 | Change | Asked when | Type |
 |---|---|---|
-| Set a flag `on` or to a percentage | The share is above the target's own setting, or, with none there, above what its devices get without it | `flag.setting_set` |
+| Set a flag `on` or to a percentage | The share is above the target's own setting, or, with none there, above what its devices get without it. A group's `off` replaced by a percentage, `0%` included, also counts the settings of the other groups that hold one of its devices as its share, since a percentage leaves a device it does not take in to them (IOF-57) | `flag.setting_set` |
 | Remove a setting (`unset`) | The removed share is under 100% and under what the target's devices get once it is gone | `flag.setting_set` |
 | Remove a device, which removes its own settings | One of them is `off` and the all-devices setting takes the device in. One question for each such flag | `flag.setting_set`, as an `unset` |
 | Replace a flag's limits | The new limits admit a firmware version or hardware revision the old ones did not, or an agent before protocol version [2, 1] can be sent the new firmware limits and not the old ([decision](server/decisions/2026-12-16-limits-older-agents-cannot-be-sent.md), IOF-98) | `flag.limits_set` |
@@ -62,7 +62,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Retry a flag | Always | `flag.retried` |
 | [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |
 | Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
-| Set `off` or `0%`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
+| Set `off`, set `0%` other than in place of a group's `off`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | [Narrow the limits of many flags](server.md#narrowing-limits) | Never (IOF-224, IOF-372): it only narrows, so it can only move devices toward off | |
 | Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
 | Create a flag that is off everywhere | Never | |

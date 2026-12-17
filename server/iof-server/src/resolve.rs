@@ -10,6 +10,28 @@ pub enum Setting {
     Off,
 }
 
+/// What a group's setting for a flag comes to on one of its devices (IOF-57). A percentage
+/// turns the flag on for a member it takes in, and for the others sets nothing beside the
+/// device's other groups: another group's on or off decides for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupSetting {
+    On,
+    Off,
+    /// The group's percentage does not take the device in. It is no choice of off, so it
+    /// never outweighs another group's on, and it still keeps all devices' setting from
+    /// deciding.
+    NotTakenIn,
+}
+
+impl From<Setting> for GroupSetting {
+    fn from(setting: Setting) -> Self {
+        match setting {
+            Setting::On => Self::On,
+            Setting::Off => Self::Off,
+        }
+    }
+}
+
 /// How a closed flag was closed (IOF-263). See `design/lifecycle.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -75,6 +97,17 @@ pub fn setting_for(value: &str, flag: &str, device: &str) -> Setting {
     if on { Setting::On } else { Setting::Off }
 }
 
+/// What a group's stored setting of `flag` comes to on one of its devices (IOF-57): a
+/// percentage that does not take the device in is [`GroupSetting::NotTakenIn`], and anything
+/// but `on`, `off` and a percentage is off, the safe state.
+pub fn group_setting_for(value: &str, flag: &str, device: &str) -> GroupSetting {
+    match percentage(value) {
+        Some(share) if takes_in(flag, device, share) => GroupSetting::On,
+        Some(_) => GroupSetting::NotTakenIn,
+        None => setting_for(value, flag, device).into(),
+    }
+}
+
 /// Whether the stored setting `value` of a group keeps the flag off on some of the group's
 /// devices, so that a device that may be one is kept off too (IOF-343): anything but on and
 /// 100%.
@@ -114,7 +147,7 @@ pub struct Inputs {
     /// field sets the flag off or to a percentage under 100% (IOF-343).
     pub missing_field: bool,
     /// The setting of each of the device's groups that sets the flag.
-    pub group_settings: Vec<Setting>,
+    pub group_settings: Vec<GroupSetting>,
     pub all_devices_setting: Option<Setting>,
     /// The firmware versions the flag is limited to. Empty is no firmware limit.
     pub firmware_limits: Vec<Limit>,
@@ -229,11 +262,12 @@ fn settings(inputs: &Inputs) -> Option<(Setting, Level)> {
 }
 
 /// The device's own setting, then off for a missing field that must be known, then its
-/// groups' (any off wins, IOF-11), then all devices'.
+/// groups' (any off wins, IOF-11; else any on; else a percentage that takes the device in
+/// for none is off, IOF-57), then all devices' only when no group sets the flag.
 pub(crate) fn decided(
     device: Option<Setting>,
     missing_field: bool,
-    groups: &[Setting],
+    groups: &[GroupSetting],
     all_devices: Option<Setting>,
 ) -> Option<(Setting, Level)> {
     if let Some(setting) = device {
@@ -242,11 +276,14 @@ pub(crate) fn decided(
     if missing_field {
         return Some((Setting::Off, Level::MissingField));
     }
-    if groups.contains(&Setting::Off) {
+    if groups.contains(&GroupSetting::Off) {
         return Some((Setting::Off, Level::Group));
     }
-    if groups.contains(&Setting::On) {
+    if groups.contains(&GroupSetting::On) {
         return Some((Setting::On, Level::Group));
+    }
+    if !groups.is_empty() {
+        return Some((Setting::Off, Level::Group));
     }
     all_devices.map(|setting| (setting, Level::AllDevices))
 }

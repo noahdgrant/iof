@@ -1315,6 +1315,55 @@ async fn removing_an_off_that_hides_a_group_s_on_is_asked_about() {
     }
 }
 
+/// IOF-57: a group's percentage, 0% included, leaves a member it does not take in to its
+/// other groups, so replacing a group's off with one can turn on a member another group
+/// turns on. With no such group it turns nothing on and is not asked about.
+#[tokio::test]
+async fn replacing_an_off_that_hides_a_group_s_on_with_a_percentage_is_asked_about() {
+    let groups = ["alpha", "beta"];
+    for (beta, by_fields, is_asked) in [
+        ("on", false, true),
+        ("on", true, true),
+        ("off", false, false),
+    ] {
+        let case = format!("beta {beta}, by fields: {by_fields}");
+        let install = Install::new().await;
+        install.flag("radio").await;
+        for group in groups {
+            install
+                .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
+                .await;
+        }
+        if by_fields {
+            match_groups(&install, &groups).await;
+        } else {
+            for group in groups {
+                let members = format!("/v1/groups/{group}/devices");
+                install
+                    .ok(Method::PUT, &members, Some(json!({"devices": ["d1"]})))
+                    .await;
+            }
+        }
+        install.set("all", "off").await;
+        install.set("groups/beta", beta).await;
+        install.set("groups/alpha", "off").await;
+        let before = install.radio().await;
+        let server = denying().await;
+        install.hook(&server.uri(), 5000, "allow").await;
+
+        let (status, answer) = install.set("groups/alpha", "0%").await;
+
+        if is_asked {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{case}: {answer}");
+            assert_eq!(install.radio().await, before, "{case}");
+            assert_eq!(asked(&server).await.len(), 1, "{case}");
+        } else {
+            assert_eq!(status, StatusCode::NO_CONTENT, "{case}: {answer}");
+            assert_eq!(asked(&server).await, Vec::<Value>::new(), "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn widening_or_clearing_a_stored_firmware_limit_is_asked_about() {
     let cases = [

@@ -153,7 +153,8 @@ impl Side {
             let comes_to = |value: &String| resolve::setting_for(value, name, device);
             let own = self.devices.get(device).map(comes_to);
             let set = within.iter().filter_map(|group| self.groups.get(*group));
-            let of_groups: Vec<_> = set.map(comes_to).collect();
+            let of_group = |value: &String| resolve::group_setting_for(value, name, device);
+            let of_groups: Vec<_> = set.map(of_group).collect();
             let all = self.rules.all_devices.as_ref();
             // A percentage is worked out only where it decides: it is the one costly step.
             let all = all.filter(|_| own.is_none() && !missing_field && of_groups.is_empty());

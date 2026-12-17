@@ -26,7 +26,7 @@ use crate::database::Bit;
 use crate::made_groups::{self, Through};
 use crate::must_know;
 use crate::reports::{self, ApplyError, Device};
-use crate::resolve::{Inputs, Resolution, closed, resolve, setting_for};
+use crate::resolve::{Inputs, Resolution, closed, group_setting_for, resolve, setting_for};
 use crate::signer::Signer;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -461,12 +461,14 @@ async fn content(
     .await?;
     let held = must_know::held(connection, project, &device.id).await?;
     for (flag, scope, value) in rows {
-        let value = setting_for(&value, &flag, &device.id);
-        let inputs = settings.entry(flag).or_default();
+        let inputs = settings.entry(flag.clone()).or_default();
         match scope.as_str() {
-            "all" => inputs.all_devices_setting = Some(value),
-            "device" => inputs.device_setting = Some(value),
-            _ => inputs.group_settings.push(value),
+            "all" => inputs.all_devices_setting = Some(setting_for(&value, &flag, &device.id)),
+            "device" => inputs.device_setting = Some(setting_for(&value, &flag, &device.id)),
+            _ => {
+                let value = group_setting_for(&value, &flag, &device.id);
+                inputs.group_settings.push(value);
+            }
         }
     }
     let mut on = Vec::new();

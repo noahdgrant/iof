@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::AddAssign;
 
 use iof_protocol::report::{FlagState, RevertReason};
-use resolve::{Setting, setting_for};
+use resolve::{GroupSetting, Setting, group_setting_for, setting_for};
 
 use crate::must_know::Marked;
 
@@ -155,6 +155,13 @@ impl AddAssign<Setting> for Share {
     fn add_assign(&mut self, setting: Setting) {
         self.devices += 1;
         self.taken += u64::from(setting == Setting::On);
+    }
+}
+
+impl AddAssign<GroupSetting> for Share {
+    fn add_assign(&mut self, setting: GroupSetting) {
+        self.devices += 1;
+        self.taken += u64::from(setting == GroupSetting::On);
     }
 }
 
@@ -465,13 +472,13 @@ impl Count {
         let asked = needed.iter().flatten().map(String::as_str).collect();
         let values = part.values(transaction, &asked).await?;
 
-        let mut grouped: HashMap<String, Vec<(usize, Setting)>> = HashMap::new();
+        let mut grouped: HashMap<String, Vec<(usize, GroupSetting)>> = HashMap::new();
         let mut reached: HashSet<String> = HashSet::new();
         let groups = of_groups.keys().chain(self.groups.iter().flatten());
         let groups = groups.map(String::as_str).collect();
         for (group, device) in part.members(transaction, &groups).await? {
             for (flag, value) in of_groups.get(&group).into_iter().flatten() {
-                let setting = setting_for(value, &self.flags[*flag], &device);
+                let setting = group_setting_for(value, &self.flags[*flag], &device);
                 if let Some(share) = self.found[*flag].groups.get_mut(&group)
                     && resolve::percentage(value).is_some()
                 {
@@ -492,7 +499,7 @@ impl Count {
         let mut alike = Alike::default();
         // Borrowed apart from what is found, which changes below.
         let places = places(&self.flags);
-        let mut of_the_groups: Vec<Vec<Setting>> = vec![Vec::new(); self.flags.len()];
+        let mut of_the_groups: Vec<Vec<GroupSetting>> = vec![Vec::new(); self.flags.len()];
         for device in devices {
             if self.groups.is_some() && !reached.contains(&device.0) {
                 continue;

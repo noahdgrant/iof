@@ -566,6 +566,34 @@ async fn group_settings_reach_their_devices() {
     assert_eq!(payload(&sent), encode(&expected));
 }
 
+/// IOF-57: a group's percentage that does not take a device in leaves it to its other
+/// groups, so the inner ring's on reaches it; a percentage that takes it in for none of its
+/// groups keeps it off, whatever all devices say.
+#[tokio::test]
+async fn a_groups_percentage_leaves_a_device_it_does_not_take_in_to_its_other_groups() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    // d is bucket 4 of b and bucket 82 of a, so neither 4% nor 50% takes it in. All devices
+    // have a on already.
+    setup
+        .run(
+            "INSERT INTO groups (name, created_at) VALUES ('employees', 1), ('beta', 1);
+             INSERT INTO group_devices (group_name, device_id) VALUES ('employees', 'd'), ('beta', 'd');
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES
+                 ('b', 'group', 'employees', 'on'), ('b', 'group', 'beta', '4%'),
+                 ('a', 'group', 'beta', '50%');",
+        )
+        .await;
+
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+
+    let expected = FlagSet {
+        flags: vec![on("b")],
+        ..set(T + 5000)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
 /// IOF-135: a device that refuses a set on signature lists the keys it holds, and IoF
 /// signs the set again with one of them. While the signer offers none of them, IoF offers
 /// nothing the device would refuse.
