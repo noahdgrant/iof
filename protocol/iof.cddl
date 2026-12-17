@@ -1,7 +1,7 @@
 ; IoF messages: the flag set and the report.
 ; Design: design/protocol.md, and in design/protocol/decisions/ 2026-12-10-reported-field-values.md
 ; and 2026-12-10-confirm-by-condition.md.
-; Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260, IOF-294.
+; Requirements: IOF-36, IOF-98, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260, IOF-294.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
 ; authenticated data "iof-flag-set"). The report is unsigned CBOR.
@@ -54,7 +54,11 @@ flag-2 = {
 flag-id = uint .size 4
 
 limit = tstr / [min: version / null, max: version / null]   ; exact, or inclusive range
-version = [major: uint, minor: uint, patch: uint]
+
+; One or more numbers, compared from the left with a missing number counting as 0. A
+; version of other than three numbers was added at [2, 1]: to an agent that last reported
+; less, IoF pads a shorter one with zeros and leaves out a flag whose limits hold a longer one.
+version = [+ uint]
 
 report = {
   0: [major: uint, minor: uint],

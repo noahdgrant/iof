@@ -689,6 +689,51 @@ async fn limits_keep_a_flag_off_outside_its_versions_and_revisions() {
     );
 }
 
+/// IOF-98: a range's ends are versions of any number of numbers, kept as written, and a
+/// device's version is compared with them number by number, a missing number counting as 0.
+#[tokio::test]
+async fn limits_take_versions_of_any_number_of_numbers() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    let devices = [
+        ("below", "38.29.9"),
+        ("at", "38.30.0"),
+        ("top", "38.40"),
+        ("above", "38.40.0.1"),
+        ("four", "1.2.3.5"),
+        ("rc", "1.2.3.5-rc.1"),
+    ];
+    for (device, version) in devices {
+        api.device(device, version, "A", &["new-radio"], vec![])
+            .await;
+    }
+    let limits = json!({
+        "firmware": [{"min": "38.30", "max": "38.40"}, {"min": "1.2.3.4", "max": "1.2.3.9"}]
+    });
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(limits.clone()),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let flag = api
+        .expect(Method::GET, "/v1/flags/new-radio", None, StatusCode::OK)
+        .await;
+    assert_eq!(flag["limits"]["firmware"], limits["firmware"]);
+    let mut shown = Vec::new();
+    for (device, _) in devices {
+        shown.push(api.flag_on_device(device, "new-radio").await["resolution"].clone());
+    }
+    let (on, off) = (json!("on"), json!("outside_firmware_limits"));
+    assert_eq!(
+        shown,
+        [off.clone(), on.clone(), on.clone(), off.clone(), on, off]
+    );
+}
+
 #[tokio::test]
 async fn empty_limits_remove_them() {
     let api = Api::new().await;
@@ -723,7 +768,10 @@ async fn a_malformed_limit_is_refused() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     let malformed = [
-        json!({"firmware": [{"min": "1.0"}]}),
+        json!({"firmware": [{"min": "1.0-rc1"}]}),
+        json!({"firmware": [{"max": "1..0"}]}),
+        json!({"firmware": [{"min": "18446744073709551616"}]}),
+        json!({"firmware": [{"min": "38.30", "max": "38.29.9"}]}),
         json!({"firmware": [{"min": "2.0.0", "max": "1.0.0"}]}),
         json!({"firmware": [{}]}),
         json!({"firmware": [{"exact": "build-7", "min": "1.0.0"}]}),
@@ -739,7 +787,7 @@ async fn a_malformed_limit_is_refused() {
         );
     }
 
-    assert_eq!(statuses, [StatusCode::BAD_REQUEST; 5]);
+    assert_eq!(statuses, [StatusCode::BAD_REQUEST; 8]);
 }
 
 // Disable and enable: IOF-34, IOF-70, IOF-71, IOF-72.

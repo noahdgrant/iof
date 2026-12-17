@@ -152,7 +152,7 @@ For a flag:
 | `state` | `active`, or how it is closed: `kept`, on for every device, or `dropped`, off for every device. A new flag is `active` when it is left out. `active` reopens a closed flag, and one closed as `kept` is reopened before it is closed as `dropped`, or the other way round |
 | `disabled` | Only `true`, which disables the flag. An import never enables a flag |
 | `frozen` | Only `true`, which [freezes](../design/freezing.md) the flag: the devices that have it on keep it, and no other gets it. A new flag is on nowhere until it is unfrozen. Refused for a flag that is closed or disabled. An import never unfreezes a flag, but one that closes it ends the freeze |
-| `limits` | `firmware`, a list of `{"exact": "1.4.0-rc1"}` or `{"min": "1.4.0", "max": "1.9.0"}` with either end left out, and `hardware`, a list of revisions. They replace all the flag's limits |
+| `limits` | `firmware`, a list of `{"exact": "1.4.0-rc1"}` or `{"min": "1.4.0", "max": "1.9.0"}` with either end left out, and `hardware`, a list of revisions. A range end is one or more dot-separated numbers, such as `38.30` or `1.2.3.4`; a version in any other form, a pre-release included, is given exactly. They replace all the flag's limits |
 | `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%`. A closed flag takes no new ones, unless the file reopens it |
 | `fields` | Values of the fields defined on flags. Those left out stay |
 

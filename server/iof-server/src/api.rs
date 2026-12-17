@@ -1147,7 +1147,8 @@ struct Limits {
     hardware: Vec<String>,
 }
 
-/// An exact firmware version, or a range of major.minor.patch versions with at least one end.
+/// An exact firmware version, or a range of versions of dot-separated numbers with at least
+/// one end (IOF-98).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct FirmwareLimit {
@@ -1169,7 +1170,8 @@ impl FirmwareLimit {
                 .map(|text| {
                     Version::parse(text).ok_or_else(|| {
                         Error::BadRequest(format!(
-                            "the range end \"{text}\" is not a major.minor.patch version"
+                            "the range end \"{text}\" is not a version of dot-separated \
+                             numbers, each of 64 bits at most"
                         ))
                     })
                 })

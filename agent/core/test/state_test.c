@@ -5,6 +5,7 @@
  * checked by a stand-in that accepts every one unless a test says otherwise, so a test
  * can build any set. */
 #include <setjmp.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "check.h"
@@ -136,10 +137,10 @@ static void restart(const char *version)
 }
 
 /* A firmware version limit: text that matches exactly, or a range whose ends, each
- * {major, minor, patch} or NULL for an open end, are included. */
+ * dot-separated numbers such as "38.30" or NULL for an open end, are included. */
 struct limit {
     const char *exact;
-    const unsigned *min, *max;
+    const char *min, *max;
 };
 
 /* One flag a set lists: its name, its limits, and the revert number it retries, or 0. */
@@ -157,15 +158,22 @@ static size_t put_text(uint8_t *out, const char *text)
     return n + strlen(text);
 }
 
-static size_t put_bound(uint8_t *out, const unsigned *v)
+/* A range end, "" giving one with no number, which no set may hold. */
+static size_t put_bound(uint8_t *out, const char *v)
 {
     if (v == NULL) {
         out[0] = 0xf6;
         return 1;
     }
-    size_t n = cbor_head(out, 4, 3);
-    for (int i = 0; i < 3; i++)
-        n += cbor_head(out + n, 0, v[i]);
+    size_t count = *v != '\0';
+    for (const char *c = v; *c != '\0'; c++)
+        count += *c == '.';
+    size_t n = cbor_head(out, 4, count);
+    for (const char *c = v; *c != '\0'; c += *c == '.') {
+        char *end;
+        n += cbor_head(out + n, 0, strtoull(c, &end, 10));
+        c = end;
+    }
     return n;
 }
 
@@ -365,8 +373,7 @@ static void test_trial_or_confirmed_to_off(void)
     }
 }
 
-static const unsigned v1_0_0[] = {1, 0, 0}, v1_2_0[] = {1, 2, 0};
-static const struct limit up_to_1_2[] = {{NULL, v1_0_0, v1_2_0}};
+static const struct limit up_to_1_2[] = {{NULL, "1.0.0", "1.2.0"}};
 
 /* Row: on trial or confirmed to off, when the firmware version leaves the flag's limits.
  * The device does it with no server contact, at the next start, and the flag turns on
@@ -408,12 +415,11 @@ static bool on_under(const struct limit *limits, size_t count, const char *versi
     return on;
 }
 
-/* Limits: single versions given exactly, in any form, and ranges of major.minor.patch
- * that include both ends, open at either (IOF-76, IOF-98, IOF-99). */
+/* Limits: single versions given exactly, in any form, and ranges of dot-separated
+ * numbers that include both ends, open at either (IOF-76, IOF-98, IOF-99). */
 static void test_version_limits(void)
 {
-    static const unsigned v1_2_3[] = {1, 2, 3}, v1_10_0[] = {1, 10, 0}, v2_0_0[] = {2, 0, 0};
-    static const struct limit range[] = {{NULL, v1_2_3, v1_10_0}};
+    static const struct limit range[] = {{NULL, "1.2.3", "1.10.0"}};
     CHECK(!on_under(range, 1, "1.2.2"));
     CHECK(on_under(range, 1, "1.2.3"));
     CHECK(on_under(range, 1, "1.9.99"));
@@ -423,10 +429,10 @@ static void test_version_limits(void)
     CHECK(!on_under(range, 1, "2.0.0"));
     CHECK(on_under(range, 1, "01.02.03"));
 
-    static const struct limit at_least[] = {{NULL, v1_2_3, NULL}};
+    static const struct limit at_least[] = {{NULL, "1.2.3", NULL}};
     CHECK(!on_under(at_least, 1, "1.2.2"));
     CHECK(on_under(at_least, 1, "99.0.0"));
-    static const struct limit at_most[] = {{NULL, NULL, v1_2_3}};
+    static const struct limit at_most[] = {{NULL, NULL, "1.2.3"}};
     CHECK(on_under(at_most, 1, "0.0.0"));
     CHECK(!on_under(at_most, 1, "1.2.4"));
     static const struct limit any[] = {{NULL, NULL, NULL}};
@@ -434,9 +440,11 @@ static void test_version_limits(void)
 
     /* A version in any other form matches no range, only an exact limit. */
     CHECK(!on_under(any, 1, "1.2.3-beta"));
-    CHECK(!on_under(any, 1, "1.2"));
-    CHECK(!on_under(any, 1, "1.2.3.4"));
+    CHECK(!on_under(any, 1, "v1.2"));
     CHECK(!on_under(any, 1, "1..3"));
+    CHECK(!on_under(any, 1, "1.2."));
+    CHECK(!on_under(any, 1, ".1"));
+    CHECK(!on_under(any, 1, ""));
     CHECK(!on_under(any, 1, "1.2.18446744073709551616")); /* 2^64 */
     CHECK(on_under(any, 1, "1.2.18446744073709551615"));
     static const struct limit exact[] = {{"1.2.3-beta", NULL, NULL}};
@@ -446,8 +454,52 @@ static void test_version_limits(void)
     CHECK(on_under(exact_triple, 1, "1.2.3"));
     CHECK(!on_under(exact_triple, 1, "01.2.3"));
 
+    CHECK(!on_under(exact_triple, 1, "1.2.3.0"));
+
+    /* Versions and ends of two, three and four numbers, compared number by number from
+     * the left, a missing number counting as 0 (IOF-98). */
+    static const struct limit two[] = {{NULL, "38.30", "38.40"}};
+    CHECK(!on_under(two, 1, "38.29"));
+    CHECK(!on_under(two, 1, "38.29.99"));
+    CHECK(on_under(two, 1, "38.30"));
+    CHECK(on_under(two, 1, "38.30.0"));
+    CHECK(on_under(two, 1, "38.30.0.1"));
+    CHECK(on_under(two, 1, "38.40"));
+    CHECK(on_under(two, 1, "38.40.0.0"));
+    CHECK(!on_under(two, 1, "38.40.0.1"));
+    CHECK(!on_under(two, 1, "38.41"));
+    CHECK(!on_under(two, 1, "39"));
+    static const struct limit four[] = {{NULL, "1.2.3.4", "1.2.3.9"}};
+    CHECK(!on_under(four, 1, "1.2.3"));
+    CHECK(!on_under(four, 1, "1.2.3.3"));
+    CHECK(on_under(four, 1, "1.2.3.4"));
+    CHECK(on_under(four, 1, "1.2.3.9"));
+    CHECK(!on_under(four, 1, "1.2.3.10"));
+    CHECK(!on_under(four, 1, "1.2.4"));
+    CHECK(!on_under(four, 1, "1.2.3.4-rc.1"));
+    static const struct limit one[] = {{NULL, "7", NULL}};
+    CHECK(!on_under(one, 1, "6.99"));
+    CHECK(on_under(one, 1, "7"));
+    CHECK(on_under(one, 1, "7.0.0.0.0.0.0.0.0.0.0.1"));
+    CHECK(on_under(any, 1, "1.2"));
+    CHECK(on_under(any, 1, "1.2.3.4"));
+    CHECK(on_under(any, 1, "1.2.3.18446744073709551615"));
+    CHECK(!on_under(any, 1, "1.2.3.18446744073709551616")); /* 2^64 */
+    static const struct limit pre_release[] = {{"1.2.3-rc.1", NULL, NULL}, {NULL, "1.2.4", NULL}};
+    CHECK(on_under(pre_release, 2, "1.2.3-rc.1"));
+    CHECK(!on_under(pre_release, 2, "1.2.4-rc.1"));
+    CHECK(on_under(pre_release, 2, "1.2.4"));
+
+    /* A range end with no number is malformed, so the set is refused. */
+    static const struct limit empty_end[] = {{NULL, "", NULL}};
+    struct flag empty = {"new-filter", empty_end, 1, 0};
+    new_device("1.0.0");
+    CHECK(receive_set(10, &empty, 1, NULL, 0) != 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_test_platform_free(port);
+
     /* Any one of several limits admits the version. */
-    static const struct limit several[] = {{"dev-build", NULL, NULL}, {NULL, v2_0_0, NULL}};
+    static const struct limit several[] = {{"dev-build", NULL, NULL}, {NULL, "2.0.0", NULL}};
     CHECK(on_under(several, 2, "dev-build"));
     CHECK(on_under(several, 2, "2.0.0"));
     CHECK(!on_under(several, 2, "1.0.0"));

@@ -388,7 +388,7 @@ fn within<T>(old: &[T], new: &[T], covered: impl Fn(&[T], &T) -> bool) -> bool {
 fn covered(old: &[Limit], new: &Limit) -> bool {
     let ranges = || {
         old.iter().filter_map(|limit| match limit {
-            Limit::Range { min, max } => Some((*min, *max)),
+            Limit::Range { min, max } => Some((min.as_ref(), max.as_ref())),
             Limit::Exact(_) => None,
         })
     };
@@ -397,14 +397,17 @@ fn covered(old: &[Limit], new: &Limit) -> bool {
             old.contains(new)
                 || Version::parse(text).is_some_and(|version| {
                     ranges().any(|(min, max)| {
-                        min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
+                        min.is_none_or(|min| *min <= version)
+                            && max.is_none_or(|max| version <= *max)
                     })
                 })
         }
         Limit::Range { min, max } => {
             // Walks up from the new range's lower end through the old ranges, which may
-            // overlap or touch.
-            let mut from = *min;
+            // overlap or touch. Versions have no next one: between any two there is another,
+            // such as 1.0.0.1 between 1.0.0 and 1.0.1, so the next old range must start at
+            // or below the highest version reached so far.
+            let mut from = min.as_ref();
             loop {
                 let reached = ranges()
                     .filter(|(low, high)| match from {
@@ -423,13 +426,14 @@ fn covered(old: &[Limit], new: &Limit) -> bool {
                 let Some(reached) = reached else {
                     return true;
                 };
-                if max.is_some_and(|max| max <= reached) {
+                if max.as_ref().is_some_and(|max| max <= reached) {
                     return true;
                 }
-                let Some(patch) = reached.patch.checked_add(1) else {
+                if from == Some(reached) {
+                    // No old range reaches past it, so the versions just above it are new.
                     return false;
-                };
-                from = Some(Version { patch, ..reached });
+                }
+                from = Some(reached);
             }
         }
     }
@@ -827,8 +831,32 @@ mod tests {
                 (&["0.1.0..9.0.0"], &[]),
                 false,
             ),
-            ((&["..1.0.0", "1.0.1.."], &[]), (&["0.1.0.."], &[]), false),
+            ((&["..1.0.0", "1.0.0.."], &[]), (&["0.1.0.."], &[]), false),
+            // 1.0.0.1 is between them.
+            ((&["..1.0.0", "1.0.1.."], &[]), (&["0.1.0.."], &[]), true),
             ((&["..1.0.0", "1.0.2.."], &[]), (&["0.1.0.."], &[]), true),
+            ((&["1.0.0..1.0.0"], &[]), (&["1.0.0..1.0.1"], &[]), true),
+            ((&["1.0.0..1.0.0"], &[]), (&["1.0..1.0.0.0"], &[]), false),
+            // Versions of two, three and four numbers.
+            ((&["38.30.."], &[]), (&["38.30.0.1.."], &[]), false),
+            ((&["38.30.0.1.."], &[]), (&["38.30.."], &[]), true),
+            (
+                (&["1.2.3.4..1.2.3.9"], &[]),
+                (&["1.2.3.5..1.2.3.9"], &[]),
+                false,
+            ),
+            (
+                (&["1.2.3.4..1.2.3.9"], &[]),
+                (&["1.2.3.4..1.2.4"], &[]),
+                true,
+            ),
+            (
+                (&["..38.30", "38.30..39"], &[]),
+                (&["38.0..38.99"], &[]),
+                false,
+            ),
+            ((&["38.30.."], &[]), (&["38.31"], &[]), false),
+            ((&["38.30.."], &[]), (&["38.29.9.9"], &[]), true),
         ];
         for &((old_firmware, old_hardware), (new_firmware, new_hardware), asked) in cases {
             let change = Change::Limits {

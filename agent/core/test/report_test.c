@@ -157,13 +157,13 @@ static bool nothing_to_take(void)
     return iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_NO_REPORT;
 }
 
-/* The start of a report of protocol version [2, 0] from device "d": its map head of
+/* The start of a report of protocol version [2, 1] from device "d": its map head of
  * `entries`, then the sequence number. */
 static void report_head(unsigned entries, uint32_t sequence)
 {
     /* And the take number, which `took` checks. */
     want_len += cbor_head(want + want_len, 5, entries + 1);
-    w("00 82 02 00 01 61 64 02");
+    w("00 82 02 01 01 61 64 02");
     want_len += cbor_head(want + want_len, 0, sequence);
 }
 

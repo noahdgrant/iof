@@ -515,23 +515,19 @@ async fn limits_retries_and_reverts_reach_the_set() {
 
     let sent = setup.check_in(None, T + 1000).await.unwrap();
 
-    let version = |major, minor, patch| Version {
-        major,
-        minor,
-        patch,
-    };
+    let version = |text: &str| Version::parse(text).unwrap();
     let expected = FlagSet {
         flags: vec![
             Flag {
                 limits: vec![
                     Limit::Exact("0.9.0-rc1".to_owned()),
                     Limit::Range {
-                        min: Some(version(1, 0, 0)),
+                        min: Some(version("1.0.0")),
                         max: None,
                     },
                     Limit::Range {
                         min: None,
-                        max: Some(version(0, 5, 0)),
+                        max: Some(version("0.5.0")),
                     },
                 ],
                 ..on("a")
@@ -976,6 +972,109 @@ fn full_v2(sequence: u64, held: Option<u64>) -> Report {
         version: (2, 0),
         ..full(sequence, held)
     }
+}
+
+/// `full`, as an agent that reads range ends of any number of numbers reports it: protocol
+/// [2, 1].
+fn full_v2_1(sequence: u64, held: Option<u64>) -> Report {
+    Report {
+        version: (2, 1),
+        ..full(sequence, held)
+    }
+}
+
+/// The CBOR of the limits of the one flag `message` lists on, read from its payload.
+fn limits_bytes(message: &[u8]) -> Vec<u8> {
+    let payload = payload(message);
+    let at = payload
+        .windows(2)
+        .position(|pair| pair == [0x01, 0x81])
+        .expect("a flag with one limit");
+    payload[at + 2..].to_vec()
+}
+
+/// IOF-98: a set to an agent before [2, 1] pads a range end of fewer than three numbers
+/// with zeros, and leaves out a flag whose limits hold an end of more, which keeps it off
+/// there. An agent at [2, 1] gets both as they are.
+#[tokio::test]
+async fn an_older_agent_gets_a_short_end_padded_and_no_flag_with_a_long_one() {
+    let version = |text: &str| Version::parse(text).unwrap();
+    let a = Flag {
+        limits: vec![Limit::Range {
+            min: Some(version("38.30")),
+            max: None,
+        }],
+        ..on("a")
+    };
+    let b = Flag {
+        limits: vec![Limit::Range {
+            min: Some(version("1.2.3.4")),
+            max: None,
+        }],
+        ..on("b")
+    };
+    for report in [full(1, None), full_v2(1, None), full_v2_1(1, None)] {
+        let mut setup = setup().await;
+        setup
+            .run(
+                "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1);
+                 INSERT INTO settings (flag, scope, scope_id, value)
+                     VALUES ('a', 'all', '', 'on'), ('b', 'all', '', 'on');
+                 INSERT INTO flag_limits (flag, kind, range_min, range_max)
+                     VALUES ('a', 'firmware_range', '38.30', NULL),
+                            ('b', 'firmware_range', '1.2.3.4', NULL);",
+            )
+            .await;
+        let protocol = Protocol::of_reported(Some(report.version));
+
+        let sent = setup.check_in(Some(&report), T).await.unwrap();
+
+        let (flags, ends): (_, &[u8]) = if protocol == Protocol::V2_1 {
+            // [[38, 30], null], as written.
+            (
+                vec![a.clone(), b.clone()],
+                &[0x82, 0x82, 0x18, 38, 0x18, 30, 0xf6],
+            )
+        } else {
+            // [[38, 30, 0], null]
+            (
+                vec![a.clone()],
+                &[0x82, 0x83, 0x18, 38, 0x18, 30, 0x00, 0xf6],
+            )
+        };
+        assert_eq!(
+            payload(&sent),
+            encode(&FlagSet {
+                protocol,
+                flags,
+                ..set(T)
+            }),
+            "{protocol:?}"
+        );
+        assert!(limits_bytes(&sent).starts_with(ends), "{protocol:?}");
+    }
+}
+
+/// A set an agent before [2, 1] holds stays good once it reads range ends of any length, as
+/// long as its content is the same (IOF-19).
+#[tokio::test]
+async fn a_held_set_is_not_sent_again_to_a_2_1_agent() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1);
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');
+             INSERT INTO flag_limits (flag, kind, range_min, range_max)
+                 VALUES ('a', 'firmware_range', '1.2', NULL);",
+        )
+        .await;
+    setup.check_in(Some(&full_v2(1, None)), T).await.unwrap();
+
+    let sent = setup
+        .check_in(Some(&full_v2_1(2, Some(T as u64))), T + 1)
+        .await;
+
+    assert_eq!(sent, None);
 }
 
 /// A device that reports version 2 is sent identifiers, one that reports version 1 names

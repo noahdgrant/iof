@@ -239,6 +239,26 @@ mod tests {
     }
 
     #[test]
+    fn ends_of_any_number_of_numbers_narrow_as_versions() {
+        let ours = limits(vec![range(Some("38.30"), Some("38.40"))], &[]);
+        let theirs = limits(vec![range(Some("38.30.0.5"), None)], &[]);
+        assert_eq!(
+            ours.narrowed(&theirs),
+            Ok(limits(vec![range(Some("38.30.0.5"), Some("38.40"))], &[]))
+        );
+        let four = limits(vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], &[]);
+        let later = limits(vec![range(Some("1.2.4"), None)], &[]);
+        assert_eq!(four.narrowed(&later), Err(Emptied::Firmware));
+        // A missing number counts as 0, so 2.3 is in a range from 2.3.0.
+        let single = limits(vec![exact("2.3")], &[]);
+        let from = limits(vec![range(Some("2.3.0"), None)], &[]);
+        assert_eq!(single.narrowed(&from), Ok(single.clone()));
+        // A pre-release is in no range.
+        let rc = limits(vec![exact("2.3.1-rc.1")], &[]);
+        assert_eq!(rc.narrowed(&from), Err(Emptied::Firmware));
+    }
+
+    #[test]
     fn hardware_narrows_to_the_revisions_both_name() {
         let ours = limits(Vec::new(), &["A", "B", "C"]);
         let theirs = limits(Vec::new(), &["C", "B", "D"]);

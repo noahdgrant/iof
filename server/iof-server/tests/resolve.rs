@@ -7,18 +7,15 @@ use iof_server::resolve::{
     percentage, resolve, setting_for, takes_in,
 };
 
-fn version(major: u64, minor: u64, patch: u64) -> Version {
-    Version {
-        major,
-        minor,
-        patch,
-    }
+fn version(numbers: &[u64]) -> Version {
+    Version::from_numbers(numbers.to_vec()).unwrap()
 }
 
-fn range(min: Option<(u64, u64, u64)>, max: Option<(u64, u64, u64)>) -> Limit {
+/// A range from `min` to `max`, each dot-separated numbers or `None` for an open end.
+fn range(min: Option<&str>, max: Option<&str>) -> Limit {
     Limit::Range {
-        min: min.map(|(a, b, c)| version(a, b, c)),
-        max: max.map(|(a, b, c)| version(a, b, c)),
+        min: min.map(|text| Version::parse(text).unwrap()),
+        max: max.map(|text| Version::parse(text).unwrap()),
     }
 }
 
@@ -114,7 +111,7 @@ fn on_everywhere() -> Inputs {
         device_setting: Some(On),
         group_settings: vec![On],
         all_devices_setting: Some(On),
-        firmware_limits: vec![range(Some((1, 0, 0)), Some((2, 0, 0)))],
+        firmware_limits: vec![range(Some("1.0.0"), Some("2.0.0"))],
         firmware_version: Some("1.5.0".to_owned()),
         ..Inputs::default()
     }
@@ -231,7 +228,7 @@ type FirmwareCase = (Vec<Limit>, Option<&'static str>, bool);
 /// limit matches the device's version.
 #[test]
 fn firmware_limits() {
-    let in_range = range(Some((1, 2, 0)), Some((1, 4, 0)));
+    let in_range = range(Some("1.2.0"), Some("1.4.0"));
     #[rustfmt::skip]
     let cases: Vec<FirmwareCase> = vec![
         (vec![],                                        Some("anything"), true),
@@ -246,22 +243,39 @@ fn firmware_limits() {
         (vec![in_range.clone()],                        Some("0.9.9"),    false),
         (vec![in_range.clone()],                        Some("2.0.0"),    false),
         // Each part compares as a number, not as text.
-        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.9.0"),  true),
-        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.10.0"), true),
-        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.11.0"), false),
-        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("01.09.000"), true),
+        (vec![range(Some("1.2.0"), Some("1.10.0"))],       Some("1.9.0"),  true),
+        (vec![range(Some("1.2.0"), Some("1.10.0"))],       Some("1.10.0"), true),
+        (vec![range(Some("1.2.0"), Some("1.10.0"))],       Some("1.11.0"), false),
+        (vec![range(Some("1.2.0"), Some("1.10.0"))],       Some("01.09.000"), true),
         // Open ends.
-        (vec![range(Some((1, 2, 0)), None)],            Some("1.1.9"),    false),
-        (vec![range(Some((1, 2, 0)), None)],            Some("1.2.0"),    true),
-        (vec![range(Some((1, 2, 0)), None)],            Some("99.0.0"),   true),
-        (vec![range(None, Some((1, 4, 0)))],            Some("0.0.0"),    true),
-        (vec![range(None, Some((1, 4, 0)))],            Some("1.4.0"),    true),
-        (vec![range(None, Some((1, 4, 0)))],            Some("1.4.1"),    false),
+        (vec![range(Some("1.2.0"), None)],            Some("1.1.9"),    false),
+        (vec![range(Some("1.2.0"), None)],            Some("1.2.0"),    true),
+        (vec![range(Some("1.2.0"), None)],            Some("99.0.0"),   true),
+        (vec![range(None, Some("1.4.0"))],            Some("0.0.0"),    true),
+        (vec![range(None, Some("1.4.0"))],            Some("1.4.0"),    true),
+        (vec![range(None, Some("1.4.0"))],            Some("1.4.1"),    false),
         (vec![range(None, None)],                       Some("0.0.0"),    true),
-        // A range matches only major.minor.patch.
+        // Versions and ends of two, three and four numbers, a missing number counting as 0
+        // (IOF-98).
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.29.99"),  false),
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.30"),     true),
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.30.0"),   true),
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.40.0.0"), true),
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.40.0.1"), false),
+        (vec![range(Some("38.30"), Some("38.40"))],   Some("38.41"),     false),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.3"),   false),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.3.3"), false),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.3.4"), true),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.3.9"), true),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.3.10"), false),
+        (vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], Some("1.2.4"),   false),
+        (vec![range(None, None)],                       Some("1.2"),      true),
+        (vec![range(None, None)],                       Some("1.2.3.4"),  true),
+        // A range matches only dot-separated numbers: a pre-release is listed exactly.
         (vec![range(None, None)],                       Some("dev-build"), false),
-        (vec![range(None, None)],                       Some("1.2"),      false),
-        (vec![range(None, None)],                       Some("1.2.3.4"),  false),
+        (vec![range(Some("1.2.3"), None)],              Some("1.2.4-rc.1"), false),
+        (vec![exact("1.2.4-rc.1")],                     Some("1.2.4-rc.1"), true),
+        (vec![range(None, None)],                       Some("1.2."),     false),
         (vec![range(None, None)],                       Some("v1.2.3"),   false),
         (vec![range(None, None)],                       Some("1.2.3-rc1"), false),
         (vec![range(None, None)],                       Some("+1.2.3"),   false),
@@ -276,9 +290,9 @@ fn firmware_limits() {
         (vec![exact("1.2.3")],                          Some("1.2.3"),    true),
         (vec![exact("1.2.3")],                          Some("1.2.4"),    false),
         // Single versions and ranges together: any one matching is enough.
-        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("lab"),   true),
-        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("2.0.3"), true),
-        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("1.0.0"), false),
+        (vec![exact("lab"), range(Some("2.0.0"), Some("2.0.5"))],       Some("lab"),   true),
+        (vec![exact("lab"), range(Some("2.0.0"), Some("2.0.5"))],       Some("2.0.3"), true),
+        (vec![exact("lab"), range(Some("2.0.0"), Some("2.0.5"))],       Some("1.0.0"), false),
         // A device that hasn't reported its version is outside any firmware limit.
         (vec![range(None, None)],                       None,             false),
     ];
@@ -497,13 +511,15 @@ fn what_runs_and_what_the_set_lists_on() {
 fn version_parse() {
     #[rustfmt::skip]
     let cases = [
-        ("1.2.3",      Some(version(1, 2, 3))),
-        ("0.0.0",      Some(version(0, 0, 0))),
-        ("10.20.30",   Some(version(10, 20, 30))),
-        ("18446744073709551615.0.0", Some(version(u64::MAX, 0, 0))),
+        ("1.2.3",      Some(version(&[1, 2, 3]))),
+        ("0.0.0",      Some(version(&[0, 0, 0]))),
+        ("10.20.30",   Some(version(&[10, 20, 30]))),
+        ("18446744073709551615.0.0", Some(version(&[u64::MAX, 0, 0]))),
         ("18446744073709551616.0.0", None),
-        ("1.2",        None),
-        ("1.2.3.4",    None),
+        ("1.2",        Some(version(&[1, 2]))),
+        ("1.2.3.4",    Some(version(&[1, 2, 3, 4]))),
+        ("7",          Some(version(&[7]))),
+        ("1.2.3-rc.1", None),
         ("1.2.-3",     None),
         ("1.2.3 ",     None),
         ("a.b.c",      None),

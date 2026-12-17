@@ -201,15 +201,16 @@ static bool find_major(const struct zcbor_string *payload, uint64_t *major)
     return found;
 }
 
-/* version = [major: uint, minor: uint, patch: uint], or null where a range allows it. */
+/* version = [+ uint], or null where a range allows it. */
 static bool decode_bound(zcbor_state_t *s)
 {
     uint64_t part;
     if (zcbor_nil_expect(s, NULL))
         return true;
-    return zcbor_list_start_decode(s) && zcbor_uint64_decode(s, &part) &&
-           zcbor_uint64_decode(s, &part) && zcbor_uint64_decode(s, &part) &&
-           zcbor_list_end_decode(s);
+    bool ok = zcbor_list_start_decode(s) && zcbor_uint64_decode(s, &part);
+    while (ok && !zcbor_array_at_end(s))
+        ok = zcbor_uint64_decode(s, &part);
+    return ok && zcbor_list_end_decode(s);
 }
 
 /* limit = tstr / [min: version / null, max: version / null] */
@@ -378,59 +379,73 @@ enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
     return IOF_SET_ACCEPTED;
 }
 
-/* A firmware version read as major.minor.patch (IOF-98). */
-struct triple {
-    uint64_t part[3];
-};
-
-/* Reads exactly three dot-separated runs of digits, each fitting 64 bits. */
-static bool parse_triple(const char *text, struct triple *v)
+/* Reads the number that starts `*text` into `number` and moves `*text` past it and the
+ * dot after it. Returns false when no digit starts it, it does not fit 64 bits, or it is
+ * followed by anything but a dot or the end, or by a dot and then the end. */
+static bool next_number(const char **text, uint64_t *number)
 {
-    for (int i = 0; i < 3; i++) {
-        if (*text < '0' || *text > '9')
+    const char *c = *text;
+    if (*c < '0' || *c > '9')
+        return false;
+    *number = 0;
+    for (; *c >= '0' && *c <= '9'; c++) {
+        uint64_t digit = (uint64_t)(*c - '0');
+        if (*number > (UINT64_MAX - digit) / 10)
             return false;
-        v->part[i] = 0;
-        for (; *text >= '0' && *text <= '9'; text++) {
-            uint64_t digit = (uint64_t)(*text - '0');
-            if (v->part[i] > (UINT64_MAX - digit) / 10)
-                return false;
-            v->part[i] = v->part[i] * 10 + digit;
-        }
-        if (*text != (i < 2 ? '.' : '\0'))
-            return false;
-        text += i < 2;
+        *number = *number * 10 + digit;
     }
+    if (*c == '.')
+        c++;
+    else if (*c != '\0')
+        return false;
+    *text = c;
     return true;
 }
 
-/* Compares a and b: negative, zero or positive. */
-static int compare_triple(const struct triple *a, const struct triple *b)
+/* Whether `text` is one or more dot-separated numbers, each fitting 64 bits (IOF-98). */
+static bool is_dotted(const char *text)
 {
-    for (int i = 0; i < 3; i++)
-        if (a->part[i] != b->part[i])
-            return a->part[i] < b->part[i] ? -1 : 1;
-    return 0;
+    uint64_t number;
+    do {
+        if (!next_number(&text, &number))
+            return false;
+    } while (*text != '\0');
+    return text[-1] != '.';
 }
 
 /* The firmware version a set's limits are matched against. */
 struct firmware {
     const char *text;
-    bool is_triple;
-    struct triple triple;
+    bool is_dotted;
 };
 
 /* One end of a range: true when the version is on the allowed side of it. `sign` is 1
  * for the lower end and -1 for the upper. A null end allows any version; the caller
- * checks the version is a triple. */
+ * checks the version is dotted. The end's numbers are compared with the version's as
+ * they are read, number by number from the left, a missing number counting as 0. */
 static bool bound_allows(zcbor_state_t *s, const struct firmware *fw, int sign, bool *ok)
 {
-    struct triple end;
     if (zcbor_nil_expect(s, NULL))
         return true;
-    *ok = zcbor_list_start_decode(s) && zcbor_uint64_decode(s, &end.part[0]) &&
-          zcbor_uint64_decode(s, &end.part[1]) && zcbor_uint64_decode(s, &end.part[2]) &&
-          zcbor_list_end_decode(s);
-    return *ok && fw->is_triple && sign * compare_triple(&fw->triple, &end) >= 0;
+    const char *text = fw->is_dotted ? fw->text : "";
+    int compared = 0;
+    size_t count = 0;
+    *ok = zcbor_list_start_decode(s);
+    while (*ok && !zcbor_array_at_end(s)) {
+        uint64_t end, ours = 0;
+        *ok = zcbor_uint64_decode(s, &end);
+        if (*text != '\0')
+            (void)next_number(&text, &ours);
+        if (compared == 0 && ours != end)
+            compared = ours < end ? -1 : 1;
+        count++;
+    }
+    *ok = *ok && count > 0 && zcbor_list_end_decode(s);
+    /* Numbers of the version past the end's: any but 0 puts it after the end. */
+    for (uint64_t ours; compared == 0 && *text != '\0';)
+        if (next_number(&text, &ours) && ours != 0)
+            compared = 1;
+    return *ok && fw->is_dotted && sign * compared >= 0;
 }
 
 /* One limit: whether the firmware version matches it (IOF-98, IOF-99). */
@@ -446,7 +461,7 @@ static bool limit_matches(zcbor_state_t *s, const struct firmware *fw, bool *ok)
     bool min = bound_allows(s, fw, 1, ok);
     bool max = *ok && bound_allows(s, fw, -1, ok);
     *ok = *ok && zcbor_list_end_decode(s);
-    return min && max && fw->is_triple;
+    return min && max && fw->is_dotted;
 }
 
 /* One flag entry. Sets `flag` when it is that of `name`, whose identifier is `id`. */
@@ -488,8 +503,7 @@ bool iof_set_flag_find(const struct iof_set *set, const char *name, const char *
                        struct iof_set_flag *flag)
 {
     ZCBOR_STATE_D(s, BACKUPS, set->payload, set->payload_len, 1, 0);
-    struct firmware fw = {version, false, {{0, 0, 0}}};
-    fw.is_triple = parse_triple(version, &fw.triple);
+    struct firmware fw = {version, is_dotted(version)};
     uint32_t id = iof_flag_id(name);
     memset(flag, 0, sizeof *flag);
     bool ok = zcbor_map_start_decode(s);

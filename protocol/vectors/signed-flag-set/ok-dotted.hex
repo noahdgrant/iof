@@ -1,0 +1,15 @@
+# version 2.1: new-radio with ranges whose ends have two, three and four numbers
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 01 a0 58 3f a5 00 82 02
+01 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a2 00 1a cc 31 f4 4f 01 83 82 82 18
+26 18 1e 82 18 26 18 28 82 83 01 02 03 f6 82 84
+01 02 03 04 84 01 02 03 09 04 80 58 40 96 7f 01
+a5 06 7d 88 47 18 75 da e4 5a 7e 56 16 44 68 71
+93 37 cb 91 c0 92 55 09 38 7b 43 c3 7b 1a 98 af
+55 3a 77 e7 26 3b f8 cf 5d 62 c7 3c 5d b0 4b 47
+ca a6 eb e0 ef 61 40 6e c1 e8 d6 36 5b

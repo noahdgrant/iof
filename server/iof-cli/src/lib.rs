@@ -201,7 +201,8 @@ pub enum FlagVerb {
         /// narrow the template's
         #[arg(long = "firmware", value_name = "VERSION")]
         firmware: Vec<String>,
-        /// A range of major.minor.patch versions the flag may run on: MIN..MAX, MIN.. or ..MAX
+        /// A range of versions of dot-separated numbers, such as 38.30 or 1.2.3.4, the flag
+        /// may run on: MIN..MAX, MIN.. or ..MAX
         #[arg(long = "firmware-range", value_name = "RANGE")]
         firmware_range: Vec<String>,
         /// A hardware revision the flag may run on
@@ -261,7 +262,8 @@ pub enum FlagVerb {
         /// A firmware version the flag may run on, exactly
         #[arg(long = "firmware", value_name = "VERSION")]
         firmware: Vec<String>,
-        /// A range of major.minor.patch versions the flag may run on: MIN..MAX, MIN.. or ..MAX
+        /// A range of versions of dot-separated numbers, such as 38.30 or 1.2.3.4, the flag
+        /// may run on: MIN..MAX, MIN.. or ..MAX
         #[arg(long = "firmware-range", value_name = "RANGE")]
         firmware_range: Vec<String>,
         /// A hardware revision the flag may run on
@@ -642,7 +644,8 @@ pub struct TemplateArgs {
     /// A firmware version a new flag may run on, exactly
     #[arg(long = "firmware", value_name = "VERSION")]
     firmware: Vec<String>,
-    /// A range of major.minor.patch versions a new flag may run on: MIN..MAX, MIN.. or ..MAX
+    /// A range of versions of dot-separated numbers, such as 38.30 or 1.2.3.4, a new flag
+    /// may run on: MIN..MAX, MIN.. or ..MAX
     #[arg(long = "firmware-range", value_name = "RANGE")]
     firmware_range: Vec<String>,
     /// A hardware revision a new flag may run on
