@@ -29,8 +29,12 @@ BEGIN
     END IF;
     rest := split_part(version, '+', 1);
     numbers := split_part(rest, '-', 1);
-    -- The first three numbers, one past the last being '' and so 0. Each is made again
-    -- wherever it is used, in place of a statement to make it once, which costs more.
+    -- The first five numbers, one past the last being '' and so 0, and the first three
+    -- identifiers of a pre-release, are written out in an expression, and each is made again
+    -- wherever it is used: a statement costs more than the work in it, and a query more
+    -- still. A version with more, which is rare, has the rest made by a query, in one
+    -- statement: a text added to in a loop is copied whole each time, which a long version
+    -- makes slow.
     key := CASE length(ltrim(split_part(numbers, '.', 1), '0'))
             WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
             ELSE CASE WHEN length(ltrim(split_part(numbers, '.', 1), '0')) < 10
@@ -49,42 +53,66 @@ BEGIN
                 THEN chr(48 + length(ltrim(split_part(numbers, '.', 3), '0')))
                 ELSE ':' || lpad(length(ltrim(split_part(numbers, '.', 3), '0'))::text, 10, '0') END
             END || ltrim(split_part(numbers, '.', 3), '0');
-    -- Any more in one statement, as are the identifiers of a pre-release of more than two: a
-    -- text added to in a loop is copied whole each time, which a long version makes slow.
     IF split_part(numbers, '.', 4) <> '' THEN
-        key := key || array_to_string(ARRAY(
-            SELECT CASE length(n)
-                    WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
-                    ELSE CASE WHEN length(n) < 10 THEN chr(48 + length(n))
-                        ELSE ':' || lpad(length(n)::text, 10, '0') END
-                    END || n
-            FROM unnest((string_to_array(numbers, '.'))[4:])
-                    WITH ORDINALITY AS t(number, place),
-                LATERAL ltrim(number, '0') AS n
-            ORDER BY place), '');
+        key := key || CASE length(ltrim(split_part(numbers, '.', 4), '0'))
+                WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
+                ELSE CASE WHEN length(ltrim(split_part(numbers, '.', 4), '0')) < 10
+                    THEN chr(48 + length(ltrim(split_part(numbers, '.', 4), '0')))
+                    ELSE ':' || lpad(length(ltrim(split_part(numbers, '.', 4), '0'))::text,
+                        10, '0') END
+                END || ltrim(split_part(numbers, '.', 4), '0')
+            || CASE length(ltrim(split_part(numbers, '.', 5), '0'))
+                WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
+                ELSE CASE WHEN length(ltrim(split_part(numbers, '.', 5), '0')) < 10
+                    THEN chr(48 + length(ltrim(split_part(numbers, '.', 5), '0')))
+                    ELSE ':' || lpad(length(ltrim(split_part(numbers, '.', 5), '0'))::text,
+                        10, '0') END
+                END || ltrim(split_part(numbers, '.', 5), '0');
+        IF split_part(numbers, '.', 6) <> '' THEN
+            key := key || array_to_string(ARRAY(
+                SELECT CASE length(n)
+                        WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
+                        ELSE CASE WHEN length(n) < 10
+                            THEN chr(48 + length(n))
+                            ELSE ':' || lpad(length(n)::text, 10, '0') END
+                        END || n
+                FROM unnest((string_to_array(numbers, '.'))[6:])
+                        WITH ORDINALITY AS t(number, place),
+                    LATERAL ltrim(number, '0') AS n
+                ORDER BY place), '');
+        END IF;
     END IF;
     IF length(numbers) = length(rest) THEN
         RETURN rtrim(key, '.') || ',';
     END IF;
     key := rtrim(key, '.') || '+';
     pre_release := substr(rest, length(numbers) + 2);
-    -- One or two identifiers, as most have, in an expression.
-    IF split_part(pre_release, '.', 3) = '' THEN
-        RETURN key || CASE WHEN split_part(pre_release, '.', 1) ~ '^[0-9]+$'
+    key := key || CASE WHEN split_part(pre_release, '.', 1) ~ '^[0-9]+$'
             THEN '1' || lpad(length(split_part(pre_release, '.', 1))::text, 10, '0')
                 || split_part(pre_release, '.', 1)
             ELSE '2' || split_part(pre_release, '.', 1) || ' ' END
-            || CASE split_part(pre_release, '.', 2) WHEN '' THEN ''
-                ELSE CASE WHEN split_part(pre_release, '.', 2) ~ '^[0-9]+$'
+        || CASE split_part(pre_release, '.', 2) WHEN '' THEN ''
+            ELSE CASE WHEN split_part(pre_release, '.', 2) ~ '^[0-9]+$'
                 THEN '1' || lpad(length(split_part(pre_release, '.', 2))::text, 10, '0')
                     || split_part(pre_release, '.', 2)
                 ELSE '2' || split_part(pre_release, '.', 2) || ' ' END END;
+    IF split_part(pre_release, '.', 3) = '' THEN
+        RETURN key;
+    END IF;
+    key := key || CASE WHEN split_part(pre_release, '.', 3) ~ '^[0-9]+$'
+            THEN '1' || lpad(length(split_part(pre_release, '.', 3))::text, 10, '0')
+                || split_part(pre_release, '.', 3)
+            ELSE '2' || split_part(pre_release, '.', 3) || ' ' END;
+    IF split_part(pre_release, '.', 4) = '' THEN
+        RETURN key;
     END IF;
     RETURN key || array_to_string(ARRAY(
         SELECT CASE WHEN identifier ~ '^[0-9]+$'
-            THEN '1' || lpad(length(identifier)::text, 10, '0') || identifier
+            THEN '1' || lpad(length(identifier)::text, 10, '0')
+                || identifier
             ELSE '2' || identifier || ' ' END
-        FROM unnest(string_to_array(pre_release, '.')) WITH ORDINALITY AS t(identifier, place)
+        FROM unnest((string_to_array(pre_release, '.'))[4:])
+            WITH ORDINALITY AS t(identifier, place)
         ORDER BY place), '');
 END $$;
 

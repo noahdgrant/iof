@@ -3,6 +3,10 @@
 //! as numbers, a missing number counting as 0, then a pre-release as SemVer 2.0.0 orders it.
 //! Build metadata is left out, and every semantic version keeps its SemVer order. See
 //! `design/fields.md`, "Groups defined by fields".
+//!
+//! A flag's firmware limits have a rule of their own, [`crate::flag_set::Version`], for what
+//! the agent compares: numbers that each fit 64 bits, and no pre-release, which a limit
+//! matches only exactly.
 
 use core::cmp::Ordering;
 

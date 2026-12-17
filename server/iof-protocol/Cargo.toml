@@ -4,7 +4,7 @@ version = "0.3.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The IoF flag set and report, as protocol/iof.cddl defines them"
+description = "The IoF flag set and report, as protocol/iof.cddl defines them, and the order of versions in group conditions"
 readme = "../../README.md"
 
 [dependencies]

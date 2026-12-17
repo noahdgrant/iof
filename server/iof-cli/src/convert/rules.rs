@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use iof_protocol::version::is_version;
+use iof_protocol::condition_version::{is_version, version_order};
 use serde::Serialize;
 
 use super::model::{Condition, Device, Flag, Holdings, Kind, Rule, Selects, Serve, Test};
@@ -516,6 +516,13 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
     if test.compares_versions() && operands.iter().any(|value| !is_version(value)) {
         return Err(format!("a value of \"{field}\" that is not a version"));
     }
+    if let Test::Range(min, max) = test
+        && version_order(min, max).is_gt()
+    {
+        return Err(format!(
+            "a range of \"{field}\" from {min} to {max}, whose ends are the wrong way round"
+        ));
+    }
     let one = |op, value: &String| FileCondition {
         field: field.clone(),
         op,
@@ -575,6 +582,25 @@ mod tests {
             let condition = on_firmware(test.clone());
             assert!(file_condition(&condition).is_ok(), "{test:?}");
         }
+        // The server refuses a range whose ends are the wrong way round.
+        assert_eq!(
+            file_condition(&on_firmware(Test::Range(
+                "2.0".to_owned(),
+                "1.9".to_owned()
+            ))),
+            Err(
+                "a range of \"firmware.version\" from 2.0 to 1.9, whose ends are the wrong \
+                 way round"
+                    .to_owned()
+            )
+        );
+        assert!(
+            file_condition(&on_firmware(Test::Range(
+                "2.0".to_owned(),
+                "2.0.0".to_owned()
+            )))
+            .is_ok()
+        );
         for bad in ["v2", "nightly", "1.2.3-", "1.2.3-01", "1..2", "1.2.x"] {
             assert_eq!(
                 file_condition(&on_firmware(Test::AtLeast(bad.to_owned()))),

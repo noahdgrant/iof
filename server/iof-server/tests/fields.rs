@@ -1496,27 +1496,45 @@ async fn random_values_are_ordered_alike_by_the_server_and_its_database() {
     ordered_alike(&ascending, &no_versions).await;
 }
 
-/// The database makes the key of a version of very many numbers, or of a pre-release of very
-/// many identifiers, in time that grows with its length and no faster, so a device that
-/// reports one does not slow each read of a group's members.
+/// The database compares a version of very many numbers, or a pre-release of very many
+/// identifiers, in time that grows with its length and no faster, so a device that reports
+/// one does not slow each read of a group's members. It is timed against comparing as many
+/// short versions as the long one has parts, which a loaded machine slows alike.
 #[tokio::test]
-async fn a_very_long_version_is_compared_in_little_time() {
+async fn a_very_long_version_is_compared_in_time_that_grows_with_its_length() {
+    const PARTS: usize = 200_000;
     let dir = tempfile::tempdir().unwrap();
     let location = test_database::database(dir.path());
     database::migrate(&location).await.unwrap();
     let mut connection = database::open(&location).await.unwrap();
-    let compare = match location {
-        database::Location::Sqlite(_) => "SELECT count(*) WHERE $1 COLLATE iof_version < $2",
-        database::Location::Postgres(_) => {
-            "SELECT count(*) WHERE iof_version_key($1) COLLATE \"C\" < iof_version_key($2)"
-        }
+    let (compare, short) = match location {
+        database::Location::Sqlite(_) => (
+            "SELECT count(*) WHERE $1 COLLATE iof_version < $2",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $1)
+             SELECT count(*) FROM n WHERE ('1.2.' || i) COLLATE iof_version < '1.3'",
+        ),
+        database::Location::Postgres(_) => (
+            "SELECT count(*) WHERE iof_version_key($1) COLLATE \"C\" < iof_version_key($2)",
+            "SELECT count(*) FROM generate_series(1, $1) i
+             WHERE iof_version_key('1.2.' || i) COLLATE \"C\" < iof_version_key('1.3')",
+        ),
     };
-    let many = "1.".repeat(100_000);
+    let parts = i64::try_from(PARTS).unwrap();
+    let started = std::time::Instant::now();
+    let less: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(short))
+        .bind(parts)
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(less, parts);
+    let shorts = started.elapsed();
+
+    let many = "1.".repeat(PARTS);
     for (long, later) in [
         (format!("{many}1"), format!("{many}2")),
         (
-            format!("1-{}a", "a.".repeat(100_000)),
-            format!("1-{}b", "a.".repeat(100_000)),
+            format!("1-{}a", "a.".repeat(PARTS)),
+            format!("1-{}b", "a.".repeat(PARTS)),
         ),
     ] {
         let started = std::time::Instant::now();
@@ -1526,12 +1544,15 @@ async fn a_very_long_version_is_compared_in_little_time() {
             .fetch_one(&mut connection)
             .await
             .unwrap();
+        let took = started.elapsed();
         assert_eq!(less, 1);
         assert!(conditions::version_order(&long, &later).is_lt());
-        // Some tenths of a second on a loaded machine; a key made by adding to a text in a
-        // loop took some ten seconds.
-        let took = started.elapsed();
-        assert!(took < std::time::Duration::from_secs(4), "{took:?}");
+        // Some tenths of the short versions' time; a key made by adding to a text in a loop
+        // took some sixty times theirs.
+        assert!(
+            took < shorts * 10,
+            "{took:?} for one, {shorts:?} for the short ones"
+        );
     }
 }
 

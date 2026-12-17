@@ -20,7 +20,7 @@ pub fn is_value(value: &str) -> bool {
 /// The name of the database's collation of versions: see `version_order`.
 pub const COLLATION: &str = "iof_version";
 
-pub use iof_protocol::version::{is_version, version_order};
+pub use iof_protocol::condition_version::{is_version, version_order};
 
 /// What a condition asks of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
