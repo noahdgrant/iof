@@ -118,6 +118,12 @@ impl Proposed {
     }
 }
 
+/// Whether `project` has a decision hook: one registered, or a plugin that is one.
+pub(super) async fn any(connection: &mut AnyConnection, project: &str) -> Result<bool, Error> {
+    let registered = decision_hooks::registered(connection, project).await?;
+    Ok(!registered.is_empty() || !plugins::hooks(connection, project).await?.is_empty())
+}
+
 /// The stored setting of `flag` at one target.
 async fn setting_value(
     connection: &mut AnyConnection,

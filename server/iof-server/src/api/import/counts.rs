@@ -14,11 +14,6 @@ struct Counted {
 }
 
 /// Counts what an import of the file would do to each flag it can reach.
-///
-/// The fleet is read a part at a time, each part in one moment, so that whoever waits for a
-/// read of their own, such as the preview of a change, gets it in between. When the project
-/// changes meanwhile the count starts over, or is refused when the file no longer does what
-/// the dry run `expected` showed, so it is never of two projects at once.
 pub(super) async fn count(
     Routed(api): Routed<Api>,
     Extension(caller): Extension<Caller>,
@@ -30,27 +25,61 @@ pub(super) async fn count(
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let (file, refusals) = read(given)?;
     let file = Arc::new(file);
+    let held = Holds {
+        expected: held.expected,
+        changed: "the project or the file has changed since the dry run, so this would not \
+                  count what it showed: run it again",
+    };
+    let Some(moves) = compare_fleet(&api, &caller, &file, &refusals, held, Plan::moves).await?
+    else {
+        return Ok(answered(Vec::new()));
+    };
+    let flags = moves.found();
+    let flags = flags.map(|(flag, effect, _)| Counted { flag, effect });
+    Ok(answered(flags.collect()))
+}
+
+/// What a comparison of the fleet is held to.
+pub(super) struct Holds {
+    /// The digest of what the file did when it was compared before.
+    pub expected: Option<String>,
+    /// Why the comparison is refused when the file no longer does that.
+    pub changed: &'static str,
+}
+
+/// What the changes of `file` do to the fleet, as `of` the plan compares it, or `None` when
+/// it compares nothing.
+///
+/// The fleet is read a part at a time, each part in one moment, so that whoever waits for a
+/// read of their own, such as the preview of a change, gets it in between. When the project
+/// changes meanwhile the comparison starts over, or is refused when the file no longer does
+/// what `held` expects, so it is never of two projects at once.
+pub(super) async fn compare_fleet(
+    api: &Api,
+    caller: &Caller,
+    file: &Arc<File>,
+    refusals: &[Refusal],
+    held: Holds,
+    of: fn(&Plan, &State, &str) -> Option<Moves>,
+) -> Result<Option<Moves>, Error> {
     let snapshots = api.plugins.snapshots();
     loop {
-        let (caller, file, refusals) = (caller.clone(), file.clone(), refusals.clone());
+        let (caller, file, refusals) = (caller.clone(), file.clone(), refusals.to_vec());
         let (project, expected) = (caller.project.clone(), held.expected.clone());
+        let changed = held.changed;
         let (moves, version) = snapshots
             .read(async move |transaction| {
                 let version = super::super::last_entry(transaction).await?;
                 let view = View::read(transaction, &caller.project, &file).await?;
                 let plan = Plan::of(&view, &caller, &file, refusals)?;
                 if expected.is_some_and(|expected| expected != plan.digest) {
-                    return Err(Error::Conflict(
-                        "the project or the file has changed since the dry run, so this would \
-                         not count what it showed: run it again"
-                            .to_owned(),
-                    ));
+                    return Err(Error::Conflict(changed.to_owned()));
                 }
-                Ok((plan.moves(&view.state, &caller.project), version))
+                Ok((of(&plan, &view.state, &caller.project), version))
             })
             .await?;
         let Some(mut moves) = moves else {
-            return Ok(answered(Vec::new()));
+            return Ok(None);
         };
         loop {
             let project = project.clone();
@@ -64,11 +93,7 @@ pub(super) async fn count(
             match read.await? {
                 None => break,
                 Some((counted, true)) => moves = counted,
-                Some((counted, false)) => {
-                    let flags = counted.found();
-                    let flags = flags.map(|(flag, effect, _)| Counted { flag, effect });
-                    return Ok(answered(flags.collect()));
-                }
+                Some((counted, false)) => return Ok(Some(counted)),
             }
         }
     }
@@ -98,7 +123,19 @@ impl Plan {
     /// The count of what the changes do to every flag they can turn on or off for a device:
     /// those whose rules they change, and those set for a group whose devices they can
     /// change, whether the file names the flag or not. `None` when there is none.
-    fn moves(&self, state: &State, project: &str) -> Option<Moves> {
+    pub(super) fn moves(&self, state: &State, project: &str) -> Option<Moves> {
+        self.compared(state, project, false)
+    }
+
+    /// What the decision hooks are asked about beside the changes themselves: the settings
+    /// that the changes bring to turn a flag on for a device, where they change who a group
+    /// holds. `None` when they change no group's devices.
+    pub(super) fn regrouping(&self, state: &State, project: &str) -> Option<Moves> {
+        self.compared(state, project, true)
+    }
+
+    /// The comparison of `moves`, or, `asking`, that of `regrouping`.
+    fn compared(&self, state: &State, project: &str, asking: bool) -> Option<Moves> {
         let mut flags: BTreeMap<&str, Flag> = BTreeMap::new();
         let mut regrouped = Regrouped::default();
         for change in &self.changes {
@@ -155,11 +192,44 @@ impl Plan {
                 flags.insert(name, flag.clone());
             }
         }
+        if asking && regrouped.groups.is_empty() {
+            return None;
+        }
+        let listed = asking
+            .then(|| self.regrouped_devices(state, &regrouped))
+            .flatten();
         let flags: Vec<(&str, Option<&Flag>, Option<&Flag>)> = flags
             .iter()
             .map(|(name, after)| (*name, state.flags.get(*name), Some(after)))
             .collect();
-        (!flags.is_empty()).then(|| Moves::of(project, &flags, regrouped))
+        (!flags.is_empty()).then(|| {
+            let moves = Moves::of(project, &flags, regrouped);
+            match (asking, listed) {
+                (false, _) => moves,
+                (true, None) => moves.asking(),
+                (true, Some(listed)) => moves.asking().listed(listed),
+            }
+        })
+    }
+
+    /// The only devices whose groups the changes can change: those a group lists, as it is
+    /// and as they leave it, and those they give values. `None` when a group's conditions
+    /// change, which any device can come to meet or stop meeting.
+    fn regrouped_devices(&self, state: &State, regrouped: &Regrouped) -> Option<BTreeSet<String>> {
+        if self
+            .changes
+            .iter()
+            .any(|change| matches!(change.write, Write::GroupMatch(..)))
+        {
+            return None;
+        }
+        let mut devices: BTreeSet<String> = regrouped.values.keys().cloned().collect();
+        for (name, group) in &regrouped.groups {
+            devices.extend(group.devices.iter().cloned());
+            let stored = state.groups.get(name).into_iter();
+            devices.extend(stored.flat_map(|group| group.devices.iter().cloned()));
+        }
+        Some(devices)
     }
 }
 

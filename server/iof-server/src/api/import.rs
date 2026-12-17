@@ -5,7 +5,7 @@
 //! (`export::State`), which gives the changes. Nothing is written until every change is
 //! known, allowed and put to the decision hooks.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -227,7 +227,37 @@ async fn import(
     if before.changes.is_empty() {
         return Ok(Json(before.shown()).into_response());
     }
-    let (asked, permissions) = before.asked();
+    let (mut asked, mut permissions) = before.asked();
+    // What the file turns on for devices by who its groups hold is worked out only where a
+    // hook can be asked about it, since it reads the whole fleet.
+    let project = caller.project.clone();
+    let deciding = before.regroups()
+        && api
+            .plugins
+            .snapshots()
+            .read(async move |connection| hooks::any(connection, &project).await)
+            .await?;
+    let reached = match deciding {
+        false => None,
+        true => {
+            let held = counts::Holds {
+                expected: Some(before.digest.clone()),
+                changed: "the project changed while the file was compared with it, so the \
+                          import would do something else; nothing was changed: try again",
+            };
+            let regrouping = Plan::regrouping;
+            let moves = counts::compare_fleet(&api, &caller, &file, &[], held, regrouping);
+            Some(Reached::of(moves.await?))
+        }
+    };
+    if let Some(reached) = &reached {
+        let more = before.regrouped(reached);
+        if !more.is_empty() {
+            // The import's other permissions are checked when it is compared again.
+            permissions.get_or_insert(&[]);
+        }
+        asked.extend(more);
+    }
     let transaction = api.begin().await?;
     let (mut transaction, caller) = match permissions {
         None => (transaction, caller),
@@ -258,6 +288,35 @@ async fn import(
              do something else; nothing was changed: try again"
                 .to_owned(),
         ));
+    }
+    // A hook registered since the first comparison was not asked what the file's changes of
+    // who groups hold turn on.
+    if reached.is_none() && plan.regroups() && hooks::any(&mut transaction, &caller.project).await?
+    {
+        return Err(Error::Conflict(
+            "a decision hook was registered while the file was compared, so it was not asked \
+             about the file; nothing was changed: try again"
+                .to_owned(),
+        ));
+    }
+    // A setting that comes to turn a flag on for a device by who the groups hold, while the
+    // hooks decided, is one they were not asked about.
+    if let Some(reached) = &reached {
+        let moves = plan.regrouping(&view.state, &caller.project);
+        let now = Reached::of(match moves {
+            None => None,
+            Some(mut moves) => {
+                while moves.slice(&mut transaction).await? {}
+                Some(moves)
+            }
+        });
+        if let Some((flag, ..)) = now.0.keys().find(|key| !reached.0.contains_key(*key)) {
+            return Err(Error::Conflict(format!(
+                "a setting came to turn the flag \"{flag}\" on for a device while the \
+                 decision hooks decided, which they were not asked about; nothing was \
+                 changed: try again"
+            )));
+        }
     }
     plan.count_declaring(&mut transaction, &caller.project)
         .await?;
@@ -325,6 +384,25 @@ fn forbidden(line: usize, message: String) -> Error {
 
 fn first_of(refusals: &[Refusal]) -> Option<Refusal> {
     refusals.iter().min_by_key(|refusal| refusal.line).cloned()
+}
+
+/// Of each flag, the settings an import's changes bring to turn it on for a device it was
+/// off for, as the import leaves them, with their value and the first such device by ID.
+#[derive(Default)]
+struct Reached(BTreeMap<(String, String, String), (String, String)>);
+
+impl Reached {
+    fn of(moves: Option<moves::Moves>) -> Self {
+        let mut reached = Self::default();
+        let found = moves.into_iter().flat_map(moves::Moves::reached);
+        for (flag, settings) in found {
+            for ((scope, id, value), device) in settings {
+                let key = (flag.clone(), scope, id);
+                reached.0.insert(key, (value, device));
+            }
+        }
+        reached
+    }
 }
 
 /// What a change needs of its caller.
@@ -571,8 +649,8 @@ impl Plan {
     fn asked(&self) -> (Vec<Proposed>, Option<&'static [Permission]>) {
         let mut asked = Vec::new();
         let mut permissions = None;
-        for change in self.changes.iter().filter(|change| !change.stays_off) {
-            let Some(does) = change.does.as_ref().filter(|does| does.can_turn_on()) else {
+        for change in &self.changes {
+            let Some(does) = change.asked() else {
                 continue;
             };
             if let (None, Needed::Permissions(needed)) = (permissions, change.needs) {
@@ -583,6 +661,60 @@ impl Plan {
             asked.push(proposed.on_line(change.line));
         }
         (asked, permissions)
+    }
+
+    /// Whether a change can change who a group holds: its members, its conditions or the
+    /// values of a device.
+    fn regroups(&self) -> bool {
+        self.changes.iter().any(Change::regroups)
+    }
+
+    /// The questions about the settings that the file's changes to who groups hold, or to
+    /// devices' values, bring to turn a flag on for a device that had it off, but for those
+    /// the changes themselves ask about (IOF-277). Each says so with `regrouped`. A setting
+    /// the file changes is asked about at its line, and one it leaves at the line that
+    /// changes what the group, or else the device, holds.
+    fn regrouped(&self, reached: &Reached) -> Vec<Proposed> {
+        let regrouping = |change: &&Change| change.regroups();
+        let first = self
+            .changes
+            .iter()
+            .filter(regrouping)
+            .map(|change| change.line);
+        let first = first.min().unwrap_or_default();
+        // A group and a device may share a name, so each is looked for among its own changes.
+        let line_of = |subject: &str, of_device: bool| {
+            let changes = self.changes.iter().filter(regrouping);
+            changes
+                .filter(|change| matches!(change.write, Write::DeviceValues(_)) == of_device)
+                .filter(|change| change.subject == subject)
+                .map(|change| change.line)
+                .min()
+        };
+        let mut asked = Vec::new();
+        for ((flag, scope, id), (value, device)) in &reached.0 {
+            let set = self.changes.iter().find(|change| {
+                change.subject == *flag
+                    && matches!(&change.write, Write::Setting(at, of, _) if at == scope && of == id)
+            });
+            let (line, mut detail, action) = match set {
+                Some(change) if change.asked().is_some() => continue,
+                Some(change) => (change.line, change.detail.clone(), change.action),
+                None => {
+                    let mut detail = json!({"flag": flag, "scope": scope, "value": value});
+                    if scope != "all" {
+                        detail[scope.as_str()] = json!(id);
+                    }
+                    let held = (scope == "group").then(|| line_of(id, false)).flatten();
+                    let line = held.or_else(|| line_of(device, true)).unwrap_or(first);
+                    (line, detail, "set_setting")
+                }
+            };
+            detail["regrouped"] = json!(true);
+            let does = decision_hooks::Change::Regrouped;
+            asked.push(Proposed::new(flag, action, detail, does).on_line(line));
+        }
+        asked
     }
 
     /// Makes the changes and tells of them. What there can be a fleet of is written in one
@@ -720,6 +852,21 @@ impl Write {
 }
 
 impl Change {
+    fn regroups(&self) -> bool {
+        matches!(
+            self.write,
+            Write::GroupDevices(_) | Write::GroupMatch(..) | Write::DeviceValues(_)
+        )
+    }
+
+    /// What the change does that a hook is asked about, or `None` when it is not asked:
+    /// when it can only move devices toward off, or the flag is closed as dropped by the
+    /// file and so off afterwards.
+    fn asked(&self) -> Option<&decision_hooks::Change> {
+        let does = self.does.as_ref().filter(|does| does.can_turn_on());
+        does.filter(|_| !self.stays_off)
+    }
+
     /// What a setting, limits or a move do to the devices they are for, and `None` for any
     /// other change.
     fn effect(&self, view: &View) -> Option<decision_hooks::Change> {
