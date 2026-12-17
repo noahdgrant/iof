@@ -50,12 +50,14 @@ export function HealthBar({ data, failed = false, big = false }: { data: DeviceC
   );
 }
 
-/** The devices of a flag, as one bar and the one number that matters most. `failed` says that
+/** The devices of a flag, as one bar and the numbers that matter most. `failed` says that
  * they could not be counted. */
 export const Health = ({ data, failed }: { data: DeviceCounts | undefined; failed: boolean }) => (
   <>
     <HealthBar data={data} failed={failed} />
-    <span className="block truncate text-xs text-ink-muted">{data ? healthWords(data) : failed ? "Not counted" : "…"}</span>
+    <span className="block truncate text-xs text-ink-muted" title={data ? healthWords(data) : undefined}>
+      {data ? healthWords(data) : failed ? "Not counted" : "…"}
+    </span>
   </>
 );
 

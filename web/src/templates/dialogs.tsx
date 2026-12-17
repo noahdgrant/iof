@@ -148,16 +148,30 @@ function start(template: Template | undefined) {
 }
 
 /** Makes a template, or with `template` replaces that one whole: what the form leaves out is
- * gone from it. `last` is the template as last read, to say when it changes meanwhile. */
-export function EditTemplate(props: Context & { session: Session; template?: Template; last?: Template }) {
-  const { session, template, last, project, csrf, onClose } = props;
+ * gone from it. `last` is the template as last read, to say when it changes meanwhile, and
+ * `onDelete` asks to delete it instead. */
+export function EditTemplate(props: Context & { session: Session; template?: Template; last?: Template; onDelete?: () => void }) {
+  const { session, template, last, onDelete, project, csrf, onClose } = props;
   const [times, setTimes] = useState(0);
   const from = times === 0 ? template : last;
-  return <TemplateForm key={times} session={session} template={template} from={from} last={last} project={project} csrf={csrf} onClose={onClose} onReload={template && (() => setTimes(times + 1))} />;
+  return (
+    <TemplateForm
+      key={times}
+      session={session}
+      template={template}
+      from={from}
+      last={last}
+      project={project}
+      csrf={csrf}
+      onClose={onClose}
+      onReload={template && (() => setTimes(times + 1))}
+      onDelete={onDelete}
+    />
+  );
 }
 
-function TemplateForm(props: Context & { session: Session; template?: Template; from?: Template; last?: Template; onReload?: () => void }) {
-  const { session, template, from, last, onReload, project, csrf, onClose } = props;
+function TemplateForm(props: Context & { session: Session; template?: Template; from?: Template; last?: Template; onReload?: () => void; onDelete?: () => void }) {
+  const { session, template, from, last, onReload, onDelete, project, csrf, onClose } = props;
   const [begun] = useState(() => start(from));
   const [name, setName] = useState("");
   const [description, setDescription] = useState(begun.description);
@@ -204,6 +218,13 @@ function TemplateForm(props: Context & { session: Session; template?: Template; 
       refused={twice ? `The group ${twice} has two settings.` : defined.error?.message}
       replaces={template && last}
       onReload={onReload}
+      aside={
+        onDelete && (
+          <Button variant="warning" onClick={onDelete}>
+            Delete
+          </Button>
+        )
+      }
       change={() =>
         template
           ? operator(project).PUT("/v1/flag-templates/{name}", { params: { path: { name: template.name } }, headers, body: parts() })
