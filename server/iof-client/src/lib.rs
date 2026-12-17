@@ -1150,6 +1150,25 @@ pub struct FlagEffect {
     pub declaring: u64,
     /// Those devices by firmware version.
     pub versions: Vec<DeclaringVersion>,
+    /// Of the devices it turns on, what keeps each off now, the most devices first. A device
+    /// several groups keep off is counted under each.
+    pub kept_off_now: Vec<KeptOff>,
+    /// Of the devices it turns off, what keeps each off after it.
+    pub kept_off_after: Vec<KeptOff>,
+}
+
+/// What keeps a flag off on some devices: the first step of resolution that decides it off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptOff {
+    /// `dropped`, `not_offered`, `frozen`, `device`, `missing_field`, `group`, `all_devices`
+    /// or `no_setting`.
+    pub by: String,
+    /// For a group, its name and its setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    pub devices: u64,
 }
 
 /// The flags a narrowing of many flags' limits changed, or would change.

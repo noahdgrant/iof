@@ -8693,7 +8693,9 @@
           "on_trial",
           "not_yet_reported",
           "declaring",
-          "versions"
+          "versions",
+          "kept_off_now",
+          "kept_off_after"
         ],
         "properties": {
           "turns_on": {
@@ -8748,6 +8750,57 @@
                 }
               }
             }
+          },
+          "kept_off_now": {
+            "type": "array",
+            "description": "Of the devices it turns on, what keeps each off now, the most devices first. A device several groups keep off is counted under each, so the counts can add up to more than `turns_on`",
+            "items": {
+              "$ref": "#/components/schemas/KeptOff"
+            }
+          },
+          "kept_off_after": {
+            "type": "array",
+            "description": "Of the devices it turns off, what keeps each off after it, counted as `kept_off_now` is",
+            "items": {
+              "$ref": "#/components/schemas/KeptOff"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeptOff": {
+        "type": "object",
+        "description": "What keeps a flag off on some devices: the first step of resolution that decides it off",
+        "required": [
+          "by",
+          "devices"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "dropped",
+              "not_offered",
+              "frozen",
+              "device",
+              "missing_field",
+              "group",
+              "all_devices",
+              "no_setting"
+            ],
+            "description": "dropped: the flag is closed as dropped. not_offered: the device can't run it: it is disabled, the device is outside its limits or reverted it, or there is no flag. frozen: it is frozen and the device is not one it keeps. device: the device's own setting. missing_field: the device has no value for a field that must be known. group: a group set off, or to a percentage that leaves the device out. all_devices: the setting for all devices. no_setting: nothing sets it for the device"
+          },
+          "group": {
+            "type": "string",
+            "description": "For `group`, the group's name"
+          },
+          "setting": {
+            "type": "string",
+            "description": "For `group`, the group's setting: off or a percentage"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": false

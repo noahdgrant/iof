@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { counted, heldIn, inWords, reached, sections, takesAway, unchanged, type Imported } from "./changes.ts";
 
 /** What the server counts of a flag. */
-const effect = (given: object = {}) => ({ turns_on: 0, turns_off: 0, reverted: 0, on_trial: 0, not_yet_reported: 0, declaring: 5, versions: [{ firmware_version: "1.4.0", devices: 5 }], ...given });
+const effect = (given: object = {}) => ({ turns_on: 0, turns_off: 0, reverted: 0, on_trial: 0, not_yet_reported: 0, declaring: 5, versions: [{ firmware_version: "1.4.0", devices: 5 }], kept_off_now: [], kept_off_after: [], ...given });
 
 /** The sections of a preview, each as its count and title over its rows in words. `counts` is
  * what is counted of each flag, once it is. */

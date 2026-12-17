@@ -910,6 +910,12 @@ async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_d
         let path = "/v1/import/preview/counts";
         let (status, counts) = install.post(&install.root, path, &text).await;
         assert_eq!(status, StatusCode::OK, "{counts}");
+        // Only d1 has a setting, and a flag closed as dropped keeps every device off.
+        let kept_off = |state: &str, devices: u64| match devices {
+            0 => json!([]),
+            _ if state == "dropped" => json!([{"by": "dropped", "devices": devices}]),
+            _ => json!([{"by": "no_setting", "devices": devices}]),
+        };
         assert_eq!(
             counts,
             json!({"flags": [{"flag": flag, "effect": {
@@ -920,6 +926,8 @@ async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_d
                     {"firmware_version": "1.0.0", "devices": 1},
                     {"firmware_version": "1.1.0", "devices": 2},
                 ],
+                "kept_off_now": kept_off(from, on),
+                "kept_off_after": kept_off(to, off),
             }}]})
         );
         assert_eq!(state().await, from);

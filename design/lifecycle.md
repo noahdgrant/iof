@@ -89,11 +89,14 @@ Closing is never refused for what devices have not proven. What a move does is r
 | Count | Why it matters |
 |---|---|
 | Devices it turns on, and off | Closing a partly rolled out flag as kept turns it on for every other device that declares it |
+| What keeps the devices it turns on off now, and those it turns off off after it | An operator who set the flag off for a group on purpose sees that the move undoes it |
 | Devices that reverted it | With a flag closed as kept they keep it off only while their firmware has the check |
 | Devices on trial, and on and not yet reporting | The behaviour is not proven on them |
 | Devices declaring it, by firmware version | They still ask for it |
 
-The web UI shows each of these in the confirmation of every move, says what it means for that move, and leaves out a count of no devices. For a closing as kept it also says that firmware without the flag runs the behaviour with no automatic revert.
+What keeps a device off is the first step of [resolution](server.md#resolving-a-devices-flags) that decides it off, and `kept_off_now` and `kept_off_after` count the devices by it, the most first: `group`, with the group's name and its setting, off or a percentage that leaves the device out; `device`, its own setting; `missing_field`, no value for a field that must be known; `all_devices`; `no_setting`; `dropped`, the flag closed as dropped; `frozen`, a freeze that does not keep the device; and `not_offered`, a device that cannot run the flag, as one outside its limits or with the flag disabled. A device several groups keep off is counted under each, so the counts can add up to more than the devices turned on, and where a group set off keeps it off, a group whose percentage leaves it out does not count ([decision](lifecycle/decisions/2026-12-17-what-keeps-a-device-off.md)).
+
+The web UI shows each of these in the confirmation of every move, says what it means for that move, and leaves out a count of no devices. It says what keeps the devices off in a sentence, the most first: "Turns it on for 93 devices, including 41 in vip-devices and 22 in protected-channels, which are set off." Neither it nor `iof` repeats a flag's closing as dropped or its freeze, which the move names already. For a closing as kept it also says that firmware without the flag runs the behaviour with no automatic revert.
 
 Reopening a kept flag can turn it off on most of the fleet: every device its settings do not take in. No decision hook is asked, since off is the safe state, so the confirmation leads with how many devices turn off and shows the settings the flag returns to. `iof flag reopen` prints the same. An [import](import.md#the-counts) that closes or reopens flags answers the same counts, for all it changes at once. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
 

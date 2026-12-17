@@ -289,6 +289,8 @@ async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
         not_yet_reported: 0,
         declaring: 0,
         versions: Vec::new(),
+        kept_off_now: Vec::new(),
+        kept_off_after: Vec::new(),
     };
 
     let preview = server.client.preview_narrowing(&chosen, &by).await.unwrap();
@@ -1047,6 +1049,8 @@ async fn preview_each_change_to_a_flag() {
         not_yet_reported: 0,
         declaring: 0,
         versions: vec![],
+        kept_off_now: Vec::new(),
+        kept_off_after: Vec::new(),
     };
     let counted = |reach: &str, devices, taken: Option<u64>, effect: Option<FlagEffect>| {
         Ok(Preview {

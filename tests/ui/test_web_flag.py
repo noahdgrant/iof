@@ -604,6 +604,28 @@ def test_each_move_is_warned_of_with_every_count_of_devices(app, server):
     app.check("reopen-dropped-counts")
 
 
+def test_closing_as_kept_names_the_groups_set_off_that_it_turns_on(app, server):
+    server.api("POST", "/v1/flags", {"name": "new-ui"})
+    groups = {"vip-devices": ["vip-0", "vip-1", "both"], "protected-channels": ["both", "protected-0"]}
+    for group, devices in groups.items():
+        server.api("POST", "/v1/groups", {"name": group})
+        server.api("PUT", f"/v1/groups/{group}/devices", {"devices": devices})
+        server.api("PUT", f"/v1/flags/new-ui/settings/groups/{group}", {"value": "off"})
+    for device in ["vip-0", "vip-1", "both", "protected-0", "plain"]:
+        server.check_in(device, ["new-ui"], {"new-ui": OFF})
+    app.open_flag("new-ui")
+
+    app.button("Close").click()
+    app.dialog().get_by_label("Keep the behaviour").check()
+    # A device in both groups is counted in each.
+    app.confirms(
+        "5 more devices turned on",
+        "Turns it on for 5 devices, including 3 in vip-devices and 2 in protected-channels, which are set off, "
+        "and 1 with no setting.",
+    )
+    app.check("close-kept-groups-set-off")
+
+
 def test_a_disabled_flag_closed_as_kept_is_on_once_it_is_enabled(app, seeded):
     app.server.api("PUT", "/v1/flags/new-ui/disable")
     app.open_flag("new-ui")
