@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": false
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": false
+    }
+  ],
+  "flags": [
+    {
+      "name": "eco-mode",
+      "settings": {
+        "devices": {
+          "therm-0001": "off",
+          "therm-0002": "on",
+          "therm-0004": "on"
+        }
+      }
+    },
+    {
+      "name": "fast-join",
+      "settings": {
+        "devices": {
+          "therm-0001": "on",
+          "therm-0002": "on",
+          "therm-0004": "off"
+        }
+      }
+    },
+    {
+      "name": "new-radio",
+      "settings": {
+        "devices": {
+          "gw-0001": "on"
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "gw-0001",
+      "fields": {
+        "region": "eu-north",
+        "site": "oslo"
+      }
+    },
+    {
+      "id": "therm-0001",
+      "fields": {
+        "region": "eu-north",
+        "site": "oslo"
+      }
+    },
+    {
+      "id": "therm-0002",
+      "fields": {
+        "region": "eu-north",
+        "site": "bergen"
+      }
+    },
+    {
+      "id": "therm-0003",
+      "fields": {
+        "site": "oslo"
+      }
+    },
+    {
+      "id": "therm-0004",
+      "fields": {
+        "site": "store"
+      }
+    }
+  ]
+}

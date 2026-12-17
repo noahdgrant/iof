@@ -1,0 +1,26 @@
+{
+  "source": "azure-twin",
+  "converted": {
+    "flags": [
+      "burst-upload",
+      "low-power"
+    ],
+    "groups": [],
+    "fields": [
+      "region"
+    ],
+    "devices": 5
+  },
+  "left_out": [
+    {
+      "why": "source",
+      "detail": "the device \"meter-0006\" has no desired or reported config.flags, so it has no flag of its own"
+    },
+    {
+      "why": "source",
+      "detail": "the module twin \"meter-0001/sensor-io\" holds config.flags, which is not carried: IoF's flags are a device's, not a module's"
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": []
+}

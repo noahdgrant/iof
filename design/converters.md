@@ -78,7 +78,7 @@ A source names each credential with a `Credential`: the environment variable, an
 
 ### Calling an API
 
-`convert/api.rs` is the one client every source calls its API with. It takes the base URL from the source's `--url` option, so a test points it at a stand-in, sends the source's headers, and repeats a call that failed for a reason that can pass: no connection, a 5xx or a 429, `iof_client::ATTEMPTS` times, waiting longer each time and saying each failure on stderr. Any other failure stops at once, and `find` answers none for a 404, for a thing that need not be there. A source that signs each call, such as with AWS Signature Version 4, gives a signer, which signs each attempt just before it is sent. The wait is set by the caller, so a test sets it to zero. Its errors name the URL and the status, never a header.
+`convert/api.rs` is the one client every source calls its API with. It takes the base URL from the source's `--url` option, so a test points it at a stand-in, sends the source's headers, and repeats a call that failed for a reason that can pass: no connection, a 5xx or a 429, `iof_client::ATTEMPTS` times, waiting longer each time and saying each failure on stderr. Any other failure stops at once, and `find` answers none for a 404, for a thing that need not be there. `post_paged` also answers the response's headers, for an API that pages with one, such as IoT Hub's continuation token. A source that signs each call, such as with AWS Signature Version 4, gives a signer, which signs each attempt just before it is sent. The wait is set by the caller, so a test sets it to zero. Its errors name the URL and the status, never a header.
 
 ### The shared rules
 

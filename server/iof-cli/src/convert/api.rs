@@ -79,32 +79,59 @@ impl Api {
 
     /// GETs `path` and answers its JSON.
     pub async fn get(&self, path: &str) -> Result<Value, Error> {
-        self.call(Method::GET, path, None)
+        self.call(Method::GET, path, None, &[])
             .await?
+            .map(|(json, _)| json)
             .map_err(Error::CannotRun)
     }
 
     /// GETs `path` and answers its JSON, or `None` when the API answers 404, for a thing
     /// that need not be there.
     pub async fn find(&self, path: &str) -> Result<Option<Value>, Error> {
-        Ok(self.call(Method::GET, path, None).await?.ok())
+        Ok(self
+            .call(Method::GET, path, None, &[])
+            .await?
+            .ok()
+            .map(|(json, _)| json))
     }
 
     /// POSTs `body` to `path` and answers its JSON. Only for a call that reads, such as a
     /// query, since it may be made more than once.
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, Error> {
-        self.call(Method::POST, path, Some(body))
+        self.call(Method::POST, path, Some(body), &[])
+            .await?
+            .map(|(json, _)| json)
+            .map_err(Error::CannotRun)
+    }
+
+    /// POSTs `body` to `path` with `headers` for this call alone, and answers its JSON and
+    /// the answer's headers: for an API that pages with a header, such as a continuation
+    /// token. Only for a call that reads, as for `post`.
+    pub async fn post_paged(
+        &self,
+        path: &str,
+        body: &Value,
+        headers: &[(&'static str, &str)],
+    ) -> Result<(Value, HeaderMap), Error> {
+        self.call(Method::POST, path, Some(body), headers)
             .await?
             .map_err(Error::CannotRun)
     }
 
-    /// The call's JSON, or for a 404 what the API said.
+    /// The call's JSON and the answer's headers, or for a 404 what the API said.
     async fn call(
         &self,
         method: Method,
         path: &str,
         body: Option<&Value>,
-    ) -> Result<Result<Value, String>, Error> {
+        extra: &[(&'static str, &str)],
+    ) -> Result<Result<(Value, HeaderMap), String>, Error> {
+        let mut headers = self.headers.clone();
+        for (name, value) in extra {
+            let value = HeaderValue::from_str(value)
+                .map_err(|_| Error::CannotRun(format!("the {name} header is not valid")))?;
+            headers.insert(HeaderName::from_static(name), value);
+        }
         let url = format!("{}/{}", self.base, path.trim_start_matches('/'));
         let mut wait = self.first_wait;
         let mut attempt = 1;
@@ -112,7 +139,7 @@ impl Api {
             let mut request = self
                 .http
                 .request(method.clone(), &url)
-                .headers(self.headers.clone());
+                .headers(headers.clone());
             if let Some(body) = body {
                 request = request.json(body);
             }
@@ -124,9 +151,14 @@ impl Api {
             }
             let failure = match self.http.execute(request).await {
                 Ok(answer) if answer.status().is_success() => {
-                    return answer.json().await.map(Ok).map_err(|error| {
-                        Error::CannotRun(format!("{url} answered what is not JSON: {error}"))
-                    });
+                    let headers = answer.headers().clone();
+                    return answer
+                        .json()
+                        .await
+                        .map(|json| Ok((json, headers)))
+                        .map_err(|error| {
+                            Error::CannotRun(format!("{url} answered what is not JSON: {error}"))
+                        });
                 }
                 Ok(answer) => {
                     let status = answer.status();

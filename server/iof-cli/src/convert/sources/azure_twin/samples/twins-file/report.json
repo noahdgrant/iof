@@ -1,0 +1,53 @@
+{
+  "source": "azure-twin",
+  "converted": {
+    "flags": [
+      "eco-mode",
+      "fast-join",
+      "new-radio"
+    ],
+    "groups": [],
+    "fields": [
+      "region",
+      "site"
+    ],
+    "devices": 4
+  },
+  "left_out": [
+    {
+      "flag": "display-theme",
+      "why": "not_on_or_off",
+      "detail": "its value for the device \"therm-0001\" is \"dark\", not a boolean"
+    },
+    {
+      "why": "source",
+      "detail": "the device \"therm-0003\" has no desired or reported features, so it has no flag of its own"
+    },
+    {
+      "why": "source",
+      "detail": "the module twin \"gw-0001/flag-agent\" holds features, which is not carried: IoF's flags are a device's, not a module's"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "fast-join",
+      "why": "source",
+      "detail": "the device \"therm-0002\" has the desired value true and reported false: the desired value is written"
+    },
+    {
+      "why": "source",
+      "detail": "the device \"therm-0004\" has the tag location.region [\"eu-north\",\"eu-west\"], which is not one value, so it has no value of the field region"
+    },
+    {
+      "flag": "eco-mode",
+      "why": "source",
+      "detail": "the device \"therm-0004\" has no desired value and reports true: the reported value is written"
+    },
+    {
+      "flag": "fast-join",
+      "why": "source",
+      "detail": "the device \"therm-0004\" has no desired value and reports false: the reported value is written"
+    }
+  ],
+  "fields_to_supply": []
+}

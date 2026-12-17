@@ -1,0 +1,464 @@
+{
+  "devices": [
+    {
+      "deviceId": "meter-0001",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "eu-west"
+      },
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": true
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": true
+            }
+          },
+          "firmwareVersion": "5.1.0",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            },
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    },
+    {
+      "deviceId": "meter-0002",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "eu-west"
+      },
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": true,
+              "burst-upload": true
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "config": {
+            "flags": {
+              "low-power": true,
+              "burst-upload": true
+            }
+          },
+          "firmwareVersion": "5.1.0",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            },
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    },
+    {
+      "deviceId": "meter-0003",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "us-east"
+      },
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": true
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": true
+            }
+          },
+          "firmwareVersion": "5.1.0",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            },
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    },
+    {
+      "deviceId": "meter-0004",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "us-east"
+      },
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": true,
+              "burst-upload": false
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "config": {
+            "flags": {
+              "low-power": true,
+              "burst-upload": false
+            }
+          },
+          "firmwareVersion": "5.1.0",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            },
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    },
+    {
+      "deviceId": "meter-0005",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "us-east"
+      },
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": false
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "config": {
+            "flags": {
+              "low-power": false,
+              "burst-upload": false
+            }
+          },
+          "firmwareVersion": "5.1.0",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            },
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    },
+    {
+      "deviceId": "meter-0006",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Disconnected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "tags": {
+        "region": "us-east"
+      },
+      "properties": {
+        "desired": {
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z"
+          },
+          "$version": 4
+        },
+        "reported": {
+          "firmwareVersion": "4.8.3",
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "firmwareVersion": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "$lastUpdatedVersion": 4
+            }
+          },
+          "$version": 7
+        }
+      },
+      "capabilities": {
+        "iotEdge": false
+      }
+    }
+  ],
+  "modules": [
+    {
+      "deviceId": "meter-0001",
+      "moduleId": "sensor-io",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "properties": {
+        "desired": {
+          "config": {
+            "flags": {
+              "low-power": true
+            }
+          },
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+            "config": {
+              "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+              "flags": {
+                "$lastUpdated": "2026-11-28T09:14:02.1735Z",
+                "$lastUpdatedVersion": 4
+              }
+            }
+          },
+          "$version": 4
+        },
+        "reported": {
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z"
+          },
+          "$version": 7
+        }
+      }
+    },
+    {
+      "deviceId": "meter-0002",
+      "moduleId": "sensor-io",
+      "etag": "AAAAAAAAAA4=",
+      "deviceEtag": "NjMyNTc4MjE0",
+      "status": "enabled",
+      "statusUpdateTime": "0001-01-01T00:00:00Z",
+      "connectionState": "Connected",
+      "lastActivityTime": "2026-12-15T22:41:17.5560171Z",
+      "cloudToDeviceMessageCount": 0,
+      "authenticationType": "sas",
+      "x509Thumbprint": {
+        "primaryThumbprint": null,
+        "secondaryThumbprint": null
+      },
+      "modelId": "dtmi:contoso:thermostat;2",
+      "version": 13,
+      "properties": {
+        "desired": {
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z"
+          },
+          "$version": 4
+        },
+        "reported": {
+          "$metadata": {
+            "$lastUpdated": "2026-11-28T09:14:02.1735Z"
+          },
+          "$version": 7
+        }
+      }
+    }
+  ]
+}
