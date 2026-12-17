@@ -437,19 +437,23 @@ async fn a_flag_the_file_does_not_name_is_counted_where_its_groups_change() {
 
     let counts = install.ok(Method::POST, COUNTS, Some(file)).await;
 
-    let effect = |on: u64, off: u64| {
+    // Nothing else sets `radio` for the devices that come and go, and `sonar` is new.
+    let effect = |on: u64, off: u64, kept_off_now: Value, kept_off_after: Value| {
         json!({
             "turns_on": on, "turns_off": off, "reverted": 0, "on_trial": 0,
             "not_yet_reported": off, "declaring": 3,
             "versions": [{"firmware_version": "1.0.0", "devices": 2},
                          {"firmware_version": "2.0.0", "devices": 1}],
+            "kept_off_now": kept_off_now, "kept_off_after": kept_off_after,
         })
     };
+    let unset = |devices: u64| json!([{"by": "no_setting", "devices": devices}]);
+    let new = json!([{"by": "not_offered", "devices": 2}]);
     assert_eq!(
         counts,
         json!({"flags": [
-            {"flag": "radio", "effect": effect(2, 1)},
-            {"flag": "sonar", "effect": effect(2, 0)},
+            {"flag": "radio", "effect": effect(2, 1, unset(2), unset(1))},
+            {"flag": "sonar", "effect": effect(2, 0, new, json!([]))},
         ]})
     );
     assert_eq!(install.log("/v1/change-log").await.len(), log);

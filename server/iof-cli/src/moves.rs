@@ -1,7 +1,7 @@
 //! What closing, reopening, unfreezing or deleting a flag does to devices, told before it is done
 //! (IOF-266).
 
-use iof_client::{Client, FlagChange, FlagDetail, FlagEffect, FlagState, Preview};
+use iof_client::{Client, FlagChange, FlagDetail, FlagEffect, FlagState, KeptOff, Preview};
 
 use crate::Error;
 
@@ -92,6 +92,15 @@ fn counted(effect: &FlagEffect) -> Vec<String> {
             devices(off)
         ),
     }];
+    for (when, kept_off) in [
+        ("now", &effect.kept_off_now),
+        ("then", &effect.kept_off_after),
+    ] {
+        let told: Vec<String> = kept_off.iter().filter_map(why).collect();
+        if !told.is_empty() {
+            lines.push(format!("{when} kept off by: {}", told.join(", ")));
+        }
+    }
     for (count, what) in [
         (effect.reverted, "reverted it"),
         (effect.on_trial, "on trial"),
@@ -117,6 +126,25 @@ fn counted(effect: &FlagEffect) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// What keeps some devices off, with how many, or `None` for the flag's closing or freeze,
+/// which the move says already.
+fn why(kept_off: &KeptOff) -> Option<String> {
+    let what = match (kept_off.by.as_str(), &kept_off.group, &kept_off.setting) {
+        ("dropped" | "frozen", ..) => return None,
+        ("group", Some(group), Some(setting)) if setting == "off" => {
+            format!("group \"{group}\" set off")
+        }
+        ("group", Some(group), Some(setting)) => format!("group \"{group}\" set to {setting}"),
+        ("device", ..) => "their own setting".to_owned(),
+        ("missing_field", ..) => "no value for a field that must be known".to_owned(),
+        ("all_devices", ..) => "the setting for all devices".to_owned(),
+        ("no_setting", ..) => "no setting".to_owned(),
+        ("not_offered", ..) => "the flag's limits, disabling or a revert".to_owned(),
+        (other, ..) => other.replace('_', " "),
+    };
+    Some(format!("{what} ({})", kept_off.devices))
 }
 
 /// The settings a reopened or unfrozen flag works by.

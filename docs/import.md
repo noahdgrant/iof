@@ -95,14 +95,16 @@ This changes nothing. It prints how much of the file is new, changed or already 
         "on_trial": 0,
         "not_yet_reported": 0,
         "declaring": 2,
-        "versions": [{"firmware_version": "1.4.0", "devices": 2}]
+        "versions": [{"firmware_version": "1.4.0", "devices": 2}],
+        "kept_off_now": [{"by": "all_devices", "devices": 1}],
+        "kept_off_after": []
       }
     }
   ]
 }
 ```
 
-Everything up to `counts` is printed at once. The counts follow when the server has read every device, which takes longer the larger the fleet, and are the last member of the same JSON object. They are worked out with all of the file applied, so a flag is there too when the file only changes who is in a group it is set for. `turns_on` and `turns_off` are devices that declare the flag, and change at their next check-in; `versions` is the firmware of every device that declares it. A flag that isn't listed stays as it is on every device.
+Everything up to `counts` is printed at once. The counts follow when the server has read every device, which takes longer the larger the fleet, and are the last member of the same JSON object. They are worked out with all of the file applied, so a flag is there too when the file only changes who is in a group it is set for. `turns_on` and `turns_off` are devices that declare the flag, and change at their next check-in; `versions` is the firmware of every device that declares it. `kept_off_now` says what keeps the devices it turns on off before the change, and `kept_off_after` what keeps those it turns off off after it, as for [a move](../design/lifecycle.md#warnings-before-a-move). A flag that isn't listed stays as it is on every device.
 
 `iof` waits 30 seconds for the counts, whatever the server's `request_timeout_seconds`, and doesn't ask again after that. The [web UI](../design/ui.md#import-and-export) waits as long as the server does.
 

@@ -19,7 +19,7 @@ use super::{Error, FirmwareLimit, Limits, StoredLimit, add_limit};
 use crate::conditions::FIRMWARE_VERSION;
 use crate::freezes;
 use crate::must_know::Marked;
-use crate::resolve::{self, Inputs};
+use crate::resolve::{self, GroupSetting, Inputs, Outcome};
 
 /// What a change does to a flag, over every device of the project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -36,6 +36,70 @@ pub(super) struct Effect {
     pub declaring: u64,
     #[serde(serialize_with = "by_version")]
     pub versions: BTreeMap<Option<String>, u64>,
+    /// Of the devices it turns on, what keeps each off now; of those it turns off, what
+    /// keeps each off after it. A device several groups keep off counts under each.
+    #[serde(serialize_with = "by_count")]
+    pub kept_off_now: BTreeMap<KeptOff, u64>,
+    #[serde(serialize_with = "by_count")]
+    pub kept_off_after: BTreeMap<KeptOff, u64>,
+}
+
+/// What keeps a flag off on a device: the first step of resolution that decides it off, in
+/// the order of the steps, so that of two counted alike the earlier is listed first. See
+/// "Warnings before a move" in `design/lifecycle.md`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum KeptOff {
+    /// The flag is closed as dropped.
+    Dropped,
+    /// The flag is not one the device can run: there is none, it is disabled, the device is
+    /// outside its limits, or reverted it with no retry.
+    NotOffered,
+    /// The flag is frozen, and the device is not one it keeps.
+    Frozen,
+    /// The device's own setting.
+    Device,
+    /// A field that must be known and that the device has no value for (IOF-343).
+    MissingField,
+    /// A group set off, or to a percentage that leaves the device out, with its setting.
+    Group {
+        group: String,
+        setting: String,
+    },
+    AllDevices,
+    /// Nothing sets the flag for the device.
+    NoSetting,
+}
+
+impl KeptOff {
+    fn listed(&self, devices: u64) -> Value {
+        let by = match self {
+            Self::Dropped => "dropped",
+            Self::NotOffered => "not_offered",
+            Self::Frozen => "frozen",
+            Self::Device => "device",
+            Self::MissingField => "missing_field",
+            Self::Group { group, setting } => {
+                return json!({"by": "group", "group": group, "setting": setting, "devices": devices});
+            }
+            Self::AllDevices => "all_devices",
+            Self::NoSetting => "no_setting",
+        };
+        json!({"by": by, "devices": devices})
+    }
+}
+
+/// What keeps devices off, the most devices first.
+fn by_count<S: serde::Serializer>(
+    kept: &BTreeMap<KeptOff, u64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut counted: Vec<_> = kept.iter().collect();
+    counted.sort_by(|(a, many), (b, more)| more.cmp(many).then_with(|| a.cmp(b)));
+    let listed: Vec<Value> = counted
+        .iter()
+        .map(|(why, devices)| why.listed(**devices))
+        .collect();
+    listed.serialize(serializer)
 }
 
 /// What closing the flag `name` as `to`, or reopening it, can do, as a sentence. How many
@@ -160,6 +224,56 @@ impl Side {
             let all = all.filter(|_| own.is_none() && !missing_field && of_groups.is_empty());
             resolve::decided(own, missing_field, &of_groups, all.map(comes_to))
         })
+    }
+
+    /// What keeps the flag `name` off for `device`, which its settings decide off, as `on`
+    /// takes them. Each of the groups that keep it off, where they do.
+    fn kept_off(
+        &self,
+        name: &str,
+        device: &str,
+        within: &HashSet<&str>,
+        missing_field: bool,
+    ) -> Vec<KeptOff> {
+        if self.devices.contains_key(device) {
+            return vec![KeptOff::Device];
+        }
+        if missing_field {
+            return vec![KeptOff::MissingField];
+        }
+        let set = within
+            .iter()
+            .filter_map(|group| self.groups.get_key_value(*group));
+        let set: Vec<_> = set
+            .map(|(group, value)| {
+                (
+                    group,
+                    value,
+                    resolve::group_setting_for(value, name, device),
+                )
+            })
+            .collect();
+        // A group set off decides before one whose percentage leaves the device out.
+        let deciding = match set
+            .iter()
+            .any(|(.., setting)| *setting == GroupSetting::Off)
+        {
+            true => GroupSetting::Off,
+            false => GroupSetting::NotTakenIn,
+        };
+        let groups: Vec<KeptOff> = set
+            .into_iter()
+            .filter(|(.., setting)| *setting == deciding)
+            .map(|(group, value, _)| KeptOff::Group {
+                group: group.clone(),
+                setting: value.clone(),
+            })
+            .collect();
+        match (groups.is_empty(), &self.rules.all_devices) {
+            (false, _) => groups,
+            (true, Some(_)) => vec![KeptOff::AllDevices],
+            (true, None) => vec![KeptOff::NoSetting],
+        }
     }
 }
 
@@ -380,7 +494,28 @@ impl Moves {
                     .all(|field| known(field) || given(field));
                 let was = on(before, gate_before, &now, missed_before);
                 let is = on(after, gate_after, &later, missed_after);
+                let kept_off = |side: &Option<Side>, gate: Gate, within, missing| match side {
+                    Some(side) if side.rules.inputs.closed == Some(Outcome::Dropped) => {
+                        vec![KeptOff::Dropped]
+                    }
+                    Some(side) if gate.is_open(reported) => match side.rules.frozen {
+                        true => vec![KeptOff::Frozen],
+                        false => side.kept_off(&self.flags[flag], id, within, missing),
+                    },
+                    _ => vec![KeptOff::NotOffered],
+                };
                 let effect = &mut self.effects[flag];
+                let count = |counted: &mut BTreeMap<KeptOff, u64>, why: Vec<KeptOff>| {
+                    why.into_iter()
+                        .for_each(|why| *counted.entry(why).or_default() += 1);
+                };
+                if is && !was {
+                    let why = kept_off(before, gate_before, &now, missed_before);
+                    count(&mut effect.kept_off_now, why);
+                } else if was && !is {
+                    let why = kept_off(after, gate_after, &later, missed_after);
+                    count(&mut effect.kept_off_after, why);
+                }
                 effect.turns_on += u64::from(is && !was);
                 effect.turns_off += u64::from(was && !is);
                 match reported.map(|flag| flag.state) {

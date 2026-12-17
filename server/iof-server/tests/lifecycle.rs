@@ -460,7 +460,10 @@ async fn a_preview_counts_what_closing_reopening_and_deleting_do_to_devices_in_e
     device(&install, "other", "1.1.0", &["radio"], &[]).await;
     device(&install, "newest", "2.0.0", &[], &[]).await;
 
-    let counts = |on: u64, off: u64, unreported: u64| {
+    // What keeps the devices off that a move turns on, or turns off: `by`, of `devices`.
+    let by = |by: &str, devices: u64| json!([{"by": by, "devices": devices}]);
+    let none = || json!([]);
+    let counts = |on: u64, off: u64, unreported: u64, now: Value, after: Value| {
         json!({
             "turns_on": on, "turns_off": off, "reverted": 1, "on_trial": 1,
             "not_yet_reported": unreported, "declaring": 6,
@@ -469,6 +472,7 @@ async fn a_preview_counts_what_closing_reopening_and_deleting_do_to_devices_in_e
                 {"firmware_version": "1.0.0", "devices": 3},
                 {"firmware_version": "1.1.0", "devices": 2},
             ],
+            "kept_off_now": now, "kept_off_after": after,
         })
     };
     let keep = json!({"change": "close", "outcome": "kept"});
@@ -476,25 +480,166 @@ async fn a_preview_counts_what_closing_reopening_and_deleting_do_to_devices_in_e
     let reopen = json!({"change": "reopen"});
     let delete = json!({"change": "delete", "force": true});
     let before = install.log("/v1/change-log").await.len();
-    assert_eq!(effect(&install, keep.clone()).await, counts(1, 0, 1));
-    assert_eq!(effect(&install, drop.clone()).await, counts(0, 3, 1));
-    assert_eq!(effect(&install, delete.clone()).await, counts(0, 3, 1));
+    assert_eq!(
+        effect(&install, keep.clone()).await,
+        counts(1, 0, 1, by("no_setting", 1), none())
+    );
+    assert_eq!(
+        effect(&install, drop.clone()).await,
+        counts(0, 3, 1, none(), by("dropped", 3))
+    );
+    // A deleted flag is no flag.
+    assert_eq!(
+        effect(&install, delete.clone()).await,
+        counts(0, 3, 1, none(), by("not_offered", 3))
+    );
     assert_eq!(install.log("/v1/change-log").await.len(), before);
 
     moved(&install, "radio", "kept").await;
-    assert_eq!(effect(&install, reopen.clone()).await, counts(0, 1, 2));
-    assert_eq!(effect(&install, delete).await, counts(0, 4, 2));
+    assert_eq!(
+        effect(&install, reopen.clone()).await,
+        counts(0, 1, 2, none(), by("no_setting", 1))
+    );
+    assert_eq!(
+        effect(&install, delete).await,
+        counts(0, 4, 2, none(), by("not_offered", 4))
+    );
     // Disabled, it is on for none, and nothing but enabling it turns it on.
     install
         .ok(Method::PUT, "/v1/flags/radio/disable", None)
         .await;
-    assert_eq!(effect(&install, reopen.clone()).await, counts(0, 0, 0));
+    assert_eq!(
+        effect(&install, reopen.clone()).await,
+        counts(0, 0, 0, none(), none())
+    );
     install
         .ok(Method::DELETE, "/v1/flags/radio/disable", None)
         .await;
     moved(&install, "radio", "active").await;
     moved(&install, "radio", "dropped").await;
-    assert_eq!(effect(&install, reopen).await, counts(3, 0, 0));
+    assert_eq!(
+        effect(&install, reopen).await,
+        counts(3, 0, 0, by("dropped", 3), none())
+    );
+}
+
+/// What `change` does to `flag`, as its preview answers.
+async fn effect_on(install: &Install, flag: &str, change: Value) -> Value {
+    let path = format!("/v1/flags/{flag}/preview");
+    install.ok(Method::POST, &path, Some(change)).await["effect"].clone()
+}
+
+/// Makes the group `name` of `devices` and sets `radio` to `value` for it.
+async fn grouped(install: &Install, name: &str, devices: &[&str], value: &str) {
+    let group = json!({"name": name});
+    install.ok(Method::POST, "/v1/groups", Some(group)).await;
+    let path = format!("/v1/groups/{name}/devices");
+    let devices = json!({"devices": devices});
+    install.ok(Method::PUT, &path, Some(devices)).await;
+    let path = format!("/v1/flags/radio/settings/groups/{name}");
+    install
+        .ok(Method::PUT, &path, Some(json!({"value": value})))
+        .await;
+}
+
+/// IOF-266: of the devices a move turns on, what keeps each off now; of those it turns off,
+/// what keeps each off after it. A device two groups set off is counted under each.
+#[tokio::test]
+async fn a_preview_says_what_keeps_each_device_it_turns_on_or_off_off() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let fleet = [
+        "vip-1",
+        "vip-2",
+        "both",
+        "protected-1",
+        "slow-1",
+        "own",
+        "plain",
+        "beta-1",
+    ];
+    for id in fleet {
+        device(&install, id, "1.0.0", &["radio", "beam"], &[]).await;
+    }
+    grouped(
+        &install,
+        "vip-devices",
+        &["vip-1", "vip-2", "both", "own"],
+        "off",
+    )
+    .await;
+    grouped(&install, "protected", &["both", "protected-1"], "off").await;
+    grouped(&install, "slow", &["slow-1"], "0%").await;
+    grouped(&install, "beta", &["beta-1"], "on").await;
+    // The device's own setting decides before its group's.
+    let path = "/v1/flags/radio/settings/devices/own";
+    install
+        .ok(Method::PUT, path, Some(json!({"value": "off"})))
+        .await;
+
+    let keep = json!({"change": "close", "outcome": "kept"});
+    let mut kept_off = vec![
+        json!({"by": "group", "group": "vip-devices", "setting": "off", "devices": 3}),
+        json!({"by": "group", "group": "protected", "setting": "off", "devices": 2}),
+        json!({"by": "device", "devices": 1}),
+        json!({"by": "group", "group": "slow", "setting": "0%", "devices": 1}),
+        json!({"by": "no_setting", "devices": 1}),
+    ];
+    let closing = effect(&install, keep.clone()).await;
+    assert_eq!(closing["turns_on"], 7);
+    assert_eq!(closing["kept_off_now"], json!(kept_off));
+    assert_eq!(closing["kept_off_after"], json!([]));
+
+    install.set_all("radio", "off").await;
+    kept_off[4] = json!({"by": "all_devices", "devices": 1});
+    assert_eq!(
+        effect(&install, keep).await["kept_off_now"],
+        json!(kept_off)
+    );
+
+    // Reopening says the same of the devices it turns off.
+    moved(&install, "radio", "kept").await;
+    let reopening = effect(&install, json!({"change": "reopen"})).await;
+    assert_eq!(reopening["turns_off"], 7);
+    assert_eq!(reopening["kept_off_now"], json!([]));
+    assert_eq!(reopening["kept_off_after"], json!(kept_off));
+
+    // A flag closed as dropped keeps every device off.
+    moved(&install, "radio", "active").await;
+    moved(&install, "radio", "dropped").await;
+    let reopening = effect(&install, json!({"change": "reopen"})).await;
+    assert_eq!(reopening["turns_on"], 1);
+    assert_eq!(
+        reopening["kept_off_now"],
+        json!([{"by": "dropped", "devices": 1}])
+    );
+
+    // A field that must be known, and that a device has no value for, keeps it off before
+    // its groups do.
+    install.flag("beam").await;
+    let field = json!({"on": "device", "name": "tier", "must_be_known": true});
+    install.ok(Method::POST, "/v1/fields", Some(field)).await;
+    let group = json!({"name": "tier-vip"});
+    install.ok(Method::POST, "/v1/groups", Some(group)).await;
+    let matching = json!({"match": {"tier": "vip"}});
+    install
+        .ok(Method::PUT, "/v1/groups/tier-vip/match", Some(matching))
+        .await;
+    for (group, value) in [("tier-vip", "off"), ("vip-devices", "off")] {
+        let path = format!("/v1/flags/beam/settings/groups/{group}");
+        install
+            .ok(Method::PUT, &path, Some(json!({"value": value})))
+            .await;
+    }
+    assert_eq!(
+        effect_on(
+            &install,
+            "beam",
+            json!({"change": "close", "outcome": "kept"})
+        )
+        .await["kept_off_now"],
+        json!([{"by": "missing_field", "devices": 8}])
+    );
 }
 
 /// IOF-71: it turns the flag on for every device, so it needs what that needs, and hooks are

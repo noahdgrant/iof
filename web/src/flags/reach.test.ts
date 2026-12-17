@@ -10,6 +10,8 @@ const effect = (turns_on: number, turns_off: number) => ({
   not_yet_reported: 0,
   declaring: 0,
   versions: [],
+  kept_off_now: [],
+  kept_off_after: [],
 });
 
 it("says how many devices a change turns on and off, not how many it is about", () => {

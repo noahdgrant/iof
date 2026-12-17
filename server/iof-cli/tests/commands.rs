@@ -679,7 +679,8 @@ fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
         (
             vec!["flag", "close", "dark-mode", "--kept"],
             format!(
-                "iof: this closes flag \"dark-mode\" as kept\n  turns it on for 2 devices\n  on \
+                "iof: this closes flag \"dark-mode\" as kept\n  turns it on for 2 devices\n  now kept \
+                 off by: no setting (2)\n  on \
                  and not yet reported: 1 device\n  {declared}\n  {revert}"
             ),
             ("kept", "active"),
@@ -687,7 +688,7 @@ fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
         (
             vec!["flag", "reopen", "dark-mode"],
             format!(
-                "iof: this reopens flag \"dark-mode\"\n  turns it off for 2 devices\n  on and not yet reported: 3 devices\n  {declared}\n  {returns}"
+                "iof: this reopens flag \"dark-mode\"\n  turns it off for 2 devices\n  then kept off by: no setting (2)\n  on and not yet reported: 3 devices\n  {declared}\n  {returns}"
             ),
             ("active", "kept"),
         ),
@@ -1012,7 +1013,8 @@ fn flag_limit_narrow_narrows_the_flags_chosen_after_a_dry_run() {
         "2.1.0..",
     ];
     let none = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
-        "not_yet_reported": 0, "declaring": 0, "versions": []});
+        "not_yet_reported": 0, "declaring": 0, "versions": [],
+        "kept_off_now": [], "kept_off_after": []});
     let preview = server.ok(&[&args[..], &["--dry-run"]].concat());
     assert_eq!(
         preview,
@@ -1302,7 +1304,8 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
     let before = (server.ok(&["flag", "list"]), server.last());
     // The one device that has checked in declares nothing, so no change turns it on.
     let none = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
-        "not_yet_reported": 0, "declaring": 0, "versions": []});
+        "not_yet_reported": 0, "declaring": 0, "versions": [],
+        "kept_off_now": [], "kept_off_after": []});
     let all = json!({"reach": "all_devices", "devices": 1, "effect": none});
     let ending = all.clone();
     let mut deleted = ending.clone();

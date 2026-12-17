@@ -14,6 +14,7 @@ import { useDeclared, Versions } from "./declared.tsx";
 import { targeting, type Flag } from "./describe.ts";
 import { useReach } from "./dialogs.tsx";
 import { Fact } from "./fact.tsx";
+import { keptOff } from "./kept-off.ts";
 import { CLOSED, olderGets, type Lifecycle, type Outcome } from "./lifecycle.ts";
 import { limited } from "./limits.ts";
 
@@ -77,6 +78,9 @@ function Effects(props: { flag: Flag; to: Lifecycle; preview: ReturnType<typeof 
   if (!effect) return <p className="text-ink-muted">Counting devices…</p>;
 
   const { turns_on, turns_off, reverted, on_trial, not_yet_reported, declaring, versions } = effect;
+  // What keeps the devices off that the move turns on now, or turns off after it.
+  const turnedOn = keptOff("on", turns_on, effect.kept_off_now);
+  const turnedOff = keptOff("off", turns_off, effect.kept_off_after);
   const means = MEANS[to];
   const told = flag.disabled && to !== "dropped" ? "gets it off" : means.declared;
   // Only a kept behaviour runs on in firmware that cannot revert it.
@@ -87,12 +91,12 @@ function Effects(props: { flag: Flag; to: Lifecycle; preview: ReturnType<typeof 
       <ul>
         {turns_off > 0 && (
           <Fact number={turns_off} words={`${devicesWord(turns_off)} turned off`} tone="warn">
-            At {turns_off === 1 ? "its" : "their"} next check-in.
+            {turnedOff && `${turnedOff} `}At {turns_off === 1 ? "its" : "their"} next check-in.
           </Fact>
         )}
         {turns_on > 0 && (
           <Fact number={turns_on} words={`${to === "kept" ? "more " : ""}${devicesWord(turns_on)} turned on`}>
-            {means.on ?? `At ${turns_on === 1 ? "its" : "their"} next check-in.`}
+            {to === "kept" ? (turnedOn ?? means.on) : `${turnedOn ? `${turnedOn} ` : ""}At ${turns_on === 1 ? "its" : "their"} next check-in.`}
             {to === "kept" && limited(flag.limits) && " Its limits still leave devices out."}
           </Fact>
         )}

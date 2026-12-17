@@ -6030,7 +6030,8 @@ async fn a_preview_counts_only_the_devices_a_limited_caller_reaches() {
         previewed["effect"],
         json!({"turns_on": 3, "turns_off": 0, "reverted": 0, "on_trial": 0,
             "not_yet_reported": 0, "declaring": 3,
-            "versions": [{"firmware_version": "1.0.0", "devices": 3}]})
+            "versions": [{"firmware_version": "1.0.0", "devices": 3}],
+            "kept_off_now": [{"by": "no_setting", "devices": 3}], "kept_off_after": []})
     );
 }
 
@@ -7160,9 +7161,14 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
     let before = api.everything().await;
     // Nothing sets the flag, so it is on for no device, and d1 and d2 reverted it.
     let effect = |turns_on: u64| {
+        let kept_off = match turns_on {
+            0 => json!([]),
+            _ => json!([{"by": "no_setting", "devices": turns_on}]),
+        };
         json!({"turns_on": turns_on, "turns_off": 0, "reverted": 2, "on_trial": 0,
             "not_yet_reported": 0, "declaring": 3,
-            "versions": [{"firmware_version": "1.0.0", "devices": 3}]})
+            "versions": [{"firmware_version": "1.0.0", "devices": 3}],
+            "kept_off_now": kept_off, "kept_off_after": []})
     };
     let off = effect(0);
     let all = json!({"reach": "all_devices", "devices": 3, "effect": off});
