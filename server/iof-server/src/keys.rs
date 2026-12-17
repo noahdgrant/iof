@@ -58,8 +58,10 @@ impl Holder {
     }
 }
 
-/// The project an install has from the start. A request that names none acts in it, so an
-/// install with one product never names a project (IOF-191).
+/// The name of the project an install has from the start, its default project. A request
+/// that names no project acts in the default project, so an install with one product never
+/// names one (IOF-191). The install records which project is the default, which keeps that
+/// role when renamed: [`crate::projects::default_name`] says what it is called now.
 pub const DEFAULT_PROJECT: &str = "default";
 
 /// The holder of a key that was accepted, a person with a live session or a plugin that is
@@ -194,8 +196,8 @@ fn fingerprint(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-/// Creates a key of the default project and returns its ID and the token. See
-/// [`create_in`].
+/// Creates a key of the default project, whatever it is named, and returns its ID and the
+/// token. See [`create_in`].
 pub async fn create(
     connection: &mut AnyConnection,
     name: &str,
@@ -204,16 +206,10 @@ pub async fn create(
     created_by: &str,
     now: i64,
 ) -> Result<(i64, String), Error> {
-    create_in(
-        connection,
-        DEFAULT_PROJECT,
-        name,
-        kind,
-        access,
-        created_by,
-        now,
-    )
-    .await
+    let project = crate::projects::default_name(connection)
+        .await
+        .map_err(database)?;
+    create_in(connection, &project, name, kind, access, created_by, now).await
 }
 
 /// Creates a key of `project` and returns its ID and the token. The token is not stored, so
@@ -257,10 +253,14 @@ pub async fn create_install_admin(
     now: i64,
 ) -> Result<(i64, String), Error> {
     named(connection, name, "1 = 1").await?;
+    // It acts in every project, and without IoF-Project in the default one.
+    let project = crate::projects::default_name(connection)
+        .await
+        .map_err(database)?;
     insert(
         connection,
         NewRow {
-            project: DEFAULT_PROJECT,
+            project: &project,
             name,
             kind: Kind::Operator,
             role: Some(Role::Admin.as_str().to_owned()),

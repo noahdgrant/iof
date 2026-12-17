@@ -18,8 +18,6 @@ import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
 import { RAIL, standing } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
-const DEFAULT_PROJECT = "default";
-
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
 
 export function Shell() {
@@ -43,12 +41,12 @@ export function Shell() {
   const { data } = session;
   // A person with no role in the default project, who asked for no other, goes to their first.
   const first = data.projects[0];
-  if (project === undefined && data.role === null && first !== undefined && first !== DEFAULT_PROJECT) {
+  if (project === undefined && data.role === null && first !== undefined && first !== data.default_project) {
     return <Navigate to="/flags" search={{ project: first }} replace />;
   }
   const sections = RAIL.map(({ heading, pages }) => ({ heading, pages: pages.filter((page) => page.shown?.(data) ?? true) }));
-  const others = data.project !== DEFAULT_PROJECT || data.projects.some((name) => name !== DEFAULT_PROJECT);
-  const named = (name: string) => (name === DEFAULT_PROJECT ? undefined : name);
+  const others = data.project !== data.default_project || data.projects.some((name) => name !== data.default_project);
+  const named = (name: string) => (name === data.default_project ? undefined : name);
   const box = "flex w-full flex-col items-start rounded-md border border-nav-line px-2 py-[5px] leading-snug";
   const current = (
     <>

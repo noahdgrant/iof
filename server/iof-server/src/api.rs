@@ -21,7 +21,7 @@
 //! A change to a flag also queues its webhook event in the change's own transaction, and
 //! nothing here sends it (IOF-216). See `design/webhooks.md`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -48,7 +48,7 @@ use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
-use crate::signer::Signing;
+use crate::signer::Signings;
 use crate::teams;
 use crate::webhooks::Registration;
 use iof_protocol::flag_set::{Protocol, flag_id};
@@ -100,7 +100,7 @@ struct Api {
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Arc<[(String, Role)]>,
+    mapped_roles: Arc<[(Option<String>, Role)]>,
     /// `None` when webhooks are off.
     webhooks: Option<Registration>,
     hooks: decision_hooks::Settings,
@@ -117,7 +117,7 @@ pub fn router(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(String, Role)>,
+    mapped_roles: Vec<(Option<String>, Role)>,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
     let hooks = decision_hooks::Settings::default();
@@ -137,7 +137,7 @@ pub fn router_deciding(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(String, Role)>,
+    mapped_roles: Vec<(Option<String>, Role)>,
     hooks: decision_hooks::Settings,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
@@ -158,10 +158,10 @@ pub(crate) fn router_with(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(String, Role)>,
+    mapped_roles: Vec<(Option<String>, Role)>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
-    signing: BTreeMap<String, Signing>,
+    signing: Signings,
 ) -> Router {
     let options = Options {
         restore_on_enable,
@@ -191,7 +191,7 @@ pub fn router_as(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(String, Role)>,
+    mapped_roles: Vec<(Option<String>, Role)>,
     caller: Caller,
 ) -> Router {
     let options = Options {
@@ -392,6 +392,7 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .strip_prefix("/v1/plugins/")
         .is_some_and(|rest| rest.contains("/actions/"));
     let of_the_install = path == "/v1/projects"
+        || path.starts_with("/v1/projects/")
         || path == "/v1/plugins"
         || (path.starts_with("/v1/plugins/") && !of_a_project)
         || path.starts_with("/v1/install/");

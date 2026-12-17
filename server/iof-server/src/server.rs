@@ -51,7 +51,7 @@ use crate::webhooks::delivery::Dispatcher;
 pub struct App {
     database: AnyPool,
     signers: Signers,
-    mapped_roles: Vec<(String, Role)>,
+    mapped_roles: Vec<(Option<String>, Role)>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
@@ -103,8 +103,8 @@ impl App {
     }
 
     /// The project and role of each `[[oidc.map]]` entry, which the operator API won't
-    /// delete.
-    pub fn mapped_roles(mut self, roles: Vec<(String, Role)>) -> Self {
+    /// delete; `None` for an entry that names no project, which is of the default one.
+    pub fn mapped_roles(mut self, roles: Vec<(Option<String>, Role)>) -> Self {
         self.mapped_roles = roles;
         self
     }
@@ -167,15 +167,24 @@ fn bearer(headers: &HeaderMap) -> &str {
         .unwrap_or("")
 }
 
-async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<Caller, Response> {
+/// The caller, and whether its project is the default one, which signs with `[signer]`.
+async fn authenticate(
+    app: &App,
+    headers: &HeaderMap,
+    needs: Kind,
+) -> Result<(Caller, bool), Response> {
     let mut connection = app
         .database
         .acquire()
         .await
         .map_err(|error| internal(&error.to_string()))?;
-    keys::authenticate(&mut connection, bearer(headers), needs)
+    let caller = keys::authenticate(&mut connection, bearer(headers), needs)
         .await
-        .map_err(refused)
+        .map_err(refused)?;
+    let default = crate::projects::is_default(&mut connection, &caller.project)
+        .await
+        .map_err(|error| internal(&error.to_string()))?;
+    Ok((caller, default))
 }
 
 /// The body of a check-in: `{"report": "<base64>", "fields": {name: value}}`, each
@@ -196,7 +205,7 @@ async fn check_in(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let caller = match authenticate(&app, &headers, Kind::Connector).await {
+    let (caller, default) = match authenticate(&app, &headers, Kind::Connector).await {
         Ok(caller) => caller,
         Err(response) => return response,
     };
@@ -217,7 +226,7 @@ async fn check_in(
     let Some(now) = now() else {
         return internal("the clock is before 1970 or out of range");
     };
-    let signer = app.signers.of(&project);
+    let signer = app.signers.of(&project, default);
     let served = sets::check_in_with_fields(
         &app.database,
         signer,
@@ -240,6 +249,22 @@ async fn check_in(
             "check-in from device {device_id:?} of project {project:?} failed: {message}"
         )),
     }
+}
+
+/// Refuses a `[projects.<name>.signer]` table of the default project's name now: it signs
+/// with `[signer]`, and a project has one key (IOF-190).
+async fn refuse_a_second_default_signer(pool: &AnyPool, signers: &Signers) -> Result<(), String> {
+    let failed = |error: sqlx::Error| format!("cannot read the default project: {error}");
+    let mut connection = pool.acquire().await.map_err(failed)?;
+    let default = crate::projects::default_name(&mut connection)
+        .await
+        .map_err(failed)?;
+    if signers.names(&default) {
+        return Err(format!(
+            "[projects.{default}.signer] names the default project, which signs with [signer]"
+        ));
+    }
+    Ok(())
 }
 
 /// The time in Unix milliseconds.
@@ -400,11 +425,12 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let pool = crate::database::serving_pool(config.database.clone(), Some(config.request_timeout))
         .await?;
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
-    let mapped_roles: Vec<(String, Role)> = config
+    refuse_a_second_default_signer(&pool, &signers).await?;
+    let mapped_roles: Vec<(Option<String>, Role)> = config
         .oidc
         .iter()
         .flat_map(|oidc| &oidc.map)
-        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
+        .map(|entry| (entry.project.clone(), entry.role.clone()))
         .collect();
     let plugins = Plugins::new(
         pool.clone(),

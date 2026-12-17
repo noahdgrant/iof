@@ -39,8 +39,9 @@ export function wrong(name: Criterion, value: string | undefined): string | unde
 
 export const isDefined = (search: StaleSearch) => CRITERIA.some((name) => search[name] !== undefined);
 
-/** Where this browser keeps the criteria last given in `project`. */
-const kept = (project: string | undefined) => `iof-stale-criteria:${project ?? "default"}`;
+/** Where this browser keeps the criteria last given in `project`, or in the default one, which
+ * may be renamed, where it is undefined. */
+const kept = (project: string | undefined) => (project === undefined ? "iof-stale-criteria" : `iof-stale-criteria:${project}`);
 
 /** The criteria last given in `project`, if any were. */
 export function recalled(storage: Pick<Storage, "getItem">, project: string | undefined): StaleSearch | undefined {

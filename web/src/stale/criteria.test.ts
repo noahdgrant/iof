@@ -54,6 +54,6 @@ it("keeps the criteria last given for each project, and forgets them once none a
 
   keep(storage, staleSearch({ project: "lab", show: "all" }));
   expect(recalled(storage, "lab")).toBeUndefined();
-  held.set("iof-stale-criteria:default", "not JSON");
+  held.set("iof-stale-criteria", "not JSON");
   expect(recalled(storage, undefined)).toBeUndefined();
 });

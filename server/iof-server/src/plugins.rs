@@ -25,7 +25,7 @@ use crate::decision_hooks::{self, Rule, Verdict};
 use crate::keys::{self, Caller, Holder, Kind};
 use crate::projects;
 use crate::roles::{self, Role};
-use crate::signer::Signing;
+use crate::signer::Signings;
 use crate::webhooks::{self, Registration};
 
 pub mod forge;
@@ -1417,13 +1417,14 @@ fn read_entry(entry: &Configured) -> Result<Named, String> {
 #[derive(Clone)]
 pub struct Options {
     pub restore_on_enable: bool,
-    pub mapped_roles: Vec<(String, Role)>,
+    /// The project and role of each `[[oidc.map]]` entry; `None` for the default project.
+    pub mapped_roles: Vec<(Option<String>, Role)>,
     pub webhooks: Option<Registration>,
     pub decision_hooks: decision_hooks::Settings,
     /// How a component is downloaded and whom IoF itself trusts.
     pub sources: source::Settings,
     /// What `GET /v1/project` says of each project's signer.
-    pub signing: BTreeMap<String, Signing>,
+    pub signing: Signings,
 }
 
 impl Default for Options {
@@ -1434,7 +1435,7 @@ impl Default for Options {
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             sources: source::Settings::default(),
-            signing: BTreeMap::new(),
+            signing: Signings::default(),
         }
     }
 }

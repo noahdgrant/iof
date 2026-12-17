@@ -493,17 +493,12 @@ fn each_project_but_the_default_one_has_its_own_signer_table() {
 }
 
 #[test]
-fn a_project_signer_for_the_default_project_or_a_bad_name_is_refused() {
+fn a_project_signer_with_a_bad_name_is_refused() {
     let table = "kind = \"file\"\npath = \"x.pem\"\nkey_id = 1\n";
 
-    let default = load_signer(&format!("{SIGNER}[projects.default.signer]\n{table}"));
     let spaced = load_signer(&format!("{SIGNER}[projects.\"a b\".signer]\n{table}"));
     let empty = load_signer(&format!("{SIGNER}[projects.lab]\n"));
 
-    assert_eq!(
-        default.unwrap_err(),
-        "FILE has [projects.default.signer]: the default project signs with [signer]"
-    );
     assert_eq!(
         spaced.unwrap_err(),
         "FILE: \"a b\" cannot name a project: use ASCII letters, digits, \"-\" and \"_\""

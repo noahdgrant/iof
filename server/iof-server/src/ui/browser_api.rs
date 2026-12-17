@@ -78,6 +78,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
             "name": caller.name,
             "project": caller.project,
             "projects": session.projects,
+            "default_project": session.default_project,
             "role": caller.role,
             "permissions": caller.permissions.as_deref().unwrap_or_default(),
             "groups": caller.groups,

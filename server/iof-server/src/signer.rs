@@ -12,7 +12,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::config::SignerConfig;
-use crate::keys::DEFAULT_PROJECT;
 use file::FileSigner;
 pub use service::ServiceSigner;
 
@@ -127,14 +126,52 @@ pub(crate) fn uncompressed(key: &p256::ecdsa::VerifyingKey) -> [u8; 65] {
         .expect("an uncompressed P-256 point is 65 bytes")
 }
 
-/// Each project's signer. No two projects share a key, so a key of one can't sign a set a
-/// device of another accepts (IOF-190).
-pub struct Signers(BTreeMap<String, Signer>);
+/// What the configuration says of each project's signer, for the operator API: the
+/// default project's, whatever it is named now, and each other's by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Signings {
+    pub default: Option<Signing>,
+    pub projects: BTreeMap<String, Signing>,
+}
+
+impl Signings {
+    /// The signer of the project `name`, which `is_default` says is the default one.
+    pub fn of(&self, name: &str, is_default: bool) -> Option<&Signing> {
+        if is_default {
+            self.default.as_ref()
+        } else {
+            self.projects.get(name)
+        }
+    }
+}
+
+/// What labels the default project's signer where copies compare theirs: the `[signer]`
+/// table, which no project's name can be.
+pub(crate) const DEFAULT_SIGNER: &str = "[signer]";
+
+/// Each project's signer: the default project's, whatever it is named now, and each other
+/// project's by the name its `[projects.<name>.signer]` table gives. No two projects share
+/// a key, so a key of one can't sign a set a device of another accepts (IOF-190).
+pub struct Signers {
+    default: Signer,
+    projects: BTreeMap<String, Signer>,
+}
 
 impl Signers {
     /// `default` signs the default project's sets.
     pub fn new(default: Signer) -> Self {
-        Self(BTreeMap::from([(DEFAULT_PROJECT.to_owned(), default)]))
+        Self {
+            default,
+            projects: BTreeMap::new(),
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = (&str, &Signer)> {
+        std::iter::once((DEFAULT_SIGNER, &self.default)).chain(
+            self.projects
+                .iter()
+                .map(|(project, signer)| (project.as_str(), signer)),
+        )
     }
 
     /// Gives `project` its signer, refusing a key file or a signing service URL another
@@ -142,25 +179,29 @@ impl Signers {
     /// projects apart only by the URL, so each project needs a service, or a path of one,
     /// that holds its own key.
     pub fn add(&mut self, project: &str, signer: Signer) -> Result<(), String> {
-        let shared = self.0.iter().find(|(_, other)| match (&signer, *other) {
+        let shared = self.all().find(|(_, other)| match (&signer, *other) {
             (Signer::File(new), Signer::File(held)) => new.same_key(held),
             (Signer::Service(new), Signer::Service(held)) => new.url() == held.url(),
             _ => false,
         });
         if let Some((other, _)) = shared {
+            let other = if other == DEFAULT_SIGNER {
+                "the default project".to_owned()
+            } else {
+                format!("the project \"{other}\"")
+            };
             return Err(format!(
-                "the projects \"{other}\" and \"{project}\" have the same signing key: each \
+                "{other} and the project \"{project}\" have the same signing key: each \
                  project needs its own"
             ));
         }
-        self.0.insert(project.to_owned(), signer);
+        self.projects.insert(project.to_owned(), signer);
         Ok(())
     }
 
     /// Each project's signer, as the copies of an install compare them.
     pub(crate) fn identities(&self) -> Vec<(String, Identity)> {
-        self.0
-            .iter()
+        self.all()
             .map(|(project, signer)| {
                 let identity = match signer {
                     Signer::File(signer) => Identity {
@@ -174,34 +215,46 @@ impl Signers {
                         public: None,
                     },
                 };
-                (project.clone(), identity)
+                (project.to_owned(), identity)
             })
             .collect()
     }
 
     /// What the operator API says of each project's signer.
-    pub fn signing(&self) -> BTreeMap<String, Signing> {
-        self.0
-            .iter()
-            .map(|(project, signer)| {
-                let signing = match signer {
-                    Signer::File(signer) => Signing {
-                        kind: "file",
-                        key_id: signer.keys().first().copied(),
-                    },
-                    Signer::Service(_) => Signing {
-                        kind: "service",
-                        key_id: None,
-                    },
-                };
-                (project.clone(), signing)
-            })
-            .collect()
+    pub fn signing(&self) -> Signings {
+        let signing = |signer: &Signer| match signer {
+            Signer::File(signer) => Signing {
+                kind: "file",
+                key_id: signer.keys().first().copied(),
+            },
+            Signer::Service(_) => Signing {
+                kind: "service",
+                key_id: None,
+            },
+        };
+        Signings {
+            default: Some(signing(&self.default)),
+            projects: self
+                .projects
+                .iter()
+                .map(|(project, signer)| (project.clone(), signing(signer)))
+                .collect(),
+        }
     }
 
-    /// The signer of `project`, or `None` when none is configured for it.
-    pub fn of(&self, project: &str) -> Option<&Signer> {
-        self.0.get(project)
+    /// Whether the configuration has a `[projects.<name>.signer]` table.
+    pub fn names(&self, project: &str) -> bool {
+        self.projects.contains_key(project)
+    }
+
+    /// The signer of the project `name`, which `is_default` says is the default one, or
+    /// `None` when none is configured for it.
+    pub fn of(&self, name: &str, is_default: bool) -> Option<&Signer> {
+        if is_default {
+            Some(&self.default)
+        } else {
+            self.projects.get(name)
+        }
     }
 }
 

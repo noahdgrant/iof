@@ -974,6 +974,7 @@ async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
             "name": "Lee",
             "project": "default",
             "projects": ["default"],
+            "default_project": "default",
             "role": "viewer",
             "permissions": ["devices.read", "change-log.read"],
             "groups": ["lab"],
