@@ -1,0 +1,26 @@
+{
+  "d": [
+    {
+      "id": 2114759,
+      "created_at": "2026-04-17T15:49:31.679Z",
+      "service": [
+        {
+          "service_name": "sensor"
+        }
+      ],
+      "name": "FEATURE_LOW_POWER",
+      "value": "0"
+    },
+    {
+      "id": 2114796,
+      "created_at": "2026-05-18T16:56:44.776Z",
+      "service": [
+        {
+          "service_name": "sensor"
+        }
+      ],
+      "name": "SAMPLE_RATE_HZ",
+      "value": "10"
+    }
+  ]
+}

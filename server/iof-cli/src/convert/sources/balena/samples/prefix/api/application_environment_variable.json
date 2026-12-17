@@ -1,0 +1,40 @@
+{
+  "d": [
+    {
+      "id": 2114537,
+      "created_at": "2026-04-11T09:07:13.097Z",
+      "application": {
+        "__id": 1834212
+      },
+      "name": "FEATURE_NEW_RADIO",
+      "value": "0"
+    },
+    {
+      "id": 2114574,
+      "created_at": "2026-05-12T10:14:26.194Z",
+      "application": {
+        "__id": 1834212
+      },
+      "name": "FEATURE_FAST_JOIN",
+      "value": "true"
+    },
+    {
+      "id": 2114611,
+      "created_at": "2026-06-13T11:21:39.291Z",
+      "application": {
+        "__id": 1834212
+      },
+      "name": "FEATURE_LOW_POWER",
+      "value": "1"
+    },
+    {
+      "id": 2114648,
+      "created_at": "2026-07-14T12:28:52.388Z",
+      "application": {
+        "__id": 1834212
+      },
+      "name": "LOG_LEVEL",
+      "value": "info"
+    }
+  ]
+}

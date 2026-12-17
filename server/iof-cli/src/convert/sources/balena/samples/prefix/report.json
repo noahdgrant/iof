@@ -1,0 +1,46 @@
+{
+  "source": "balena",
+  "converted": {
+    "flags": [
+      "FAST_JOIN",
+      "LOW_POWER",
+      "NEW_RADIO"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 4
+  },
+  "left_out": [
+    {
+      "flag": "LOW_POWER",
+      "rule": "the sensor service's FEATURE_LOW_POWER",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a service variable, which sets one service's containers"
+    },
+    {
+      "flag": "LOW_POWER",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"the sensor service's FEATURE_LOW_POWER\""
+    },
+    {
+      "flag": "FAST_JOIN",
+      "why": "source",
+      "detail": "the device \"4f6e2a1d8c3b4b79a0e5d2c7f81b9a46\"'s service variable FEATURE_FAST_JOIN of the service \"uplink\" applies to that service's container only, so the device is written off"
+    }
+  ],
+  "warnings": [
+    {
+      "why": "unmapped_device",
+      "detail": "the device map has no \"b5a93f2e7d1c4806b9e2a4f1c3d58e67\", so it is written as it is"
+    }
+  ],
+  "fields_to_supply": []
+}

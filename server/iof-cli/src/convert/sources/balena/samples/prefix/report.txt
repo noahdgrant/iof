@@ -1,0 +1,9 @@
+Converted from balena: 3 flags, 0 groups, 0 fields and settings for 4 devices.
+
+Left out:
+  LOW_POWER: rule "the sensor service's FEATURE_LOW_POWER" and its setting off, as IoF has no equal for a service variable, which sets one service's containers
+  LOW_POWER: the setting on for all devices, as it comes after rule "the sensor service's FEATURE_LOW_POWER", which held devices back from it
+  FAST_JOIN: the device "4f6e2a1d8c3b4b79a0e5d2c7f81b9a46"'s service variable FEATURE_FAST_JOIN of the service "uplink" applies to that service's container only, so the device is written off
+
+Warnings:
+  the device map has no "b5a93f2e7d1c4806b9e2a4f1c3d58e67", so it is written as it is
