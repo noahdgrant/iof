@@ -22,7 +22,7 @@ use iof_server::config::SignerConfig;
 use iof_server::roles::{Access, Role};
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
-use iof_server::{api, database, keys, sets};
+use iof_server::{api, conditions, database, keys, sets};
 
 const NOW: i64 = 1_764_633_600_000;
 
@@ -1084,10 +1084,11 @@ async fn a_group_holds_the_devices_that_meet_all_or_any_of_its_conditions() {
     assert_eq!(fleet.members("none").await, json!([]));
 }
 
-/// IOF-258: semantic version order, pre-releases included, on the firmware version and on a
-/// field marked as a version. What is not a semantic version matches no comparison.
+/// IOF-258: versions of any number of dotted numbers, a missing number counting as 0, then
+/// pre-releases as SemVer orders them, on the firmware version and on a field marked as a
+/// version. A value in any other form matches no comparison.
 #[tokio::test]
-async fn version_conditions_compare_by_semantic_version_order() {
+async fn version_conditions_compare_dotted_numbers_then_pre_releases() {
     let fleet = Fleet::new().await;
     let versions = [
         ("d1", "2.2.9"),
@@ -1098,6 +1099,10 @@ async fn version_conditions_compare_by_semantic_version_order() {
         ("d6", "2.10.0"),
         ("d7", "nightly"),
         ("d8", "2.3"),
+        ("d10", "2.3.0.1"),
+        ("d11", "38.30"),
+        ("d12", "2.2.99.99"),
+        ("d13", "v2.3"),
     ];
     for (device, _) in versions {
         fleet.check_in(device).await;
@@ -1120,11 +1125,42 @@ async fn version_conditions_compare_by_semantic_version_order() {
         .unwrap();
 
     for (number, (condition, members)) in [
-        (">=2.3.0", json!(["d4", "d5", "d6"])),
-        ("<2.3.0", json!(["d1", "d2", "d3"])),
-        (">=2.3.0-rc.10", json!(["d3", "d4", "d5", "d6"])),
-        ("<2.3.0-rc.10", json!(["d1", "d2"])),
-        (" range 2.3.0-rc.2..2.3.0", json!(["d2", "d3", "d4", "d5"])),
+        // Three numbers, as SemVer has them.
+        (">=2.3.0", json!(["d10", "d11", "d4", "d5", "d6", "d8"])),
+        ("<2.3.0", json!(["d1", "d12", "d2", "d3"])),
+        (
+            ">=2.3.0-rc.10",
+            json!(["d10", "d11", "d3", "d4", "d5", "d6", "d8"]),
+        ),
+        ("<2.3.0-rc.10", json!(["d1", "d12", "d2"])),
+        (
+            " range 2.3.0-rc.2..2.3.0",
+            json!(["d2", "d3", "d4", "d5", "d8"]),
+        ),
+        // Two: the third is 0.
+        (">=2.3", json!(["d10", "d11", "d4", "d5", "d6", "d8"])),
+        ("<2.3", json!(["d1", "d12", "d2", "d3"])),
+        (" range 2.3..2.3", json!(["d4", "d5", "d8"])),
+        (" range 2.4..38.30", json!(["d11", "d6"])),
+        (" range 2.4..38.29", json!(["d6"])),
+        (">=38.30", json!(["d11"])),
+        (">=38.31", json!([])),
+        // Four, at and around each end of a range.
+        (
+            " range 2.2.99.99..2.3.0.1",
+            json!(["d10", "d12", "d2", "d3", "d4", "d5", "d8"]),
+        ),
+        (
+            " range 2.2.99.100..2.3.0.0",
+            json!(["d2", "d3", "d4", "d5", "d8"]),
+        ),
+        (
+            " range 2.2.99.98..2.3.0.2",
+            json!(["d10", "d12", "d2", "d3", "d4", "d5", "d8"]),
+        ),
+        (">=2.3.0.1", json!(["d10", "d11", "d6"])),
+        ("<2.2.99.99", json!(["d1"])),
+        ("<2.2.99.100", json!(["d1", "d12"])),
     ]
     .into_iter()
     .enumerate()
@@ -1136,6 +1172,387 @@ async fn version_conditions_compare_by_semantic_version_order() {
                 .await;
             assert_eq!(fleet.members(&group).await, members, "{field}{condition}");
         }
+    }
+}
+
+/// The ascending order of versions that the server's comparison, SQLite's collation
+/// `iof_version` and PostgreSQL's function `iof_version_key` are each held to. Each entry
+/// holds versions that are equal.
+fn ascending_versions() -> Vec<Vec<String>> {
+    // More digits than PostgreSQL's `numeric` holds.
+    let endless = format!("1.{}.0", "9".repeat(131_073));
+    let listed: Vec<Vec<&str>> = vec![
+        vec!["0.0.0-0", "0-0", "0.0-0", "00.000.0.0-0+b"],
+        vec!["0.0.0-alpha"],
+        vec!["0", "0.0", "0.0.0", "0.0.0.0", "000"],
+        vec!["0.0.0.1"],
+        vec!["0.0.1"],
+        vec!["0.1"],
+        vec!["1.0.0-0", "1-0", "1.0-0", "1.0.0.0-0"],
+        vec!["1.0.0-1"],
+        vec!["1.0.0-1.0"],
+        vec!["1.0.0-2"],
+        vec!["1.0.0-10"],
+        vec!["1.0.0-99999999999999999999"],
+        vec!["1.0.0--"],
+        vec!["1.0.0-Beta"],
+        vec!["1.0.0-alpha"],
+        vec!["1.0.0-alpha.1"],
+        vec!["1.0.0-alpha.beta"],
+        vec!["1.0.0-alpha-1"],
+        vec!["1.0.0-beta"],
+        vec!["1.0.0-beta.2"],
+        vec!["1.0.0-beta.11"],
+        vec!["1.0.0-rc", "1.0.0-rc+1"],
+        vec!["1.0.0-rc.1"],
+        vec!["1.0.0-rc-1.2", "1.0.0-rc-1.2+a-b.01"],
+        vec![
+            "1",
+            "1.0",
+            "1.0.0",
+            "1.0.0.0",
+            "01.00.000",
+            "1.0.0+build.7",
+            "1.0.0+build-7",
+            "1+b",
+        ],
+        vec!["1.0.0.1"],
+        vec!["1.0.0.18446744073709551616"],
+        vec!["1.0.1-rc.1"],
+        vec!["1.0.9"],
+        vec!["1.0.10", "1.0.010"],
+        vec!["1.0.18446744073709551615-rc.1"],
+        vec!["1.0.18446744073709551615"],
+        vec!["1.0.18446744073709551616"],
+        vec!["1.0.100000000000000000000"],
+        vec!["1.2-rc.1", "1.2.0-rc.1"],
+        vec!["1.2", "1.2.0", "1.2.0.0.0"],
+        vec!["1.2.3"],
+        vec!["1.2.3.4"],
+        vec!["1.2.3.4.5"],
+        vec!["1.2.3.10"],
+        vec!["1.2.4"],
+        vec!["1.9"],
+        vec!["1.10", "1.10.0"],
+        vec!["1.18446744073709551615.0"],
+        vec![&endless],
+        vec!["2.0.0"],
+        vec!["2.3", "2.3.0"],
+        vec!["38.30"],
+        vec!["38.30.1"],
+        vec!["2024.1", "2024.01", "2024.01.0"],
+        vec!["2024.6"],
+        vec!["2024.12"],
+        vec!["9999999999999999999.0.0"],
+        vec!["10000000000000000000.0.0"],
+        vec!["18446744073709551615.0.0"],
+        vec!["18446744073709551616.0.0"],
+        vec!["100000000000000000000.0.0"],
+    ];
+    listed
+        .into_iter()
+        .map(|equal| equal.into_iter().map(str::to_owned).collect())
+        .collect()
+}
+
+/// Texts that are no version, and so meet no comparison.
+const NO_VERSIONS: [&str; 26] = [
+    "",
+    "nightly",
+    "v2",
+    "v1.0.0",
+    "free form",
+    "1.0.0-01",
+    "1.0.0-",
+    "1.0.0+",
+    "1.0.0-a..b",
+    "1..0",
+    ".1",
+    "1.",
+    "1.0.0-rc.",
+    "1.0.0+a+b",
+    "1.0.0+a..b",
+    "+1",
+    "1,0",
+    "1.0.0-é",
+    "1.0.0-٣",
+    "١.٠",
+    " 1.0.0",
+    "1.0.0 ",
+    "-1.0.0",
+    "1.0.0\n",
+    "1.0.0-rc+",
+    "2024/06",
+];
+
+/// Checks that the server's comparison, and the one its database makes, order every pair of
+/// `ascending` as it is ordered, each entry holding versions that are equal, and put each of
+/// `no_versions` below every version.
+async fn ordered_alike(ascending: &[Vec<String>], no_versions: &[String]) {
+    let ranked: Vec<(usize, &str)> = ascending
+        .iter()
+        .enumerate()
+        .flat_map(|(rank, equal)| equal.iter().map(move |version| (rank, version.as_str())))
+        .collect();
+    for (rank, version) in &ranked {
+        assert!(conditions::is_version(version), "{version:.40}");
+        for (other_rank, other) in &ranked {
+            assert_eq!(
+                conditions::version_order(version, other),
+                rank.cmp(other_rank),
+                "{version:.40} and {other:.40}"
+            );
+        }
+    }
+    for text in no_versions {
+        assert!(!conditions::is_version(text), "{text:?}");
+        assert!(conditions::version_order(text, "0-0").is_lt(), "{text:?}");
+        assert!(
+            conditions::version_order(text, "nightly").is_eq(),
+            "{text:?}"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let location = test_database::database(dir.path());
+    database::migrate(&location).await.unwrap();
+    let mut connection = database::open(&location).await.unwrap();
+    // The key a version is compared by: on SQLite the text itself, in the collation.
+    let (column, key) = match location {
+        database::Location::Sqlite(_) => ("key TEXT COLLATE iof_version", "$1"),
+        database::Location::Postgres(_) => ("key TEXT COLLATE \"C\"", "iof_version_key($1)"),
+    };
+    let create = format!("CREATE TEMPORARY TABLE versions (text TEXT, rank INTEGER, {column})");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(create))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    let insert = format!("INSERT INTO versions VALUES ($1, $2, {key})");
+    let unranked = no_versions.iter().map(|text| (None, text.as_str()));
+    for (rank, text) in ranked
+        .iter()
+        .map(|(rank, text)| (Some(i64::try_from(*rank).unwrap()), *text))
+        .chain(unranked)
+    {
+        sqlx::query(sqlx::AssertSqlSafe(insert.clone()))
+            .bind(text)
+            .bind(rank)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+    }
+    let misordered: Vec<(String, String)> = sqlx::query_as(
+        "SELECT substr(a.text, 1, 40), substr(b.text, 1, 40)
+         FROM versions a CROSS JOIN versions b
+         WHERE a.rank IS NOT NULL AND b.rank IS NOT NULL
+           AND CASE WHEN a.key < b.key THEN -1 WHEN a.key = b.key THEN 0 ELSE 1 END
+               <> CASE WHEN a.rank < b.rank THEN -1 WHEN a.rank = b.rank THEN 0 ELSE 1 END",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(misordered, []);
+    // On PostgreSQL what is no version has no key, which no comparison holds of; on SQLite
+    // it is below the lowest version.
+    let compared: Vec<String> = sqlx::query_scalar(
+        "SELECT text FROM versions
+         WHERE rank IS NULL AND (key IS NULL OR key < '0-0') IS NOT TRUE",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(compared, Vec::<String>::new());
+    if let database::Location::Postgres(_) = location {
+        let keyed: Vec<String> =
+            sqlx::query_scalar("SELECT text FROM versions WHERE rank IS NULL AND key IS NOT NULL")
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+        assert_eq!(keyed, Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn the_server_and_its_database_order_versions_alike() {
+    let no_versions: Vec<String> = NO_VERSIONS.iter().map(|text| (*text).to_owned()).collect();
+    ordered_alike(&ascending_versions(), &no_versions).await;
+}
+
+/// A random generator of a fixed sequence, so a failure can be run again.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        // xorshift64*.
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        let next = self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32;
+        usize::try_from(next).unwrap() % end
+    }
+
+    fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from[self.below(from.len())]
+    }
+
+    /// A text much like a version: often one, at times with a fault in it.
+    fn version(&mut self) -> String {
+        let numbers = [
+            "0",
+            "00",
+            "1",
+            "01",
+            "2",
+            "9",
+            "10",
+            "010",
+            "30",
+            "38",
+            "2024",
+            "18446744073709551615",
+            "18446744073709551616",
+            "100000000000000000000",
+            "9999999999",
+            "10000000000",
+        ];
+        let identifiers = [
+            "0",
+            "1",
+            "2",
+            "10",
+            "99999999999999999999",
+            "alpha",
+            "beta",
+            "rc",
+            "Beta",
+            "-",
+            "a-1",
+            "0a",
+            "x",
+        ];
+        let faults = ["", "v", "01", "..", " ", "é", "+", "-", "x"];
+        let mut text = String::new();
+        for place in 0..=self.below(6) {
+            if place > 0 {
+                text.push('.');
+            }
+            text.push_str(self.pick(&numbers));
+        }
+        if self.below(3) == 0 {
+            text.push('-');
+            for place in 0..=self.below(3) {
+                if place > 0 {
+                    text.push('.');
+                }
+                text.push_str(self.pick(&identifiers));
+            }
+        }
+        if self.below(5) == 0 {
+            text.push_str(if self.below(2) == 0 { "+b.7" } else { "+001" });
+        }
+        // About one in eight is spoilt: a fault put in at a random place.
+        if self.below(8) == 0 {
+            let at = self.below(text.len() + 1);
+            if text.is_char_boundary(at) {
+                text.insert_str(at, self.pick(&faults));
+            }
+        }
+        text
+    }
+}
+
+/// Values the list does not hold, picked at random, are ordered the same way by the
+/// server and its database. The order checked is the server's own, which the list above
+/// holds to the design.
+#[tokio::test]
+async fn random_values_are_ordered_alike_by_the_server_and_its_database() {
+    let mut random = Random(0x5eed_f1a6_0575);
+    let mut versions = Vec::new();
+    let mut no_versions = Vec::new();
+    for _ in 0..600 {
+        let text = random.version();
+        if conditions::is_version(&text) {
+            versions.push(text);
+        } else {
+            no_versions.push(text);
+        }
+    }
+    versions.sort_by(|a, b| conditions::version_order(a, b));
+    let mut ascending: Vec<Vec<String>> = Vec::new();
+    for version in versions {
+        match ascending.last_mut() {
+            Some(equal) if conditions::version_order(&equal[0], &version).is_eq() => {
+                equal.push(version);
+            }
+            _ => ascending.push(vec![version]),
+        }
+    }
+    assert!(
+        ascending.len() > 300,
+        "too few versions: {}",
+        ascending.len()
+    );
+    assert!(no_versions.len() > 30, "too few that are no version");
+    ordered_alike(&ascending, &no_versions).await;
+}
+
+/// The database compares a version of very many numbers, or a pre-release of very many
+/// identifiers, in time that grows with its length and no faster, so a device that reports
+/// one does not slow each read of a group's members. It is timed against comparing as many
+/// short versions as the long one has parts, which a loaded machine slows alike.
+#[tokio::test]
+async fn a_very_long_version_is_compared_in_time_that_grows_with_its_length() {
+    const PARTS: usize = 200_000;
+    let dir = tempfile::tempdir().unwrap();
+    let location = test_database::database(dir.path());
+    database::migrate(&location).await.unwrap();
+    let mut connection = database::open(&location).await.unwrap();
+    let (compare, short) = match location {
+        database::Location::Sqlite(_) => (
+            "SELECT count(*) WHERE $1 COLLATE iof_version < $2",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $1)
+             SELECT count(*) FROM n WHERE ('1.2.' || i) COLLATE iof_version < '1.3'",
+        ),
+        database::Location::Postgres(_) => (
+            "SELECT count(*) WHERE iof_version_key($1) COLLATE \"C\" < iof_version_key($2)",
+            "SELECT count(*) FROM generate_series(1, $1) i
+             WHERE iof_version_key('1.2.' || i) COLLATE \"C\" < iof_version_key('1.3')",
+        ),
+    };
+    let parts = i64::try_from(PARTS).unwrap();
+    let started = std::time::Instant::now();
+    let less: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(short))
+        .bind(parts)
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(less, parts);
+    let shorts = started.elapsed();
+
+    let many = "1.".repeat(PARTS);
+    for (long, later) in [
+        (format!("{many}1"), format!("{many}2")),
+        (
+            format!("1-{}a", "a.".repeat(PARTS)),
+            format!("1-{}b", "a.".repeat(PARTS)),
+        ),
+    ] {
+        let started = std::time::Instant::now();
+        let less: i64 = sqlx::query_scalar(compare)
+            .bind(&long)
+            .bind(&later)
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        let took = started.elapsed();
+        assert_eq!(less, 1);
+        assert!(conditions::version_order(&long, &later).is_lt());
+        // Some tenths of the short versions' time; a key made by adding to a text in a loop
+        // took some sixty times theirs.
+        assert!(
+            took < shorts * 10,
+            "{took:?} for one, {shorts:?} for the short ones"
+        );
     }
 }
 
@@ -1320,9 +1737,9 @@ async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
             "firmware.version is only compared: with >=, < or a range",
         ),
         (
-            one(json!("firmware.version>=1.0")),
+            one(json!("firmware.version>=v1.0")),
             StatusCode::BAD_REQUEST,
-            "\"1.0\" is not a semantic version",
+            "\"v1.0\" is not a version",
         ),
         (
             one(json!("firmware.version range 2.0.0..1.0.0")),

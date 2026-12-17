@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 export interface Field {
   on: components["schemas"]["FieldTarget"];
   name: string;
-  /** Whether it holds a semantic version, which conditions may compare. */
+  /** Whether it holds a version, which conditions may compare. */
   version: boolean;
   /** Whether the device reports its value, and no operator sets it. */
   reported: boolean;

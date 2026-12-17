@@ -1234,7 +1234,7 @@ async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there(
     assert_eq!(passed_on.status, StatusCode::BAD_REQUEST);
     assert_eq!(
         passed_on.body,
-        json!({"error": "\"nope\" is not a semantic version"})
+        json!({"error": "\"nope\" is not a version"})
     );
     assert_eq!(session.body["install_admin"], true);
     assert_eq!(session.body["project"], "acme");

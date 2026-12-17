@@ -399,7 +399,7 @@ pub enum FlagVerb {
         /// Stale when at most this percentage of the devices declaring it have it on
         #[arg(long, value_name = "PERCENT")]
         on_at_most: Option<u8>,
-        /// Stale when no device on this semantic version or later declares it
+        /// Stale when no device on this version or later declares it
         #[arg(long, value_name = "VERSION")]
         not_declared_from: Option<String>,
     },
@@ -498,7 +498,7 @@ pub enum FieldVerb {
     New {
         on: FieldOn,
         name: String,
-        /// The device field holds a semantic version, which conditions may compare
+        /// The device field holds a version, such as 38.30 or 1.2.3-rc.1, which conditions may compare
         #[arg(long)]
         as_version: bool,
         /// Devices report the device field, and no operator sets it

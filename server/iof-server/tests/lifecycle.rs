@@ -1016,7 +1016,7 @@ async fn each_measure_marks_the_flags_that_meet_it() {
         stale(&install, "?on_at_most=50").await,
         met(&[("half", "on_at_most")])
     );
-    // The versions declaring it, in semantic version order with pre-releases.
+    // The versions declaring it, in version order with pre-releases.
     assert_eq!(
         stale(&install, "?not_declared_from=2.0.0").await,
         met(&[
@@ -1052,6 +1052,23 @@ async fn each_measure_marks_the_flags_that_meet_it() {
             met(&[("everyone", "not_declared_from")])[0]
         );
         moved(&install, "everyone", "active").await;
+    }
+    // Any number of dotted numbers, compared as numbers, a missing one counting as 0, then
+    // pre-releases.
+    device(&install, "d4", "38.30", &["everyone"], &[]).await;
+    for (from, stale_everyone) in [
+        ("38.4", false),
+        ("38.30", false),
+        ("38.30.0", false),
+        // A pre-release comes before its release, which declares the flag.
+        ("38.30-rc.1", false),
+        ("38.30.0.1-rc.1", true),
+        ("38.30.0.1", true),
+        ("38.31", true),
+    ] {
+        let found = stale(&install, &format!("?not_declared_from={from}")).await;
+        let everyone = found.iter().any(|(name, _)| name == "everyone");
+        assert_eq!(everyone, stale_everyone, "{from}");
     }
 }
 
@@ -1107,7 +1124,7 @@ async fn a_bad_definition_is_refused() {
         "on_at_least=101",
         "on_at_most=-1",
         "active_days=soon",
-        "not_declared_from=2",
+        "not_declared_from=v2",
         "older_than=1",
     ] {
         let path = format!("/v1/stale-flags?{query}");

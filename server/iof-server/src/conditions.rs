@@ -1,11 +1,10 @@
 //! The conditions that define a group by fields (IOF-256 to IOF-259): their forms as the API
-//! takes and gives them, the one line each is typed as, and semantic version order.
+//! takes and gives them, the one line each is typed as, and the order of versions.
 //! Whether a device meets them is the database view `group_members`, and for the groups an
 //! import has not made yet [`Test::met_by`], which says the same.
 
 use std::cmp::Ordering;
 
-use semver::Version;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -18,18 +17,10 @@ pub fn is_value(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(char::is_control)
 }
 
-/// The name of the database's collation of semantic versions: see `version_order`.
-pub const COLLATION: &str = "iof_semver";
+/// The name of the database's collation of versions: see `version_order`.
+pub const COLLATION: &str = "iof_version";
 
-/// Orders two texts as semantic versions, build metadata aside. What is not a semantic
-/// version sorts below every version, so `x >= '0.0.0-0'`, the lowest version, says that
-/// `x` is one.
-pub fn version_order(a: &str, b: &str) -> Ordering {
-    match (Version::parse(a), Version::parse(b)) {
-        (Ok(a), Ok(b)) => a.cmp_precedence(&b),
-        (a, b) => a.is_ok().cmp(&b.is_ok()),
-    }
-}
+pub use iof_protocol::condition_version::{is_version, version_order};
 
 /// What a condition asks of a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,17 +37,15 @@ pub enum Test {
 
 impl Test {
     /// Whether a field that has `value` passes. One with no value passes no test. What is no
-    /// semantic version sorts below every version, so it is neither at least one nor, here,
-    /// below one.
+    /// version sorts below every version, so it is neither at least one nor, here, below one.
     pub(crate) fn met_by(&self, value: &str) -> bool {
-        let is_version = || Version::parse(value).is_ok();
         match self {
             Test::Equals(wanted) => value == wanted,
             Test::NotEquals(other) => value != other,
             Test::In(values) => values.iter().any(|one| one == value),
             Test::NotIn(values) => values.iter().all(|one| one != value),
             Test::AtLeast(least) => version_order(value, least).is_ge(),
-            Test::Below(end) => is_version() && version_order(value, end).is_lt(),
+            Test::Below(end) => is_version(value) && version_order(value, end).is_lt(),
             Test::Range(min, max) => {
                 version_order(value, min).is_ge() && version_order(value, max).is_le()
             }
@@ -198,8 +187,8 @@ impl Condition {
             ));
         }
         if self.compares_versions() {
-            if let Some(bad) = operands.iter().find(|v| Version::parse(v).is_err()) {
-                return Err(format!("\"{bad}\" is not a semantic version"));
+            if let Some(bad) = operands.iter().find(|version| !is_version(version)) {
+                return Err(format!("\"{bad}\" is not a version"));
             }
             if let Test::Range(min, max) = &self.test
                 && version_order(min, max) == Ordering::Greater
@@ -319,29 +308,6 @@ pub fn shown(conditions: &[Condition], any: bool) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn semantic_version_order_takes_in_pre_releases_and_leaves_build_metadata_out() {
-        // The order SemVer 2.0.0 gives as its example, with what is no version first.
-        let ascending = [
-            "nightly",
-            "0.0.0-0",
-            "1.0.0-alpha",
-            "1.0.0-alpha.1",
-            "1.0.0-alpha.beta",
-            "1.0.0-beta",
-            "1.0.0-beta.2",
-            "1.0.0-beta.11",
-            "1.0.0-rc.1",
-            "1.0.0",
-        ];
-        for pair in ascending.windows(2) {
-            assert_eq!(version_order(pair[0], pair[1]), Ordering::Less, "{pair:?}");
-            assert_eq!(version_order(pair[1], pair[0]), Ordering::Greater);
-        }
-        assert_eq!(version_order("1.0.0+a", "1.0.0+b"), Ordering::Equal);
-        assert_eq!(version_order("1.0", "v1.0.0"), Ordering::Equal);
-    }
 
     #[test]
     fn each_line_reads_as_its_condition_and_writes_back_the_same() {
