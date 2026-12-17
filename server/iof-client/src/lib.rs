@@ -703,8 +703,8 @@ pub struct Limits {
 pub enum FirmwareLimit {
     /// This version, exactly.
     Exact(String),
-    /// The major.minor.patch versions from `min` to `max`, both included. A missing end is
-    /// open; the server refuses a range with neither.
+    /// The versions of dot-separated numbers from `min` to `max`, both included. A missing
+    /// end is open; the server refuses a range with neither.
     #[serde(untagged)]
     Range {
         #[serde(skip_serializing_if = "Option::is_none")]

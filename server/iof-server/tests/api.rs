@@ -196,8 +196,22 @@ impl Api {
         declared: &[&str],
         states: Vec<State>,
     ) {
+        self.device_at((1, 0), id, firmware, hardware, declared, states)
+            .await;
+    }
+
+    /// A device as `device` makes it, whose agent reports protocol version `version`.
+    async fn device_at(
+        &self,
+        version: (u64, u64),
+        id: &str,
+        firmware: &str,
+        hardware: &str,
+        declared: &[&str],
+        states: Vec<State>,
+    ) {
         let report = Report {
-            version: (1, 0),
+            version,
             device_id: id.to_owned(),
             sequence: 1,
             held_set: None,
@@ -689,6 +703,116 @@ async fn limits_keep_a_flag_off_outside_its_versions_and_revisions() {
     );
 }
 
+/// IOF-98: a range's ends are versions of any number of numbers, kept as written, and a
+/// device's version is compared with them number by number, a missing number counting as 0.
+#[tokio::test]
+async fn limits_take_versions_of_any_number_of_numbers() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    let devices = [
+        ("below", "38.29.9"),
+        ("at", "38.30.0"),
+        ("top", "38.40"),
+        ("above", "38.40.0.1"),
+        ("four", "1.2.3.5"),
+        ("rc", "1.2.3.5-rc.1"),
+    ];
+    for (device, version) in devices {
+        api.device_at((2, 1), device, version, "A", &["new-radio"], vec![])
+            .await;
+    }
+    let limits = json!({
+        "firmware": [{"min": "38.30", "max": "38.40"}, {"min": "1.2.3.4", "max": "1.2.3.9"}]
+    });
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(limits.clone()),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let flag = api
+        .expect(Method::GET, "/v1/flags/new-radio", None, StatusCode::OK)
+        .await;
+    assert_eq!(flag["limits"]["firmware"], limits["firmware"]);
+    let mut shown = Vec::new();
+    for (device, _) in devices {
+        shown.push(api.flag_on_device(device, "new-radio").await["resolution"].clone());
+    }
+    let (on, off) = (json!("on"), json!("outside_firmware_limits"));
+    assert_eq!(
+        shown,
+        [off.clone(), on.clone(), on.clone(), off.clone(), on, off]
+    );
+}
+
+/// IOF-81, IOF-98: a device whose agent predates [2, 1] is shown off, and counted off, for
+/// a flag whose limits it can't be sent, and for a range its firmware version of other than
+/// three numbers can't match, as it runs the flag off there; one at [2, 1] is shown on.
+#[tokio::test]
+async fn an_older_agent_is_shown_off_where_it_runs_a_limited_flag_off() {
+    let api = Api::new().await;
+    for flag in ["long-end", "short-end"] {
+        api.create_flag(flag).await;
+        api.set(&format!("/v1/flags/{flag}/settings/all"), "on")
+            .await;
+    }
+    let flags = ["long-end", "short-end"];
+    api.device_at((2, 0), "older", "2.0.0", "A", &flags, vec![])
+        .await;
+    api.device_at((2, 0), "older-dotted", "38.30", "A", &flags, vec![])
+        .await;
+    api.device_at((2, 1), "newer", "2.0.0", "A", &flags, vec![])
+        .await;
+    api.device_at((2, 1), "newer-dotted", "38.30", "A", &flags, vec![])
+        .await;
+    for (flag, min) in [("long-end", "1.2.3.4"), ("short-end", "2.0")] {
+        api.expect(
+            Method::PUT,
+            &format!("/v1/flags/{flag}/limits"),
+            Some(json!({"firmware": [{"min": min}]})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+
+    let (on, off) = (json!("on"), json!("outside_firmware_limits"));
+    for (device, long, short) in [
+        ("older", &off, &on),
+        ("older-dotted", &off, &off),
+        ("newer", &on, &on),
+        ("newer-dotted", &on, &on),
+    ] {
+        for (flag, expected) in [("long-end", long), ("short-end", short)] {
+            let shown = api.flag_on_device(device, flag).await;
+            assert_eq!(&shown["resolution"], expected, "{device} {flag}");
+            assert_eq!(shown["pending"], *expected == on, "{device} {flag}");
+        }
+    }
+    for (flag, on_for) in [("long-end", 2), ("short-end", 3)] {
+        let status = api
+            .expect(
+                Method::GET,
+                &format!("/v1/flags/{flag}/status"),
+                None,
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(status["on_for"], on_for, "{flag}");
+        let preview = api
+            .expect(
+                Method::POST,
+                &format!("/v1/flags/{flag}/preview"),
+                Some(json!({"change": "set", "value": "off"})),
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(preview["effect"]["turns_off"], on_for, "{flag}");
+    }
+}
+
 #[tokio::test]
 async fn empty_limits_remove_them() {
     let api = Api::new().await;
@@ -723,7 +847,10 @@ async fn a_malformed_limit_is_refused() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     let malformed = [
-        json!({"firmware": [{"min": "1.0"}]}),
+        json!({"firmware": [{"min": "1.0-rc1"}]}),
+        json!({"firmware": [{"max": "1..0"}]}),
+        json!({"firmware": [{"min": "18446744073709551616"}]}),
+        json!({"firmware": [{"min": "38.30", "max": "38.29.9"}]}),
         json!({"firmware": [{"min": "2.0.0", "max": "1.0.0"}]}),
         json!({"firmware": [{}]}),
         json!({"firmware": [{"exact": "build-7", "min": "1.0.0"}]}),
@@ -739,7 +866,7 @@ async fn a_malformed_limit_is_refused() {
         );
     }
 
-    assert_eq!(statuses, [StatusCode::BAD_REQUEST; 5]);
+    assert_eq!(statuses, [StatusCode::BAD_REQUEST; 8]);
 }
 
 // Disable and enable: IOF-34, IOF-70, IOF-71, IOF-72.

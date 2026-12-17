@@ -258,6 +258,80 @@ async fn a_device_outside_the_limits_of_its_set_does_not_have_the_flag_on_to_kee
     assert!(gets(&install, "inside", None).await);
 }
 
+/// An agent before [2, 1] matches a range only to a firmware version of three numbers, so
+/// one on `1.2` runs the flag off though its set lists it with `1.0..2.0`: a freeze does not
+/// keep it, and it stays off once its firmware is `1.2.1` (IOF-98, IOF-270).
+#[tokio::test]
+async fn an_older_agent_on_a_version_its_ranges_do_not_match_is_not_kept() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let limits = json!({"firmware": [{"min": "1.0", "max": "2.0"}]});
+    install
+        .ok(Method::PUT, "/v1/flags/radio/limits", Some(limits))
+        .await;
+    for (device, firmware) in [("three", "1.2.0"), ("two", "1.2")] {
+        set_one(&install, device, "on").await;
+        let report = Report {
+            version: (2, 0),
+            ..report(device, 1, firmware)
+        };
+        assert!(gets(&install, device, Some(&report)).await, "{device}");
+    }
+
+    freeze(&install, 1).await;
+
+    let updated = Report {
+        version: (2, 0),
+        ..report("two", 2, "1.2.1")
+    };
+    assert!(!gets(&install, "two", Some(&updated)).await);
+    assert_eq!(shown(&install, "two").await, json!(["off", "frozen"]));
+    assert_eq!(shown(&install, "three").await, json!(["on", "frozen"]));
+}
+
+/// A device whose agent now reads [2, 1] keeps the set written for [2, 0] while its content
+/// is the same, and matches its limits as a [2, 1] agent does: on `1.3`, within `1.0..2.0`,
+/// it runs the flag, so a freeze keeps it (IOF-98, IOF-270).
+#[tokio::test]
+async fn a_device_whose_agent_reads_2_1_is_judged_as_it_and_not_by_its_set() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let limits = json!({"firmware": [{"min": "1.0", "max": "2.0"}]});
+    install
+        .ok(Method::PUT, "/v1/flags/radio/limits", Some(limits))
+        .await;
+    set_one(&install, "d", "on").await;
+    let first = Report {
+        version: (2, 0),
+        ..report("d", 1, "1.2.0")
+    };
+    assert!(gets(&install, "d", Some(&first)).await);
+    let set = |install: &Install| {
+        let pool = install.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Vec<u8>>(
+                "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = 'd'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let before = set(&install).await;
+    let updated = Report {
+        version: (2, 1),
+        ..report("d", 2, "1.3")
+    };
+    assert!(gets(&install, "d", Some(&updated)).await);
+    // The set written for [2, 0] is kept.
+    assert_eq!(set(&install).await, before);
+    assert_eq!(shown(&install, "d").await, json!(["on", "device"]));
+
+    freeze(&install, 1).await;
+
+    assert_eq!(shown(&install, "d").await, json!(["on", "frozen"]));
+}
+
 #[tokio::test]
 async fn a_kept_device_that_reverts_the_flag_has_it_off_until_it_is_retried() {
     let install = on_for(&["d1", "never"]).await;

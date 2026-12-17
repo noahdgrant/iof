@@ -246,7 +246,7 @@ async fn planned(
     let mut emptied = Vec::new();
     for flag in chosen {
         let before = moves::stored(transaction, &caller.project, &flag).await?;
-        match before.limits.narrowed(by) {
+        match before.limits.narrowed_existing(by) {
             Ok(after) => narrowed.push(Narrowed {
                 flag,
                 before,

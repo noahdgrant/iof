@@ -305,10 +305,12 @@ static void test_refuses_a_malformed_payload(void)
         "a5 00 82 01 00 01 61 64 02 06 03 81 a1 02 01 04 80",
         "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 00 61 62 04 80",
         "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 02 20 04 80",
-        /* limits: a range of one bound, a version of two numbers, a bound that is text */
+        /* limits: a range of one bound, a version of no number, a bound that is text, a
+         * version holding text */
         "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 01 81 81 f6 04 80",
-        "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 01 81 82 82 01 00 f6 04 80",
+        "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 01 81 82 80 f6 04 80",
         "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 01 81 82 61 31 f6 04 80",
+        "a5 00 82 01 00 01 61 64 02 06 03 81 a2 00 61 61 01 81 82 82 01 61 30 f6 04 80",
     };
     for (size_t i = 0; i < sizeof payloads / sizeof payloads[0]; i++) {
         enum iof_set_outcome got = check_payload(payloads[i]);
@@ -319,6 +321,9 @@ static void test_refuses_a_malformed_payload(void)
     /* open ranges, an exact limit and a revert number */
     CHECK(check_payload("a5 00 82 01 00 01 61 64 02 06 03 81 a3 00 61 61 01 83 82 f6 f6 82 83"
                         " 01 02 03 f6 63 31 2e 30 02 07 04 80") == IOF_SET_ACCEPTED);
+    /* versions of one, two and four numbers, at [2, 1] */
+    CHECK(check_payload("a5 00 82 02 01 01 61 64 02 06 03 81 a2 00 1a e4 0c 29 2c 01 82 82 81"
+                        " 07 82 01 02 82 84 01 02 03 04 f6 04 80") == IOF_SET_ACCEPTED);
 }
 
 static void test_refuses_another_device(void)

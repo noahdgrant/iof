@@ -57,7 +57,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Set a flag `on` or to a percentage | The share is above the target's own setting, or, with none there, above what its devices get without it | `flag.setting_set` |
 | Remove a setting (`unset`) | The removed share is under 100% and under what the target's devices get once it is gone | `flag.setting_set` |
 | Remove a device, which removes its own settings | One of them is `off` and the all-devices setting takes the device in. One question for each such flag | `flag.setting_set`, as an `unset` |
-| Replace a flag's limits | The new limits admit a firmware version or hardware revision the old ones did not | `flag.limits_set` |
+| Replace a flag's limits | The new limits admit a firmware version or hardware revision the old ones did not, or an agent before protocol version [2, 1] can be sent the new firmware limits and not the old ([decision](server/decisions/2026-12-16-limits-older-agents-cannot-be-sent.md), IOF-98) | `flag.limits_set` |
 | Enable a flag | Always | `flag.enabled` |
 | Retry a flag | Always | `flag.retried` |
 | [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |

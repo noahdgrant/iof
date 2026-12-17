@@ -58,6 +58,9 @@ describe("a flag on a device", () => {
     expect(decided(flag({}))).toEqual({ on: false, why: "No rule turns it on" });
     expect(decided(flag({ level: "missing_field" }))).toEqual({ on: false, why: "It has no value for a field that must be known" });
     expect(decided(flag({ resolution: "outside_firmware_limits", level: "all_devices" })).on).toBe(false);
+    expect(decided(flag({ resolution: "outside_firmware_limits", level: "all_devices" })).why).toBe(
+      "Its firmware is outside the flag's limits, or its agent is too old for them",
+    );
     expect(decided(flag({ resolution: "disabled" })).why).toBe("The flag is disabled");
   });
 

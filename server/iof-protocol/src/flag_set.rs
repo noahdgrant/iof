@@ -9,12 +9,49 @@ use minicbor::{Decoder, Encoder, decode};
 
 /// The protocol version a set is written in. A device is sent sets of the major version it
 /// last reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Protocol {
-    /// `[1, 0]`: a set names each flag.
+    /// `[1, 0]`: a set names each flag. A device that has not reported is sent this.
+    #[default]
     V1,
     /// `[2, 0]`: a set carries each flag's identifier, `flag_id` of its name.
     V2,
+    /// `[2, 1]`: as `V2`, and a range end may have any number of numbers.
+    V2_1,
+}
+
+impl Protocol {
+    /// The protocol a device that last reported `version`, `(major, minor)`, reads; `None`
+    /// is a device that has not reported.
+    pub fn of_reported(version: Option<(u64, u64)>) -> Self {
+        match version {
+            Some((2, 1..) | (3.., _)) => Protocol::V2_1,
+            Some((2, _)) => Protocol::V2,
+            _ => Protocol::V1,
+        }
+    }
+
+    /// Whether an agent of this protocol can be told `limits`. One before `[2, 1]` reads a
+    /// range end of exactly three numbers, so a shorter end is padded with zeros for it, and
+    /// one longer only by zeros at its end is cut to three, which are the same version. Any
+    /// other end can't be said: a flag with such limits is left out of its set, which keeps
+    /// it off there (IOF-98).
+    pub fn carries(self, limits: &[Limit]) -> bool {
+        self.reads_any_length()
+            || limits.iter().all(|limit| match limit {
+                Limit::Exact(_) => true,
+                Limit::Range { min, max } => [min, max]
+                    .into_iter()
+                    .flatten()
+                    .all(|end| end.significant().len() <= 3),
+            })
+    }
+
+    /// Whether its agent reads, and matches firmware versions to, range ends of any number
+    /// of numbers.
+    fn reads_any_length(self) -> bool {
+        self == Protocol::V2_1
+    }
 }
 
 /// A flag's identifier: the 32-bit FNV-1a hash of its name's UTF-8 bytes (IOF-252). Two
@@ -65,8 +102,8 @@ pub struct Flag {
 pub enum Limit {
     /// Matches only this exact text.
     Exact(String),
-    /// Matches a major.minor.patch version between the ends, both included. `None` leaves
-    /// that end open.
+    /// Matches a version of dot-separated numbers between the ends, both included. `None`
+    /// leaves that end open.
     Range {
         min: Option<Version>,
         max: Option<Version>,
@@ -74,28 +111,44 @@ pub enum Limit {
 }
 
 impl Limit {
+    /// Whether an agent of `protocol` running the firmware version `firmware` matches this
+    /// limit. One before `[2, 1]` matches a range only to a version of exactly three
+    /// numbers, so any other runs the flag off there.
+    pub fn admits_on(&self, firmware: &str, protocol: Protocol) -> bool {
+        let readable = || {
+            protocol.reads_any_length()
+                || Version::parse(firmware).is_some_and(|version| version.numbers().len() == 3)
+        };
+        self.admits(firmware) && (matches!(self, Limit::Exact(_)) || readable())
+    }
+
     /// Whether the firmware version `firmware` matches this limit (IOF-98, IOF-99).
     pub fn admits(&self, firmware: &str) -> bool {
         match self {
             Limit::Exact(text) => text == firmware,
             Limit::Range { min, max } => Version::parse(firmware).is_some_and(|version| {
-                min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
+                min.as_ref().is_none_or(|min| *min <= version)
+                    && max.as_ref().is_none_or(|max| version <= *max)
             }),
         }
     }
 }
 
-/// A firmware version of the form major.minor.patch, the only form a range compares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version {
-    pub major: u64,
-    pub minor: u64,
-    pub patch: u64,
-}
+/// A firmware version of one or more dot-separated numbers, each of 64 bits at most, such as
+/// `38.30` or `1.2.3.4`: the only form a range compares (IOF-98). Versions compare number by
+/// number from the left, a missing number counting as 0, so `2.3` equals `2.3.0`. The
+/// numbers are kept as written, to say the version as it was given.
+#[derive(Debug, Clone)]
+pub struct Version(Vec<u64>);
 
 impl Version {
-    /// Reads exactly three dot-separated runs of digits. Any other text is not a `Version`
-    /// and can match a limit only exactly.
+    /// The version of these numbers, or `None` for none.
+    pub fn from_numbers(numbers: Vec<u64>) -> Option<Self> {
+        (!numbers.is_empty()).then_some(Self(numbers))
+    }
+
+    /// Reads one or more dot-separated runs of digits, each fitting 64 bits. Any other text,
+    /// a pre-release included, is not a `Version` and can match a limit only exactly.
     pub fn parse(text: &str) -> Option<Self> {
         let number = |part: &str| {
             if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
@@ -103,13 +156,58 @@ impl Version {
             }
             part.parse().ok()
         };
-        let mut parts = text.split('.');
-        let version = Self {
-            major: number(parts.next()?)?,
-            minor: number(parts.next()?)?,
-            patch: number(parts.next()?)?,
-        };
-        parts.next().is_none().then_some(version)
+        text.split('.').map(number).collect::<Option<_>>().map(Self)
+    }
+
+    /// The numbers, as written.
+    pub fn numbers(&self) -> &[u64] {
+        &self.0
+    }
+
+    /// The numbers with no zeros at the end, which is what decides the order.
+    pub fn significant(&self) -> &[u64] {
+        let kept = self.0.iter().rposition(|&n| n != 0).map_or(0, |at| at + 1);
+        &self.0[..kept]
+    }
+}
+
+impl PartialEq for Version {
+    fn eq(&self, other: &Self) -> bool {
+        self.significant() == other.significant()
+    }
+}
+
+impl Eq for Version {}
+
+impl std::hash::Hash for Version {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.significant().hash(state);
+    }
+}
+
+impl PartialOrd for Version {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Version {
+    /// Number by number from the left; without zeros at the end, a missing number is the
+    /// lower, as 0 is the lowest a number can be.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.significant().cmp(other.significant())
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (at, number) in self.0.iter().enumerate() {
+            if at > 0 {
+                f.write_str(".")?;
+            }
+            write!(f, "{number}")?;
+        }
+        Ok(())
     }
 }
 
@@ -119,12 +217,13 @@ const INFALLIBLE: &str = "encoding into a Vec cannot fail";
 /// The CBOR payload of `set`.
 pub fn encode(set: &FlagSet) -> Vec<u8> {
     let mut e = Encoder::new(Vec::new());
-    let major = match set.protocol {
-        Protocol::V1 => 1,
-        Protocol::V2 => 2,
+    let (major, minor) = match set.protocol {
+        Protocol::V1 => (1, 0),
+        Protocol::V2 => (2, 0),
+        Protocol::V2_1 => (2, 1),
     };
     e.map(if set.full_report { 6 } else { 5 })
-        .and_then(|e| e.u8(0)?.array(2)?.u8(major)?.u8(0))
+        .and_then(|e| e.u8(0)?.array(2)?.u8(major)?.u8(minor))
         .and_then(|e| e.u8(1)?.str(&set.device_id))
         .and_then(|e| e.u8(2)?.u64(set.number))
         .and_then(|e| e.u8(3)?.array(set.flags.len() as u64))
@@ -148,9 +247,25 @@ pub fn encode(set: &FlagSet) -> Vec<u8> {
 fn encode_name(e: &mut Encoder<Vec<u8>>, protocol: Protocol, name: &str) {
     match protocol {
         Protocol::V1 => e.str(name),
-        Protocol::V2 => e.u32(flag_id(name)),
+        Protocol::V2 | Protocol::V2_1 => e.u32(flag_id(name)),
     }
     .expect(INFALLIBLE);
+}
+
+/// A range end. To an agent before `[2, 1]` it is written without zeros at its end, padded
+/// with zeros to three numbers, which it reads alike; a longer one is written as it is, so
+/// its caller leaves out a flag [`Protocol::carries`] refuses.
+fn encode_version(e: &mut Encoder<Vec<u8>>, protocol: Protocol, version: &Version) {
+    let (numbers, padded) = if protocol.reads_any_length() {
+        (version.numbers(), version.numbers().len())
+    } else {
+        (version.significant(), version.significant().len().max(3))
+    };
+    e.array(padded as u64).expect(INFALLIBLE);
+    for at in 0..padded {
+        e.u64(numbers.get(at).copied().unwrap_or(0))
+            .expect(INFALLIBLE);
+    }
 }
 
 fn encode_flag(e: &mut Encoder<Vec<u8>>, protocol: Protocol, flag: &Flag) {
@@ -171,12 +286,11 @@ fn encode_flag(e: &mut Encoder<Vec<u8>>, protocol: Protocol, flag: &Flag) {
                     e.array(2).expect(INFALLIBLE);
                     for end in [min, max] {
                         match end {
-                            Some(v) => e
-                                .array(3)
-                                .and_then(|e| e.u64(v.major)?.u64(v.minor)?.u64(v.patch)),
-                            None => e.null(),
+                            Some(version) => encode_version(e, protocol, version),
+                            None => {
+                                e.null().expect(INFALLIBLE);
+                            }
                         }
-                        .expect(INFALLIBLE);
                     }
                 }
             }
@@ -282,12 +396,12 @@ fn decode_limits(d: &mut Decoder<'_>) -> Result<Vec<Limit>, decode::Error> {
                 d.null()?;
                 return Ok(None);
             }
-            d.array()?;
-            Ok(Some(Version {
-                major: d.u64()?,
-                minor: d.u64()?,
-                patch: d.u64()?,
-            }))
+            let numbers = (0..length(d.array()?)?)
+                .map(|_| d.u64())
+                .collect::<Result<Vec<_>, _>>()?;
+            Version::from_numbers(numbers)
+                .map(Some)
+                .ok_or_else(|| decode::Error::message("a version has no number"))
         };
         let (min, max) = (end()?, end()?);
         limits.push(Limit::Range { min, max });

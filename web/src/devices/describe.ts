@@ -69,7 +69,7 @@ export function decided({ resolution, level }: DeviceFlag): { on: boolean; why: 
     case "outside_hardware_limits":
       return { on: false, why: "Its hardware is outside the flag's limits" };
     case "outside_firmware_limits":
-      return { on: false, why: "Its firmware is outside the flag's limits" };
+      return { on: false, why: "Its firmware is outside the flag's limits, or its agent is too old for them" };
   }
 }
 

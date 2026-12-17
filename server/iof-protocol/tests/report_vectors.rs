@@ -123,6 +123,7 @@ fn each_refusal_carries_its_set_its_reason_and_the_held_set() {
             held_set: Some(7),
             refusal: Some(Refusal { set, reason }),
             key_ids,
+            version: (2, 1),
             ..minimal()
         };
         assert_eq!(decode(&read(name)).unwrap(), expected, "{name}");
@@ -132,7 +133,7 @@ fn each_refusal_carries_its_set_its_reason_and_the_held_set() {
 #[test]
 fn field_values_are_read_by_name_and_an_empty_map_says_there_are_none() {
     let with = |fields: &[(&str, &str)]| Report {
-        version: (2, 0),
+        version: (2, 1),
         fields: Some(
             fields
                 .iter()

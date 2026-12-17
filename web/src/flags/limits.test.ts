@@ -7,6 +7,7 @@ describe.each([
   [{ min: "1.4.0" }, "1.4.0 and later"],
   [{ max: "1.9.0" }, "up to 1.9.0"],
   [{ min: "1.4.0", max: "1.9.0" }, "1.4.0 to 1.9.0"],
+  [{ min: "38.30", max: "38.40.1.2" }, "38.30 to 38.40.1.2"],
 ])("a firmware limit", (limit, words) => {
   it(`reads as "${words}"`, () => expect(limitWords(limit)).toBe(words));
   it(`comes out of its form as it went in: ${words}`, () =>

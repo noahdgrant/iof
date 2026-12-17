@@ -30,12 +30,8 @@ fn flag(name: &str) -> Flag {
     }
 }
 
-fn version(major: u64, minor: u64, patch: u64) -> Version {
-    Version {
-        major,
-        minor,
-        patch,
-    }
+fn version(text: &str) -> Version {
+    Version::parse(text).unwrap()
 }
 
 /// Encodes `set`, signed by `key_id`, and checks it against the vector `name`, which must
@@ -83,7 +79,7 @@ fn flags_with_exact_and_range_limits_a_retry_and_disabling() {
                 limits: vec![
                     Limit::Exact("2.1.0-rc1".to_owned()),
                     Limit::Range {
-                        min: Some(version(2, 0, 0)),
+                        min: Some(version("2.0.0")),
                         max: None,
                     },
                 ],
@@ -92,7 +88,7 @@ fn flags_with_exact_and_range_limits_a_retry_and_disabling() {
             Flag {
                 limits: vec![Limit::Range {
                     min: None,
-                    max: Some(version(3, 4, 5)),
+                    max: Some(version("3.4.5")),
                 }],
                 retry: Some(7),
                 ..flag("low-power")
@@ -112,7 +108,7 @@ fn version_2_carries_each_name_as_its_identifier() {
             flag("fast-boot"),
             Flag {
                 limits: vec![Limit::Range {
-                    min: Some(version(2, 0, 0)),
+                    min: Some(version("2.0.0")),
                     max: None,
                 }],
                 ..flag("new-radio")
@@ -150,4 +146,30 @@ fn bytes_that_are_no_set_list_nothing() {
     let message = read("signed-flag-set/ok-flags.hex");
     assert!(listed_on(&[], "fast_sleep").is_err());
     assert!(listed_on(&message[..message.len() / 2], "fast_sleep").is_err());
+}
+
+#[test]
+fn version_2_1_carries_range_ends_of_any_number_of_numbers() {
+    let set = FlagSet {
+        protocol: Protocol::V2_1,
+        flags: vec![Flag {
+            limits: vec![
+                Limit::Range {
+                    min: Some(version("38.30")),
+                    max: Some(version("38.40")),
+                },
+                Limit::Range {
+                    min: Some(version("1.2.3")),
+                    max: None,
+                },
+                Limit::Range {
+                    min: Some(version("1.2.3.4")),
+                    max: Some(version("1.2.3.9")),
+                },
+            ],
+            ..flag("new-radio")
+        }],
+        ..base()
+    };
+    check("ok-dotted", &set, 1);
 }

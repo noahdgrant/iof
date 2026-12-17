@@ -8,8 +8,10 @@
 //! a key the device's report leaves out is signed again with one it holds (IOF-135).
 //!
 //! A set is written in the protocol version the device last reported, `[1, 0]` before any
-//! report: names for version 1, identifiers for version 2 (IOF-252). See
-//! `design/protocol/decisions/2026-12-09-flag-identifiers.md`.
+//! report: names for version 1, identifiers for version 2 (IOF-252), and range ends of any
+//! number of numbers from `[2, 1]` (IOF-98). See
+//! `design/protocol/decisions/2026-12-09-flag-identifiers.md` and
+//! `requirements/iof/decisions/2026-12-16-dotted-versions.md`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -75,6 +77,15 @@ fn content_hash(set: &FlagSet, protocol: Protocol, full_report: bool) -> Vec<u8>
         ..set.clone()
     };
     Sha256::digest(flag_set::encode(&unnumbered)).to_vec()
+}
+
+/// The protocol versions before `protocol`, every one of which its agent reads.
+fn earlier(protocol: Protocol) -> &'static [Protocol] {
+    match protocol {
+        Protocol::V1 => &[],
+        Protocol::V2 => &[Protocol::V1],
+        Protocol::V2_1 => &[Protocol::V1, Protocol::V2],
+    }
 }
 
 impl Stored {
@@ -247,12 +258,9 @@ async fn decide(
         .await
         .map_err(CheckInError::Database)?
         .expect("apply creates the device");
-    let (flags, disabled) = content(&mut transaction, project, &device).await?;
+    let protocol = Protocol::of_reported(device.protocol_version);
+    let (flags, disabled) = content(&mut transaction, project, &device, protocol).await?;
     let requested = device.full_report_requested;
-    let protocol = match device.protocol_version {
-        Some((2.., _)) => Protocol::V2,
-        _ => Protocol::V1,
-    };
     let mut set = FlagSet {
         protocol,
         device_id: device_id.to_owned(),
@@ -265,14 +273,17 @@ async fn decide(
     let without = content_hash(&set, protocol, false);
     let stored = stored(&mut transaction, project, device_id).await?;
     let unchanged = stored.as_ref().is_some_and(|stored| {
-        // The stored set has this content if it is it in the device's version, or in
-        // version 1, which every agent reads: one that now reads identifiers needs no
-        // message for that alone (IOF-19). Not so once it refused the set of names, as
-        // the same flags by identifier take fewer bytes.
+        // The stored set has this content if it is it in the device's version, or in an
+        // earlier one, which the device's agent reads too: one that now reads identifiers,
+        // or range ends of any length, needs no message for that alone (IOF-19). Not so
+        // once it refused the earlier set, as the same flags by identifier, or with ends
+        // that are not padded, take fewer bytes.
         let has_content = |full_report| {
             stored.content_hash == content_hash(&set, protocol, full_report)
                 || !stored.refused
-                    && stored.content_hash == content_hash(&set, Protocol::V1, full_report)
+                    && earlier(protocol).iter().any(|&earlier| {
+                        stored.content_hash == content_hash(&set, earlier, full_report)
+                    })
         };
         // An offered set signed with a key the device does not hold is signed again. A
         // set refused for its content is not: it would be refused again whatever the key.
@@ -381,10 +392,13 @@ async fn stored(
 
 /// The desired content of the device's set: the flags listed on, ordered by name, and
 /// the names of disabled flags. Only flags the device declared and IoF has are resolved.
+/// A flag whose firmware limits an agent of `protocol` can't be told is left out, which
+/// keeps it off there (IOF-98).
 async fn content(
     connection: &mut AnyConnection,
     project: &str,
     device: &Device,
+    protocol: Protocol,
 ) -> Result<(Vec<flag_set::Flag>, Vec<String>), CheckInError> {
     let declared: HashSet<&str> = device
         .declared
@@ -471,12 +485,13 @@ async fn content(
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
             firmware_limits: firmware_limits.clone(),
             firmware_version: device.firmware_version.clone(),
+            protocol,
             ..settings.remove(&name).unwrap_or_default()
         };
         let resolution = resolve(&inputs);
         if resolution == Resolution::Disabled {
             disabled.push(name);
-        } else if resolution.listed_on() {
+        } else if resolution.listed_on() && protocol.carries(&firmware_limits) {
             on.push(flag_set::Flag {
                 limits: firmware_limits,
                 retry: reported.and_then(|flag| flag.retry),
@@ -496,13 +511,13 @@ type LimitRow = (
     Option<String>,
 );
 
-/// One end of a stored firmware range. An end that is not major.minor.patch is refused
-/// rather than read as open, which would widen the range.
+/// One end of a stored firmware range. An end that is not a version is refused rather than
+/// read as open, which would widen the range.
 fn end(flag: &str, text: Option<String>) -> Result<Option<Version>, CheckInError> {
     text.map(|text| {
         Version::parse(&text).ok_or_else(|| {
             CheckInError::Database(format!(
-                "flag {flag:?} has the firmware range end {text:?}, which is not major.minor.patch"
+                "flag {flag:?} has the firmware range end {text:?}, which is not a version"
             ))
         })
     })

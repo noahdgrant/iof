@@ -1062,8 +1062,10 @@ static bool put_report(struct writer *w)
                        take);
     put_uint(w, 0);
     put_head(w, 4, 2);
-    put_uint(w, 2); /* the protocol version this agent speaks: [2, 0] */
-    put_uint(w, 0);
+    /* The protocol version this agent speaks: [2, 1], which reads range ends of any
+     * number of numbers. */
+    put_uint(w, 2);
+    put_uint(w, 1);
     put_uint(w, 1);
     put_text(w, st.rules.device_id);
     put_uint(w, 2);

@@ -2,14 +2,20 @@
 //! IOF-370). See "Narrowing limits" in `design/server.md`.
 
 use super::{FirmwareLimit, Limits};
+use crate::decision_hooks::reaches_older_agents;
 use crate::resolve::{Limit, Version};
 
-/// What a narrowing would leave a flag nothing of to run on.
+/// Why a narrowing is refused: what it would leave a flag nothing of to run on, or that it
+/// would let agents before [2, 1] run a flag its limits keep off there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Emptied {
     Firmware,
     Hardware,
     Both,
+    /// The flag's limits hold a range end an agent before [2, 1] can't be sent, so the flag
+    /// is off on every such agent, and the narrowed ones hold none (IOF-98). A narrowing
+    /// only moves devices toward off, so this is a change of limits to make instead.
+    OlderAgents,
 }
 
 impl Emptied {
@@ -19,6 +25,13 @@ impl Emptied {
             Self::Firmware => "no firmware version",
             Self::Hardware => "no hardware revision",
             Self::Both => "no firmware version and no hardware revision",
+            Self::OlderAgents => {
+                return format!(
+                    "narrowing the limits of the flag \"{flag}\" would let agents before \
+                     protocol version [2, 1] run it: they can't be sent its current limits, so \
+                     it is off on them. Change its limits instead"
+                );
+            }
         };
         format!("narrowing the limits of the flag \"{flag}\" would leave it {what} to run on")
     }
@@ -37,6 +50,18 @@ impl Limits {
             (Some(_), None) => Err(Emptied::Hardware),
             (None, None) => Err(Emptied::Both),
         }
+    }
+
+    /// The limits of a flag that exists narrowed by `by`, as [`Limits::narrowed`] narrows
+    /// them, and refused when agents before [2, 1] could be sent the result but not these:
+    /// they run the flag off now, so the narrowing would turn it on there. A new flag, made
+    /// from a template, turns nothing on, so it narrows with [`Limits::narrowed`] alone.
+    pub(super) fn narrowed_existing(&self, by: &Limits) -> Result<Limits, Emptied> {
+        let narrowed = self.narrowed(by)?;
+        if reaches_older_agents(&read(&self.firmware), &read(&narrowed.firmware)) {
+            return Err(Emptied::OlderAgents);
+        }
+        Ok(narrowed)
     }
 }
 
@@ -141,14 +166,21 @@ fn covers(outer: &FirmwareLimit, inner: &FirmwareLimit) -> bool {
 
 /// Whether `limit` admits the firmware version `text`, as a device's check-in reads it.
 fn admits(limit: &FirmwareLimit, text: &str) -> bool {
-    let limit = match &limit.exact {
+    as_limit(limit).admits(text)
+}
+
+fn as_limit(limit: &FirmwareLimit) -> Limit {
+    match &limit.exact {
         Some(exact) => Limit::Exact(exact.clone()),
         None => Limit::Range {
             min: limit.min.as_deref().map(version),
             max: limit.max.as_deref().map(version),
         },
-    };
-    limit.admits(text)
+    }
+}
+
+fn read(limits: &[FirmwareLimit]) -> Vec<Limit> {
+    limits.iter().map(as_limit).collect()
 }
 
 /// A range end, which [`Limits::rows`] has checked is a version.
@@ -235,6 +267,60 @@ mod tests {
         assert_eq!(
             ours.narrowed(&theirs),
             Ok(limits(vec![range(Some("1.2.0"), None)], &[]))
+        );
+    }
+
+    #[test]
+    fn ends_of_any_number_of_numbers_narrow_as_versions() {
+        let ours = limits(vec![range(Some("38.30"), Some("38.40"))], &[]);
+        let theirs = limits(vec![range(Some("38.30.0.5"), None)], &[]);
+        assert_eq!(
+            ours.narrowed(&theirs),
+            Ok(limits(vec![range(Some("38.30.0.5"), Some("38.40"))], &[]))
+        );
+        let four = limits(vec![range(Some("1.2.3.4"), Some("1.2.3.9"))], &[]);
+        let later = limits(vec![range(Some("1.2.4"), None)], &[]);
+        assert_eq!(four.narrowed(&later), Err(Emptied::Firmware));
+        // A missing number counts as 0, so 2.3 is in a range from 2.3.0.
+        let single = limits(vec![exact("2.3")], &[]);
+        let from = limits(vec![range(Some("2.3.0"), None)], &[]);
+        assert_eq!(single.narrowed(&from), Ok(single.clone()));
+        // A pre-release is in no range.
+        let rc = limits(vec![exact("2.3.1-rc.1")], &[]);
+        assert_eq!(rc.narrowed(&from), Err(Emptied::Firmware));
+    }
+
+    /// Limits an agent before [2, 1] can't be sent keep the flag off on every such agent,
+    /// so a narrowing whose result it can be sent would turn the flag on there: refused.
+    #[test]
+    fn a_narrowing_that_older_agents_could_be_sent_where_before_they_could_not_is_refused() {
+        let long = limits(vec![range(Some("1.0.0"), Some("1.2.3.4"))], &[]);
+        let by = limits(vec![range(None, Some("1.2.0"))], &[]);
+        assert_eq!(long.narrowed_existing(&by), Err(Emptied::OlderAgents));
+        assert_eq!(
+            Emptied::OlderAgents.refusal("new-radio"),
+            "narrowing the limits of the flag \"new-radio\" would let agents before protocol \
+             version [2, 1] run it: they can't be sent its current limits, so it is off on them. \
+             Change its limits instead"
+        );
+        // A new flag from a template turns nothing on, so its limits narrow.
+        assert_eq!(
+            long.narrowed(&by),
+            Ok(limits(vec![range(Some("1.0.0"), Some("1.2.0"))], &[]))
+        );
+        // A result with nothing to run on says so first.
+        let later = limits(vec![range(Some("2.0"), None)], &[]);
+        assert_eq!(long.narrowed_existing(&later), Err(Emptied::Firmware));
+        // Still too long for them, or long only by zeros: narrowed.
+        let still = limits(vec![range(None, Some("1.2.3.3"))], &[]);
+        assert_eq!(
+            long.narrowed_existing(&still),
+            Ok(limits(vec![range(Some("1.0.0"), Some("1.2.3.3"))], &[]))
+        );
+        let zeros = limits(vec![range(Some("1.0.0.0"), None)], &[]);
+        assert_eq!(
+            zeros.narrowed(&by),
+            Ok(limits(vec![range(Some("1.0.0.0"), Some("1.2.0"))], &[]))
         );
     }
 
