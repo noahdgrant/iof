@@ -1,0 +1,281 @@
+{
+  "id": 7,
+  "api_key": "Fq2kT9vXcLm4RwYp8sZbNe",
+  "name": "Production",
+  "allow_client_traits": true,
+  "updated_at": "2026-12-10T09:30:00Z",
+  "hide_sensitive_data": false,
+  "hide_disabled_flags": false,
+  "use_identity_composite_key_for_hashing": true,
+  "project": {
+    "id": 3,
+    "name": "Firmware",
+    "hide_disabled_flags": false,
+    "enable_realtime_updates": false,
+    "server_key_only_feature_ids": [],
+    "organisation": {
+      "id": 1,
+      "name": "Fleet",
+      "feature_analytics": false,
+      "stop_serving_flags": false,
+      "persist_trait_data": true
+    },
+    "segments": [
+      {
+        "id": 11,
+        "name": "Beta sites",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [
+              {
+                "type": "ANY",
+                "rules": [],
+                "conditions": [
+                  {
+                    "operator": "EQUAL",
+                    "property_": "site",
+                    "value": "oslo"
+                  },
+                  {
+                    "operator": "EQUAL",
+                    "property_": "site",
+                    "value": "bergen"
+                  }
+                ]
+              }
+            ],
+            "conditions": []
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 1,
+              "name": "new-radio",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 101,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000001",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 1
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Radio rollout",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "GREATER_THAN_INCLUSIVE",
+                "property_": "firmware_version",
+                "value": "2.0.0:semver"
+              },
+              {
+                "operator": "PERCENTAGE_SPLIT",
+                "property_": null,
+                "value": "25"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 1,
+              "name": "new-radio",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 101,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000001",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 2
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "name": "Old boards",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [
+              {
+                "type": "ANY",
+                "rules": [],
+                "conditions": [
+                  {
+                    "operator": "IN",
+                    "property_": "board",
+                    "value": "b1,b1-rev2"
+                  }
+                ]
+              }
+            ],
+            "conditions": []
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 2,
+              "name": "fast-scan",
+              "type": "STANDARD"
+            },
+            "enabled": false,
+            "django_id": 102,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000002",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          },
+          {
+            "feature": {
+              "id": 1,
+              "name": "new-radio",
+              "type": "STANDARD"
+            },
+            "enabled": false,
+            "django_id": 101,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000001",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Low power trial",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "PERCENTAGE_SPLIT",
+                "property_": null,
+                "value": "30"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 3,
+              "name": "low-power",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 103,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000003",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "name": "Lab devices",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [
+              {
+                "type": "ANY",
+                "rules": [],
+                "conditions": [
+                  {
+                    "operator": "IN",
+                    "property_": "$.identity.identifier",
+                    "value": "lab-1,lab-2"
+                  }
+                ]
+              }
+            ],
+            "conditions": []
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 2,
+              "name": "fast-scan",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 102,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000002",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 1
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      }
+    ]
+  },
+  "feature_states": [
+    {
+      "feature": {
+        "id": 1,
+        "name": "new-radio",
+        "type": "STANDARD"
+      },
+      "enabled": false,
+      "django_id": 101,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000001",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 2,
+        "name": "fast-scan",
+        "type": "STANDARD"
+      },
+      "enabled": true,
+      "django_id": 102,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000002",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 3,
+        "name": "low-power",
+        "type": "STANDARD"
+      },
+      "enabled": false,
+      "django_id": 103,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000003",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    }
+  ],
+  "use_identity_overrides_in_local_eval": false
+}

@@ -1,0 +1,8 @@
+Converted from flagsmith: 3 flags, 4 groups, 2 fields and settings for 2 devices.
+
+Warnings:
+  new-radio: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  low-power: IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  Flagsmith leaves archived features out of the environment document, so none is converted
+
+Devices report only their ID and versions. Supply each device's values of: board, site

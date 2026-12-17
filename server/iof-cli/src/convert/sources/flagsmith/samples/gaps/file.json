@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "flagsmith-wide-scan-1",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "oslo"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "adaptive-tx"
+    },
+    {
+      "name": "smart-scan"
+    },
+    {
+      "name": "night-mode",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "wide-scan",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "flagsmith-wide-scan-1": "12%"
+        }
+      }
+    },
+    {
+      "name": "fast-join",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

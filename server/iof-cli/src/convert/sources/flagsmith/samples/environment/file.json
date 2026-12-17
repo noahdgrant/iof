@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "board",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "flagsmith-new-radio-1",
+      "conditions": [
+        {
+          "field": "board",
+          "op": "in",
+          "values": [
+            "b1",
+            "b1-rev2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "flagsmith-new-radio-2",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "oslo"
+        },
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "bergen"
+        }
+      ],
+      "any": true
+    },
+    {
+      "name": "flagsmith-new-radio-3",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "2.0.0"
+        }
+      ]
+    },
+    {
+      "name": "flagsmith-fast-scan-1",
+      "devices": [
+        "lab-1",
+        "lab-2"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "flagsmith-new-radio-1": "off",
+          "flagsmith-new-radio-2": "on",
+          "flagsmith-new-radio-3": "25%"
+        },
+        "devices": {
+          "dev-7": "on",
+          "dev-9": "off"
+        }
+      }
+    },
+    {
+      "name": "fast-scan",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "flagsmith-fast-scan-1": "on",
+          "flagsmith-new-radio-1": "off"
+        },
+        "devices": {
+          "dev-9": "off"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "all_devices": "30%"
+      }
+    }
+  ]
+}
