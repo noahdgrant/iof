@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "flags": [
+    {
+      "name": "checkout",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "serial-check",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "rollout-off"
+    },
+    {
+      "name": "remote-group"
+    },
+    {
+      "name": "scheduled",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "gated"
+    },
+    {
+      "name": "held-out"
+    },
+    {
+      "name": "empty-list",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "safe"
+    },
+    {
+      "name": "by-project"
+    }
+  ]
+}

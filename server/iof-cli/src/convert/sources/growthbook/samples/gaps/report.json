@@ -1,0 +1,208 @@
+{
+  "source": "growthbook",
+  "converted": {
+    "flags": [
+      "checkout",
+      "serial-check",
+      "rollout-off",
+      "remote-group",
+      "scheduled",
+      "gated",
+      "held-out",
+      "empty-list",
+      "safe",
+      "by-project"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "led-colour",
+      "why": "not_on_or_off",
+      "detail": "its values are strings"
+    },
+    {
+      "flag": "sample-rate",
+      "why": "not_on_or_off",
+      "detail": "its values are numbers"
+    },
+    {
+      "flag": "checkout",
+      "rule": "rule 1, experiment (fr_1)",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a rule of the type \"experiment\", which serves values by weight to measure them"
+    },
+    {
+      "flag": "checkout",
+      "rule": "rule 2, force (fr_2)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1, experiment (fr_1)\""
+    },
+    {
+      "flag": "serial-check",
+      "rule": "rule 1, force (fr_3)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the operator $regex on \"serial\""
+    },
+    {
+      "flag": "serial-check",
+      "rule": "rule 2, rollout (fr_4)",
+      "setting": {
+        "target": "group",
+        "value": "50%"
+      },
+      "why": "no_equal",
+      "detail": "$and nested more than one level deep"
+    },
+    {
+      "flag": "rollout-off",
+      "rule": "rule 1, rollout (fr_5)",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a rollout of false, whose devices outside its share fall through to the rules after it"
+    },
+    {
+      "flag": "rollout-off",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1, rollout (fr_5)\""
+    },
+    {
+      "flag": "remote-group",
+      "rule": "rule 1, force (fr_6)",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "the saved group \"Fleet registry\", of the type \"remote\", whose members GrowthBook does not hold"
+    },
+    {
+      "flag": "remote-group",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1, force (fr_6)\""
+    },
+    {
+      "flag": "scheduled",
+      "rule": "rule 1, force (fr_7)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "a schedule, which turns the rule on or off at a time"
+    },
+    {
+      "flag": "gated",
+      "rule": "its prerequisite serial-check",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a prerequisite on the feature \"serial-check\", whose value depends on the device"
+    },
+    {
+      "flag": "gated",
+      "setting": {
+        "target": "all_devices",
+        "value": "50%"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"its prerequisite serial-check\""
+    },
+    {
+      "flag": "held-out",
+      "rule": "its holdout hld_1",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a holdout, which keeps a share of devices out of the feature"
+    },
+    {
+      "flag": "held-out",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"its holdout hld_1\""
+    },
+    {
+      "flag": "empty-list",
+      "rule": "rule 1, force (fr_9)",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the saved group \"Nobody yet\", a list with no value, which GrowthBook reads as everyone or no one by its settings"
+    },
+    {
+      "flag": "safe",
+      "rule": "rule 1, safe-rollout (fr_10)",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a rule of the type \"safe-rollout\", which serves values by weight to measure them"
+    },
+    {
+      "flag": "safe",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1, safe-rollout (fr_10)\""
+    },
+    {
+      "flag": "by-project",
+      "rule": "rule 1, force (fr_11)",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "a scope to the projects \"prj_web\", which IoF's devices are not in"
+    },
+    {
+      "flag": "by-project",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"rule 1, force (fr_11)\""
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": []
+}

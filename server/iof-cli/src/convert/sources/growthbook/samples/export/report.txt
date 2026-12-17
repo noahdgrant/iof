@@ -1,0 +1,12 @@
+Converted from growthbook: 6 flags, 8 groups, 4 fields and settings for 0 devices.
+
+Warnings:
+  new-radio: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  beta-ota: IoF picks other devices for 33% and 33% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  fast-boot: IoF picks other devices for 40% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  eco-mode: IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  beta-ota: rule 3, rollout (fr_5) rolls out to 33.3%, which IoF rounds down to 33%
+  fast-boot: rule 3, rollout (fr_10) picks its share by the attribute "deviceId", where IoF's percentage picks by the device
+  eco-mode: rule 1, rollout (X1 first) is a rollout: GrowthBook gave the devices outside its share that no later rule took the default, on, and IoF gives them off
+
+Devices report only their ID and versions. Supply each device's values of: batch, country, model, region

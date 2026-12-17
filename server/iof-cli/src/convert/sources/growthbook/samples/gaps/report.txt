@@ -1,0 +1,23 @@
+Converted from growthbook: 10 flags, 0 groups, 0 fields and settings for 0 devices.
+
+Left out:
+  led-colour: the flag, as its values are strings
+  sample-rate: the flag, as its values are numbers
+  checkout: rule "rule 1, experiment (fr_1)" and its setting off, as IoF has no equal for a rule of the type "experiment", which serves values by weight to measure them
+  checkout: its setting on of rule "rule 2, force (fr_2)", as it comes after rule "rule 1, experiment (fr_1)", which held devices back from it
+  serial-check: rule "rule 1, force (fr_3)" and its setting on, as IoF has no equal for the operator $regex on "serial"
+  serial-check: rule "rule 2, rollout (fr_4)" and its setting 50%, as IoF has no equal for $and nested more than one level deep
+  rollout-off: rule "rule 1, rollout (fr_5)" and its setting off, as IoF has no equal for a rollout of false, whose devices outside its share fall through to the rules after it
+  rollout-off: the setting on for all devices, as it comes after rule "rule 1, rollout (fr_5)", which held devices back from it
+  remote-group: rule "rule 1, force (fr_6)" and its setting off, as IoF has no equal for the saved group "Fleet registry", of the type "remote", whose members GrowthBook does not hold
+  remote-group: the setting on for all devices, as it comes after rule "rule 1, force (fr_6)", which held devices back from it
+  scheduled: rule "rule 1, force (fr_7)" and its setting on, as IoF has no equal for a schedule, which turns the rule on or off at a time
+  gated: rule "its prerequisite serial-check" and its setting off, as IoF has no equal for a prerequisite on the feature "serial-check", whose value depends on the device
+  gated: the setting 50% for all devices, as it comes after rule "its prerequisite serial-check", which held devices back from it
+  held-out: rule "its holdout hld_1" and its setting off, as IoF has no equal for a holdout, which keeps a share of devices out of the feature
+  held-out: the setting on for all devices, as it comes after rule "its holdout hld_1", which held devices back from it
+  empty-list: rule "rule 1, force (fr_9)" and its setting on, as IoF has no equal for the saved group "Nobody yet", a list with no value, which GrowthBook reads as everyone or no one by its settings
+  safe: rule "rule 1, safe-rollout (fr_10)" and its setting off, as IoF has no equal for a rule of the type "safe-rollout", which serves values by weight to measure them
+  safe: the setting on for all devices, as it comes after rule "rule 1, safe-rollout (fr_10)", which held devices back from it
+  by-project: rule "rule 1, force (fr_11)" and its setting off, as IoF has no equal for a scope to the projects "prj_web", which IoF's devices are not in
+  by-project: the setting on for all devices, as it comes after rule "rule 1, force (fr_11)", which held devices back from it

@@ -1,0 +1,4 @@
+[
+  {"id": "grp_remote", "name": "Fleet registry", "type": "remote", "attributeKey": "id"},
+  {"id": "grp_empty", "name": "Nobody yet", "type": "list", "attributeKey": "site", "values": []}
+]

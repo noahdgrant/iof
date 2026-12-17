@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "batch",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "country",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "model",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "growthbook-new-radio-1",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "range",
+          "min": "2.1.0",
+          "max": "3.0.0"
+        },
+        {
+          "field": "region",
+          "op": "in",
+          "values": [
+            "eu",
+            "us"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "growthbook-beta-ota-1",
+      "devices": [
+        "dev-0001",
+        "dev-0002"
+      ]
+    },
+    {
+      "name": "growthbook-beta-ota-2",
+      "conditions": [
+        {
+          "field": "batch",
+          "op": "in",
+          "values": [
+            "B7",
+            "B9"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "growthbook-beta-ota-3",
+      "conditions": [
+        {
+          "field": "country",
+          "op": "equals",
+          "value": "CA"
+        }
+      ]
+    },
+    {
+      "name": "growthbook-beta-ota-4",
+      "conditions": [
+        {
+          "field": "country",
+          "op": "equals",
+          "value": "MX"
+        }
+      ]
+    },
+    {
+      "name": "growthbook-beta-ota-5",
+      "conditions": [
+        {
+          "field": "model",
+          "op": "not_equals",
+          "value": "X0"
+        },
+        {
+          "field": "batch",
+          "op": "not_in",
+          "values": [
+            "B7",
+            "B9"
+          ]
+        },
+        {
+          "field": "model",
+          "op": "not_equals",
+          "value": "X1"
+        }
+      ]
+    },
+    {
+      "name": "growthbook-fast-boot-1",
+      "conditions": [
+        {
+          "field": "model",
+          "op": "equals",
+          "value": "X2"
+        }
+      ]
+    },
+    {
+      "name": "growthbook-fast-boot-2",
+      "conditions": [
+        {
+          "field": "model",
+          "op": "equals",
+          "value": "X1"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "description": "The new radio stack",
+      "settings": {
+        "all_devices": "25%",
+        "groups": {
+          "growthbook-new-radio-1": "on"
+        }
+      }
+    },
+    {
+      "name": "beta-ota",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "growthbook-beta-ota-1": "on",
+          "growthbook-beta-ota-2": "off",
+          "growthbook-beta-ota-3": "33%",
+          "growthbook-beta-ota-4": "33%",
+          "growthbook-beta-ota-5": "on"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "description": "Deep sleep between reports",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "always-on",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "fast-boot",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "growthbook-fast-boot-1": "on",
+          "growthbook-fast-boot-2": "40%"
+        }
+      }
+    },
+    {
+      "name": "eco-mode",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "growthbook-fast-boot-2": "20%"
+        }
+      }
+    }
+  ]
+}

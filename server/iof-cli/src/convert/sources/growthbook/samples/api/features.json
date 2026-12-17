@@ -1,0 +1,141 @@
+[
+ {
+  "id": "new-radio",
+  "description": "The new radio stack",
+  "archived": false,
+  "valueType": "boolean",
+  "defaultValue": "false",
+  "environments": {
+   "production": {
+    "enabled": true,
+    "defaultValue": "false"
+   }
+  },
+  "prerequisites": [],
+  "rules": [
+   {
+    "id": "fr_1",
+    "description": "",
+    "enabled": true,
+    "allEnvironments": true,
+    "condition": "{\"region\": \"eu\"}",
+    "savedGroupTargeting": [
+     {
+      "matchType": "all",
+      "savedGroups": [
+       "grp_testers"
+      ]
+     }
+    ],
+    "prerequisites": [],
+    "type": "force",
+    "value": "true"
+   },
+   {
+    "id": "fr_2",
+    "description": "",
+    "enabled": true,
+    "allEnvironments": true,
+    "condition": "",
+    "savedGroupTargeting": [],
+    "prerequisites": [],
+    "type": "rollout",
+    "value": "true",
+    "coverage": 0.1
+   }
+  ]
+ },
+ {
+  "id": "low-power",
+  "description": "",
+  "archived": false,
+  "valueType": "boolean",
+  "defaultValue": "true",
+  "environments": {
+   "production": {
+    "enabled": true,
+    "defaultValue": "true"
+   }
+  },
+  "prerequisites": [],
+  "rules": []
+ },
+ {
+  "id": "led-colour",
+  "description": "",
+  "archived": false,
+  "valueType": "string",
+  "defaultValue": "\"blue\"",
+  "environments": {
+   "production": {
+    "enabled": true,
+    "defaultValue": "\"blue\""
+   }
+  },
+  "prerequisites": [],
+  "rules": []
+ },
+ {
+  "id": "beta-ota",
+  "description": "",
+  "archived": false,
+  "valueType": "boolean",
+  "defaultValue": "false",
+  "environments": {
+   "production": {
+    "enabled": true,
+    "defaultValue": "false"
+   }
+  },
+  "prerequisites": [],
+  "rules": [
+   {
+    "id": "fr_3",
+    "description": "",
+    "enabled": true,
+    "allEnvironments": true,
+    "condition": "",
+    "savedGroupTargeting": [
+     {
+      "matchType": "any",
+      "savedGroups": [
+       "grp_testers"
+      ]
+     }
+    ],
+    "prerequisites": [],
+    "type": "force",
+    "value": "true"
+   }
+  ]
+ },
+ {
+  "id": "gated",
+  "description": "",
+  "archived": false,
+  "valueType": "boolean",
+  "defaultValue": "false",
+  "environments": {
+   "production": {
+    "enabled": true,
+    "defaultValue": "false"
+   }
+  },
+  "prerequisites": [
+   "low-power"
+  ],
+  "rules": [
+   {
+    "id": "fr_4",
+    "description": "",
+    "enabled": true,
+    "allEnvironments": true,
+    "condition": "{\"tier\": {\"$nin\": [\"free\", \"trial\"]}}",
+    "savedGroupTargeting": [],
+    "prerequisites": [],
+    "type": "force",
+    "value": "true"
+   }
+  ]
+ }
+]
