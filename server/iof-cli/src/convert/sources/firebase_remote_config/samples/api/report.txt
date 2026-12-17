@@ -1,0 +1,6 @@
+Converted from firebase-remote-config: 2 flags, 1 group, 1 field and settings for 0 devices.
+
+Warnings:
+  dark_mode: IoF picks other devices for 15% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+
+Devices report only their ID and versions. Supply each device's values of: device_os

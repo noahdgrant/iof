@@ -11,6 +11,13 @@ use serde_json::Value;
 use super::source::Secret;
 use crate::Error;
 
+/// What a call sends.
+enum Body<'a> {
+    Json(&'a Value),
+    /// Fields encoded as `application/x-www-form-urlencoded`.
+    Form(&'a [(&'a str, &'a str)]),
+}
+
 /// How long one attempt waits for the whole answer.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -98,7 +105,17 @@ impl Api {
     /// POSTs `body` to `path` and answers its JSON. Only for a call that reads, such as a
     /// query, since it may be made more than once.
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, Error> {
-        self.call(Method::POST, path, Some(body), &[])
+        self.call(Method::POST, path, Some(Body::Json(body)), &[])
+            .await?
+            .map(|(json, _)| json)
+            .map_err(Error::CannotRun)
+    }
+
+    /// POSTs `fields` as a form to `path` and answers its JSON, for an API that takes only a
+    /// form, such as an OAuth 2 token endpoint. Only for a call that is safe to repeat, as
+    /// for `post`.
+    pub async fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> Result<Value, Error> {
+        self.call(Method::POST, path, Some(Body::Form(fields)), &[])
             .await?
             .map(|(json, _)| json)
             .map_err(Error::CannotRun)
@@ -113,7 +130,7 @@ impl Api {
         body: &Value,
         headers: &[(&'static str, &str)],
     ) -> Result<(Value, HeaderMap), Error> {
-        self.call(Method::POST, path, Some(body), headers)
+        self.call(Method::POST, path, Some(Body::Json(body)), headers)
             .await?
             .map_err(Error::CannotRun)
     }
@@ -123,7 +140,7 @@ impl Api {
         &self,
         method: Method,
         path: &str,
-        body: Option<&Value>,
+        body: Option<Body<'_>>,
         extra: &[(&'static str, &str)],
     ) -> Result<Result<(Value, HeaderMap), String>, Error> {
         let mut headers = self.headers.clone();
@@ -140,8 +157,18 @@ impl Api {
                 .http
                 .request(method.clone(), &url)
                 .headers(headers.clone());
-            if let Some(body) = body {
-                request = request.json(body);
+            match &body {
+                Some(Body::Json(json)) => request = request.json(json),
+                Some(Body::Form(fields)) => {
+                    let encoded: Vec<String> = fields
+                        .iter()
+                        .map(|(name, value)| format!("{}={}", form(name), form(value)))
+                        .collect();
+                    request = request
+                        .header("content-type", "application/x-www-form-urlencoded")
+                        .body(encoded.join("&"));
+                }
+                None => {}
             }
             let mut request = request
                 .build()
@@ -191,6 +218,16 @@ impl Api {
             attempt += 1;
         }
     }
+}
+
+/// `text` encoded for a form: every byte but a letter, a digit and `-._~` as `%XX`.
+fn form(text: &str) -> String {
+    const KEPT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encoding::utf8_percent_encode(text, KEPT).to_string()
 }
 
 #[cfg(test)]
@@ -288,6 +325,30 @@ mod tests {
             assert_eq!(calls.load(Ordering::SeqCst), 2);
             assert_eq!(api.find("nothing").await.unwrap(), None);
             assert_eq!(signed.load(Ordering::SeqCst), 3);
+        });
+    }
+
+    #[test]
+    fn a_form_is_sent_encoded() {
+        run(async {
+            let router = Router::new().route(
+                "/token",
+                axum::routing::post(|headers: HeaderMap, body: String| async move {
+                    let kind = headers["content-type"].to_str().unwrap().to_owned();
+                    axum::Json(json!({"kind": kind, "body": body}))
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, router).await });
+            let api = Api::new(&url, Duration::ZERO).unwrap();
+            assert_eq!(
+                api.post_form("token", &[("grant_type", "a:b c"), ("x", "1&2=3")])
+                    .await
+                    .unwrap(),
+                json!({"kind": "application/x-www-form-urlencoded",
+                       "body": "grant_type=a%3Ab%20c&x=1%262%3D3"})
+            );
         });
     }
 

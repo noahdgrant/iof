@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "bootloader",
+      "version": true,
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "device_country",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "hardware",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "firebase-remote-config-gateway_mesh-1",
+      "conditions": [
+        {
+          "field": "hardware",
+          "op": "in",
+          "values": [
+            "gw-2",
+            "gw-3"
+          ]
+        },
+        {
+          "field": "bootloader",
+          "op": "at_least",
+          "value": "1.2.0"
+        }
+      ]
+    },
+    {
+      "name": "firebase-remote-config-gateway_mesh-2",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "range",
+          "min": "2.0.0",
+          "max": "3.0.0"
+        }
+      ]
+    },
+    {
+      "name": "firebase-remote-config-low_power_mode-1",
+      "devices": [
+        "fid-bench-01",
+        "fid-bench-02"
+      ]
+    },
+    {
+      "name": "firebase-remote-config-low_power_mode-2",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "staging"
+        }
+      ]
+    },
+    {
+      "name": "firebase-remote-config-mesh_relay-1",
+      "conditions": [
+        {
+          "field": "device_country",
+          "op": "equals",
+          "value": "de"
+        }
+      ]
+    },
+    {
+      "name": "firebase-remote-config-new_radio-1",
+      "conditions": [
+        {
+          "field": "device_country",
+          "op": "in",
+          "values": [
+            "de",
+            "fr",
+            "nl"
+          ]
+        },
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "2.4.0"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "fast_ota",
+      "settings": {
+        "all_devices": "25%"
+      }
+    },
+    {
+      "name": "gateway_mesh",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "firebase-remote-config-gateway_mesh-1": "on",
+          "firebase-remote-config-gateway_mesh-2": "on"
+        }
+      }
+    },
+    {
+      "name": "low_power_mode",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "firebase-remote-config-low_power_mode-1": "on",
+          "firebase-remote-config-low_power_mode-2": "off"
+        }
+      }
+    },
+    {
+      "name": "mesh_relay",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "firebase-remote-config-mesh_relay-1": "30%"
+        }
+      }
+    },
+    {
+      "name": "new_radio",
+      "description": "The second radio stack",
+      "settings": {
+        "all_devices": "20%",
+        "groups": {
+          "firebase-remote-config-low_power_mode-1": "on",
+          "firebase-remote-config-new_radio-1": "on"
+        }
+      }
+    }
+  ]
+}

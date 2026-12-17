@@ -1,0 +1,4 @@
+--project
+fleet-prod
+--firmware-version-field
+app.build

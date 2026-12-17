@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "device_os",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "firebase-remote-config-dark_mode-1",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "140"
+        },
+        {
+          "field": "device_os",
+          "op": "equals",
+          "value": "android"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "dark_mode",
+      "settings": {
+        "all_devices": "15%",
+        "groups": {
+          "firebase-remote-config-dark_mode-1": "on"
+        }
+      }
+    },
+    {
+      "name": "verbose_logs",
+      "settings": {
+        "all_devices": "on"
+      }
+    }
+  ]
+}

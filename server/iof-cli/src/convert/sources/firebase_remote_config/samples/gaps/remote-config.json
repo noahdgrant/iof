@@ -1,0 +1,136 @@
+{
+  "conditions": [
+    {"name": "Gold tier", "expression": "app.userProperty['tier'].exactlyMatches(['gold'])"},
+    {"name": "Beta audience", "expression": "app.audiences.inAtLeastOne(['Beta'])"},
+    {"name": "Early installs", "expression": "app.firstOpenTimestamp <= ('2025-01-01T00:00:00')"},
+    {"name": "After launch", "expression": "device.dateTime > dateTime('2026-06-01T00:00:00')"},
+    {"name": "Lab sites", "expression": "app.customSignal['site'].contains(['lab'])"},
+    {"name": "Not test sites", "expression": "app.customSignal['site'].notContains(['test'])"},
+    {"name": "Serials", "expression": "app.customSignal['serial'].matches(['^SN-7.*$'])"},
+    {"name": "High level", "expression": "app.customSignal['level'] > 3"},
+    {"name": "Above 2.0", "expression": "app.version.>(['2.0.0'])"},
+    {"name": "Up to 140", "expression": "app.build.<=(['140'])"},
+    {"name": "Exactly 2.1", "expression": "app.version.==(['2.1.0'])"},
+    {"name": "Not 2.2", "expression": "app.version.!=(['2.2.0'])"},
+    {"name": "Top half", "expression": "percent > 50"},
+    {"name": "Middle", "expression": "percent between 20 and 60"},
+    {"name": "Seeded A", "expression": "percent('wave') <= 10"},
+    {"name": "Seeded B", "expression": "percent('wave') between 0 and 30"},
+    {"name": "Phones", "expression": "device.os == 'android' || device.os == 'ios'"},
+    {"name": "Germany", "expression": "device.country in ['de']"},
+    {"name": "France", "expression": "device.country in ['fr']"}
+  ],
+  "parameters": {
+    "a_user_property": {
+      "defaultValue": {"value": "true"},
+      "conditionalValues": {
+        "Gold tier": {"value": "false"},
+        "Germany": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "b_audience_on": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Beta audience": {"value": "true"},
+        "Germany": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "c_times": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Early installs": {"value": "false"},
+        "After launch": {"value": "true"},
+        "Germany": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "d_text_operators": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Lab sites": {"value": "true"},
+        "Not test sites": {"value": "true"},
+        "Serials": {"value": "true"},
+        "High level": {"value": "false"},
+        "Germany": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "e_versions": {
+      "defaultValue": {"value": "true"},
+      "conditionalValues": {
+        "Above 2.0": {"value": "true"},
+        "Up to 140": {"value": "true"},
+        "Exactly 2.1": {"value": "false"},
+        "Not 2.2": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "f_percentages": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Top half": {"value": "true"},
+        "Middle": {"value": "true"},
+        "Seeded A": {"value": "true"},
+        "Seeded B": {"value": "false"},
+        "France": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "g_or": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Phones": {"value": "false"},
+        "France": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "h_experiment": {
+      "defaultValue": {"value": "true"},
+      "conditionalValues": {
+        "Germany": {"experimentValue": {"experimentId": "7", "variantValue": [{"variantId": "Baseline", "value": "false"}, {"variantId": "Variant A", "value": "true"}]}}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "i_personalization": {
+      "defaultValue": {"personalizationValue": {"personalizationId": "p-12"}},
+      "valueType": "BOOLEAN"
+    },
+    "j_rollout_off": {
+      "defaultValue": {"value": "true"},
+      "conditionalValues": {
+        "Germany": {"rolloutValue": {"rolloutId": "rollout_9", "value": "false", "percent": 40}}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "k_in_app_default": {
+      "defaultValue": {"useInAppDefault": true},
+      "conditionalValues": {
+        "France": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "l_unreadable": {
+      "defaultValue": {"value": "maybe"},
+      "valueType": "BOOLEAN"
+    },
+    "m_no_default": {
+      "conditionalValues": {
+        "Germany": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "n_number": {
+      "defaultValue": {"value": "30"},
+      "valueType": "NUMBER"
+    },
+    "o_json": {
+      "defaultValue": {"value": "{\"on\": true}"},
+      "valueType": "JSON"
+    },
+    "p_no_type": {
+      "defaultValue": {"value": "true"}
+    }
+  }
+}

@@ -1,0 +1,13 @@
+Converted from firebase-remote-config: 5 flags, 6 groups, 4 fields and settings for 0 devices.
+
+Left out:
+  welcome_banner: the flag, as its value type is STRING, whose values are not on and off
+
+Warnings:
+  fast_ota: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  mesh_relay: IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  new_radio: IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  fast_ota: its percentage 25.5 is rounded down to 25%, as IoF's are whole
+  low_power_mode: its conditions set it differently: a device in groups that disagree gets off in IoF, where Remote Config gave it the first true condition's value
+
+Devices report only their ID and versions. Supply each device's values of: bootloader, device_country, hardware, site

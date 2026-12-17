@@ -1,0 +1,94 @@
+{
+  "conditions": [
+    {
+      "name": "Bench rigs",
+      "expression": "app.firebaseInstallationId in ['fid-bench-01', 'fid-bench-02']",
+      "tagColor": "BLUE"
+    },
+    {
+      "name": "EU on 2.4 and later",
+      "expression": "device.country in ['de', 'fr', 'nl'] && app.version.>=(['2.4.0'])",
+      "tagColor": "GREEN"
+    },
+    {
+      "name": "Gateways with a new bootloader",
+      "expression": "app.customSignal['hardware'].exactlyMatches(['gw-2', 'gw-3']) && version(app.customSignal['bootloader']) >= '1.2.0'",
+      "tagColor": "ORANGE"
+    },
+    {
+      "name": "Firmware 2.x",
+      "expression": "app.version.>=(['2.0.0']) && app.version.<(['3.0.0'])"
+    },
+    {
+      "name": "Staging site",
+      "expression": "app.customSignal['site'] == 'staging'"
+    },
+    {
+      "name": "German share",
+      "expression": "device.country in ['de'] && percent between 0 and 30"
+    },
+    {
+      "name": "One in five",
+      "expression": "percent <= 20"
+    }
+  ],
+  "parameters": {
+    "new_radio": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Bench rigs": {"value": "true"},
+        "EU on 2.4 and later": {"value": "true"},
+        "One in five": {"value": "true"}
+      },
+      "description": "The second radio stack",
+      "valueType": "BOOLEAN"
+    },
+    "low_power_mode": {
+      "defaultValue": {"value": "true"},
+      "conditionalValues": {
+        "Bench rigs": {"value": "true"},
+        "Staging site": {"value": "false"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "fast_ota": {
+      "defaultValue": {
+        "rolloutValue": {"rolloutId": "rollout_3", "value": "true", "percent": 25.5}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "welcome_banner": {
+      "defaultValue": {"value": "Hello"},
+      "valueType": "STRING"
+    }
+  },
+  "parameterGroups": {
+    "Mesh": {
+      "description": "Gateway mesh networking",
+      "parameters": {
+        "gateway_mesh": {
+          "defaultValue": {"value": "false"},
+          "conditionalValues": {
+            "Gateways with a new bootloader": {"value": "true"},
+            "Firmware 2.x": {"value": "on"}
+          },
+          "valueType": "BOOLEAN"
+        },
+        "mesh_relay": {
+          "defaultValue": {"value": "no"},
+          "conditionalValues": {
+            "German share": {"value": "yes"}
+          },
+          "valueType": "BOOLEAN"
+        }
+      }
+    }
+  },
+  "version": {
+    "versionNumber": "42",
+    "updateTime": "2026-12-01T09:30:00.000000Z",
+    "updateUser": {"email": "ops@example.com"},
+    "updateOrigin": "CONSOLE",
+    "updateType": "INCREMENTAL_UPDATE"
+  }
+}
