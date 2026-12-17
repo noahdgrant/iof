@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use iof_protocol::version::is_version;
 use serde::Serialize;
 
 use super::model::{Condition, Device, Flag, Holdings, Kind, Rule, Selects, Serve, Test};
@@ -512,10 +513,8 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
             "a listed value of \"{field}\" with a comma or a space at either end"
         ));
     }
-    if test.compares_versions() && operands.iter().any(|value| !semantic_version(value)) {
-        return Err(format!(
-            "a version of \"{field}\" that is not a semantic version"
-        ));
+    if test.compares_versions() && operands.iter().any(|value| !is_version(value)) {
+        return Err(format!("a value of \"{field}\" that is not a version"));
     }
     let one = |op, value: &String| FileCondition {
         field: field.clone(),
@@ -551,53 +550,37 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
     })
 }
 
-/// Whether `text` is a semantic version: MAJOR.MINOR.PATCH, a pre-release after `-` and
-/// build data after `+`, as semver.org has it.
-fn semantic_version(text: &str) -> bool {
-    let (text, build) = text
-        .split_once('+')
-        .map_or((text, None), |(a, b)| (a, Some(b)));
-    let (core, pre) = text
-        .split_once('-')
-        .map_or((text, None), |(a, b)| (a, Some(b)));
-    let number = |part: &str| {
-        !part.is_empty()
-            && part.bytes().all(|b| b.is_ascii_digit())
-            && (part == "0" || !part.starts_with('0'))
-    };
-    let identifier = |part: &str| {
-        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    };
-    let parts: Vec<&str> = core.split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|part| number(part))
-        && pre.is_none_or(|pre| {
-            pre.split('.').all(|part| {
-                identifier(part) && (!part.bytes().all(|b| b.is_ascii_digit()) || number(part))
-            })
-        })
-        && build.is_none_or(|build| build.split('.').all(identifier))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::semantic_version;
+    use super::{Condition, Test, file_condition};
 
-    #[test]
-    fn semantic_versions() {
-        for good in [
-            "1.2.3",
-            "0.0.0",
-            "1.2.3-rc.1",
-            "1.2.3+build.7",
-            "1.2.3-rc-1+b",
-        ] {
-            assert!(semantic_version(good), "{good}");
+    fn on_firmware(test: Test) -> Condition {
+        Condition {
+            field: "firmware.version".to_owned(),
+            test,
         }
-        for bad in [
-            "1.2", "1.2.3.4", "01.2.3", "1.2.3-", "1.2.3-01", "v1.2.3", "1.2.x",
+    }
+
+    /// A version is what the server compares in a condition: any number of dotted numbers,
+    /// then a pre-release and build metadata.
+    #[test]
+    fn a_version_condition_takes_what_the_server_compares() {
+        for test in [
+            Test::AtLeast("2.4".to_owned()),
+            Test::Below("1.2.3.4".to_owned()),
+            Test::Range("38.30".to_owned(), "38.31.0.1".to_owned()),
+            Test::AtLeast("1.2.3-rc.1+b7".to_owned()),
+            Test::AtLeast("2024.01".to_owned()),
         ] {
-            assert!(!semantic_version(bad), "{bad}");
+            let condition = on_firmware(test.clone());
+            assert!(file_condition(&condition).is_ok(), "{test:?}");
+        }
+        for bad in ["v2", "nightly", "1.2.3-", "1.2.3-01", "1..2", "1.2.x"] {
+            assert_eq!(
+                file_condition(&on_firmware(Test::AtLeast(bad.to_owned()))),
+                Err("a value of \"firmware.version\" that is not a version".to_owned()),
+                "{bad}"
+            );
         }
     }
 }

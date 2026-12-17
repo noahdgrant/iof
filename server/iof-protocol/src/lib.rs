@@ -5,3 +5,4 @@ pub mod flag_set;
 pub mod report;
 #[cfg(feature = "test-support")]
 pub mod vectors;
+pub mod version;

@@ -1053,12 +1053,16 @@ async fn each_measure_marks_the_flags_that_meet_it() {
         );
         moved(&install, "everyone", "active").await;
     }
-    // Any number of dotted numbers, compared as numbers, a missing one counting as 0.
+    // Any number of dotted numbers, compared as numbers, a missing one counting as 0, then
+    // pre-releases.
     device(&install, "d4", "38.30", &["everyone"], &[]).await;
     for (from, stale_everyone) in [
         ("38.4", false),
         ("38.30", false),
         ("38.30.0", false),
+        // A pre-release comes before its release, which declares the flag.
+        ("38.30-rc.1", false),
+        ("38.30.0.1-rc.1", true),
         ("38.30.0.1", true),
         ("38.31", true),
     ] {

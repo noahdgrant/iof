@@ -1625,6 +1625,7 @@ dependencies = [
  "hmac 0.13.0",
  "iof-client",
  "iof-mcp",
+ "iof-protocol",
  "iof-server",
  "iof-server-test-support",
  "percent-encoding",
@@ -1700,6 +1701,7 @@ dependencies = [
  "iof-protocol",
  "minicbor",
  "p256",
+ "semver",
 ]
 
 [[package]]

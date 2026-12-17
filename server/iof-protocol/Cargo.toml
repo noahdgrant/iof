@@ -17,6 +17,8 @@ test-support = []
 [dev-dependencies]
 iof-protocol = { path = ".", features = ["test-support"] }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
+# The order of versions is held to SemVer's for every semantic version.
+semver = "1.0.28"
 
 # Prints the release notes' table of flag set sizes; `test` runs its own test of it.
 [[example]]

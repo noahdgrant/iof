@@ -18,8 +18,7 @@ CREATE FUNCTION iof_version_key(version text) RETURNS text
 DECLARE
     rest text;
     numbers text;
-    number text;
-    identifier text;
+    pre_release text;
     key text;
 BEGIN
     IF version !~ ('^[0-9]+(\.[0-9]+)*'
@@ -50,26 +49,43 @@ BEGIN
                 THEN chr(48 + length(ltrim(split_part(numbers, '.', 3), '0')))
                 ELSE ':' || lpad(length(ltrim(split_part(numbers, '.', 3), '0'))::text, 10, '0') END
             END || ltrim(split_part(numbers, '.', 3), '0');
+    -- Any more in one statement, as are the identifiers of a pre-release of more than two: a
+    -- text added to in a loop is copied whole each time, which a long version makes slow.
     IF split_part(numbers, '.', 4) <> '' THEN
-        FOREACH number IN ARRAY (string_to_array(numbers, '.'))[4:] LOOP
-            number := ltrim(number, '0');
-            key := key || CASE length(number)
-                WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
-                ELSE CASE WHEN length(number) < 10 THEN chr(48 + length(number))
-                    ELSE ':' || lpad(length(number)::text, 10, '0') END
-                END || number;
-        END LOOP;
+        key := key || array_to_string(ARRAY(
+            SELECT CASE length(n)
+                    WHEN 0 THEN '.' WHEN 1 THEN '1' WHEN 2 THEN '2' WHEN 3 THEN '3'
+                    ELSE CASE WHEN length(n) < 10 THEN chr(48 + length(n))
+                        ELSE ':' || lpad(length(n)::text, 10, '0') END
+                    END || n
+            FROM unnest((string_to_array(numbers, '.'))[4:])
+                    WITH ORDINALITY AS t(number, place),
+                LATERAL ltrim(number, '0') AS n
+            ORDER BY place), '');
     END IF;
     IF length(numbers) = length(rest) THEN
         RETURN rtrim(key, '.') || ',';
     END IF;
     key := rtrim(key, '.') || '+';
-    FOREACH identifier IN ARRAY string_to_array(substr(rest, length(numbers) + 2), '.') LOOP
-        key := key || CASE WHEN identifier ~ '^[0-9]+$'
+    pre_release := substr(rest, length(numbers) + 2);
+    -- One or two identifiers, as most have, in an expression.
+    IF split_part(pre_release, '.', 3) = '' THEN
+        RETURN key || CASE WHEN split_part(pre_release, '.', 1) ~ '^[0-9]+$'
+            THEN '1' || lpad(length(split_part(pre_release, '.', 1))::text, 10, '0')
+                || split_part(pre_release, '.', 1)
+            ELSE '2' || split_part(pre_release, '.', 1) || ' ' END
+            || CASE split_part(pre_release, '.', 2) WHEN '' THEN ''
+                ELSE CASE WHEN split_part(pre_release, '.', 2) ~ '^[0-9]+$'
+                THEN '1' || lpad(length(split_part(pre_release, '.', 2))::text, 10, '0')
+                    || split_part(pre_release, '.', 2)
+                ELSE '2' || split_part(pre_release, '.', 2) || ' ' END END;
+    END IF;
+    RETURN key || array_to_string(ARRAY(
+        SELECT CASE WHEN identifier ~ '^[0-9]+$'
             THEN '1' || lpad(length(identifier)::text, 10, '0') || identifier
-            ELSE '2' || identifier || ' ' END;
-    END LOOP;
-    RETURN key;
+            ELSE '2' || identifier || ' ' END
+        FROM unnest(string_to_array(pre_release, '.')) WITH ORDINALITY AS t(identifier, place)
+        ORDER BY place), '');
 END $$;
 
 -- `group_members` as it was, with the new function.

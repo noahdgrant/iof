@@ -1285,11 +1285,10 @@ const NO_VERSIONS: [&str; 26] = [
     "2024/06",
 ];
 
-/// The server's comparison, and the one its database makes, order every pair of the list as
-/// the list does, and put each text that is no version below every version.
-#[tokio::test]
-async fn the_server_and_its_database_order_versions_alike() {
-    let ascending = ascending_versions();
+/// Checks that the server's comparison, and the one its database makes, order every pair of
+/// `ascending` as it is ordered, each entry holding versions that are equal, and put each of
+/// `no_versions` below every version.
+async fn ordered_alike(ascending: &[Vec<String>], no_versions: &[String]) {
     let ranked: Vec<(usize, &str)> = ascending
         .iter()
         .enumerate()
@@ -1305,7 +1304,7 @@ async fn the_server_and_its_database_order_versions_alike() {
             );
         }
     }
-    for text in NO_VERSIONS {
+    for text in no_versions {
         assert!(!conditions::is_version(text), "{text:?}");
         assert!(conditions::version_order(text, "0-0").is_lt(), "{text:?}");
         assert!(
@@ -1329,7 +1328,7 @@ async fn the_server_and_its_database_order_versions_alike() {
         .await
         .unwrap();
     let insert = format!("INSERT INTO versions VALUES ($1, $2, {key})");
-    let unranked = NO_VERSIONS.iter().map(|text| (None, *text));
+    let unranked = no_versions.iter().map(|text| (None, text.as_str()));
     for (rank, text) in ranked
         .iter()
         .map(|(rank, text)| (Some(i64::try_from(*rank).unwrap()), *text))
@@ -1370,6 +1369,169 @@ async fn the_server_and_its_database_order_versions_alike() {
                 .await
                 .unwrap();
         assert_eq!(keyed, Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn the_server_and_its_database_order_versions_alike() {
+    let no_versions: Vec<String> = NO_VERSIONS.iter().map(|text| (*text).to_owned()).collect();
+    ordered_alike(&ascending_versions(), &no_versions).await;
+}
+
+/// A random generator of a fixed sequence, so a failure can be run again.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        // xorshift64*.
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        let next = self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32;
+        usize::try_from(next).unwrap() % end
+    }
+
+    fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from[self.below(from.len())]
+    }
+
+    /// A text much like a version: often one, at times with a fault in it.
+    fn version(&mut self) -> String {
+        let numbers = [
+            "0",
+            "00",
+            "1",
+            "01",
+            "2",
+            "9",
+            "10",
+            "010",
+            "30",
+            "38",
+            "2024",
+            "18446744073709551615",
+            "18446744073709551616",
+            "100000000000000000000",
+            "9999999999",
+            "10000000000",
+        ];
+        let identifiers = [
+            "0",
+            "1",
+            "2",
+            "10",
+            "99999999999999999999",
+            "alpha",
+            "beta",
+            "rc",
+            "Beta",
+            "-",
+            "a-1",
+            "0a",
+            "x",
+        ];
+        let faults = ["", "v", "01", "..", " ", "é", "+", "-", "x"];
+        let mut text = String::new();
+        for place in 0..=self.below(6) {
+            if place > 0 {
+                text.push('.');
+            }
+            text.push_str(self.pick(&numbers));
+        }
+        if self.below(3) == 0 {
+            text.push('-');
+            for place in 0..=self.below(3) {
+                if place > 0 {
+                    text.push('.');
+                }
+                text.push_str(self.pick(&identifiers));
+            }
+        }
+        if self.below(5) == 0 {
+            text.push_str(if self.below(2) == 0 { "+b.7" } else { "+001" });
+        }
+        // About one in eight is spoilt: a fault put in at a random place.
+        if self.below(8) == 0 {
+            let at = self.below(text.len() + 1);
+            if text.is_char_boundary(at) {
+                text.insert_str(at, self.pick(&faults));
+            }
+        }
+        text
+    }
+}
+
+/// Values the list does not hold, picked at random, are ordered the same way by the
+/// server and its database. The order checked is the server's own, which the list above
+/// holds to the design.
+#[tokio::test]
+async fn random_values_are_ordered_alike_by_the_server_and_its_database() {
+    let mut random = Random(0x5eed_f1a6_0575);
+    let mut versions = Vec::new();
+    let mut no_versions = Vec::new();
+    for _ in 0..600 {
+        let text = random.version();
+        if conditions::is_version(&text) {
+            versions.push(text);
+        } else {
+            no_versions.push(text);
+        }
+    }
+    versions.sort_by(|a, b| conditions::version_order(a, b));
+    let mut ascending: Vec<Vec<String>> = Vec::new();
+    for version in versions {
+        match ascending.last_mut() {
+            Some(equal) if conditions::version_order(&equal[0], &version).is_eq() => {
+                equal.push(version);
+            }
+            _ => ascending.push(vec![version]),
+        }
+    }
+    assert!(
+        ascending.len() > 300,
+        "too few versions: {}",
+        ascending.len()
+    );
+    assert!(no_versions.len() > 30, "too few that are no version");
+    ordered_alike(&ascending, &no_versions).await;
+}
+
+/// The database makes the key of a version of very many numbers, or of a pre-release of very
+/// many identifiers, in time that grows with its length and no faster, so a device that
+/// reports one does not slow each read of a group's members.
+#[tokio::test]
+async fn a_very_long_version_is_compared_in_little_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = test_database::database(dir.path());
+    database::migrate(&location).await.unwrap();
+    let mut connection = database::open(&location).await.unwrap();
+    let compare = match location {
+        database::Location::Sqlite(_) => "SELECT count(*) WHERE $1 COLLATE iof_version < $2",
+        database::Location::Postgres(_) => {
+            "SELECT count(*) WHERE iof_version_key($1) COLLATE \"C\" < iof_version_key($2)"
+        }
+    };
+    let many = "1.".repeat(100_000);
+    for (long, later) in [
+        (format!("{many}1"), format!("{many}2")),
+        (
+            format!("1-{}a", "a.".repeat(100_000)),
+            format!("1-{}b", "a.".repeat(100_000)),
+        ),
+    ] {
+        let started = std::time::Instant::now();
+        let less: i64 = sqlx::query_scalar(compare)
+            .bind(&long)
+            .bind(&later)
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(less, 1);
+        assert!(conditions::version_order(&long, &later).is_lt());
+        // Some tenths of a second on a loaded machine; a key made by adding to a text in a
+        // loop took some ten seconds.
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(4), "{took:?}");
     }
 }
 
