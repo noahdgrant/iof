@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "Country",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "configcat-new-ui-1",
+      "conditions": [
+        {
+          "field": "Country",
+          "op": "equals",
+          "value": "NO"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "beta-gate",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "eco-mode",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "fast-boot"
+    },
+    {
+      "name": "new-ui",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "configcat-new-ui-1": "50%"
+        }
+      }
+    }
+  ]
+}

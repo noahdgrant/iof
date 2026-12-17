@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "Country",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "Model",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "Ring",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "Serial",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "Site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "configcat-gps-v2-1",
+      "conditions": [
+        {
+          "field": "Serial",
+          "op": "starts_with",
+          "values": [
+            "SN-7"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "configcat-gps-v2-2",
+      "devices": [
+        "unit-9"
+      ]
+    },
+    {
+      "name": "configcat-low-power-1",
+      "conditions": [
+        {
+          "field": "Ring",
+          "op": "not_equals",
+          "value": "field"
+        }
+      ]
+    },
+    {
+      "name": "configcat-low-power-2",
+      "conditions": [
+        {
+          "field": "Model",
+          "op": "not_in",
+          "values": [
+            "x1",
+            "x2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "configcat-new-radio-1",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "range",
+          "min": "2.4.0",
+          "max": "3.0.0"
+        },
+        {
+          "field": "Country",
+          "op": "in",
+          "values": [
+            "NO",
+            "SE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "configcat-new-radio-2",
+      "conditions": [
+        {
+          "field": "Site",
+          "op": "in",
+          "values": [
+            "oslo",
+            "bergen"
+          ]
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "gps-v2",
+      "settings": {
+        "all_devices": "25%",
+        "groups": {
+          "configcat-gps-v2-1": "on",
+          "configcat-gps-v2-2": "off"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "configcat-low-power-1": "off",
+          "configcat-low-power-2": "off"
+        }
+      }
+    },
+    {
+      "name": "new-radio",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "configcat-new-radio-1": "on",
+          "configcat-new-radio-2": "30%"
+        },
+        "devices": {
+          "lab-1": "on",
+          "lab-2": "on"
+        }
+      }
+    },
+    {
+      "name": "ota-enabled",
+      "settings": {
+        "all_devices": "on"
+      }
+    }
+  ]
+}

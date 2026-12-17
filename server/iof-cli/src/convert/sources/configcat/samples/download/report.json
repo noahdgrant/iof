@@ -1,0 +1,26 @@
+{
+  "source": "configcat",
+  "converted": {
+    "flags": [
+      "new-radio"
+    ],
+    "groups": [
+      "configcat-new-radio-1"
+    ],
+    "fields": [
+      "Site"
+    ],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "Site"
+  ]
+}

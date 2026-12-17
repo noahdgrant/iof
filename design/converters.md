@@ -78,7 +78,7 @@ A source names each credential with a `Credential`: the environment variable, an
 
 ### Calling an API
 
-`convert/api.rs` is the one client every source calls its API with. It takes the base URL from the source's `--url` option, so a test points it at a stand-in, sends the source's headers, and repeats a call that failed for a reason that can pass: no connection, a 5xx or a 429, `iof_client::ATTEMPTS` times, waiting longer each time and saying each failure on stderr. Any other failure stops at once, and `find` answers none for a 404, for a thing that need not be there. `post_paged` also answers the response's headers, for an API that pages with one, such as IoT Hub's continuation token. A source that signs each call, such as with AWS Signature Version 4, gives a signer, which signs each attempt just before it is sent. The wait is set by the caller, so a test sets it to zero. Its errors name the URL and the status, never a header.
+`convert/api.rs` is the one client every source calls its API with. It takes the base URL from the source's `--url` option, so a test points it at a stand-in, sends the source's headers, and repeats a call that failed for a reason that can pass: no connection, a 5xx or a 429, `iof_client::ATTEMPTS` times, waiting longer each time and saying each failure on stderr. Any other failure stops at once, and `find` answers none for a 404, for a thing that need not be there. `post_paged` also answers the response's headers, for an API that pages with one, such as IoT Hub's continuation token. A source that signs each call, such as with AWS Signature Version 4, gives a signer, which signs each attempt just before it is sent. The wait is set by the caller, so a test sets it to zero. Its errors name the URL and the status, never a header, and a source whose credential is in the URL, such as ConfigCat's SDK key in the CDN's path, has them hide it.
 
 ### The shared rules
 
@@ -167,7 +167,7 @@ A converter reads an export the operator trusts, or an API with a credential tha
 
 - `convert/samples/`: each shared rule, golden and dry-run.
 - `convert/sources/generic/samples/`: the generic format, CSV and JSON.
-- `convert/api.rs`: a call repeated after a 503, and one that stops at a 404, against a stand-in; a signer that signs each attempt, and `find` answering none for a 404.
+- `convert/api.rs`: a call repeated after a 503, and one that stops at a 404, against a stand-in; a signer that signs each attempt, `find` answering none for a 404, and an error that hides a credential in the path.
 - `tests/convert.rs`: the built `iof`, with and without `--accept-gaps`, with `--out` and `--report`.
 - `convert/source.rs`: a credential from its file before its variable, and none named; a `Secret` that never prints. The helper fails a case whose outputs hold a value of its `env`.
 - The guide test: every source has its guide with the sections above.

@@ -34,6 +34,8 @@ pub struct Api {
     base: String,
     headers: HeaderMap,
     signer: Option<Signer>,
+    /// Credentials a path or the base holds, such as an SDK key, which errors hide.
+    hidden: Vec<Secret>,
     first_wait: Duration,
 }
 
@@ -56,6 +58,7 @@ impl Api {
             base: url.trim_end_matches('/').to_owned(),
             headers: HeaderMap::new(),
             signer: None,
+            hidden: Vec::new(),
             first_wait,
         })
     }
@@ -81,6 +84,13 @@ impl Api {
     /// Signs every attempt of every call with `signer`.
     pub fn signer(mut self, signer: Signer) -> Self {
         self.signer = Some(signer);
+        self
+    }
+
+    /// Hides `secret` in every error and every line said on stderr, for a credential a
+    /// path holds, such as an SDK key in a CDN's URL.
+    pub fn hiding(mut self, secret: &Secret) -> Self {
+        self.hidden.push(secret.clone());
         self
     }
 
@@ -135,8 +145,31 @@ impl Api {
             .map_err(Error::CannotRun)
     }
 
-    /// The call's JSON and the answer's headers, or for a 404 what the API said.
+    /// The call's JSON and the answer's headers, or for a 404 what the API said, with each
+    /// hidden credential hidden.
     async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Body<'_>>,
+        extra: &[(&'static str, &str)],
+    ) -> Result<Result<(Value, HeaderMap), String>, Error> {
+        match self.attempts(method, path, body, extra).await {
+            Ok(Ok(answer)) => Ok(Ok(answer)),
+            Ok(Err(failure)) => Ok(Err(self.hide(failure))),
+            Err(Error::CannotRun(failure)) => Err(Error::CannotRun(self.hide(failure))),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// `text` with each hidden credential as `[hidden]`.
+    fn hide(&self, text: String) -> String {
+        self.hidden.iter().fold(text, |text, secret| {
+            text.replace(secret.expose(), &secret.to_string())
+        })
+    }
+
+    async fn attempts(
         &self,
         method: Method,
         path: &str,
@@ -209,7 +242,8 @@ impl Api {
                 return Err(Error::CannotRun(failure));
             }
             eprintln!(
-                "iof: {failure}; retrying ({} of {})",
+                "iof: {}; retrying ({} of {})",
+                self.hide(failure),
                 attempt + 1,
                 iof_client::ATTEMPTS
             );
@@ -349,6 +383,22 @@ mod tests {
                 json!({"kind": "application/x-www-form-urlencoded",
                        "body": "grant_type=a%3Ab%20c&x=1%262%3D3"})
             );
+        });
+    }
+
+    #[test]
+    fn an_error_hides_a_credential_the_path_holds() {
+        run(async {
+            let (url, _) = stand_in(StatusCode::NOT_FOUND, 1).await;
+            let key = Secret::new("sdk-k3y".to_owned());
+            let api = Api::new(&url, Duration::ZERO).unwrap().hiding(&key);
+            let error = api
+                .get("files/sdk-k3y/config")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("files/[hidden]/config"), "{error}");
+            assert!(!error.contains("sdk-k3y"), "{error}");
         });
     }
 

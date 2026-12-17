@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "Site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "configcat-new-radio-1",
+      "conditions": [
+        {
+          "field": "Site",
+          "op": "equals",
+          "value": "oslo"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "settings": {
+        "all_devices": "20%",
+        "groups": {
+          "configcat-new-radio-1": "on"
+        }
+      }
+    }
+  ]
+}

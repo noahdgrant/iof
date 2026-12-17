@@ -1,0 +1,14 @@
+{
+  "p": {"u": "https://cdn-eu.configcat.com", "r": 0, "s": "8f3a2c"},
+  "f": {
+    "new-radio": {
+      "t": 0,
+      "r": [
+        {"c": [{"u": {"a": "Site", "c": 28, "s": "oslo"}}], "s": {"v": {"b": true}, "i": "a1"}}
+      ],
+      "p": [{"p": 20, "v": {"b": true}, "i": "a2"}, {"p": 80, "v": {"b": false}, "i": "a3"}],
+      "v": {"b": false},
+      "i": "a0"
+    }
+  }
+}

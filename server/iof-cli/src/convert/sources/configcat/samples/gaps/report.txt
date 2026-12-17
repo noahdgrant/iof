@@ -1,0 +1,20 @@
+Converted from configcat: 4 flags, 1 group, 1 field and settings for 0 devices.
+
+Left out:
+  beta-gate: rule "targeting rule 1" and its setting on, as IoF has no equal for the prerequisite flag "fast-boot", whose value is not the same for every device
+  eco-mode: rule "targeting rule 1" and its setting 10%, as IoF has no equal for IS NOT IN SEGMENT "Testers": Email CONTAINS ANY OF, which has no opposite IoF can test
+  eco-mode: its setting on of rule "targeting rule 2", as it comes after rule "targeting rule 1", which held devices back from it
+  fast-boot: rule "targeting rule 1" and its setting off, as IoF has no equal for Email CONTAINS ANY OF
+  fast-boot: its setting on of rule "targeting rule 2", as it comes after rule "targeting rule 1", which held devices back from it
+  fast-boot: the setting on for all devices, as it comes after rule "targeting rule 1", which held devices back from it
+  max-retries: the flag, as it is a whole number setting, whose values are numbers
+  new-ui: rule "targeting rule 1" and its setting on, as IoF has no equal for Email EQUALS (hashed), whose values the config JSON holds only as salted hashes
+  ratio: the flag, as it is a decimal number setting, whose values are numbers
+  theme: the flag, as it is a text setting, whose values are text
+
+Warnings:
+  new-ui: IoF picks other devices for 50% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  new-ui: targeting rule 2's percentage options turn 50.5% on, written as 50%
+  new-ui: its percentage options go by the attribute "Country", which keeps devices with the same value together and passes over a device without it, where IoF's percentage places each device alone
+
+Devices report only their ID and versions. Supply each device's values of: Country

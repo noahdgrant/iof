@@ -1,0 +1,50 @@
+{
+  "p": {"u": "https://cdn-global.configcat.com", "r": 0, "s": "8f3a2c"},
+  "s": [
+    {"n": "Testers", "r": [{"a": "Email", "c": 2, "l": ["@test."]}]}
+  ],
+  "f": {
+    "theme": {"t": 1, "v": {"s": "dark"}, "i": "t0"},
+    "max-retries": {"t": 2, "v": {"i": 3}, "i": "m0"},
+    "ratio": {"t": 3, "v": {"d": 0.5}, "i": "r0"},
+    "fast-boot": {
+      "t": 0,
+      "r": [
+        {"c": [{"u": {"a": "Email", "c": 2, "l": ["@lab."]}}], "s": {"v": {"b": false}, "i": "f1"}},
+        {"c": [{"u": {"a": "Site", "c": 28, "s": "oslo"}}], "s": {"v": {"b": true}, "i": "f2"}}
+      ],
+      "v": {"b": true},
+      "i": "f0"
+    },
+    "new-ui": {
+      "t": 0,
+      "a": "Country",
+      "r": [
+        {"c": [{"u": {"a": "Email", "c": 20, "s": "5d41402abc4b2a76b9719d911017c592"}}],
+         "s": {"v": {"b": true}, "i": "n1"}},
+        {"c": [{"u": {"a": "Country", "c": 0, "l": ["NO"]}}],
+         "p": [{"p": 50.5, "v": {"b": true}, "i": "n2"}, {"p": 49.5, "v": {"b": false}, "i": "n3"}]}
+      ],
+      "v": {"b": false},
+      "i": "n0"
+    },
+    "beta-gate": {
+      "t": 0,
+      "r": [
+        {"c": [{"p": {"f": "fast-boot", "c": 0, "v": {"b": true}}}], "s": {"v": {"b": true}, "i": "g1"}}
+      ],
+      "v": {"b": false},
+      "i": "g0"
+    },
+    "eco-mode": {
+      "t": 0,
+      "r": [
+        {"c": [{"s": {"s": 0, "c": 1}}],
+         "p": [{"p": 10, "v": {"b": true}, "i": "e1"}, {"p": 90, "v": {"b": false}, "i": "e2"}]},
+        {"c": [{"u": {"a": "Site", "c": 28, "s": "bergen"}}], "s": {"v": {"b": true}, "i": "e3"}}
+      ],
+      "v": {"b": false},
+      "i": "e0"
+    }
+  }
+}
