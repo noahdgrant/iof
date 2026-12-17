@@ -1,0 +1,34 @@
+{
+  "devices": [
+    {
+      "id": "e00fce68f0e1d2c3b4a59687",
+      "name": "sensor-east",
+      "platform_id": 32,
+      "product_id": 21734,
+      "firmware_version": 8,
+      "groups": ["beta"],
+      "online": true,
+      "development": false,
+      "quarantined": false,
+      "denied": false,
+      "last_heard": "2026-12-15T18:04:11.204Z"
+    },
+    {
+      "id": "e00fce6812345678abcdef01",
+      "name": "sensor-west",
+      "platform_id": 32,
+      "product_id": 21734,
+      "firmware_version": 8,
+      "groups": ["beta"],
+      "online": false,
+      "development": false,
+      "quarantined": false,
+      "denied": false,
+      "last_heard": "2026-12-15T18:04:11.204Z"
+    }
+  ],
+  "customers": [],
+  "meta": {
+    "total_pages": 2
+  }
+}

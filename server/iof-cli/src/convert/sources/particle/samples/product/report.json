@@ -1,0 +1,52 @@
+{
+  "source": "particle",
+  "converted": {
+    "flags": [
+      "FAST_JOIN",
+      "NEW_RADIO"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 2
+  },
+  "left_out": [
+    {
+      "flag": "ECO_MODE",
+      "why": "not_on_or_off",
+      "detail": "the device \"e00fce6829a3b4c5d6e7f801\"'s value \"auto\" is neither true nor false"
+    },
+    {
+      "flag": "LOG_URL",
+      "why": "not_on_or_off",
+      "detail": "the product's value \"https://logs.example.net/ingest\" is neither true nor false"
+    },
+    {
+      "flag": "OTA_DELTA",
+      "why": "source",
+      "detail": "the product's firmware default \"true\" is left out: it is built into the firmware, differs by firmware version and is no setting in the cloud, so the flag is off in IoF until it is set"
+    },
+    {
+      "flag": "OTA_DELTA",
+      "why": "source",
+      "detail": "the device \"e00fce68f0e1d2c3b4a59687\"'s firmware default \"false\" is left out: it is built into the firmware, differs by firmware version and is no setting in the cloud, so the flag is off in IoF until it is set"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "FAST_JOIN",
+      "why": "source",
+      "detail": "the product's latest value is \"true\" but its rolled-out value is \"false\": the rolled-out value is read, as that is what devices were sent"
+    },
+    {
+      "flag": "NEW_RADIO",
+      "why": "source",
+      "detail": "the device \"e00fce6829a3b4c5d6e7f801\"'s latest value is \"false\" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent"
+    },
+    {
+      "flag": "NEW_RADIO",
+      "why": "source",
+      "detail": "the device \"e00fce68a1b2c3d4e5f60718\" last reported \"true\" and the rollout gives it \"false\": Particle applies a new value when the device restarts"
+    }
+  ],
+  "fields_to_supply": []
+}

@@ -1,0 +1,5 @@
+Converted from particle: 0 flags, 0 groups, 0 fields and settings for 0 devices.
+
+Warnings:
+  NEW_RADIO: the product's latest value is "true" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent
+  NEW_RADIO: the device "e00fce68a1b2c3d4e5f60718"'s latest value is "false" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent
