@@ -6,17 +6,27 @@
 //! plugin's storage, one key for each schedule, and a call reads it first. The server runs
 //! one call of a plugin at a time, so no call reads what another is writing.
 //!
+//! A preset is a named set of steps, share and revert limit that a start can name, kept
+//! under a key of its own beside the schedules. A schedule copies what its preset held when
+//! it starts. See `design/rollout-schedules/decisions/2026-12-17-presets.md`.
+//!
 //! A call can end at any point, when the server stops. So a change to a flag is written
 //! down as coming before it is made, and a later call settles whether it was.
 
 use std::collections::{HashMap, HashSet};
 
-use iof_plugin::{Access, Action, Description, Event, Plugin, Request, StatusLine, host, line};
+use iof_plugin::{
+    Access, Action, Description, Event, Plugin, Request, Setting, SettingKind, StatusLine, host,
+    line, setting,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod reader;
 use reader::Reader;
+
+/// The setting that names the flag field whose value is the preset a bare start uses.
+const PRESET_FIELD: &str = "preset_field";
 
 /// The one timer: when it is due, the schedules that are running are looked at.
 const TIMER: &str = "tick";
@@ -77,6 +87,9 @@ struct Schedule {
     /// A change a schedule of the flag was about to make, not yet seen to be made.
     #[serde(default)]
     coming: Option<Coming>,
+    /// The preset the steps were copied from when it started, if any.
+    #[serde(default)]
+    preset: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -126,6 +139,7 @@ impl Schedule {
             "reason": self.reason,
             "waiting": if self.state == State::Running { &self.note } else { "" },
             "started_by": self.started_by,
+            "preset": self.preset,
         })
     }
 }
@@ -192,8 +206,9 @@ fn save(schedule: &Schedule) -> Result<(), String> {
 fn all() -> Result<Vec<Schedule>, String> {
     let keys = host::storage_keys().map_err(|e| format!("cannot read storage: {e:?}"))?;
     let mut schedules = Vec::new();
-    for name in keys {
-        schedules.extend(stored(&name)?);
+    // A schedule's key is a JSON array; a preset's starts with its prefix.
+    for name in keys.iter().filter(|name| name.starts_with('[')) {
+        schedules.extend(stored(name)?);
     }
     schedules.sort_by(|a, b| (&a.project, &a.flag, &a.group).cmp(&(&b.project, &b.flag, &b.group)));
     Ok(schedules)
@@ -555,10 +570,127 @@ struct Start {
     flag: String,
     #[serde(default)]
     group: Option<String>,
+    #[serde(default)]
+    steps: Option<Vec<Step>>,
+    #[serde(default)]
+    confirmed_percent: Option<u8>,
+    #[serde(default)]
+    revert_limit: Option<u64>,
+    #[serde(default)]
+    preset: Option<String>,
+}
+
+/// A named set of steps, share and revert limit, which a start copies.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preset {
+    name: String,
     steps: Vec<Step>,
     confirmed_percent: u8,
     #[serde(default)]
     revert_limit: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Named {
+    name: String,
+}
+
+fn preset_key(project: &str, name: &str) -> String {
+    format!("preset:{}", json!([project, name]))
+}
+
+fn preset(project: &str, name: &str) -> Result<Option<Preset>, String> {
+    let Some(bytes) = host::storage_get(&preset_key(project, name))
+        .map_err(|e| format!("cannot read storage: {e:?}"))?
+    else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| format!("a stored preset is unreadable: {error}"))
+}
+
+fn known_preset(project: &str, name: &str) -> Result<Preset, String> {
+    preset(project, name)?.ok_or_else(|| format!("no preset is named \"{name}\""))
+}
+
+/// Refuses steps and a share that make no schedule.
+fn checked(steps: &[Step], confirmed_percent: u8) -> Result<(), String> {
+    if steps.is_empty() {
+        return Err("a schedule needs at least one step".to_owned());
+    }
+    if let Some(wrong) = steps.iter().find(|step| step.percent > 100) {
+        return Err(format!(
+            "a step's percent is 0 to 100, not {}",
+            wrong.percent
+        ));
+    }
+    if confirmed_percent > 100 {
+        return Err("confirmed_percent is 0 to 100".to_owned());
+    }
+    Ok(())
+}
+
+/// What a start asked for, or the preset it names, or the one its flag's field names.
+struct Plan {
+    steps: Vec<Step>,
+    confirmed_percent: u8,
+    revert_limit: Option<u64>,
+    preset: Option<String>,
+}
+
+fn copied(preset: Preset) -> Plan {
+    Plan {
+        steps: preset.steps,
+        confirmed_percent: preset.confirmed_percent,
+        revert_limit: preset.revert_limit,
+        preset: Some(preset.name),
+    }
+}
+
+fn plan(project: &str, asked: &Start, flag: &Value) -> Result<Plan, String> {
+    if let Some(name) = &asked.preset {
+        if asked.steps.is_some()
+            || asked.confirmed_percent.is_some()
+            || asked.revert_limit.is_some()
+        {
+            return Err(format!(
+                "a start that names a preset gives no steps, confirmed_percent or revert_limit: \
+                 \"{name}\" gives them all"
+            ));
+        }
+        return Ok(copied(known_preset(project, name)?));
+    }
+    if let Some(steps) = &asked.steps {
+        let confirmed_percent = asked.confirmed_percent.ok_or_else(|| {
+            "confirmed_percent is the share of a step's devices that must confirm, and has no \
+             default"
+                .to_owned()
+        })?;
+        return Ok(Plan {
+            steps: steps.clone(),
+            confirmed_percent,
+            revert_limit: asked.revert_limit,
+            preset: None,
+        });
+    }
+    if asked.confirmed_percent.is_some() || asked.revert_limit.is_some() {
+        return Err("give steps with confirmed_percent and revert_limit".to_owned());
+    }
+    let Some(field) = setting(PRESET_FIELD).filter(|field| !field.is_empty()) else {
+        return Err(format!(
+            "give steps or a preset: no flag field names one, since the plugin's setting \
+             {PRESET_FIELD} is not given"
+        ));
+    };
+    let Some(name) = flag["fields"][&field].as_str() else {
+        return Err(format!(
+            "give steps or a preset: the flag has no value for the field \"{field}\""
+        ));
+    };
+    Ok(copied(known_preset(project, name)?))
 }
 
 fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
@@ -586,17 +718,8 @@ fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
 
 fn start(request: &Request) -> Result<Value, String> {
     let asked: Start = body(request)?;
-    if asked.steps.is_empty() {
-        return Err("a schedule needs at least one step".to_owned());
-    }
-    if let Some(wrong) = asked.steps.iter().find(|step| step.percent > 100) {
-        return Err(format!(
-            "a step's percent is 0 to 100, not {}",
-            wrong.percent
-        ));
-    }
-    if asked.confirmed_percent > 100 {
-        return Err("confirmed_percent is 0 to 100".to_owned());
+    if let (Some(steps), Some(confirmed_percent)) = (&asked.steps, asked.confirmed_percent) {
+        checked(steps, confirmed_percent)?;
     }
     if let Some(held) = stored(&key(&request.project, &asked.flag, asked.group.as_deref()))?
         && held.state.live()
@@ -623,7 +746,9 @@ fn start(request: &Request) -> Result<Value, String> {
     if reader::frozen(&flag)? {
         return Err("the flag is frozen: unfreeze it first".to_owned());
     }
-    let first = asked.steps[0].percent;
+    let plan = plan(&request.project, &asked, &flag)?;
+    checked(&plan.steps, plan.confirmed_percent)?;
+    let first = plan.steps[0].percent;
     let now = now()?;
     let mut schedules = all()?;
     for held in &mut schedules {
@@ -651,9 +776,9 @@ fn start(request: &Request) -> Result<Value, String> {
         project: request.project.clone(),
         flag: asked.flag,
         group: asked.group,
-        steps: asked.steps,
-        confirmed_percent: asked.confirmed_percent,
-        revert_limit: asked.revert_limit,
+        steps: plan.steps,
+        confirmed_percent: plan.confirmed_percent,
+        revert_limit: plan.revert_limit,
         step: 0,
         state: State::Running,
         since: now,
@@ -663,6 +788,7 @@ fn start(request: &Request) -> Result<Value, String> {
         applied: format!("{first}%"),
         fingerprint: after,
         coming: None,
+        preset: plan.preset,
     };
     save(&schedule)?;
     rearm(&all()?, now)?;
@@ -758,6 +884,64 @@ fn list(request: &Request) -> Result<Value, String> {
     Ok(json!({"schedules": schedules}))
 }
 
+fn preset_written(request: &Request, new: bool) -> Result<Value, String> {
+    let asked: Preset = body(request)?;
+    if !valid_name(&asked.name) {
+        return Err("a preset's name is one or more ASCII letters, digits, '-' and '_'".to_owned());
+    }
+    checked(&asked.steps, asked.confirmed_percent)?;
+    let held = preset(&request.project, &asked.name)?;
+    match (new, held.is_some()) {
+        (true, true) => {
+            return Err(format!(
+                "there is already a preset named \"{}\": change it with preset-set",
+                asked.name
+            ));
+        }
+        (false, false) => return Err(format!("no preset is named \"{}\"", asked.name)),
+        _ => {}
+    }
+    let bytes = serde_json::to_vec(&asked).map_err(|error| error.to_string())?;
+    host::storage_set(&preset_key(&request.project, &asked.name), &bytes)
+        .map_err(|e| format!("cannot keep the preset: {e:?}"))?;
+    serde_json::to_value(&asked).map_err(|error| error.to_string())
+}
+
+fn preset_removed(request: &Request) -> Result<Value, String> {
+    let Named { name } = body(request)?;
+    known_preset(&request.project, &name)?;
+    host::storage_delete(&preset_key(&request.project, &name))
+        .map_err(|e| format!("cannot remove the preset: {e:?}"))?;
+    Ok(json!({"name": name}))
+}
+
+fn presets(request: &Request) -> Result<Value, String> {
+    let prefix = preset_key(&request.project, "");
+    // The project's prefix is the key of the preset with no name, less its closing `"]`.
+    let prefix = &prefix[..prefix.len() - 2];
+    let keys = host::storage_keys().map_err(|e| format!("cannot read storage: {e:?}"))?;
+    let mut listed = Vec::new();
+    for name in keys.iter().filter(|key| key.starts_with(prefix)) {
+        if let Some(bytes) =
+            host::storage_get(name).map_err(|e| format!("cannot read storage: {e:?}"))?
+        {
+            let preset: Preset = serde_json::from_slice(&bytes)
+                .map_err(|error| format!("a stored preset is unreadable: {error}"))?;
+            listed.push(preset);
+        }
+    }
+    listed.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(json!({"presets": listed}))
+}
+
+/// A name that reads the same in a URL, a shell and a form.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
 /// How a flag in the lifecycle state `state` is closed, or `None` for an active one.
 fn closed(state: &Value) -> Option<&str> {
     state.as_str().filter(|state| *state != "active")
@@ -835,12 +1019,19 @@ impl Plugin for Schedules {
             summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
                       and pauses it when devices revert"
                 .to_owned(),
-            settings: Vec::new(),
+            settings: vec![Setting {
+                name: PRESET_FIELD.to_owned(),
+                description: "The flag field whose value names the preset of a start that gives \
+                              neither steps nor a preset. Without it no field is read"
+                    .to_owned(),
+                kind: SettingKind::Text,
+            }],
             actions: vec![
                 action(
                     "start",
-                    "Gives a flag's percentage rollout a schedule: flag, optional group, steps \
-                     (percent, wait_seconds), confirmed_percent and an optional revert_limit",
+                    "Gives a flag's percentage rollout a schedule: flag, optional group, and \
+                     either steps (percent, wait_seconds), confirmed_percent and an optional \
+                     revert_limit, or a preset, or neither, for the preset the flag's field names",
                     Access::SettingAFlag,
                 ),
                 action(
@@ -861,6 +1052,28 @@ impl Plugin for Schedules {
                 action(
                     "list",
                     "Lists the project's schedules, with each one's step and why it waits",
+                    Access::Reading,
+                ),
+                action(
+                    "preset-new",
+                    "Makes a preset: name, steps (percent, wait_seconds), confirmed_percent and \
+                     an optional revert_limit. Names no flag, so it needs setting any flag for \
+                     all devices",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "preset-set",
+                    "Replaces a preset, which changes no schedule started from it: as preset-new",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "preset-remove",
+                    "Removes a preset, which stops no schedule started from it: name",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "preset-list",
+                    "Lists the project's presets",
                     Access::Reading,
                 ),
             ],
@@ -889,6 +1102,10 @@ impl Plugin for Schedules {
             "resume" => resume(&request)?,
             "stop" => stop_by(&request)?,
             "list" => list(&request)?,
+            "preset-new" => preset_written(&request, true)?,
+            "preset-set" => preset_written(&request, false)?,
+            "preset-remove" => preset_removed(&request)?,
+            "preset-list" => presets(&request)?,
             other => return Err(format!("there is no action \"{other}\"")),
         };
         Ok(answer.to_string())

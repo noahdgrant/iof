@@ -1148,6 +1148,275 @@ async fn nothing_of_schedules_is_there_until_the_plugin_is_installed_and_on() {
     assert_eq!(listed["plugins"], json!([]));
 }
 
+// Presets: design/rollout-schedules/decisions/2026-12-17-presets.md.
+
+/// The preset `standard`: two steps, a share that must confirm and a revert limit.
+fn standard() -> Value {
+    json!({
+        "name": "standard",
+        "steps": [{"percent": 10, "wait_seconds": 60}, {"percent": 100, "wait_seconds": 0}],
+        "confirmed_percent": 90,
+        "revert_limit": 2,
+    })
+}
+
+/// Turns on the plugin's setting that names the flag field a start without steps reads,
+/// with the field defined.
+async fn preset_field(r: &Rollout) {
+    r.install
+        .ok(
+            Method::POST,
+            "/v1/fields",
+            Some(json!({"on": "flag", "name": "rollout_preset"})),
+        )
+        .await;
+    r.install
+        .settings(
+            "rollout-schedules",
+            json!({"preset_field": "rollout_preset"}),
+        )
+        .await;
+    r.install.plugins.run_due().await;
+}
+
+async fn field_value(r: &Rollout, value: Value) {
+    put(
+        r,
+        &r.install.root,
+        &format!("/v1/flags/{FLAG}/fields"),
+        json!({"fields": value}),
+    )
+    .await;
+}
+
+impl Rollout {
+    async fn refused(&self, action: &str, body: Value) -> String {
+        let (status, answer) = self.act(&self.operator, action, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{action}: {answer}");
+        answer["error"].as_str().unwrap().to_owned()
+    }
+}
+
+#[tokio::test]
+async fn a_preset_is_made_listed_changed_and_removed() {
+    let r = rollout().await;
+    assert_eq!(r.ok("preset-list", json!({})).await, json!({"presets": []}));
+    let made = r.ok("preset-new", standard()).await;
+    assert_eq!(made, standard());
+    assert_eq!(
+        r.ok("preset-list", json!({})).await,
+        json!({"presets": [standard()]})
+    );
+    // A name is made once, and changed with preset-set.
+    let again = r.refused("preset-new", standard()).await;
+    assert!(
+        again.contains("already a preset named \"standard\""),
+        "{again}"
+    );
+
+    let mut changed = standard();
+    changed["steps"] = json!([{"percent": 50, "wait_seconds": 3600}]);
+    changed["revert_limit"] = Value::Null;
+    r.ok("preset-set", changed.clone()).await;
+    let listed = r.ok("preset-list", json!({})).await;
+    assert_eq!(listed["presets"][0]["steps"], changed["steps"]);
+    assert_eq!(listed["presets"][0]["revert_limit"], Value::Null);
+    let mut other = standard();
+    other["name"] = json!("other");
+    let missing = r.refused("preset-set", other).await;
+    assert!(
+        missing.contains("no preset is named \"other\""),
+        "{missing}"
+    );
+
+    // What is not a schedule is not a preset either.
+    for (wrong, says) in [
+        (json!({"steps": []}), "at least one step"),
+        (
+            json!({"steps": [{"percent": 101, "wait_seconds": 0}]}),
+            "0 to 100",
+        ),
+        (json!({"confirmed_percent": 101}), "confirmed_percent"),
+        (json!({"name": "a b"}), "a preset's name"),
+    ] {
+        let mut body = standard();
+        body["name"] = json!("wrong");
+        for (key, value) in wrong.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let refused = r.refused("preset-new", body).await;
+        assert!(refused.contains(says), "{refused}");
+    }
+
+    r.ok("preset-remove", json!({"name": "standard"})).await;
+    assert_eq!(r.ok("preset-list", json!({})).await, json!({"presets": []}));
+    let gone = r
+        .refused("preset-remove", json!({"name": "standard"}))
+        .await;
+    assert!(gone.contains("no preset is named \"standard\""), "{gone}");
+    // Presets are no schedules.
+    assert_eq!(r.ok("list", json!({})).await, json!({"schedules": []}));
+}
+
+#[tokio::test]
+async fn a_schedule_started_from_a_preset_keeps_its_steps_when_the_preset_changes() {
+    let r = rollout().await;
+    r.ok("preset-new", standard()).await;
+    let started = r
+        .ok("start", json!({"flag": FLAG, "preset": "standard"}))
+        .await;
+    assert_eq!(started["preset"], "standard");
+    assert_eq!(started["steps"], standard()["steps"]);
+    assert_eq!(started["confirmed_percent"], 90);
+    assert_eq!(started["revert_limit"], 2);
+    assert_eq!(r.setting().await, "10%");
+
+    // Changing or removing the preset changes no schedule started from it.
+    let mut changed = standard();
+    changed["steps"] = json!([{"percent": 1, "wait_seconds": 1}]);
+    r.ok("preset-set", changed).await;
+    r.ok("preset-remove", json!({"name": "standard"})).await;
+    let schedule = r.schedule().await;
+    assert_eq!(schedule["steps"], standard()["steps"]);
+    assert_eq!(schedule["preset"], "standard");
+    r.report_all(&r.taken_in().await, FlagState::Confirmed)
+        .await;
+    r.pass(MINUTE).await;
+    assert_eq!(r.setting().await, "100%");
+}
+
+#[tokio::test]
+async fn a_start_that_names_a_preset_gives_nothing_of_its_own() {
+    let r = rollout().await;
+    r.ok("preset-new", standard()).await;
+    for extra in [
+        json!({"steps": [{"percent": 50, "wait_seconds": 0}]}),
+        json!({"confirmed_percent": 0}),
+        json!({"revert_limit": 5}),
+    ] {
+        let mut body = json!({"flag": FLAG, "preset": "standard"});
+        for (key, value) in extra.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let refused = r.refused("start", body).await;
+        assert!(refused.contains("names a preset"), "{refused}");
+    }
+    let unknown = r
+        .refused("start", json!({"flag": FLAG, "preset": "fast"}))
+        .await;
+    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+    // Steps given still need their share, as before presets.
+    let share = r
+        .refused(
+            "start",
+            json!({"flag": FLAG, "steps": [{"percent": 50, "wait_seconds": 0}]}),
+        )
+        .await;
+    assert!(share.contains("confirmed_percent"), "{share}");
+    assert_eq!(r.ok("list", json!({})).await, json!({"schedules": []}));
+    assert_eq!(r.setting().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_start_with_neither_steps_nor_a_preset_uses_the_preset_its_flag_field_names() {
+    let r = rollout().await;
+    r.ok("preset-new", standard()).await;
+    let bare = json!({"flag": FLAG});
+
+    // With no field named in the plugin's settings, no field is read.
+    let unread = r.refused("start", bare.clone()).await;
+    assert!(
+        unread.contains("give steps or a preset") && unread.contains("preset_field"),
+        "{unread}"
+    );
+
+    preset_field(&r).await;
+    let none = r.refused("start", bare.clone()).await;
+    assert!(
+        none.contains("has no value for the field \"rollout_preset\""),
+        "{none}"
+    );
+    field_value(&r, json!({"rollout_preset": "fast"})).await;
+    let unknown = r.refused("start", bare.clone()).await;
+    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+    assert_eq!(r.setting().await, Value::Null);
+
+    field_value(&r, json!({"rollout_preset": "standard"})).await;
+    let started = r.ok("start", bare).await;
+    assert_eq!(started["preset"], "standard");
+    assert_eq!(started["steps"], standard()["steps"]);
+    assert_eq!(r.setting().await, "10%");
+
+    // Steps or a preset given win over the field.
+    let mut slow = standard();
+    slow["name"] = json!("slow");
+    slow["steps"] = json!([{"percent": 5, "wait_seconds": 600}]);
+    r.ok("preset-new", slow).await;
+    r.on_flag("stop").await;
+    let started = r.ok("start", json!({"flag": FLAG, "preset": "slow"})).await;
+    assert_eq!(started["preset"], "slow");
+    assert_eq!(r.setting().await, "5%");
+}
+
+#[tokio::test]
+async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    let viewer = key(&r.install, "eve", "viewer", None).await;
+    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
+    let own = r
+        .install
+        .ok(
+            Method::POST,
+            "/v1/keys",
+            Some(
+                json!({"name": "owen", "kind": "operator", "role": "operator", "own_flags": true}),
+            ),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for token in [&viewer, &beta, &own] {
+        for (action, body) in [
+            ("preset-new", standard()),
+            ("preset-set", standard()),
+            ("preset-remove", json!({"name": "standard"})),
+        ] {
+            let (status, answer) = r.act(token, action, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
+        }
+    }
+    let (_, answer) = r.act(&beta, "preset-new", standard()).await;
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("not limited to groups"),
+        "{answer}"
+    );
+    // Anyone who may read devices reads them, and a connector does not.
+    let (status, _) = r.act(&viewer, "preset-list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = r.act(&r.install.connector, "preset-list", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The change log names who made it, with no flag.
+    r.ok("preset-new", standard()).await;
+    let log = r.install.log("/v1/change-log").await;
+    let (by, _, _, detail) = log
+        .iter()
+        .find(|(_, _, action, _)| action == "plugin_action")
+        .unwrap();
+    assert_eq!(by, "oli");
+    assert_eq!(
+        detail,
+        &json!({"plugin": "rollout-schedules", "action": "preset-new", "flag": null, "group": null})
+    );
+}
+
 // Hooks and permissions: IOF-215, IOF-236.
 
 async fn hook_that(install: &Install, answer: Value) -> MockServer {

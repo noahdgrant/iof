@@ -424,11 +424,33 @@ async fn act(
             allowed(roles::permission(&caller, Permission::DevicesRead))?;
             None
         }
+        // With no flag named, the action is about every flag at all devices, such as a
+        // plugin's presets for them: it needs setting any flag at all devices.
+        Access::SettingAFlag if matches!(body.get("flag"), None | Some(Value::Null)) => {
+            if body.get("group").is_some_and(|group| !group.is_null()) {
+                return Err(Error::BadRequest(
+                    "a \"group\" is for a \"flag\", and this names none".to_owned(),
+                ));
+            }
+            let needs = Needs {
+                permissions: &[Permission::FlagsSetAll],
+                reach: Reach::Unlimited,
+                flag: None,
+            };
+            needs.access(&mut transaction, &caller).await?;
+            if caller.own_flags {
+                return Err(Error::Forbidden(
+                    "this action reaches every flag, and you may change only the flags you own"
+                        .to_owned(),
+                ));
+            }
+            Some(json!({"plugin": name, "action": action, "flag": null, "group": null}))
+        }
         Access::SettingAFlag => {
             let flag = body
                 .get("flag")
                 .and_then(Value::as_str)
-                .ok_or_else(|| Error::BadRequest("this action needs a \"flag\"".to_owned()))?;
+                .ok_or_else(|| Error::BadRequest("\"flag\" is a flag's name".to_owned()))?;
             let group = match body.get("group") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(group)) => Some(group.as_str()),

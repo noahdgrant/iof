@@ -191,6 +191,15 @@ iof schedule stop new-radio
 
 A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
 
+A preset keeps a project's standard steps, share and revert limit under a name. Anyone who may set any flag for all devices, limited neither to groups nor to owned flags, manages them, and a start copies one:
+
+```sh
+iof schedule preset new standard --step 10:86400 --step 50:86400 --step 100:0 --confirmed 90 --revert-limit 20
+iof schedule start new-radio --preset standard
+```
+
+A schedule keeps what it copied when the preset changes. To give each flag its own preset, name a flag field in the plugin's settings, `iof plugin set rollout-schedules preset_field=rollout_preset`, and set the field on each flag, as a [flag template](../design/templates.md) can. `iof schedule start new-radio`, with neither steps nor a preset, then uses the flag's. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
+
 ## Write your own
 
 The interface is [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), the package `iof:plugin`. The server runs only components built for the version of the interface it has, so a release that changes it needs your plugin built again. A plugin in any language that builds to a component can implement it.
@@ -234,7 +243,7 @@ impl Plugin for Mine {
 iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
 ```
 
-A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
 A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.3.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 

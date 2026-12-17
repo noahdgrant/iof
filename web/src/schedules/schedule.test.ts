@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { barred, duration, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
+import { barred, duration, ladder, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
 
 it("says a wait in the largest unit that keeps it whole", () => {
   expect([0, 1, 90, 3600, 5400, 172800].map(duration)).toEqual(["0 seconds", "1 second", "90 seconds", "1 hour", "90 minutes", "2 days"]);
@@ -59,4 +59,11 @@ it("says what a resumed schedule sets next, and when reverts pause one", () => {
   expect(resumes({ step: 2, steps, confirmed_percent: 90 })).toContain("It is at its last step");
   expect(pausesOn(1)).toBe("It pauses itself once more than 1 device has reverted the flag.");
   expect(pausesOn(null)).toContain("never pauses itself");
+});
+
+it("says a preset's steps in one line, the last with no wait of its own", () => {
+  expect(ladder([{ percent: 10, wait_seconds: 86400 }, { percent: 50, wait_seconds: 3600 }, { percent: 100, wait_seconds: 0 }])).toBe(
+    "10% for 1 day, then 50% for 1 hour, then 100%",
+  );
+  expect(ladder([{ percent: 100, wait_seconds: 60 }])).toBe("100% for 1 minute");
 });

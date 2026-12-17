@@ -23,7 +23,7 @@ export type Phrase = (string | Thing)[];
 /** The parts of a detail the words use. Each action gives its own, and an entry an earlier
  * version wrote may lack some. */
 interface Detail {
-  flag?: string;
+  flag?: string | null;
   name?: string;
   id?: number;
   kind?: string;
@@ -109,6 +109,9 @@ const hooksOf = ({ hooks = [] }: Detail): Phrase =>
 const reasons = ({ hooks = [] }: Detail) => [...new Set(hooks.map(({ reason }) => reason).filter(Boolean))].join("; ");
 
 const SCHEDULE: Record<string, string> = { start: "started", pause: "paused", resume: "resumed", stop: "stopped" };
+
+/** What the plugin's actions that name no flag did to its presets. */
+const PRESET: Record<string, string> = { "preset-new": "made", "preset-set": "changed", "preset-remove": "removed" };
 
 /** The states a flag had before one was closed as kept or dropped, in the entries of then. */
 const BEFORE: Record<string, string> = { made_default: "made default", deprecated: "deprecated", retired: "retired" };
@@ -289,7 +292,10 @@ export const ACTIONS: Record<Action, Words> = {
   ),
   plugin_action: links("Schedule or plugin action", (given) => {
     const { plugin = "", action = "" } = given;
-    const done = plugin === "rollout-schedules" ? SCHEDULE[action] : undefined;
+    const ours = plugin === "rollout-schedules";
+    // An action with no flag is about every flag, as a change to a preset is.
+    if (!given.flag) return ours && PRESET[action] ? say`${PRESET[action]} a rollout schedule preset` : say`used ${other(action)} of the plugin ${other(plugin)}`;
+    const done = ours ? SCHEDULE[action] : undefined;
     return done
       ? say`${done} the rollout schedule of ${flagOf(given)} for ${target(given)}`
       : say`used ${other(action)} of the plugin ${other(plugin)} on ${flagOf(given)}`;

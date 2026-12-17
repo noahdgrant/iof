@@ -61,3 +61,64 @@ Removing a device removes its own settings. If that would turn a flag on, your s
 An [import](import.md) asks your service about each change of the file that could turn a flag on, and stops at the first denial. One whose questions don't all fit in the server's `request_timeout_seconds` is refused with 408, whatever your rule.
 
 The server has at most 16 questions out at a time, for all projects together. Others wait their turn, and your timeout starts when yours is sent. If the server itself can't send a question, for want of a free socket for example, it refuses the change with 503 and doesn't apply your rule.
+
+## 4. Example: every flag reaches all devices through a rollout schedule
+
+With the [rollout schedules](../design/rollout-schedules.md) plugin on, this hook makes every flag reach all devices on a schedule: it refuses each setting for all devices that the plugin did not make, by a person, a key or another plugin. A setting for a group or a device, and anything that is not a setting, goes through. A team that wants every flag on one standard schedule makes a preset (`iof schedule preset new standard ...`) and starts each schedule from it.
+
+It answers by the question's `by` and `by_kind`. The plugin's steps are asked with `by_kind` `plugin` and `by` the name it is installed under, `rollout-schedules` unless your install admin chose another. A setting that lowers a percentage or turns a flag off is never asked about, so nothing here holds back a rollback.
+
+```python
+"""A decision hook that lets only the rollout schedules plugin set a flag for all devices.
+Run it with HOOK_SECRET, the hook's secret, and PORT. Serve it behind HTTPS."""
+import base64, hashlib, hmac, json, os, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PLUGIN = "rollout-schedules"
+
+
+def verify(secret, headers, body, now=None):
+    """Whether IoF sent `body`, as the webhooks guide verifies a delivery."""
+    identifier = headers["webhook-id"]
+    timestamp = headers["webhook-timestamp"]
+    if abs((now or time.time()) - int(timestamp)) > 300:
+        return False
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    signed = f"{identifier}.{timestamp}.".encode() + body
+    expected = "v1," + base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    return hmac.compare_digest(expected, headers["webhook-signature"])
+
+
+def decide(question):
+    data = question["data"]
+    if question["type"] != "flag.setting_set" or data.get("scope") != "all":
+        return {"allow": True}
+    if data["by_kind"] == "plugin" and data["by"] == PLUGIN:
+        return {"allow": True}
+    return {
+        "allow": False,
+        "reason": f"{data['flag']} reaches all devices only through a rollout schedule: "
+        f"iof schedule start {data['flag']}",
+    }
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if not verify(os.environ["HOOK_SECRET"], self.headers, body):
+            self.send_response(401)
+            self.end_headers()
+            return
+        answer = json.dumps(decide(json.loads(body))).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Hook).serve_forever()
+```
+
+Register it with the rule `deny`, so that nothing reaches all devices while it is down. A schedule's step it refuses pauses the schedule, with the hook's reason, until an operator resumes it.

@@ -9,9 +9,9 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`web/src/schedules`](../web/src/schedules) |
-| Related | [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
+| Related | [Presets decision](rollout-schedules/decisions/2026-12-17-presets.md); [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
 
-Approved by Noah Grant's decisions of 2026-12-08.
+Approved by Noah Grant's decisions of 2026-12-08. Presets are [proposed](rollout-schedules/decisions/2026-12-17-presets.md) on 2026-12-17.
 
 ## Summary
 
@@ -33,6 +33,8 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 - IOF-215: each step is an ordinary change, logged under the plugin and put to decision hooks (IOF-205, IOF-221).
 - IOF-236: managing a schedule needs what setting its flag needs, with the same limits.
 - IOF-216: steps and pauses reach webhooks as plugin events.
+- IOF-387: named presets of steps, share and revert limit, which a start copies, managed by whoever may set any flag for all devices.
+- IOF-388: a flag field, named in the plugin's settings, whose value picks the preset of a start that gives neither.
 - IOF-59, IOF-230: in the API, `iof` and the web UI.
 
 ### Non-goals
@@ -68,7 +70,7 @@ A new or upgraded install runs no schedule, since it has no plugin on (IOF-208).
 | `revert_limit` | Optional. The schedule pauses when more devices than this have reverted the flag. None means it never pauses on reverts |
 | State | `running`, `paused`, `stopped` or `done`, with the reason for the last three |
 
-One schedule is live for a target at a time. A stopped or finished one is replaced by starting another. Each is kept as one key in the plugin's storage, so it survives a restart of the server.
+A schedule started from a [preset](#presets) also holds the preset's name. One schedule is live for a target at a time. A stopped or finished one is replaced by starting another. Each is kept as one key in the plugin's storage, so it survives a restart of the server.
 
 ### What the step's devices are
 
@@ -109,15 +111,29 @@ Only an explicit resume continues a paused schedule. A resume sets nothing: it t
 
 A resume while reverts are still past the limit pauses again at the next look. Retry the reverted devices (`iof flag retry`) first, or stop the schedule.
 
+### Presets
+
+A preset is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept for one project as one key of the plugin's storage beside the schedules. A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a start's are. `preset-new` makes one and is refused for a name already there, `preset-set` replaces one that is there, `preset-remove` removes one, and `preset-list` lists the project's (IOF-387).
+
+`start` takes one of three things beside `flag` and `group`:
+
+- **Its own steps**, with `confirmed_percent` and optionally `revert_limit`, as before.
+- **`preset`**, a preset's name, and none of the above: a start that names a preset and gives any of them is refused, so a preset is all or nothing.
+- **Neither.** The plugin's setting `preset_field` names a flag field, and the preset is the one the flag's value of that field names. With no field named, the flag has no value, or the value names no preset, the start is refused and says which. A [template](templates.md) that sets the field gives each new flag its preset (IOF-388).
+
+The schedule copies the preset's steps, share and limit when it starts, so changing or removing the preset later changes no schedule (IOF-387).
+
+What makes every flag reach all devices on a schedule is policy: a decision hook that refuses each setting for all devices whose `by_kind` is not `plugin` with `by` the plugin's name. The [decision hooks guide](../docs/decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule) has it, tested against a server.
+
 ### Disabling a flag (IOF-214)
 
 Disabling a flag stops the schedule for good: no step runs after it, and enabling it does not start it again. A flag disabled while the plugin was off is found at its next look, since a disabled flag stops a schedule.
 
 ### Operators' access (IOF-236)
 
-Starting, pausing, resuming and stopping are actions of the plugin, called through the [action route](plugins.md#actions). The server holds the caller to the access the action declares before the plugin sees the request: setting a flag, at the group the request names or at all devices, as `PUT /v1/flags/{flag}/settings/...` needs it (`flags.set`, or `flags.set-all` and no limit to groups), and the flag among those a limited caller owns (IOF-184, IOF-161, IOF-173). `list` needs `devices.read`. A connector's key has no role and is refused. The plugin's own role then limits the step it makes, apart from the caller's.
+Starting, pausing, resuming and stopping are actions of the plugin, called through the [action route](plugins.md#actions). The server holds the caller to the access the action declares before the plugin sees the request: setting a flag, at the group the request names or at all devices, as `PUT /v1/flags/{flag}/settings/...` needs it (`flags.set`, or `flags.set-all` and no limit to groups), and the flag among those a limited caller owns (IOF-184, IOF-161, IOF-173). `list` and `preset-list` need `devices.read`. `preset-new`, `preset-set` and `preset-remove` name no flag, so the route holds them to setting any flag for all devices: `flags.set-all`, limited neither to groups nor to owned flags ([plugins design](plugins.md#actions)). A preset decides how every flag started from it reaches devices, so it is worth that permission (IOF-387). A connector's key has no role and is refused. The plugin's own role then limits the step it makes, apart from the caller's.
 
-The change log records each of the four with `plugin_action`, the operator's name and the flag and group, beside the plugin's own `set_setting`.
+The change log records each of the four with `plugin_action`, the operator's name and the flag and group, beside the plugin's own `set_setting`, and each change to a preset with `plugin_action` and no flag or group.
 
 ### Events
 
@@ -125,15 +141,15 @@ The plugin tells `plugin.rollout-schedules.started`, `.step`, `.paused`, `.resum
 
 ### Settings and status
 
-It takes no settings. Its status has a line of counts and a line for each schedule, in the plugin's page of `iof plugin show` and the web UI, with its step and why it waits or stopped (IOF-207).
+It takes one setting, `preset_field`: the flag field whose value names the preset of a start that gives neither steps nor a preset. It has no default, and with none no field is read. Its status has a line of counts and a line for each schedule, in the plugin's page of `iof plugin show` and the web UI, with its step and why it waits or stopped (IOF-207).
 
 ### Operator API, `iof` and the web UI
 
-The API is the actions: `POST /v1/plugins/rollout-schedules/actions/{start,pause,resume,stop,list}`, in the project the `IoF-Project` header names. `start` takes `flag`, optionally `group`, `steps`, `confirmed_percent` and optionally `revert_limit`; the others take `flag` and optionally `group`.
+The API is the actions: `POST /v1/plugins/rollout-schedules/actions/{start,pause,resume,stop,list,preset-new,preset-set,preset-remove,preset-list}`, in the project the `IoF-Project` header names. `start` takes `flag`, optionally `group`, and `steps`, `confirmed_percent` and optionally `revert_limit`, or `preset`, or neither ([presets](#presets)); `pause`, `resume` and `stop` take `flag` and optionally `group`. `preset-new` and `preset-set` take `name`, `steps`, `confirmed_percent` and optionally `revert_limit`, and `preset-remove` takes `name`.
 
-`iof schedule` has `list`, `start`, `pause`, `resume` and `stop`; `start` takes `--step PERCENT:WAIT_SECONDS` once for each step, `--confirmed`, `--revert-limit` and `--group`, and is refused without `--confirmed`.
+`iof schedule` has `list`, `start`, `pause`, `resume`, `stop` and `preset list|new|set|remove`; `start` takes `--step PERCENT:WAIT_SECONDS` once for each step, `--confirmed`, `--revert-limit` and `--group`, and is refused with steps and without `--confirmed`. `start --preset <name>` takes none of the three, and `start` with neither takes the flag's preset. `preset new` and `preset set` take a name and the same three as a start.
 
-The web UI has `/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, its steps and the one it is at, why it waits, and the controls to pause, resume and stop it, and one to start another. The form to start one gives each wait in seconds, minutes, hours or days, and fills in neither the share that must confirm nor the revert limit. It says what the flag is set to now where the schedule starts, what the first step sets and, to a person who may read devices, how many it reaches, and warns when that lowers the share. It says how later steps are taken, and that with no revert limit the schedule never pauses itself on reverts. It can't be confirmed before the preview of the first step is there, nor for a flag that is closed or disabled. A person who may not set flags is shown the page and no control. Each change is confirmed first, with what it does, as every UI change is. The confirmation of a pause says that devices newly within the percentage or the group still get the flag.
+The web UI has `/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, its steps and the one it is at, why it waits, and the controls to pause, resume and stop it, and one to start another. The form to start one gives each wait in seconds, minutes, hours or days, and fills in neither the share that must confirm nor the revert limit. It says what the flag is set to now where the schedule starts, what the first step sets and, to a person who may read devices, how many it reaches, and warns when that lowers the share. It says how later steps are taken, and that with no revert limit the schedule never pauses itself on reverts. Where the project has presets and the person may read devices, it offers them: choosing one shows its steps, share and limit in place of the boxes for them, and the start names it. It does not read the flag's field, whose name only the plugin's settings hold. It can't be confirmed before the preview of the first step is there, nor for a flag that is closed or disabled. A person who may not set flags is shown the page and no control. Each change is confirmed first, with what it does, as every UI change is. The confirmation of a pause says that devices newly within the percentage or the group still get the flag.
 
 ### State
 
@@ -177,8 +193,11 @@ The plugin holds only its grant, and a step is an operation the API would allow 
 - A step denied by a decision hook, at the start and later (IOF-215).
 - Permissions and limits of each action, and the change log (IOF-236).
 - Webhook events, and that with no plugin nothing is there.
+- Presets made, listed, changed and removed; a start from one, from the flag's field, with neither and no field named, and with a preset and steps; a preset changed under a running schedule; and who may manage them (IOF-387, IOF-388).
 
-The `iof` and web UI tests start, pause, resume and stop a schedule, and the web UI's tests of its routes cover this one. The tests of actions in `tests/plugins.rs` cover the general feature.
+The example hook of the decision hooks guide runs against a server in `tests/ui/test_decision_hook_example.py`.
+
+The `iof` and web UI tests start, pause, resume and stop a schedule, and start one from a preset, and the web UI's tests of its routes cover this one. The tests of actions in `tests/plugins.rs` cover the general feature.
 
 ## Rollout and back-out
 

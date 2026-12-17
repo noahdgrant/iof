@@ -2900,7 +2900,20 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         .iter()
         .map(|action| action["name"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["start", "pause", "resume", "stop", "list"]);
+    assert_eq!(
+        actions,
+        [
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "list",
+            "preset-new",
+            "preset-set",
+            "preset-remove",
+            "preset-list"
+        ]
+    );
 
     let started = answer(server.iof(&[
         "schedule",
@@ -2948,6 +2961,61 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         "{}",
         stderr(&over)
     );
+
+    // A preset, and a start from it.
+    let made = answer(server.iof(&[
+        "schedule",
+        "preset",
+        "new",
+        "standard",
+        "--step",
+        "10:86400",
+        "--step",
+        "100:0",
+        "--confirmed",
+        "90",
+        "--revert-limit",
+        "20",
+    ]));
+    assert_eq!(made["revert_limit"], 20);
+    let changed = answer(server.iof(&[
+        "schedule",
+        "preset",
+        "set",
+        "standard",
+        "--step",
+        "10:86400",
+        "--step",
+        "50:86400",
+        "--step",
+        "100:0",
+        "--confirmed",
+        "90",
+    ]));
+    assert_eq!(changed["revert_limit"], Value::Null);
+    let presets = answer(server.iof(&["schedule", "preset", "list"]));
+    assert_eq!(presets["presets"][0]["name"], "standard");
+    let started = answer(server.iof(&["schedule", "start", "new_ui", "--preset", "standard"]));
+    assert_eq!(
+        (
+            &started["preset"],
+            &started["percent"],
+            &started["confirmed_percent"]
+        ),
+        (&json!("standard"), &json!(10), &json!(90))
+    );
+    assert_eq!(started["steps"].as_array().unwrap().len(), 3);
+    let removed = answer(server.iof(&["schedule", "preset", "remove", "standard"]));
+    assert_eq!(removed["name"], "standard");
+    // With neither steps nor a preset, and no field named in the plugin's settings.
+    answer(server.iof(&["schedule", "stop", "new_ui"]));
+    let bare = server.iof(&["schedule", "start", "new_ui"]);
+    assert_eq!(bare.status.code(), Some(1));
+    assert!(
+        stderr(&bare).contains("give steps or a preset"),
+        "{}",
+        stderr(&bare)
+    );
 }
 
 #[test]
@@ -2956,6 +3024,29 @@ fn a_schedule_command_says_what_it_is_missing() {
     let share = server.iof(&["schedule", "start", "new_ui", "--step", "5:60"]);
     assert_eq!(share.status.code(), Some(2));
     assert!(stderr(&share).contains("--confirmed"), "{}", stderr(&share));
+    // A preset gives the steps, the share and the revert limit.
+    for given in [
+        ["--step", "5:60"],
+        ["--confirmed", "5"],
+        ["--revert-limit", "1"],
+    ] {
+        let both = server.iof(&[
+            "schedule", "start", "new_ui", "--preset", "standard", given[0], given[1],
+        ]);
+        assert_eq!(both.status.code(), Some(2), "{given:?}");
+        assert!(
+            stderr(&both).contains("cannot be used with"),
+            "{}",
+            stderr(&both)
+        );
+    }
+    let no_share = server.iof(&["schedule", "preset", "new", "standard", "--step", "5:60"]);
+    assert_eq!(no_share.status.code(), Some(2));
+    assert!(
+        stderr(&no_share).contains("--confirmed"),
+        "{}",
+        stderr(&no_share)
+    );
     for step in ["5", "x:60", "101:60", "5:-1"] {
         let wrong = server.iof(&[
             "schedule",
