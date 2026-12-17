@@ -2,14 +2,20 @@
 //! IOF-370). See "Narrowing limits" in `design/server.md`.
 
 use super::{FirmwareLimit, Limits};
+use crate::decision_hooks::reaches_older_agents;
 use crate::resolve::{Limit, Version};
 
-/// What a narrowing would leave a flag nothing of to run on.
+/// Why a narrowing is refused: what it would leave a flag nothing of to run on, or that it
+/// would let agents before [2, 1] run a flag its limits keep off there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Emptied {
     Firmware,
     Hardware,
     Both,
+    /// The flag's limits hold a range end an agent before [2, 1] can't be sent, so the flag
+    /// is off on every such agent, and the narrowed ones hold none (IOF-98). A narrowing
+    /// only moves devices toward off, so this is a change of limits to make instead.
+    OlderAgents,
 }
 
 impl Emptied {
@@ -19,6 +25,13 @@ impl Emptied {
             Self::Firmware => "no firmware version",
             Self::Hardware => "no hardware revision",
             Self::Both => "no firmware version and no hardware revision",
+            Self::OlderAgents => {
+                return format!(
+                    "narrowing the limits of the flag \"{flag}\" would let agents before \
+                     protocol version [2, 1] run it, which its limits keep off there: change \
+                     its limits instead"
+                );
+            }
         };
         format!("narrowing the limits of the flag \"{flag}\" would leave it {what} to run on")
     }
@@ -32,6 +45,11 @@ impl Limits {
         let firmware = narrowed_firmware(&self.firmware, &by.firmware);
         let hardware = narrowed_hardware(&self.hardware, &by.hardware);
         match (firmware, hardware) {
+            (Some(firmware), _)
+                if reaches_older_agents(&read(&self.firmware), &read(&firmware)) =>
+            {
+                Err(Emptied::OlderAgents)
+            }
             (Some(firmware), Some(hardware)) => Ok(Limits { firmware, hardware }),
             (None, Some(_)) => Err(Emptied::Firmware),
             (Some(_), None) => Err(Emptied::Hardware),
@@ -141,14 +159,21 @@ fn covers(outer: &FirmwareLimit, inner: &FirmwareLimit) -> bool {
 
 /// Whether `limit` admits the firmware version `text`, as a device's check-in reads it.
 fn admits(limit: &FirmwareLimit, text: &str) -> bool {
-    let limit = match &limit.exact {
+    as_limit(limit).admits(text)
+}
+
+fn as_limit(limit: &FirmwareLimit) -> Limit {
+    match &limit.exact {
         Some(exact) => Limit::Exact(exact.clone()),
         None => Limit::Range {
             min: limit.min.as_deref().map(version),
             max: limit.max.as_deref().map(version),
         },
-    };
-    limit.admits(text)
+    }
+}
+
+fn read(limits: &[FirmwareLimit]) -> Vec<Limit> {
+    limits.iter().map(as_limit).collect()
 }
 
 /// A range end, which [`Limits::rows`] has checked is a version.
@@ -256,6 +281,31 @@ mod tests {
         // A pre-release is in no range.
         let rc = limits(vec![exact("2.3.1-rc.1")], &[]);
         assert_eq!(rc.narrowed(&from), Err(Emptied::Firmware));
+    }
+
+    /// Limits an agent before [2, 1] can't be sent keep the flag off on every such agent,
+    /// so a narrowing whose result it can be sent would turn the flag on there: refused.
+    #[test]
+    fn a_narrowing_that_older_agents_could_be_sent_where_before_they_could_not_is_refused() {
+        let long = limits(vec![range(Some("1.0.0"), Some("1.2.3.4"))], &[]);
+        let by = limits(vec![range(None, Some("1.2.0"))], &[]);
+        assert_eq!(long.narrowed(&by), Err(Emptied::OlderAgents));
+        assert_eq!(
+            Emptied::OlderAgents.refusal("new-radio"),
+            "narrowing the limits of the flag \"new-radio\" would let agents before protocol \
+             version [2, 1] run it, which its limits keep off there: change its limits instead"
+        );
+        // Still too long for them, or long only by zeros: narrowed.
+        let still = limits(vec![range(None, Some("1.2.3.3"))], &[]);
+        assert_eq!(
+            long.narrowed(&still),
+            Ok(limits(vec![range(Some("1.0.0"), Some("1.2.3.3"))], &[]))
+        );
+        let zeros = limits(vec![range(Some("1.0.0.0"), None)], &[]);
+        assert_eq!(
+            zeros.narrowed(&by),
+            Ok(limits(vec![range(Some("1.0.0.0"), Some("1.2.0"))], &[]))
+        );
     }
 
     #[test]

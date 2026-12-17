@@ -420,6 +420,35 @@ async fn it_narrows_only_and_is_refused_whole_when_a_flag_would_run_nowhere() {
     );
 }
 
+/// IOF-98, IOF-372: a flag limited by a range end of four numbers is off on every agent
+/// before [2, 1], which can't be sent it. Narrowing it to ends such an agent can be sent
+/// would turn it on there, so it is refused, naming the flag, and nothing is narrowed.
+#[tokio::test]
+async fn a_narrowing_that_older_agents_could_be_sent_is_refused() {
+    let install = Install::new().await;
+    let long = json!({"firmware": [{"min": "1.0.0", "max": "1.2.3.4"}]});
+    install.flag("long-end", long.clone()).await;
+
+    let body = json!({"flags": {"all": true}, "limits": {"firmware": [{"max": "1.2.0"}]}});
+    for path in [NARROW, PREVIEW] {
+        let (status, answer) = install.send(Method::POST, path, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}: {answer}");
+        assert_eq!(answer["flags"], json!(["long-end"]), "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains("\"long-end\" would let agents before protocol version [2, 1] run it"),
+            "{error}"
+        );
+    }
+    assert_eq!(
+        install.limits().await[0],
+        (
+            "long-end".to_owned(),
+            json!({"firmware": long["firmware"], "hardware": []})
+        )
+    );
+}
+
 /// IOF-372: it needs flags.limits, no limit to groups, and ownership of every flag chosen.
 #[tokio::test]
 async fn it_needs_the_permission_for_every_flag_and_no_limit_to_groups() {

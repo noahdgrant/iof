@@ -258,6 +258,37 @@ async fn a_device_outside_the_limits_of_its_set_does_not_have_the_flag_on_to_kee
     assert!(gets(&install, "inside", None).await);
 }
 
+/// An agent before [2, 1] matches a range only to a firmware version of three numbers, so
+/// one on `1.2` runs the flag off though its set lists it with `1.0..2.0`: a freeze does not
+/// keep it, and it stays off once its firmware is `1.2.1` (IOF-98, IOF-270).
+#[tokio::test]
+async fn an_older_agent_on_a_version_its_ranges_do_not_match_is_not_kept() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let limits = json!({"firmware": [{"min": "1.0", "max": "2.0"}]});
+    install
+        .ok(Method::PUT, "/v1/flags/radio/limits", Some(limits))
+        .await;
+    for (device, firmware) in [("three", "1.2.0"), ("two", "1.2")] {
+        set_one(&install, device, "on").await;
+        let report = Report {
+            version: (2, 0),
+            ..report(device, 1, firmware)
+        };
+        assert!(gets(&install, device, Some(&report)).await, "{device}");
+    }
+
+    freeze(&install, 1).await;
+
+    let updated = Report {
+        version: (2, 0),
+        ..report("two", 2, "1.2.1")
+    };
+    assert!(!gets(&install, "two", Some(&updated)).await);
+    assert_eq!(shown(&install, "two").await, json!(["off", "frozen"]));
+    assert_eq!(shown(&install, "three").await, json!(["on", "frozen"]));
+}
+
 #[tokio::test]
 async fn a_kept_device_that_reverts_the_flag_has_it_off_until_it_is_retried() {
     let install = on_for(&["d1", "never"]).await;

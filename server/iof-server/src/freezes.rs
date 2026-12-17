@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use serde_json::json;
 use sqlx::{AnyConnection, AnyPool};
 
-use iof_protocol::flag_set::{self, Limit};
+use iof_protocol::flag_set;
 
 use crate::resolve::inside;
 
@@ -34,12 +34,14 @@ pub(crate) struct Slice {
 type SetRow = (String, Vec<u8>, Option<String>);
 
 /// Whether the set has the flag on for the device: it lists the flag, and the device's
-/// firmware is within the limits it lists it with. A set that can't be read has nothing on,
-/// the safe state.
+/// firmware is within the limits it lists it with, as an agent that reads the set's
+/// protocol matches them. A set that can't be read has nothing on, the safe state.
 fn has_on(flag: &str, (device, set, firmware): &SetRow) -> bool {
-    match flag_set::listed_on(set, flag) {
-        Ok(Some(limits)) => inside(&limits, firmware.as_deref(), Limit::admits),
-        Ok(None) => false,
+    match flag_set::listed(set, flag) {
+        Ok((protocol, Some(limits))) => inside(&limits, firmware.as_deref(), |limit, firmware| {
+            limit.admits_on(firmware, protocol)
+        }),
+        Ok((_, None)) => false,
         Err(error) => {
             eprintln!("iof-server: cannot read the flag set of device {device:?}: {error}");
             false

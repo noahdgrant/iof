@@ -347,6 +347,12 @@ pub fn envelope(protected: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u
 /// the flag `name` on, or `None` when the set does not list it on. The signature is not
 /// checked: this reads back a set the server keeps.
 pub fn listed_on(message: &[u8], name: &str) -> Result<Option<Vec<Limit>>, decode::Error> {
+    listed(message, name).map(|(_, found)| found)
+}
+
+/// What [`listed_on`] gives, and the protocol the set is written in, which says how its
+/// agent matches the limits ([`Limit::admits_on`]).
+pub fn listed(message: &[u8], name: &str) -> Result<(Protocol, Option<Vec<Limit>>), decode::Error> {
     let mut d = Decoder::new(message);
     d.tag()?;
     d.array()?;
@@ -354,10 +360,19 @@ pub fn listed_on(message: &[u8], name: &str) -> Result<Option<Vec<Limit>>, decod
     d.skip()?;
     let mut d = Decoder::new(d.bytes()?);
     let mut found = None;
+    let mut protocol = Protocol::V1;
     for _ in 0..length(d.map()?)? {
-        if d.u8()? != 3 {
-            d.skip()?;
-            continue;
+        match d.u8()? {
+            0 => {
+                d.array()?;
+                protocol = Protocol::of_reported(Some((d.u64()?, d.u64()?)));
+                continue;
+            }
+            3 => {}
+            _ => {
+                d.skip()?;
+                continue;
+            }
         }
         for _ in 0..length(d.array()?)? {
             let mut named = false;
@@ -375,7 +390,7 @@ pub fn listed_on(message: &[u8], name: &str) -> Result<Option<Vec<Limit>>, decod
             }
         }
     }
-    Ok(found)
+    Ok((protocol, found))
 }
 
 /// A length [`encode`] wrote, which is always stated.
