@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "name": "launchdarkly-fast-join-v2-1",
+      "devices": [
+        "pump-6"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "adaptive-tx",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "smart-scan"
+    },
+    {
+      "name": "org-gate",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "beta-cohort"
+    },
+    {
+      "name": "fast-join-v2",
+      "settings": {
+        "groups": {
+          "launchdarkly-fast-join-v2-1": "off"
+        }
+      }
+    },
+    {
+      "name": "staged-rollout",
+      "settings": {
+        "all_devices": "10%"
+      }
+    }
+  ]
+}

@@ -1,0 +1,422 @@
+{
+  "items": [
+    {
+      "key": "screen-theme",
+      "name": "Screen theme",
+      "kind": "multivariate",
+      "variations": [
+        {
+          "value": "blue"
+        },
+        {
+          "value": "green"
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "adaptive-tx",
+      "name": "Adaptive tx",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "serial",
+                  "op": "endsWith",
+                  "values": [
+                    "-7"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "rollout": {
+                "variations": [
+                  {
+                    "variation": 0,
+                    "weight": 30000
+                  },
+                  {
+                    "variation": 1,
+                    "weight": 70000
+                  }
+                ]
+              },
+              "description": "New line"
+            },
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "region",
+                  "op": "in",
+                  "values": [
+                    "eu"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "smart-scan",
+      "name": "Smart scan",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "rollout": {
+              "variations": [
+                {
+                  "variation": 0,
+                  "weight": 50000
+                },
+                {
+                  "variation": 1,
+                  "weight": 50000
+                }
+              ]
+            }
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "region",
+                  "op": "in",
+                  "values": [
+                    "us"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "rollout": {
+                "kind": "experiment",
+                "seed": 61,
+                "variations": [
+                  {
+                    "variation": 0,
+                    "weight": 20000
+                  },
+                  {
+                    "variation": 1,
+                    "weight": 20000
+                  },
+                  {
+                    "variation": 1,
+                    "weight": 60000,
+                    "_untracked": true
+                  }
+                ]
+              }
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "org-gate",
+      "name": "Org gate",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [
+            {
+              "contextKind": "organization",
+              "values": [
+                "acme"
+              ],
+              "variation": 0
+            }
+          ],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "plan",
+                  "op": "in",
+                  "values": [
+                    "pro"
+                  ],
+                  "negate": false,
+                  "contextKind": "organization"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "beta-cohort",
+      "name": "Beta cohort",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "segmentMatch",
+                  "op": "segmentMatch",
+                  "values": [
+                    "blocked"
+                  ],
+                  "negate": false
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            },
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "segmentMatch",
+                  "op": "segmentMatch",
+                  "values": [
+                    "sampled",
+                    "big"
+                  ],
+                  "negate": false
+                }
+              ],
+              "trackEvents": false,
+              "variation": 1
+            },
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "region",
+                  "op": "in",
+                  "values": [
+                    "eu"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "fast-join-v2",
+      "name": "Fast join v2",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [
+            {
+              "contextKind": "device",
+              "values": [
+                "pump-5"
+              ],
+              "variation": 0
+            },
+            {
+              "contextKind": "device",
+              "values": [
+                "pump-6"
+              ],
+              "variation": 1
+            }
+          ],
+          "rules": [],
+          "prerequisites": [
+            {
+              "key": "adaptive-tx",
+              "variation": 0
+            }
+          ],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "staged-rollout",
+      "name": "Staged rollout",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "rollout": {
+              "variations": [
+                {
+                  "variation": 0,
+                  "weight": 10000
+                },
+                {
+                  "variation": 1,
+                  "weight": 90000
+                }
+              ],
+              "progressiveRolloutConfig": {
+                "stages": [
+                  10,
+                  50,
+                  100
+                ]
+              }
+            }
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    }
+  ],
+  "totalCount": 7,
+  "_links": {
+    "self": {
+      "href": "/api/v2/x"
+    }
+  }
+}

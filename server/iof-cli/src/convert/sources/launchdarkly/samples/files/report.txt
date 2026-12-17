@@ -1,0 +1,7 @@
+Converted from launchdarkly: 2 flags, 2 groups, 2 fields and settings for 1 device.
+
+Warnings:
+  eco-mode: IoF picks other devices for 50% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  legacy-ui: it is archived, so it is not converted
+
+Devices report only their ID and versions. Supply each device's values of: appVersion, country

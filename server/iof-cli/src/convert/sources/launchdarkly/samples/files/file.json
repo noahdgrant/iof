@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "appVersion",
+      "version": true,
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "country",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "launchdarkly-dark-display-1",
+      "devices": [
+        "dev-2",
+        "dev-3"
+      ]
+    },
+    {
+      "name": "launchdarkly-eco-mode-1",
+      "conditions": [
+        {
+          "field": "country",
+          "op": "equals",
+          "value": "de"
+        },
+        {
+          "field": "appVersion",
+          "op": "at_least",
+          "value": "3.1"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "dark-display",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "launchdarkly-dark-display-1": "on"
+        },
+        "devices": {
+          "dev-1": "on"
+        }
+      }
+    },
+    {
+      "name": "eco-mode",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "launchdarkly-eco-mode-1": "50%"
+        }
+      }
+    }
+  ]
+}

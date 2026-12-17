@@ -1,0 +1,330 @@
+{
+  "items": [
+    {
+      "key": "new-radio",
+      "name": "New radio",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [
+            {
+              "contextKind": "device",
+              "values": [
+                "pump-1"
+              ],
+              "variation": 0
+            },
+            {
+              "contextKind": "device",
+              "values": [
+                "pump-9"
+              ],
+              "variation": 1
+            },
+            {
+              "contextKind": "user",
+              "values": [],
+              "variation": 0
+            }
+          ],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "region",
+                  "op": "in",
+                  "values": [
+                    "eu",
+                    "uk"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0,
+              "description": "Europe"
+            },
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "firmwareVersion",
+                  "op": "semVerLessThan",
+                  "values": [
+                    "2.0.0"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 1,
+              "description": "Old firmware"
+            },
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "segmentMatch",
+                  "op": "segmentMatch",
+                  "values": [
+                    "beta-sites"
+                  ],
+                  "negate": false
+                }
+              ],
+              "trackEvents": false,
+              "rollout": {
+                "variations": [
+                  {
+                    "variation": 0,
+                    "weight": 25000
+                  },
+                  {
+                    "variation": 1,
+                    "weight": 75000
+                  }
+                ]
+              },
+              "description": "Beta sites"
+            }
+          ],
+          "prerequisites": [],
+          "_version": 4
+        }
+      },
+      "description": "The new radio driver"
+    },
+    {
+      "key": "ota-delta",
+      "name": "Ota delta",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "rollout": {
+              "variations": [
+                {
+                  "variation": 0,
+                  "weight": 33333
+                },
+                {
+                  "variation": 1,
+                  "weight": 66667
+                }
+              ],
+              "bucketBy": "serial",
+              "contextKind": "device"
+            }
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "low-power",
+      "name": "Low power",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": false,
+          "offVariation": 0,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "radio-base",
+      "name": "Radio base",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "night-mode",
+      "name": "Night mode",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 1
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "serial",
+                  "op": "startsWith",
+                  "values": [
+                    "SN-7"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [
+            {
+              "key": "radio-base",
+              "variation": 0
+            }
+          ],
+          "_version": 4
+        }
+      }
+    },
+    {
+      "key": "fast-join",
+      "name": "Fast join",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": false,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [
+            {
+              "_id": "r",
+              "clauses": [
+                {
+                  "_id": "c",
+                  "attribute": "region",
+                  "op": "in",
+                  "values": [
+                    "eu"
+                  ],
+                  "negate": false,
+                  "contextKind": "device"
+                }
+              ],
+              "trackEvents": false,
+              "variation": 0
+            }
+          ],
+          "prerequisites": [
+            {
+              "key": "low-power",
+              "variation": 0
+            }
+          ],
+          "_version": 4
+        }
+      }
+    }
+  ],
+  "totalCount": 6,
+  "_links": {
+    "self": {
+      "href": "/api/v2/x"
+    }
+  }
+}

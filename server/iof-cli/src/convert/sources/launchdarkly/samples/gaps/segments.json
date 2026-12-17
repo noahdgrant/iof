@@ -1,0 +1,53 @@
+{
+  "items": [
+    {
+      "key": "blocked",
+      "included": [
+        "pump-1"
+      ],
+      "excluded": [
+        "pump-2"
+      ],
+      "rules": [],
+      "unbounded": false
+    },
+    {
+      "key": "sampled",
+      "included": [],
+      "excluded": [],
+      "rules": [
+        {
+          "clauses": [
+            {
+              "_id": "c",
+              "attribute": "site",
+              "op": "in",
+              "values": [
+                "lab"
+              ],
+              "negate": false,
+              "contextKind": "device"
+            }
+          ],
+          "weight": 50000,
+          "bucketBy": "key"
+        }
+      ],
+      "unbounded": false
+    },
+    {
+      "key": "big",
+      "included": [],
+      "excluded": [],
+      "rules": [],
+      "unbounded": true,
+      "unboundedContextKind": "device"
+    }
+  ],
+  "totalCount": 3,
+  "_links": {
+    "self": {
+      "href": "/api/v2/x"
+    }
+  }
+}

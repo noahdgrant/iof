@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "key": "legacy-ui",
+      "name": "Legacy ui",
+      "kind": "boolean",
+      "variations": [
+        {
+          "value": true
+        },
+        {
+          "value": false
+        }
+      ],
+      "archived": true,
+      "deprecated": false,
+      "environments": {
+        "production": {
+          "on": true,
+          "offVariation": 1,
+          "fallthrough": {
+            "variation": 0
+          },
+          "targets": [],
+          "contextTargets": [],
+          "rules": [],
+          "prerequisites": [],
+          "_version": 4
+        }
+      }
+    }
+  ],
+  "totalCount": 3,
+  "_links": {
+    "self": {
+      "href": "/api/v2/flags/firmware"
+    }
+  }
+}

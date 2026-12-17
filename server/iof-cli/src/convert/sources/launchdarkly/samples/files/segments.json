@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "key": "testers",
+      "included": [
+        "dev-2",
+        "dev-3"
+      ],
+      "excluded": [],
+      "includedContexts": [],
+      "excludedContexts": [],
+      "rules": [],
+      "unbounded": false
+    }
+  ],
+  "totalCount": 1,
+  "_links": {
+    "self": {
+      "href": "/api/v2/x"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "serial",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "launchdarkly-new-radio-1",
+      "conditions": [
+        {
+          "field": "region",
+          "op": "in",
+          "values": [
+            "eu",
+            "uk"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "launchdarkly-new-radio-2",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "below",
+          "value": "2.0.0"
+        }
+      ]
+    },
+    {
+      "name": "launchdarkly-new-radio-3",
+      "devices": [
+        "pump-3",
+        "pump-4"
+      ]
+    },
+    {
+      "name": "launchdarkly-new-radio-4",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "lab"
+        }
+      ]
+    },
+    {
+      "name": "launchdarkly-night-mode-1",
+      "conditions": [
+        {
+          "field": "serial",
+          "op": "starts_with",
+          "values": [
+            "SN-7"
+          ]
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "description": "The new radio driver",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "launchdarkly-new-radio-1": "on",
+          "launchdarkly-new-radio-2": "off",
+          "launchdarkly-new-radio-3": "25%",
+          "launchdarkly-new-radio-4": "25%"
+        },
+        "devices": {
+          "pump-1": "on",
+          "pump-9": "off"
+        }
+      }
+    },
+    {
+      "name": "ota-delta",
+      "settings": {
+        "all_devices": "33%"
+      }
+    },
+    {
+      "name": "low-power",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "radio-base",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "night-mode",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "launchdarkly-night-mode-1": "on"
+        }
+      }
+    },
+    {
+      "name": "fast-join",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}
