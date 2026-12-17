@@ -1,0 +1,42 @@
+{
+  "source": "flagsmith",
+  "converted": {
+    "flags": [
+      "new-radio",
+      "fast-scan",
+      "low-power"
+    ],
+    "groups": [
+      "flagsmith-new-radio-1",
+      "flagsmith-new-radio-2",
+      "flagsmith-new-radio-3",
+      "flagsmith-fast-scan-1"
+    ],
+    "fields": [
+      "board",
+      "site"
+    ],
+    "devices": 2
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "low-power",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "why": "source",
+      "detail": "Flagsmith leaves archived features out of the environment document, so none is converted"
+    }
+  ],
+  "fields_to_supply": [
+    "board",
+    "site"
+  ]
+}

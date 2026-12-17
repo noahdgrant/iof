@@ -1,0 +1,364 @@
+{
+  "id": 7,
+  "api_key": "Fq2kT9vXcLm4RwYp8sZbNe",
+  "name": "Production",
+  "allow_client_traits": true,
+  "updated_at": "2026-12-10T09:30:00Z",
+  "hide_sensitive_data": false,
+  "hide_disabled_flags": false,
+  "use_identity_composite_key_for_hashing": true,
+  "project": {
+    "id": 3,
+    "name": "Firmware",
+    "hide_disabled_flags": false,
+    "enable_realtime_updates": false,
+    "server_key_only_feature_ids": [],
+    "organisation": {
+      "id": 1,
+      "name": "Fleet",
+      "feature_analytics": false,
+      "stop_serving_flags": false,
+      "persist_trait_data": true
+    },
+    "segments": [
+      {
+        "id": 31,
+        "name": "Strong links",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "GREATER_THAN",
+                "property_": "rssi",
+                "value": "-60"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 24,
+              "name": "adaptive-tx",
+              "type": "STANDARD"
+            },
+            "enabled": false,
+            "django_id": 124,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000024",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 32,
+        "name": "Scan holdout",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "PERCENTAGE_SPLIT",
+                "property_": null,
+                "value": "20"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 25,
+              "name": "smart-scan",
+              "type": "STANDARD"
+            },
+            "enabled": false,
+            "django_id": 125,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000025",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "name": "Night shift",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "CONTAINS",
+                "property_": "serial",
+                "value": "-N"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 26,
+              "name": "night-mode",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 126,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000026",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 34,
+        "name": "Wide scan pilot",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "EQUAL",
+                "property_": "site",
+                "value": "oslo"
+              },
+              {
+                "operator": "PERCENTAGE_SPLIT",
+                "property_": null,
+                "value": "12.5"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 27,
+              "name": "wide-scan",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 127,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000027",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 35,
+        "name": "Blue sites",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [],
+            "conditions": [
+              {
+                "operator": "EQUAL",
+                "property_": "site",
+                "value": "oslo"
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 21,
+              "name": "theme",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 121,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000021",
+            "feature_state_value": "green",
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      },
+      {
+        "id": 36,
+        "name": "Not the lab",
+        "rules": [
+          {
+            "type": "ALL",
+            "rules": [
+              {
+                "type": "NONE",
+                "rules": [],
+                "conditions": [
+                  {
+                    "operator": "EQUAL",
+                    "property_": "site",
+                    "value": "lab"
+                  },
+                  {
+                    "operator": "IS_SET",
+                    "property_": "quarantine",
+                    "value": null
+                  }
+                ]
+              }
+            ],
+            "conditions": []
+          }
+        ],
+        "feature_states": [
+          {
+            "feature": {
+              "id": 28,
+              "name": "fast-join",
+              "type": "STANDARD"
+            },
+            "enabled": true,
+            "django_id": 128,
+            "featurestate_uuid": "00000000-0000-4000-8000-000000000028",
+            "feature_state_value": null,
+            "feature_segment": {
+              "priority": 0
+            },
+            "multivariate_feature_state_values": []
+          }
+        ]
+      }
+    ]
+  },
+  "feature_states": [
+    {
+      "feature": {
+        "id": 21,
+        "name": "theme",
+        "type": "STANDARD"
+      },
+      "enabled": true,
+      "django_id": 121,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000021",
+      "feature_state_value": "blue",
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 22,
+        "name": "tx-power",
+        "type": "STANDARD"
+      },
+      "enabled": true,
+      "django_id": 122,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000022",
+      "feature_state_value": 12,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 23,
+        "name": "ui-variant",
+        "type": "MULTIVARIATE"
+      },
+      "enabled": true,
+      "django_id": 123,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000023",
+      "feature_state_value": "full",
+      "feature_segment": null,
+      "multivariate_feature_state_values": [
+        {
+          "id": 1,
+          "mv_fs_value_uuid": "c1e0d6b2-0000-4000-8000-000000000001",
+          "percentage_allocation": 50.0,
+          "multivariate_feature_option": {
+            "id": 1,
+            "key": null,
+            "value": "compact"
+          }
+        }
+      ]
+    },
+    {
+      "feature": {
+        "id": 24,
+        "name": "adaptive-tx",
+        "type": "STANDARD"
+      },
+      "enabled": true,
+      "django_id": 124,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000024",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 25,
+        "name": "smart-scan",
+        "type": "STANDARD"
+      },
+      "enabled": true,
+      "django_id": 125,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000025",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 26,
+        "name": "night-mode",
+        "type": "STANDARD"
+      },
+      "enabled": false,
+      "django_id": 126,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000026",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 27,
+        "name": "wide-scan",
+        "type": "STANDARD"
+      },
+      "enabled": false,
+      "django_id": 127,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000027",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    },
+    {
+      "feature": {
+        "id": 28,
+        "name": "fast-join",
+        "type": "STANDARD"
+      },
+      "enabled": false,
+      "django_id": 128,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000028",
+      "feature_state_value": null,
+      "feature_segment": null,
+      "multivariate_feature_state_values": []
+    }
+  ],
+  "identity_overrides": []
+}

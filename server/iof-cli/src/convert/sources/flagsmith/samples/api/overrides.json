@@ -1,0 +1,39 @@
+{
+  "1": [
+    {
+      "identifier": "dev-7",
+      "identity_uuid": "5d0c1a5e-3f1b-4c6e-9a51-000000000007",
+      "feature_state": {
+        "feature": 1,
+        "enabled": true,
+        "feature_state_value": null,
+        "multivariate_feature_state_values": [],
+        "featurestate_uuid": "9b1f0000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "identifier": "dev-9",
+      "identity_uuid": "5d0c1a5e-3f1b-4c6e-9a51-000000000009",
+      "feature_state": {
+        "feature": 1,
+        "enabled": false,
+        "feature_state_value": null,
+        "multivariate_feature_state_values": [],
+        "featurestate_uuid": "9b1f0000-0000-4000-8000-000000000009"
+      }
+    }
+  ],
+  "2": [
+    {
+      "identifier": "dev-9",
+      "identity_uuid": "5d0c1a5e-3f1b-4c6e-9a51-000000000009",
+      "feature_state": {
+        "feature": 2,
+        "enabled": false,
+        "feature_state_value": null,
+        "multivariate_feature_state_values": [],
+        "featurestate_uuid": "9b1f0000-0000-4000-8000-000000000009"
+      }
+    }
+  ]
+}
