@@ -241,6 +241,8 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
             <tr>
               <th>Device</th>
               <th>Why</th>
+              <th className="hidden sm:table-cell">Firmware</th>
+              <th className="hidden sm:table-cell">Hardware</th>
               <th>Last check-in</th>
               <th>Retry</th>
             </tr>
@@ -254,7 +256,11 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
                   </Link>
                 </td>
                 <td className="py-1.5 pr-3 text-xs">{WHY[held.revert_reason ?? "not_given"]}</td>
-                <td className="py-1.5 pr-3 text-xs text-ink-muted" title={utc(device.last_check_in)}>
+                {/* In the order of the breakdown above, so that a row reads as its columns do. A narrow
+                    window has the breakdown alone. */}
+                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.firmware_version !== null && "font-mono")}>{device.firmware_version ?? "None reported"}</td>
+                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.hardware_revision !== null && "font-mono")}>{device.hardware_revision ?? "None reported"}</td>
+                <td className="py-1.5 pr-3 text-right text-xs text-ink-muted" title={utc(device.last_check_in)}>
                   checked in {ago(device.last_check_in)}
                 </td>
                 <td className="py-1.5 text-right">

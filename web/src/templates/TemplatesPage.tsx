@@ -6,7 +6,6 @@ import { useState } from "react";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { RowMenu } from "../components/row-menu.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -85,26 +84,33 @@ export function TemplatesPage() {
               <colgroup>
                 <col width="28%" />
                 <col />
-                {manages && <col width="52px" />}
               </colgroup>
               <thead>
                 <tr>
                   <TableHead scope="col">Template</TableHead>
                   <TableHead scope="col">Gives a new flag</TableHead>
-                  {manages && (
-                    <TableHead scope="col">
-                      <span className="sr-only">Changes</span>
-                    </TableHead>
-                  )}
                 </tr>
               </thead>
               <tbody>
                 {templates.map((template) => (
                   <tr key={template.name} className="align-top hover:bg-surface-hover">
                     <TableCell>
-                      <span className="block truncate font-mono font-semibold" title={template.name}>
-                        {template.name}
-                      </span>
+                      {manages ? (
+                        <ChangeButton
+                          plain
+                          offer="Edit"
+                          of={template.name}
+                          title={template.name}
+                          className="block max-w-full cursor-pointer truncate text-left font-mono font-semibold hover:text-primary hover:underline"
+                          onClick={() => setAsked({ kind: "edit", template })}
+                        >
+                          {template.name}
+                        </ChangeButton>
+                      ) : (
+                        <span className="block truncate font-mono font-semibold" title={template.name}>
+                          {template.name}
+                        </span>
+                      )}
                       <span className="text-xs text-ink-muted">
                         Made <Ago at={template.created_at} />
                       </span>
@@ -112,17 +118,6 @@ export function TemplatesPage() {
                     <TableCell className="whitespace-normal">
                       <Gives template={template} />
                     </TableCell>
-                    {manages && (
-                      <TableCell>
-                        <RowMenu
-                          of={template.name}
-                          changes={[
-                            { label: "Edit", onSelect: () => setAsked({ kind: "edit", template }) },
-                            { label: "Delete", danger: true, onSelect: () => setAsked({ kind: "delete", template }) },
-                          ]}
-                        />
-                      </TableCell>
-                    )}
                   </tr>
                 ))}
               </tbody>
@@ -131,7 +126,9 @@ export function TemplatesPage() {
         </div>
       )}
       {asked?.kind === "create" && <EditTemplate {...context} session={session} />}
-      {asked?.kind === "edit" && <EditTemplate {...context} session={session} template={asked.template} last={current} />}
+      {asked?.kind === "edit" && (
+        <EditTemplate {...context} session={session} template={asked.template} last={current} onDelete={() => setAsked({ kind: "delete", template: asked.template })} />
+      )}
       {asked?.kind === "delete" && <DeleteTemplate {...context} template={asked.template} last={required === true && templates?.length === 1} />}
     </>
   );

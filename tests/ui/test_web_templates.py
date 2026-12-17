@@ -61,8 +61,8 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
         "settings": {"all_devices": None, "groups": {"lab": "on"}},
     }
 
-    # Saving replaces it whole, so the form starts from all it has.
-    app.change("radio-change", "Edit")
+    # Its name opens it. Saving replaces it whole, so the form starts from all it has.
+    app.button("radio-change").click()
     expect(dialog.get_by_label("Description")).to_have_value("A change to the radio")
     expect(dialog.get_by_label("ticket")).to_have_value("UI-12")
     dialog.get_by_label("All devices", exact=True).select_option("A percentage")
@@ -78,7 +78,9 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
         {"ticket": "UI-12"},
     )
 
-    app.change("radio-change", "Delete")
+    # It is deleted from the dialog its name opens.
+    app.button("radio-change").click()
+    dialog.get_by_role("button", name="Delete").click()
     expect(dialog).to_contain_text("The flags made from it keep what it gave them")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.confirm("Delete")
@@ -97,7 +99,8 @@ def test_the_last_template_is_kept_while_the_project_requires_one(app, seeded):
     expect(app.button("Stop requiring")).to_have_count(0)
     app.check("required")
 
-    app.change("bare", "Delete")
+    app.button("bare").click()
+    dialog.get_by_role("button", name="Delete").click()
     expect(dialog.get_by_role("alert")).to_contain_text("It is the project's last template")
     expect(dialog.get_by_role("button", name="Delete")).to_be_disabled()
     app.check("delete-the-last")
@@ -247,11 +250,12 @@ def test_only_those_who_manage_templates_are_offered_changes(app, seeded):
             app.limit(VIEWER, access)
         expect(row(app, "bare")).to_have_count(1)
         app.settle()
-        for change in ["Create", "Change bare"]:
+        # The name opens the template only for those who may change it.
+        for change in ["Create", "bare"]:
             expect(app.button(change)).to_have_count(0)
         expect(rail.get_by_text("Flag templates")).to_have_count(0)
     app.check("viewer")
 
     app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
     expect(rail.get_by_text("Flag templates")).to_have_count(1)
-    expect(app.button("Change bare")).to_have_count(1)
+    expect(app.button("bare")).to_have_count(1)

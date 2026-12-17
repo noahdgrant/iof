@@ -181,9 +181,12 @@ export function ChangeDialog<Data = unknown>(props: {
   /** Goes to another page before any page is read again: away from one whose subject the
    * change removed, or to the one of what it made. */
   goTo?: (data: Data) => Promise<void>;
+  /** Another thing to do with what the dialog changes, such as deleting it, at the left of
+   * the buttons. */
+  aside?: ReactNode;
   children: ReactNode;
 }) {
-  const { title, project, onClose, className, label, danger = false, ready: filled = true, refused, change, onDone = onClose, onSecret, replaces, onReload, goTo, children } = props;
+  const { title, project, onClose, className, label, danger = false, ready: filled = true, refused, change, onDone = onClose, onSecret, replaces, onReload, goTo, aside, children } = props;
   const making = useMake<Data>(onDone, { goTo, onSecret });
   const [started] = useState(() => JSON.stringify(replaces));
   // Its own change is read again too, before the dialog closes.
@@ -211,6 +214,7 @@ export function ChangeDialog<Data = unknown>(props: {
         {/* While the change is made and read again, what is there may already hold it. */}
         <Failure message={making.failed ?? (making.busy ? undefined : refused)} />
         <div className="mt-4 flex justify-end gap-2">
+          {aside && <div className="mr-auto">{aside}</div>}
           <Button data-cancel data-start={danger || undefined} onClick={onClose}>
             Cancel
           </Button>

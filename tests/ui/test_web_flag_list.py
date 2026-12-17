@@ -65,7 +65,8 @@ def test_each_flag_shows_its_devices_and_last_change_from_one_read_of_the_page(a
     expect(bar(app, "new-ui")).to_have_attribute(
         "aria-label", "6 confirmed, 1 on trial, 3 not yet reported, 1 reverted"
     )
-    expect(app.row("new-ui")).to_contain_text("1 reverted")
+    # Under the bar: how many it is on for, then those on trial and those that reverted it.
+    expect(app.row("new-ui")).to_contain_text(re.compile(r"\d+ devices · 1 on trial · 1 reverted"))
     expect(bar(app, "fast-boot")).to_have_attribute("aria-label", "1 reverted")
     expect(bar(app, "unused")).to_have_attribute("aria-label", "On no devices")
     expect(app.row("unused")).to_contain_text("0 devices")
