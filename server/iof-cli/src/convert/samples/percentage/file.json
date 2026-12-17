@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "name": "test-fast-join-1",
+      "devices": [
+        "tester-1",
+        "tester-2"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "fast-join",
+      "settings": {
+        "all_devices": "25%",
+        "groups": {
+          "test-fast-join-1": "50%"
+        }
+      }
+    },
+    {
+      "name": "whole",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "none",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

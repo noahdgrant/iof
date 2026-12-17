@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "modem",
+      "version": true,
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "test-new-modem-1",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "oslo"
+        },
+        {
+          "field": "modem",
+          "op": "at_least",
+          "value": "2.1.0"
+        }
+      ]
+    },
+    {
+      "name": "test-new-modem-2",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "range",
+          "min": "1.4.0",
+          "max": "2.0.0"
+        },
+        {
+          "field": "site",
+          "op": "not_in",
+          "values": [
+            "lab",
+            "store"
+          ]
+        }
+      ],
+      "any": true
+    },
+    {
+      "name": "test-new-screen-1",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "equals",
+          "value": "oslo"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-modem",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "test-new-modem-1": "on",
+          "test-new-modem-2": "10%"
+        }
+      }
+    },
+    {
+      "name": "new-screen",
+      "settings": {
+        "groups": {
+          "test-new-screen-1": "on"
+        }
+      }
+    }
+  ]
+}

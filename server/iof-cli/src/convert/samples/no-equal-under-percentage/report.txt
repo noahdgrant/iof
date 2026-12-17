@@ -1,0 +1,4 @@
+Converted from test: 1 flag, 0 groups, 0 fields and settings for 0 devices.
+
+Left out:
+  beta: rule "segment vip" and its setting 20%, as IoF has no equal for membership of a segment

@@ -1,0 +1,21 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "new-codec"
+    ],
+    "groups": [
+      "test-new-codec-1"
+    ],
+    "fields": [],
+    "devices": 2
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "why": "unmapped_device",
+      "detail": "the device map has no \"thing-9\", so it is written as it is"
+    }
+  ],
+  "fields_to_supply": []
+}

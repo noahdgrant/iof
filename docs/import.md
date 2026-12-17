@@ -224,7 +224,15 @@ The schema checks the shape of a file. Whether a group or field it names exists 
 
 ## Write a converter
 
-IoF doesn't read the files of other flag tools. Moving from one takes a small program that reads its export and writes this format. A program that writes JSON is enough, in any language:
+First see whether `iof convert` reads your source. It writes this format from another flag tool's export or API, changes nothing in IoF, and reports what it couldn't carry, such as a flag that is not on or off or a rule with no equal here:
+
+```sh
+iof convert generic flags.csv > fleet.json
+```
+
+`iof convert --help` lists the sources, and each has a guide, such as [Migrate from your own file or table](migrate-from-generic.md) for flags in a CSV or JSON file of your own. The [converters design](../design/converters.md) says what every converter leaves out and why.
+
+For a source it doesn't read, write a small program that reads its export and writes this format. A program that writes JSON is enough, in any language:
 
 ```python
 """Turns a CSV of flag,percentage into an IoF import file."""

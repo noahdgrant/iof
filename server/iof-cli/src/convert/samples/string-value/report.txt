@@ -1,0 +1,6 @@
+Converted from test: 1 flag, 0 groups, 0 fields and settings for 0 devices.
+
+Left out:
+  theme: the flag, as its values are strings
+  retries: the flag, as its values are numbers
+  codec: the flag, as it has three variants

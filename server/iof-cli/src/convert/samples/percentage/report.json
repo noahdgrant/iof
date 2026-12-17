@@ -1,0 +1,24 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "fast-join",
+      "whole",
+      "none"
+    ],
+    "groups": [
+      "test-fast-join-1"
+    ],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "fast-join",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 50% and 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": []
+}

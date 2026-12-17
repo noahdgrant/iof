@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "test-new-radio-1",
+      "devices": [
+        "bench-1"
+      ]
+    },
+    {
+      "name": "test-new-radio-2",
+      "conditions": [
+        {
+          "field": "region",
+          "op": "equals",
+          "value": "lab"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-radio",
+      "description": "The new radio stack",
+      "settings": {
+        "groups": {
+          "test-new-radio-1": "on",
+          "test-new-radio-2": "off"
+        }
+      }
+    }
+  ]
+}

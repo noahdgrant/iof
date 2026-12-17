@@ -16,9 +16,10 @@ path = "src/main.rs"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 iof-client = { version = "0.3.1", path = "../iof-client" }
 iof-mcp = { version = "0.3.1", path = "../iof-mcp", features = ["stdio"] }
-serde = "1.0.229"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1.54.1", features = ["rt"] }
+tokio = { version = "1.54.1", features = ["rt", "time"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }

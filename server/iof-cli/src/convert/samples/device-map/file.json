@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "name": "test-new-codec-1",
+      "devices": [
+        "sensor-1",
+        "sensor-2"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "new-codec",
+      "settings": {
+        "groups": {
+          "test-new-codec-1": "on"
+        },
+        "devices": {
+          "sensor-1": "off",
+          "thing-9": "on"
+        }
+      }
+    }
+  ]
+}

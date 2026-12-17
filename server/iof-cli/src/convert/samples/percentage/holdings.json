@@ -1,0 +1,13 @@
+{
+  "flags": [
+    {
+      "name": "fast-join",
+      "rules": [
+        {"name": "testers", "selects": {"devices": ["tester-1", "tester-2"]}, "serves": {"percent": 50}}
+      ],
+      "default": {"percent": 25}
+    },
+    {"name": "whole", "default": {"percent": 100}},
+    {"name": "none", "default": {"percent": 0}}
+  ]
+}

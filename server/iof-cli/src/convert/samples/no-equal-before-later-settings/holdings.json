@@ -1,0 +1,15 @@
+{
+  "flags": [
+    {
+      "name": "new-radio",
+      "description": "The new radio stack",
+      "rules": [
+        {"name": "bench", "selects": {"devices": ["bench-1"]}, "serves": "on"},
+        {"name": "not in the store", "selects": {"no_equal": "a regular expression on the device's name"}, "serves": "off"},
+        {"name": "europe", "selects": {"conditions": {"conditions": [{"field": "region", "test": {"equals": "eu"}}]}}, "serves": "on"},
+        {"name": "lab", "selects": {"conditions": {"conditions": [{"field": "region", "test": {"equals": "lab"}}]}}, "serves": "off"}
+      ],
+      "default": "on"
+    }
+  ]
+}

@@ -1623,6 +1623,7 @@ dependencies = [
  "iof-mcp",
  "iof-server",
  "iof-server-test-support",
+ "reqwest",
  "rmcp",
  "serde",
  "serde_json",

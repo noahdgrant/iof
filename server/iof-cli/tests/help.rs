@@ -18,7 +18,22 @@ fn leaves(command: &clap::Command, path: String, found: &mut Vec<(String, clap::
 fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
     let mut found = Vec::new();
     leaves(&Cli::command(), "iof".to_owned(), &mut found);
-    let names: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    // Each source of `iof convert` is a folder the build finds, listed by its own test.
+    let sources: Vec<String> = iof_cli::convert::all()
+        .iter()
+        .map(|source| format!("iof convert {}", source.name()))
+        .collect();
+    let names: Vec<&str> = found
+        .iter()
+        .map(|(path, _)| path.as_str())
+        .filter(|path| !sources.iter().any(|source| source == path))
+        .collect();
+    assert!(
+        sources
+            .iter()
+            .all(|source| found.iter().any(|(path, _)| path == source)),
+        "{sources:?}"
+    );
     assert_eq!(
         names,
         [
@@ -157,7 +172,8 @@ fn the_help_states_each_exit_code() {
         Some(
             "  0  done\n\
              \x20 1  the server refused the request, `flag check` found a flag the server does not\n\
-             \x20    have or, with --strict, a closed one, or `flag sync` needs a template\n\
+             \x20    have or, with --strict, a closed one, `flag sync` needs a template, or `convert`\n\
+             \x20    left something out without --accept-gaps\n\
              \x20 2  iof could not run: a usage mistake, a missing setting, no answer from the\n\
              \x20    server, or a change the server may have applied before its answer failed"
         )

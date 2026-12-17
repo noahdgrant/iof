@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use iof_cli::{Cli, Error};
+use iof_cli::{Cli, Error, Noun};
 use iof_client::{ATTEMPTS, Client};
 
 /// The wait before the first retry of a call that failed for a reason that can pass.
@@ -26,6 +26,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Error> {
+    // It calls no server, so it needs neither the server nor a key.
+    if let Noun::Convert(invocation) = &cli.command {
+        return iof_cli::convert::run(invocation);
+    }
     let server = cli
         .server
         .as_deref()

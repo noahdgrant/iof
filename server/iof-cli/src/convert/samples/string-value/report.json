@@ -1,0 +1,30 @@
+{
+  "source": "test",
+  "converted": {
+    "flags": [
+      "dark-mode"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "theme",
+      "why": "not_on_or_off",
+      "detail": "its values are strings"
+    },
+    {
+      "flag": "retries",
+      "why": "not_on_or_off",
+      "detail": "its values are numbers"
+    },
+    {
+      "flag": "codec",
+      "why": "not_on_or_off",
+      "detail": "it has three variants"
+    }
+  ],
+  "warnings": [],
+  "fields_to_supply": []
+}

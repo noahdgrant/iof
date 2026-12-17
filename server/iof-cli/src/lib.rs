@@ -20,6 +20,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 mod check;
+pub mod convert;
 mod mcp;
 mod moves;
 
@@ -44,7 +45,8 @@ Output:
 Exit codes:
   0  done
   1  the server refused the request, `flag check` found a flag the server does not
-     have or, with --strict, a closed one, or `flag sync` needs a template
+     have or, with --strict, a closed one, `flag sync` needs a template, or `convert`
+     left something out without --accept-gaps
   2  iof could not run: a usage mistake, a missing setting, no answer from the
      server, or a change the server may have applied before its answer failed
 
@@ -134,6 +136,10 @@ pub enum Noun {
     /// Print the project's current state as a file `iof import` takes
     #[command(after_help = "Example:\n  iof export > fleet.json")]
     Export,
+    /// Write what another flag tool holds as a file `iof import` takes, and say what it
+    /// left out. It calls no IoF server and needs no key
+    #[command(subcommand)]
+    Convert(convert::Invocation),
     /// List and create projects
     #[command(subcommand)]
     Project(ProjectVerb),
@@ -1545,13 +1551,15 @@ pub enum Error {
     /// `flag check` found a flag the firmware must not declare, or `flag sync` was given no
     /// template where the project requires one. Exit 1.
     Check(String),
+    /// `convert` left something out, and the operator did not accept it. Exit 1.
+    Gaps(String),
 }
 
 impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Error::Client(error) if error.status().is_some() => 1,
-            Error::Check(_) => 1,
+            Error::Check(_) | Error::Gaps(_) => 1,
             _ => 2,
         }
     }
@@ -1567,7 +1575,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Client(error) => error.fmt(formatter),
-            Error::CannotRun(message) | Error::Check(message) => formatter.write_str(message),
+            Error::CannotRun(message) | Error::Check(message) | Error::Gaps(message) => {
+                formatter.write_str(message)
+            }
         }
     }
 }
@@ -2532,5 +2542,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         } => printed(client.import(&text_of(file)?).await?),
         // `run` has answered these.
         Noun::Import { dry_run: true, .. } | Noun::Export | Noun::Mcp => Ok(None),
+        // It needs no server: `convert::run` runs it, with no client and a runtime of its own.
+        Noun::Convert(_) => Err(Error::CannotRun(
+            "iof convert calls no server: run it with convert::run".to_owned(),
+        )),
     }
 }

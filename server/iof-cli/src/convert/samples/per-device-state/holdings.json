@@ -1,0 +1,16 @@
+{
+  "flags": [
+    {
+      "name": "new-codec",
+      "devices": [
+        {"id": "sensor-1", "on": true},
+        {"id": "sensor-2", "on": false},
+        {"id": "sensor-3", "on": true}
+      ]
+    },
+    {
+      "name": "low-power",
+      "devices": [{"id": "sensor-2", "on": true}]
+    }
+  ]
+}

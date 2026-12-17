@@ -1,0 +1,8 @@
+{
+  "flags": [
+    {"flag": "dark-mode", "description": "A darker screen", "state": "on", "percentage": 25},
+    {"flag": "new-radio", "state": false, "devices": {"thing-1": true, "thing-2": "off"}},
+    {"flag": "retries", "state": 3},
+    {"flag": "fast-join", "state": true}
+  ]
+}

@@ -1,0 +1,8 @@
+Converted from test: 1 flag, 2 groups, 1 field and settings for 0 devices.
+
+Left out:
+  new-radio: rule "not in the store" and its setting off, as IoF has no equal for a regular expression on the device's name
+  new-radio: its setting on of rule "europe", as it comes after rule "not in the store", which held devices back from it
+  new-radio: the setting on for all devices, as it comes after rule "not in the store", which held devices back from it
+
+Devices report only their ID and versions. Supply each device's values of: region
