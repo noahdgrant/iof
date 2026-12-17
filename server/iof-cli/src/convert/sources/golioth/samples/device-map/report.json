@@ -1,0 +1,25 @@
+{
+  "source": "golioth",
+  "converted": {
+    "flags": [
+      "FAST_JOIN"
+    ],
+    "groups": [
+      "golioth-FAST_JOIN-1"
+    ],
+    "fields": [
+      "blueprint"
+    ],
+    "devices": 1
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "why": "unmapped_device",
+      "detail": "the device map has no \"bench-001\", so it is written as it is"
+    }
+  ],
+  "fields_to_supply": [
+    "blueprint"
+  ]
+}

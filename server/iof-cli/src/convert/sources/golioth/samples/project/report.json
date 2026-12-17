@@ -1,0 +1,49 @@
+{
+  "source": "golioth",
+  "converted": {
+    "flags": [
+      "FAST_JOIN",
+      "NEW_RADIO",
+      "OTA_DELTA"
+    ],
+    "groups": [
+      "golioth-FAST_JOIN-1",
+      "golioth-NEW_RADIO-1"
+    ],
+    "fields": [
+      "blueprint"
+    ],
+    "devices": 2
+  },
+  "left_out": [
+    {
+      "flag": "LOG_LEVEL",
+      "why": "not_on_or_off",
+      "detail": "its values are strings"
+    },
+    {
+      "flag": "LOOP_DELAY_S",
+      "why": "not_on_or_off",
+      "detail": "its values are integers"
+    },
+    {
+      "flag": "TEMP_OFFSET",
+      "why": "not_on_or_off",
+      "detail": "its values are numbers"
+    }
+  ],
+  "warnings": [
+    {
+      "why": "source",
+      "detail": "the device \"sensor-002\" was out of sync with its settings when it last reported, so it may run other values today"
+    },
+    {
+      "flag": "FAST_JOIN",
+      "why": "source",
+      "detail": "the device \"sensor-003\" reported an error for this setting (code 1, Key not recognized), so it may run another value today"
+    }
+  ],
+  "fields_to_supply": [
+    "blueprint"
+  ]
+}

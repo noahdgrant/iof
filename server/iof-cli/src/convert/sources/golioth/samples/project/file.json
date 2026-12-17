@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "blueprint",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "golioth-FAST_JOIN-1",
+      "conditions": [
+        {
+          "field": "blueprint",
+          "op": "equals",
+          "value": "tracker-v1"
+        }
+      ]
+    },
+    {
+      "name": "golioth-NEW_RADIO-1",
+      "conditions": [
+        {
+          "field": "blueprint",
+          "op": "equals",
+          "value": "tracker-v2"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "FAST_JOIN",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "golioth-FAST_JOIN-1": "off"
+        },
+        "devices": {
+          "sensor-002": "on"
+        }
+      }
+    },
+    {
+      "name": "NEW_RADIO",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "golioth-NEW_RADIO-1": "on"
+        },
+        "devices": {
+          "sensor-004": "off"
+        }
+      }
+    },
+    {
+      "name": "OTA_DELTA",
+      "settings": {
+        "all_devices": "on"
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "bench-001",
+      "fields": {
+        "blueprint": "none"
+      }
+    },
+    {
+      "id": "gateway-001",
+      "fields": {
+        "blueprint": "gateway"
+      }
+    },
+    {
+      "id": "sensor-001",
+      "fields": {
+        "blueprint": "tracker-v1"
+      }
+    },
+    {
+      "id": "sensor-002",
+      "fields": {
+        "blueprint": "tracker-v1"
+      }
+    },
+    {
+      "id": "sensor-003",
+      "fields": {
+        "blueprint": "tracker-v2"
+      }
+    },
+    {
+      "id": "sensor-004",
+      "fields": {
+        "blueprint": "tracker-v2"
+      }
+    }
+  ]
+}

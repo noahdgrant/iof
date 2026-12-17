@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "blueprint",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "golioth-FAST_JOIN-1",
+      "conditions": [
+        {
+          "field": "blueprint",
+          "op": "equals",
+          "value": "tracker-v1"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "FAST_JOIN",
+      "settings": {
+        "all_devices": "on",
+        "groups": {
+          "golioth-FAST_JOIN-1": "off"
+        },
+        "devices": {
+          "a4cf12f0e002": "on"
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "a4cf12f0e001",
+      "fields": {
+        "blueprint": "tracker-v1"
+      }
+    },
+    {
+      "id": "a4cf12f0e002",
+      "fields": {
+        "blueprint": "tracker-v1"
+      }
+    },
+    {
+      "id": "bench-001",
+      "fields": {
+        "blueprint": "none"
+      }
+    }
+  ]
+}

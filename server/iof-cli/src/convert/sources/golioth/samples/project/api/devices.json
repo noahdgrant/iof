@@ -1,0 +1,13 @@
+[
+  {"id": "65b0c1d2e3f4a5b6c7d8e901", "name": "sensor-001", "hardwareIds": ["a4cf12f0e001"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1", "cohortId": "6600aa11bb22cc33dd44ee01", "tagIds": [], "enabled": true,
+   "metadata": {"lastReport": "2026-12-16T22:10:00Z", "lastSettingsStatus": {"status": "in-sync", "reportedVersion": "1765922400", "syncTime": "2026-12-16T22:10:00Z", "errors": []}}},
+  {"id": "65b0c1d2e3f4a5b6c7d8e902", "name": "sensor-002", "hardwareIds": ["a4cf12f0e002"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1", "tagIds": ["6700aa11bb22cc33dd44ee01"], "enabled": true,
+   "metadata": {"lastReport": "2026-12-01T08:00:00Z", "lastSettingsStatus": {"status": "out-of-sync", "reportedVersion": "1764000000", "syncTime": "2026-12-01T08:00:00Z"}}},
+  {"id": "65b0c1d2e3f4a5b6c7d8e903", "name": "sensor-003", "hardwareIds": ["a4cf12f0e003"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f2", "tagIds": [], "enabled": true,
+   "metadata": {"lastReport": "2026-12-16T21:55:00Z", "lastSettingsStatus": {"status": "in-sync", "reportedVersion": "1765922400", "syncTime": "2026-12-16T21:55:00Z", "errors": [{"key": "FAST_JOIN", "code": 1, "codeDescription": "Key not recognized"}, {"key": "LOOP_DELAY_S", "code": 4, "codeDescription": "Value outside of allowed range"}]}}},
+  {"id": "65b0c1d2e3f4a5b6c7d8e904", "name": "sensor-004", "hardwareIds": ["a4cf12f0e004"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f2", "tagIds": [], "enabled": false,
+   "metadata": {"lastSettingsStatus": {"status": "no-settings"}}},
+  {"id": "65b0c1d2e3f4a5b6c7d8e905", "name": "gateway-001", "hardwareIds": ["30aea4f0e005"], "blueprintId": "6512a0c1e2f3a4b5c6d7e8f3", "tagIds": [], "enabled": true,
+   "metadata": {"lastSettingsStatus": {"status": "in-sync", "errors": [{"key": "OTA_DELTA", "code": 0, "codeDescription": "Sync successful"}]}}},
+  {"id": "65b0c1d2e3f4a5b6c7d8e906", "name": "bench-001", "hardwareIds": ["a4cf12f0e006"], "tagIds": [], "enabled": true}
+]

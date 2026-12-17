@@ -1,0 +1,5 @@
+[
+  {"id": "6512a0c1e2f3a4b5c6d7e8f1", "name": "tracker-v1", "boardId": "nrf9160dk", "platform": "zephyr", "createdAt": "2026-03-02T10:00:00Z", "updatedAt": "2026-03-02T10:00:00Z"},
+  {"id": "6512a0c1e2f3a4b5c6d7e8f2", "name": "tracker-v2", "boardId": "nrf9161dk", "platform": "zephyr", "createdAt": "2026-06-11T09:30:00Z", "updatedAt": "2026-06-11T09:30:00Z"},
+  {"id": "6512a0c1e2f3a4b5c6d7e8f3", "name": "gateway", "boardId": "esp32_devkitc_wrover", "platform": "esp-idf", "createdAt": "2026-07-20T14:00:00Z", "updatedAt": "2026-07-20T14:00:00Z"}
+]

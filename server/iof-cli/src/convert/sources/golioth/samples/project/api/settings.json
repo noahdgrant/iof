@@ -1,0 +1,13 @@
+[
+  {"id": "6800000000000000000000a1", "projectId": "acme-sensors", "key": "NEW_RADIO", "dataType": "boolean", "value": false},
+  {"id": "6800000000000000000000a2", "projectId": "acme-sensors", "key": "NEW_RADIO", "dataType": "boolean", "value": true, "blueprintId": "6512a0c1e2f3a4b5c6d7e8f2"},
+  {"id": "6800000000000000000000a3", "projectId": "acme-sensors", "key": "NEW_RADIO", "dataType": "boolean", "value": false, "deviceId": "65b0c1d2e3f4a5b6c7d8e904"},
+  {"id": "6800000000000000000000b1", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": true},
+  {"id": "6800000000000000000000b2", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": false, "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1"},
+  {"id": "6800000000000000000000b3", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": true, "deviceId": "65b0c1d2e3f4a5b6c7d8e902"},
+  {"id": "6800000000000000000000c1", "projectId": "acme-sensors", "key": "OTA_DELTA", "dataType": "boolean", "value": true},
+  {"id": "6800000000000000000000d1", "projectId": "acme-sensors", "key": "LOOP_DELAY_S", "dataType": "integer", "value": 60},
+  {"id": "6800000000000000000000d2", "projectId": "acme-sensors", "key": "LOOP_DELAY_S", "dataType": "integer", "value": 120, "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1"},
+  {"id": "6800000000000000000000e1", "projectId": "acme-sensors", "key": "LOG_LEVEL", "dataType": "string", "value": "info"},
+  {"id": "6800000000000000000000f1", "projectId": "acme-sensors", "key": "TEMP_OFFSET", "dataType": "float", "value": 0.5}
+]

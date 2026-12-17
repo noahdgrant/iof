@@ -1,0 +1,12 @@
+Converted from golioth: 3 flags, 2 groups, 1 field and settings for 2 devices.
+
+Left out:
+  LOG_LEVEL: the flag, as its values are strings
+  LOOP_DELAY_S: the flag, as its values are integers
+  TEMP_OFFSET: the flag, as its values are numbers
+
+Warnings:
+  the device "sensor-002" was out of sync with its settings when it last reported, so it may run other values today
+  FAST_JOIN: the device "sensor-003" reported an error for this setting (code 1, Key not recognized), so it may run another value today
+
+Devices report only their ID and versions. Supply each device's values of: blueprint

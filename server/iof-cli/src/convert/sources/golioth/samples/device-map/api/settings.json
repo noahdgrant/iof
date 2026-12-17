@@ -1,0 +1,5 @@
+[
+  {"id": "6800000000000000000000b1", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": true},
+  {"id": "6800000000000000000000b2", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": false, "blueprintId": "6512a0c1e2f3a4b5c6d7e8f1"},
+  {"id": "6800000000000000000000b3", "projectId": "acme-sensors", "key": "FAST_JOIN", "dataType": "boolean", "value": true, "deviceId": "65b0c1d2e3f4a5b6c7d8e902"}
+]

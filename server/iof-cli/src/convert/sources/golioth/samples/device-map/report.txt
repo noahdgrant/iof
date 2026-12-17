@@ -1,0 +1,6 @@
+Converted from golioth: 1 flag, 1 group, 1 field and settings for 1 device.
+
+Warnings:
+  the device map has no "bench-001", so it is written as it is
+
+Devices report only their ID and versions. Supply each device's values of: blueprint
