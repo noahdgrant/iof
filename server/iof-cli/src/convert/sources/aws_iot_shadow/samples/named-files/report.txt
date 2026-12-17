@@ -1,0 +1,7 @@
+Converted from aws-iot-shadow: 2 flags, 0 groups, 0 fields and settings for 3 devices.
+
+Left out:
+  ipv6-only: the thing "gw-eu-02" has 1 as its reported state, which is not true or false, so its setting is left out
+
+Warnings:
+  mesh-relay: the thing "gw-eu-03" reports nothing but desires true, which it has not applied yet: the file gives it on

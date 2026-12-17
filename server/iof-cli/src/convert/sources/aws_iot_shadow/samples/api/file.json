@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": false
+    }
+  ],
+  "flags": [
+    {
+      "name": "fast-ota",
+      "settings": {
+        "devices": {
+          "pump-0101": "on",
+          "pump-0103": "off"
+        }
+      }
+    },
+    {
+      "name": "low-power-idle",
+      "settings": {
+        "devices": {
+          "pump-0101": "on",
+          "pump-0103": "on"
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "pump-0101",
+      "fields": {
+        "site": "oslo-2"
+      }
+    },
+    {
+      "id": "pump-0102",
+      "fields": {
+        "site": "oslo-2"
+      }
+    },
+    {
+      "id": "pump-0103",
+      "fields": {
+        "site": "bergen-1"
+      }
+    }
+  ]
+}

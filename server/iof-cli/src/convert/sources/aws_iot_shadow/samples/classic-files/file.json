@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "hw_rev",
+      "must_be_known": false
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": false
+    }
+  ],
+  "flags": [
+    {
+      "name": "fast-ota",
+      "settings": {
+        "devices": {
+          "pump-0001": "on",
+          "pump-0002": "on"
+        }
+      }
+    },
+    {
+      "name": "low-power-idle",
+      "settings": {
+        "devices": {
+          "pump-0001": "off",
+          "pump-0002": "on",
+          "pump-0003": "off"
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "pump-0001",
+      "fields": {
+        "hw_rev": "C",
+        "site": "oslo-2"
+      }
+    },
+    {
+      "id": "pump-0002",
+      "fields": {
+        "hw_rev": "C",
+        "site": "bergen-1"
+      }
+    },
+    {
+      "id": "pump-0003",
+      "fields": {
+        "hw_rev": "B",
+        "site": "oslo-2"
+      }
+    },
+    {
+      "id": "pump-0004",
+      "fields": {
+        "hw_rev": "B"
+      }
+    },
+    {
+      "id": "pump-0005",
+      "fields": {
+        "hw_rev": "C",
+        "site": "trondheim"
+      }
+    },
+    {
+      "id": "pump-0006",
+      "fields": {
+        "site": "bergen-1"
+      }
+    }
+  ]
+}

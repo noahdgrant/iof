@@ -1,0 +1,11 @@
+Converted from aws-iot-shadow: 2 flags, 0 groups, 2 fields and settings for 3 devices.
+
+Left out:
+  fast-ota: the thing "pump-0003" has "enabled" as its desired state, which is not true or false, so its setting is left out
+  the thing "pump-0004" has no classic shadow, so it has no settings of its own
+  the thing "pump-0006" has "pending" at desired.flags, which is not an object of flags, so it has no settings of its own
+
+Warnings:
+  fast-ota: the thing "pump-0002" reports false but desires true, which it has not applied yet: the file gives it on
+  the thing "pump-0005" has no flags at desired.flags or reported.flags
+  the value of "site" for the device "pump-0004" is left out: a value is text that is not empty and has no control character

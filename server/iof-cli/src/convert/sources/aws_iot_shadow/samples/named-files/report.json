@@ -1,0 +1,27 @@
+{
+  "source": "aws-iot-shadow",
+  "converted": {
+    "flags": [
+      "ipv6-only",
+      "mesh-relay"
+    ],
+    "groups": [],
+    "fields": [],
+    "devices": 3
+  },
+  "left_out": [
+    {
+      "flag": "ipv6-only",
+      "why": "source",
+      "detail": "the thing \"gw-eu-02\" has 1 as its reported state, which is not true or false, so its setting is left out"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "mesh-relay",
+      "why": "source",
+      "detail": "the thing \"gw-eu-03\" reports nothing but desires true, which it has not applied yet: the file gives it on"
+    }
+  ],
+  "fields_to_supply": []
+}

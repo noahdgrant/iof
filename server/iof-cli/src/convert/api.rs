@@ -17,11 +17,16 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// How much of a refusal's body an error quotes.
 const QUOTED: usize = 200;
 
+/// Signs each attempt of a call just before it is sent, such as with AWS Signature Version
+/// 4, which signs the time, the URL and the body. Its errors must name no credential.
+pub type Signer = Box<dyn Fn(&mut reqwest::Request) -> Result<(), Error>>;
+
 /// A source's API, at one base URL.
 pub struct Api {
     http: reqwest::Client,
     base: String,
     headers: HeaderMap,
+    signer: Option<Signer>,
     first_wait: Duration,
 }
 
@@ -43,6 +48,7 @@ impl Api {
             http,
             base: url.trim_end_matches('/').to_owned(),
             headers: HeaderMap::new(),
+            signer: None,
             first_wait,
         })
     }
@@ -65,18 +71,40 @@ impl Api {
         Ok(self)
     }
 
+    /// Signs every attempt of every call with `signer`.
+    pub fn signer(mut self, signer: Signer) -> Self {
+        self.signer = Some(signer);
+        self
+    }
+
     /// GETs `path` and answers its JSON.
     pub async fn get(&self, path: &str) -> Result<Value, Error> {
-        self.call(Method::GET, path, None).await
+        self.call(Method::GET, path, None)
+            .await?
+            .map_err(Error::CannotRun)
+    }
+
+    /// GETs `path` and answers its JSON, or `None` when the API answers 404, for a thing
+    /// that need not be there.
+    pub async fn find(&self, path: &str) -> Result<Option<Value>, Error> {
+        Ok(self.call(Method::GET, path, None).await?.ok())
     }
 
     /// POSTs `body` to `path` and answers its JSON. Only for a call that reads, such as a
     /// query, since it may be made more than once.
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, Error> {
-        self.call(Method::POST, path, Some(body)).await
+        self.call(Method::POST, path, Some(body))
+            .await?
+            .map_err(Error::CannotRun)
     }
 
-    async fn call(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value, Error> {
+    /// The call's JSON, or for a 404 what the API said.
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Result<Value, String>, Error> {
         let url = format!("{}/{}", self.base, path.trim_start_matches('/'));
         let mut wait = self.first_wait;
         let mut attempt = 1;
@@ -88,9 +116,15 @@ impl Api {
             if let Some(body) = body {
                 request = request.json(body);
             }
-            let failure = match request.send().await {
+            let mut request = request
+                .build()
+                .map_err(|error| Error::CannotRun(format!("cannot call {url}: {error}")))?;
+            if let Some(signer) = &self.signer {
+                signer(&mut request)?;
+            }
+            let failure = match self.http.execute(request).await {
                 Ok(answer) if answer.status().is_success() => {
-                    return answer.json().await.map_err(|error| {
+                    return answer.json().await.map(Ok).map_err(|error| {
                         Error::CannotRun(format!("{url} answered what is not JSON: {error}"))
                     });
                 }
@@ -99,6 +133,9 @@ impl Api {
                     let text = answer.text().await.unwrap_or_default();
                     let quoted: String = text.chars().take(QUOTED).collect();
                     let failure = format!("{url} answered {status}: {quoted}");
+                    if status == StatusCode::NOT_FOUND {
+                        return Ok(Err(failure));
+                    }
                     if !(status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS) {
                         return Err(Error::CannotRun(failure));
                     }
@@ -195,6 +232,30 @@ mod tests {
             assert!(error.contains("404"), "{error}");
             assert!(!error.contains("t0ken"), "{error}");
             assert_eq!(calls.load(Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn a_signer_signs_each_attempt_and_find_answers_none_for_a_404() {
+        run(async {
+            let (url, calls) = stand_in(StatusCode::SERVICE_UNAVAILABLE, 1).await;
+            let signed = Arc::new(AtomicU32::new(0));
+            let counted = signed.clone();
+            let api = Api::new(&url, Duration::ZERO)
+                .unwrap()
+                .signer(Box::new(move |request| {
+                    let n = counted.fetch_add(1, Ordering::SeqCst);
+                    let value = format!("signed-{n}").parse().unwrap();
+                    request.headers_mut().insert("authorization", value);
+                    Ok(())
+                }));
+            assert_eq!(
+                api.find("flags").await.unwrap(),
+                Some(json!({"token": "signed-1"}))
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            assert_eq!(api.find("nothing").await.unwrap(), None);
+            assert_eq!(signed.load(Ordering::SeqCst), 3);
         });
     }
 

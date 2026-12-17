@@ -1,0 +1,46 @@
+{
+  "source": "aws-iot-shadow",
+  "converted": {
+    "flags": [
+      "fast-ota",
+      "low-power-idle"
+    ],
+    "groups": [],
+    "fields": [
+      "hw_rev",
+      "site"
+    ],
+    "devices": 3
+  },
+  "left_out": [
+    {
+      "flag": "fast-ota",
+      "why": "source",
+      "detail": "the thing \"pump-0003\" has \"enabled\" as its desired state, which is not true or false, so its setting is left out"
+    },
+    {
+      "why": "source",
+      "detail": "the thing \"pump-0004\" has no classic shadow, so it has no settings of its own"
+    },
+    {
+      "why": "source",
+      "detail": "the thing \"pump-0006\" has \"pending\" at desired.flags, which is not an object of flags, so it has no settings of its own"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "fast-ota",
+      "why": "source",
+      "detail": "the thing \"pump-0002\" reports false but desires true, which it has not applied yet: the file gives it on"
+    },
+    {
+      "why": "source",
+      "detail": "the thing \"pump-0005\" has no flags at desired.flags or reported.flags"
+    },
+    {
+      "why": "source",
+      "detail": "the value of \"site\" for the device \"pump-0004\" is left out: a value is text that is not empty and has no control character"
+    }
+  ],
+  "fields_to_supply": []
+}

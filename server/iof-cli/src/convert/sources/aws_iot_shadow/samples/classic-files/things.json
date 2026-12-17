@@ -1,0 +1,63 @@
+{
+    "things": [
+        {
+            "thingName": "pump-0001",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0001",
+            "attributes": {
+                "site": "oslo-2",
+                "hw_rev": "C"
+            },
+            "version": 4
+        },
+        {
+            "thingName": "pump-0002",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0002",
+            "attributes": {
+                "site": "bergen-1",
+                "hw_rev": "C"
+            },
+            "version": 2
+        },
+        {
+            "thingName": "pump-0003",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0003",
+            "attributes": {
+                "site": "oslo-2",
+                "hw_rev": "B"
+            },
+            "version": 7
+        },
+        {
+            "thingName": "pump-0004",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0004",
+            "attributes": {
+                "site": "",
+                "hw_rev": "B"
+            },
+            "version": 1
+        },
+        {
+            "thingName": "pump-0005",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0005",
+            "attributes": {
+                "site": "trondheim",
+                "hw_rev": "C"
+            },
+            "version": 3
+        },
+        {
+            "thingName": "pump-0006",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0006",
+            "attributes": {
+                "site": "bergen-1"
+            },
+            "version": 1
+        }
+    ]
+}

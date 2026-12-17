@@ -2,6 +2,8 @@
 //! holds and decides nothing: `rules.rs` decides what of it the import file carries. See
 //! "What a source is" in design/converters.md.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Everything a source holds.
@@ -17,6 +19,18 @@ pub struct Holdings {
     /// What the operator should know that is not a gap.
     #[serde(default)]
     pub warnings: Vec<Note>,
+    /// Field values of devices, for a source that keeps values the operator asked for.
+    #[serde(default)]
+    pub devices: Vec<Device>,
+}
+
+/// A device's field values, by the source's device ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Device {
+    pub id: String,
+    /// Each value by its field's name.
+    pub fields: BTreeMap<String, String>,
 }
 
 /// A gap or a warning only the source knows of.

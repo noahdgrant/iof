@@ -1,0 +1,25 @@
+{
+    "things": [
+        {
+            "thingName": "gw-eu-01",
+            "thingTypeName": "gateway",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/gw-eu-01",
+            "attributes": {},
+            "version": 1
+        },
+        {
+            "thingName": "gw-eu-02",
+            "thingTypeName": "gateway",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/gw-eu-02",
+            "attributes": {},
+            "version": 1
+        },
+        {
+            "thingName": "gw-eu-03",
+            "thingTypeName": "gateway",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/gw-eu-03",
+            "attributes": {},
+            "version": 2
+        }
+    ]
+}
