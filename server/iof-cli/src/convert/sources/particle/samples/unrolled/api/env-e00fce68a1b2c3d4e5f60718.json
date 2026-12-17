@@ -1,0 +1,12 @@
+{
+  "last_snapshot": null,
+  "latest": {
+    "own": {
+      "NEW_RADIO": { "value": "false" }
+    },
+    "inherited": {
+      "NEW_RADIO": { "from": "Product", "value": "true" }
+    }
+  },
+  "on_device": null
+}

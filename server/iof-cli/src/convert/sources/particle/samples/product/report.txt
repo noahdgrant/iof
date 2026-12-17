@@ -1,0 +1,12 @@
+Converted from particle: 2 flags, 0 groups, 0 fields and settings for 2 devices.
+
+Left out:
+  ECO_MODE: the flag, as the device "e00fce6829a3b4c5d6e7f801"'s value "auto" is neither true nor false
+  LOG_URL: the flag, as the product's value "https://logs.example.net/ingest" is neither true nor false
+  OTA_DELTA: the product's firmware default "true" is left out: it is built into the firmware, differs by firmware version and is no setting in the cloud, so the flag is off in IoF until it is set
+  OTA_DELTA: the device "e00fce68f0e1d2c3b4a59687"'s firmware default "false" is left out: it is built into the firmware, differs by firmware version and is no setting in the cloud, so the flag is off in IoF until it is set
+
+Warnings:
+  FAST_JOIN: the product's latest value is "true" but its rolled-out value is "false": the rolled-out value is read, as that is what devices were sent
+  NEW_RADIO: the device "e00fce6829a3b4c5d6e7f801"'s latest value is "false" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent
+  NEW_RADIO: the device "e00fce68a1b2c3d4e5f60718" last reported "true" and the rollout gives it "false": Particle applies a new value when the device restarts

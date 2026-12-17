@@ -1,0 +1,23 @@
+{
+  "source": "particle",
+  "converted": {
+    "flags": [],
+    "groups": [],
+    "fields": [],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "NEW_RADIO",
+      "why": "source",
+      "detail": "the product's latest value is \"true\" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent"
+    },
+    {
+      "flag": "NEW_RADIO",
+      "why": "source",
+      "detail": "the device \"e00fce68a1b2c3d4e5f60718\"'s latest value is \"false\" but its rolled-out value is none: the rolled-out value is read, as that is what devices were sent"
+    }
+  ],
+  "fields_to_supply": []
+}

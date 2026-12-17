@@ -1,0 +1,34 @@
+{
+  "devices": [
+    {
+      "id": "e00fce68a1b2c3d4e5f60718",
+      "name": "sensor-north",
+      "platform_id": 32,
+      "product_id": 21734,
+      "firmware_version": 7,
+      "groups": ["field"],
+      "online": true,
+      "development": false,
+      "quarantined": false,
+      "denied": false,
+      "last_heard": "2026-12-15T18:04:11.204Z"
+    },
+    {
+      "id": "e00fce6829a3b4c5d6e7f801",
+      "name": "sensor-south",
+      "platform_id": 32,
+      "product_id": 21734,
+      "firmware_version": 7,
+      "groups": ["field"],
+      "online": false,
+      "development": false,
+      "quarantined": false,
+      "denied": false,
+      "last_heard": "2026-12-15T18:04:11.204Z"
+    }
+  ],
+  "customers": [],
+  "meta": {
+    "total_pages": 2
+  }
+}

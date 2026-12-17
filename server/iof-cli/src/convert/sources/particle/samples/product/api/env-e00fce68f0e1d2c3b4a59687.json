@@ -1,0 +1,35 @@
+{
+  "last_snapshot": {
+    "rollout_at": "2026-12-01T15:20:44.512Z",
+    "rollout_by": "ops@example.com",
+    "own": {},
+    "inherited": {
+      "NEW_RADIO": { "from": "Product", "value": "true" },
+      "ECO_MODE": { "from": "Product", "value": "true" },
+      "LOG_URL": { "from": "Product", "value": "https://logs.example.net/ingest" },
+      "FAST_JOIN": { "from": "Organization", "value": "false" },
+      "OTA_DELTA": { "from": "Firmware", "value": "false" }
+    }
+  },
+  "latest": {
+    "own": {},
+    "inherited": {
+      "NEW_RADIO": { "from": "Product", "value": "true" },
+      "ECO_MODE": { "from": "Product", "value": "true" },
+      "LOG_URL": { "from": "Product", "value": "https://logs.example.net/ingest" },
+      "FAST_JOIN": { "from": "Organization", "value": "false" },
+      "OTA_DELTA": { "from": "Firmware", "value": "false" }
+    }
+  },
+  "on_device": {
+    "rendered": {
+      "NEW_RADIO": "true",
+      "ECO_MODE": "true",
+      "LOG_URL": "https://logs.example.net/ingest",
+      "FAST_JOIN": "false",
+      "OTA_DELTA": "false"
+    },
+    "last_reported_at": "2026-12-02T10:40:19.551Z",
+    "development_env": false
+  }
+}
