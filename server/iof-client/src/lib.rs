@@ -1674,6 +1674,10 @@ pub struct Project {
     pub name: String,
     /// Unix milliseconds; 0 for the default project.
     pub created_at: i64,
+    /// Whether it is the default project, which a call that names none acts in, whatever
+    /// its name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
 }
 
 /// The project of a call, and its signer as the server's configuration gives it.
@@ -2812,6 +2816,14 @@ impl Client {
     pub async fn create_project(&self, name: &str) -> Result<Project, Error> {
         let body = json!({"name": name});
         self.answer(Method::POST, &["projects"], Some(body)).await
+    }
+
+    /// Renames the project `from` to `to`, as an install admin. Everything it holds goes
+    /// with it, and a client that names the old project is refused from then on.
+    pub async fn rename_project(&self, from: &str, to: &str) -> Result<Project, Error> {
+        let body = json!({"name": to});
+        self.answer(Method::PUT, &["projects", from, "name"], Some(body))
+            .await
     }
 
     /// Reads every change to the install, oldest first, as an install admin.

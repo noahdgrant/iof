@@ -850,3 +850,22 @@ async fn each_later_check_refuses_what_the_design_does_not_allow() {
         assert!(refused_for(&connection, &error, refusal), "{sql}: {error}");
     }
 }
+
+/// A project's rename defers every reference to the end of its transaction (IOF-386), so on
+/// PostgreSQL each one, a later migration's included, can be deferred.
+#[tokio::test]
+async fn every_reference_on_postgresql_can_wait_for_the_end_of_a_transaction() {
+    let (_dir, mut connection) = migrated().await;
+    if connection.backend_name() == "SQLite" {
+        return;
+    }
+    let fixed: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+         WHERE contype = 'f' AND NOT condeferrable
+           AND connamespace = current_schema()::regnamespace",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(fixed, Vec::<String>::new());
+}

@@ -1511,6 +1511,14 @@ pub enum ProjectVerb {
     /// Create a project, as an install admin
     #[command(after_help = "Example:\n  iof project new heat-pump")]
     New { name: String },
+    /// Rename a project, as an install admin. Change what the server's configuration
+    /// names it first
+    #[command(
+        after_help = "Example:\n  iof project rename heat-pump heat-pump-2\n\n\
+                            Its keys, people's roles, flags and devices go with it. Scripts and\n\
+                            IOF_PROJECT that name the old name are refused afterwards."
+    )]
+    Rename { from: String, to: String },
 }
 
 #[derive(Subcommand)]
@@ -2527,6 +2535,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),
             ProjectVerb::New { name } => printed(client.create_project(name).await?),
+            ProjectVerb::Rename { from, to } => printed(client.rename_project(from, to).await?),
         },
         Noun::InstallAdmin(verb) => match verb {
             InstallAdminVerb::Add { id } => {

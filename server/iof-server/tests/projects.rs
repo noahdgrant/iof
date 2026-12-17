@@ -710,7 +710,7 @@ async fn only_an_install_admin_manages_the_install() {
         .await;
     assert_eq!(
         projects,
-        json!({"projects": [{"name": "default", "created_at": 0}]})
+        json!({"projects": [{"name": "default", "created_at": 0, "default": true}]})
     );
     // Nor may even an install admin change what an install admin key is.
     let path = format!("/v1/keys/{root}/access");
@@ -979,8 +979,8 @@ async fn a_project_is_not_given_a_key_another_has() {
     assert_eq!(
         refused.as_deref(),
         Some(
-            "the projects \"default\" and \"third\" have the same signing key: each project needs \
-             its own"
+            "the default project and the project \"third\" have the same signing key: each \
+             project needs its own"
         )
     );
 }
@@ -1205,8 +1205,10 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
 #[tokio::test]
 async fn a_role_the_map_names_in_one_project_is_free_to_delete_in_another() {
     let (dir, pool, root) = migrated().await;
-    let app = App::new(pool.clone(), signer(dir.path(), 1))
-        .mapped_roles(vec![("lab".to_owned(), Role::Custom("rollout".to_owned()))]);
+    let app = App::new(pool.clone(), signer(dir.path(), 1)).mapped_roles(vec![(
+        Some("lab".to_owned()),
+        Role::Custom("rollout".to_owned()),
+    )]);
     let install = Install {
         routes: routes(Arc::new(app), false),
         _dir: dir,
@@ -1384,4 +1386,391 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
             .await;
         assert_eq!(refused, (404, "no flag is named \"lab_only\"".to_owned()));
     }
+}
+
+/// An install with only the default project, whose app `configure` adds to.
+async fn install_with(configure: impl FnOnce(App, &std::path::Path) -> App) -> Install {
+    let (dir, pool, root) = migrated().await;
+    let app = configure(App::new(pool.clone(), signer(dir.path(), 1)), dir.path());
+    Install {
+        routes: routes(Arc::new(app), false),
+        _dir: dir,
+        pool,
+        root,
+    }
+}
+
+impl Install {
+    /// Renames `from` to `to` as `key`, and returns the status and answer.
+    async fn rename(&self, key: &str, from: &str, to: &str) -> (u16, Value) {
+        let path = format!("/v1/projects/{from}/name");
+        let (status, answer) = self
+            .call(key, None, Method::PUT, &path, Some(json!({"name": to})))
+            .await;
+        (status.as_u16(), answer)
+    }
+
+    /// The names of the projects, as an install admin lists them.
+    async fn names(&self) -> Vec<String> {
+        let listed = self.ok("default", Method::GET, "/v1/projects", None).await;
+        listed["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|project| project["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+/// A rename moves everything the project holds, in one transaction, so its keys, people's
+/// roles, flags and devices go with it, and a device is sent a set signed with the key the
+/// configuration gives the new name (IOF-386).
+#[tokio::test]
+async fn renaming_a_project_moves_everything_it_holds() {
+    let install =
+        install_with(|app, dir| app.project_signer("prod", signer(dir, 2)).unwrap()).await;
+    install.project("demo").await;
+    sqlx::query(
+        "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
+         VALUES ('i', 's', 'Pat', 'iof', 1, 1)",
+    )
+    .execute(&install.pool)
+    .await
+    .unwrap();
+    // The same names in the default project, which the rename leaves alone.
+    let mut connectors = Vec::new();
+    for project in ["default", "demo"] {
+        let flag = Some(json!({"name": "new_ui"}));
+        install.ok(project, Method::POST, "/v1/flags", flag).await;
+        let group = Some(json!({"name": "staging"}));
+        install.ok(project, Method::POST, "/v1/groups", group).await;
+        let members = Some(json!({"devices": ["d1"]}));
+        install
+            .ok(project, Method::PUT, "/v1/groups/staging/devices", members)
+            .await;
+        install.report(project, "d1", Vec::new()).await;
+        let role = Some(json!({"name": "rollout", "permissions": ["flags.set"]}));
+        install.ok(project, Method::POST, "/v1/roles", role).await;
+        let team = Some(json!({"name": "radio"}));
+        install.ok(project, Method::POST, "/v1/teams", team).await;
+        let access = Some(json!({"role": "viewer"}));
+        install
+            .ok(project, Method::PUT, "/v1/people/1/access", access)
+            .await;
+        install
+            .ok(
+                project,
+                Method::PUT,
+                "/v1/flags/new_ui/owners/person/1",
+                None,
+            )
+            .await;
+        install.key(project, "ci", Some("operator")).await;
+        connectors.push(install.key(project, "lwm2m", None).await.1);
+    }
+    install.ok("demo", Method::PUT, ALL, on()).await;
+    let (_, ci) = install.key("demo", "deploy", Some("operator")).await;
+    let default = install.state("default").await;
+    let mut before = install.state("demo").await;
+    let log_before = before.pop().unwrap();
+
+    let (status, answer) = install.rename(&install.root, "demo", "prod").await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["name"], "prod");
+
+    assert_eq!(install.names().await, ["default", "prod"]);
+    assert_eq!(install.state("default").await, default);
+    let mut after = install.state("prod").await;
+    let log_after = after.pop().unwrap();
+    assert_eq!(after, before);
+    let entries = log_after["entries"].as_array().unwrap();
+    let earlier = log_before["entries"].as_array().unwrap();
+    assert_eq!(entries[..earlier.len()], earlier[..]);
+    let last = entries.last().unwrap();
+    assert_eq!(last["action"], "rename_project");
+    assert_eq!(last["detail"], json!({"from": "demo", "to": "prod"}));
+
+    // No row anywhere still names the old project.
+    for table in [
+        "flags",
+        "settings",
+        "devices",
+        "device_sets",
+        "api_keys",
+        "person_access",
+    ] {
+        let left: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM {table} WHERE project = 'demo'"
+        )))
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+
+    // The project's keys act in it under its new name, and the old name is not theirs.
+    let (status, flags) = install
+        .call(&ci, None, Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{flags}");
+    assert_eq!(flags["flags"][0]["name"], "new_ui");
+    let (status, sentence) = install
+        .refusal(&ci, Some("demo"), Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(
+        (status, sentence.as_str()),
+        (
+            403,
+            "this needs access to the project \"demo\", and the key \"deploy\" belongs to the \
+             project \"prod\""
+        )
+    );
+    // Its connector checks the device in, which is sent a set signed with prod's key.
+    let set = install.check_in(&connectors[1], "d1").await.unwrap();
+    assert!(signed_by(&set, 2));
+    assert_eq!(
+        payload_of(&set),
+        install.payload("prod", "d1", &["new_ui"], &[]).await
+    );
+}
+
+#[tokio::test]
+async fn a_renamed_projects_old_name_is_free_and_names_an_empty_project() {
+    let install = install_with(|app, _| app).await;
+    install.project("demo").await;
+    let flag = Some(json!({"name": "new_ui"}));
+    install.ok("demo", Method::POST, "/v1/flags", flag).await;
+    let (status, answer) = install.rename(&install.root, "demo", "prod").await;
+    assert_eq!(status, 200, "{answer}");
+
+    install.project("demo").await;
+    let flags = install.ok("demo", Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"], json!([]));
+    assert_eq!(install.names().await, ["default", "demo", "prod"]);
+}
+
+#[tokio::test]
+async fn the_install_log_records_a_rename() {
+    let install = install_with(|app, _| app).await;
+    install.project("demo").await;
+    install.rename(&install.root, "demo", "prod").await;
+
+    let log = install
+        .ok("default", Method::GET, "/v1/install/change-log", None)
+        .await;
+    let last = log["entries"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["action"], "rename_project");
+    assert_eq!(last["by"], "root");
+    assert_eq!(last["detail"], json!({"from": "demo", "to": "prod"}));
+}
+
+/// Each refusal leaves every project as it was.
+#[tokio::test]
+async fn a_rename_is_refused_to_a_caller_and_names_that_cannot_be() {
+    let install = install_with(|app, _| app).await;
+    install.project("demo").await;
+    install.project("lab").await;
+    let (_, admin) = install.key("demo", "boss", Some("admin")).await;
+
+    for (key, from, to, status, says) in [
+        (
+            admin.as_str(),
+            "demo",
+            "prod",
+            403,
+            "this needs an install admin, and the key \"boss\" is not one",
+        ),
+        (
+            install.root.as_str(),
+            "demo",
+            "no spaces",
+            400,
+            "\"no spaces\" cannot name a project: use ASCII letters, digits, \"-\" and \"_\"",
+        ),
+        (
+            install.root.as_str(),
+            "gone",
+            "prod",
+            404,
+            "there is no project \"gone\"",
+        ),
+        (
+            install.root.as_str(),
+            "demo",
+            "lab",
+            409,
+            "a project named \"lab\" already exists",
+        ),
+        (
+            install.root.as_str(),
+            "demo",
+            "default",
+            409,
+            "a project named \"default\" already exists",
+        ),
+    ] {
+        let (got, answer) = install.rename(key, from, to).await;
+        assert_eq!(
+            (got, answer["error"].as_str().unwrap()),
+            (status, says),
+            "{from} to {to}"
+        );
+    }
+    assert_eq!(install.names().await, ["default", "demo", "lab"]);
+}
+
+/// The install records which project is the default, so it is renamed as any other and
+/// stays the default: a call, key or check-in that names no project acts in it under its
+/// new name, and a new project may take its old name without becoming the default (IOF-191,
+/// IOF-386).
+#[tokio::test]
+async fn the_default_project_is_renamed_and_stays_the_default() {
+    let mut install = install_with(|app, _| app).await;
+    let flag = Some(json!({"name": "new_ui"}));
+    install.ok("default", Method::POST, "/v1/flags", flag).await;
+    install.ok("default", Method::PUT, ALL, on()).await;
+    install.report("default", "d1", Vec::new()).await;
+    let (_, connector) = install.key("default", "lwm2m", None).await;
+    let (_, ci) = install.key("default", "ci", Some("operator")).await;
+
+    let (status, answer) = install.rename(&install.root, "default", "main").await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        answer,
+        json!({"name": "main", "created_at": 0, "default": true})
+    );
+
+    // A call that names no project acts in it under its new name.
+    for key in [&install.root, &ci] {
+        let (status, flags) = install
+            .call(key, None, Method::GET, "/v1/flags", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{flags}");
+        assert_eq!(flags["flags"][0]["name"], "new_ui");
+    }
+    let project = install.ok("main", Method::GET, "/v1/project", None).await;
+    assert_eq!(project["signer"], json!({"kind": "file", "key_id": 1}));
+    // A key made now with no project named is of it.
+    let made = Some(json!({"name": "later", "kind": "operator", "role": "viewer"}));
+    let (_, made) = install
+        .call(&install.root, None, Method::POST, "/v1/keys", made)
+        .await;
+    let (_, keys) = install
+        .call(&install.root, None, Method::GET, "/v1/keys", None)
+        .await;
+    let names: Vec<&str> = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"later"), "{made} {keys}");
+    // Its devices are still sent sets signed with [signer]'s key.
+    let set = install.check_in(&connector, "d1").await.unwrap();
+    assert!(signed_by(&set, 1));
+    assert_eq!(
+        payload_of(&set),
+        install.payload("main", "d1", &["new_ui"], &[]).await
+    );
+
+    // A new project may take the name, and is not the default. Its signer table is
+    // configured, and the server restarted, once the name is free.
+    let app = App::new(install.pool.clone(), signer(install._dir.path(), 1))
+        .project_signer("default", signer(install._dir.path(), 2))
+        .unwrap();
+    install.routes = routes(Arc::new(app), false);
+    install.project("default").await;
+    let listed = install.ok("main", Method::GET, "/v1/projects", None).await;
+    assert_eq!(
+        listed["projects"],
+        json!([
+            {"name": "default", "created_at": listed["projects"][0]["created_at"]},
+            {"name": "main", "created_at": 0, "default": true},
+        ])
+    );
+    let (_, flags) = install
+        .call(&install.root, None, Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(flags["flags"][0]["name"], "new_ui");
+    let other = install.ok("default", Method::GET, "/v1/flags", None).await;
+    assert_eq!(other["flags"], json!([]));
+    // It signs with its own [projects.default.signer], not the default project's key.
+    let (_, theirs) = install.key("default", "lwm2m", None).await;
+    install.report("default", "d1", Vec::new()).await;
+    let theirs = install.check_in(&theirs, "d1").await.unwrap();
+    assert!(signed_by(&theirs, 2));
+}
+
+/// The default project signs with [signer], so a table of the name it would take would give
+/// it a second key (IOF-190).
+#[tokio::test]
+async fn the_default_project_is_not_renamed_to_a_name_with_a_signer_table() {
+    let install =
+        install_with(|app, dir| app.project_signer("main", signer(dir, 2)).unwrap()).await;
+
+    let (status, answer) = install.rename(&install.root, "default", "main").await;
+
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the server's configuration has [projects.main.signer], and the default project signs \
+         with [signer]: remove that table and restart the server first"
+    );
+    assert_eq!(install.names().await, ["default"]);
+}
+
+/// What the server's configuration names can't follow a rename, so the configuration is
+/// changed first (IOF-386).
+#[tokio::test]
+async fn a_rename_is_refused_while_the_configuration_names_the_project() {
+    let install = install_with(|app, dir| {
+        app.project_signer("signed", signer(dir, 2))
+            .unwrap()
+            .mapped_roles(vec![(Some("mapped".to_owned()), Role::Viewer)])
+    })
+    .await;
+    install.project("signed").await;
+    install.project("mapped").await;
+
+    let (status, answer) = install.rename(&install.root, "signed", "prod").await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the server's configuration names the project \"signed\" in [projects.signed.signer]: \
+         name \"prod\" there and restart the server first"
+    );
+    let (status, answer) = install.rename(&install.root, "mapped", "prod").await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the server's configuration names the project \"mapped\" in an [[oidc.map]] entry: \
+         name \"prod\" there and restart the server first"
+    );
+    assert_eq!(install.names().await, ["default", "mapped", "signed"]);
+}
+
+/// A plugin's grant names its projects, so it is taken away first and given again after.
+#[tokio::test]
+async fn a_rename_is_refused_while_a_plugin_is_granted_the_project() {
+    let install = install_with(|app, _| app).await;
+    install.project("demo").await;
+    sqlx::query(
+        "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
+                              call_timeout_ms, grants, installed_at)
+         VALUES ('lookup', $1, '', '{}', 1, 1, $2, 1)",
+    )
+    .bind(vec![0u8])
+    .bind(json!({"projects": ["demo"]}).to_string())
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    let (status, answer) = install.rename(&install.root, "demo", "prod").await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the plugin \"lookup\" is granted the project \"demo\": take the grant away, rename \
+         the project and grant it again"
+    );
+    assert_eq!(install.names().await, ["default", "demo"]);
 }

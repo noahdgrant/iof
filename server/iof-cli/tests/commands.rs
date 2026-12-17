@@ -2260,6 +2260,29 @@ fn the_option_and_the_environment_choose_the_project() {
 }
 
 #[test]
+fn an_install_admin_renames_a_project_from_the_command_line() {
+    let server = Server::start();
+    let key = server.install_admin();
+    let root = |project, args: &[&str]| answer(server.as_key(&key, project, args));
+    root(None, &["project", "new", "demo"]);
+    root(None, &["flag", "new", "new_ui", "--project", "demo"]);
+
+    let renamed = root(None, &["project", "rename", "demo", "prod"]);
+
+    assert_eq!(renamed, json!({"name": "prod", "created_at": NOW}));
+    let prod = root(Some("prod"), &["flag", "list"]);
+    assert_eq!(prod["flags"][0]["name"], "new_ui");
+    // The default project is renamed too, and the list says it is the default.
+    let main = root(None, &["project", "rename", "default", "main"]);
+    assert_eq!(
+        main,
+        json!({"name": "main", "created_at": 0, "default": true})
+    );
+    let listed = root(None, &["project", "list"]);
+    assert_eq!(listed["projects"][0], main);
+}
+
+#[test]
 fn a_key_of_one_project_is_refused_another_with_exit_1() {
     let server = Server::start();
     let root = server.install_admin();
@@ -2269,6 +2292,7 @@ fn a_key_of_one_project_is_refused_another_with_exit_1() {
         vec!["flag", "list", "--project", "lab"],
         vec!["flag", "new", "sneaky", "--project", "lab"],
         vec!["project", "new", "mine"],
+        vec!["project", "rename", "lab", "mine"],
         vec!["install-log", "show"],
         vec!["install-admin", "add", "1"],
         vec!["key", "new", "ops", "install-admin"],

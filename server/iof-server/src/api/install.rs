@@ -15,11 +15,12 @@ use super::{Answer, Api, Body, Error, LogRow, allowed, entries, no_content, pers
 use crate::keys::{Caller, Holder};
 use crate::projects::{self, Project};
 use crate::teams::{self, Party};
-use crate::{people, roles};
+use crate::{people, plugins, roles};
 
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/projects", get(list_projects).post(create_project))
+        .route("/v1/projects/{name}/name", put(rename_project))
         .route("/v1/project", get(show_project))
         .route("/v1/install/change-log", get(install_log))
         .route("/v1/people/{id}/install-admin", put(set_install_admin))
@@ -59,7 +60,8 @@ async fn show_project(State(api): State<Api>, Extension(caller): Extension<Calle
             .await?;
     let created_at = created_at
         .ok_or_else(|| Error::NotFound(format!("there is no project \"{}\"", caller.project)))?;
-    let signer = api.plugins.options().signing.get(&caller.project);
+    let default = projects::is_default(&mut connection, &caller.project).await?;
+    let signer = api.plugins.options().signing.of(&caller.project, default);
     Ok(
         Json(json!({"name": caller.project, "created_at": created_at, "signer": signer}))
             .into_response(),
@@ -76,6 +78,7 @@ fn project_error(error: projects::Error) -> Error {
     match error {
         projects::Error::BadName(_) => Error::BadRequest(error.to_string()),
         projects::Error::NameInUse(_) => Error::Conflict(error.to_string()),
+        projects::Error::NotFound(_) => Error::NotFound(error.to_string()),
         projects::Error::Database(message) => Error::Internal(message),
     }
 }
@@ -95,6 +98,87 @@ async fn create_project(
         .await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewName {
+    name: String,
+}
+
+/// Renames a project, and everything it holds goes with it (IOF-386). The default project
+/// stays the default. What names it outside the database, the server's configuration and a
+/// plugin's grant, can't follow, so the rename is refused while either does. The
+/// configuration's `[signer]` and an `[[oidc.map]]` entry with no `project` are the default
+/// project's whatever its name, so they don't count.
+async fn rename_project(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(asked): Body<NewName>,
+) -> Answer {
+    let Path(from) = name?;
+    allowed(roles::install_admin(&caller))?;
+    let to = asked.name;
+    let configured = |place: &str| {
+        Error::Conflict(format!(
+            "the server's configuration names the project \"{from}\" in {place}: name \"{to}\" \
+             there and restart the server first"
+        ))
+    };
+    let signing = &api.plugins.options().signing;
+    if signing.projects.contains_key(&from) {
+        return Err(configured(&format!("[projects.{from}.signer]")));
+    }
+    if api
+        .mapped_roles
+        .iter()
+        .any(|(project, _)| project.as_deref() == Some(from.as_str()))
+    {
+        return Err(configured("an [[oidc.map]] entry"));
+    }
+    let mut transaction = api.begin().await?;
+    // The default project signs with [signer], so a table of its new name would give it two.
+    if signing.projects.contains_key(&to) && projects::is_default(&mut transaction, &from).await? {
+        return Err(Error::Conflict(format!(
+            "the server's configuration has [projects.{to}.signer], and the default project \
+             signs with [signer]: remove that table and restart the server first"
+        )));
+    }
+    let granted: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, grants FROM plugins ORDER BY name")
+            .fetch_all(&mut *transaction)
+            .await?;
+    for (plugin, grants) in granted {
+        let grant: plugins::Grant = serde_json::from_str(&grants).map_err(|error| {
+            Error::Internal(format!("the plugin \"{plugin}\"'s grant: {error}"))
+        })?;
+        if grant.projects.contains(&from) {
+            return Err(Error::Conflict(format!(
+                "the plugin \"{plugin}\" is granted the project \"{from}\": take the grant \
+                 away, rename the project and grant it again"
+            )));
+        }
+    }
+    projects::rename(&mut transaction, &from, &to)
+        .await
+        .map_err(project_error)?;
+    let detail = json!({"from": from, "to": to});
+    api.log_install(&mut transaction, &caller, "rename_project", detail.clone())
+        .await?;
+    let renamed = Caller {
+        project: to.clone(),
+        ..caller.clone()
+    };
+    api.log(&mut transaction, &renamed, "rename_project", detail)
+        .await?;
+    let renamed = projects::list(&mut transaction)
+        .await?
+        .into_iter()
+        .find(|project| project.name == to)
+        .ok_or_else(|| Error::Internal(format!("the project \"{to}\" is gone")))?;
+    transaction.commit().await?;
+    Ok(Json(renamed).into_response())
 }
 
 async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {

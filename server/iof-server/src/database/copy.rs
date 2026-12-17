@@ -171,7 +171,7 @@ async fn holds_an_install(connection: &mut AnyConnection) -> Result<bool, String
              + (SELECT count(*) FROM flags) + (SELECT count(*) FROM groups)
              + (SELECT count(*) FROM change_log) + (SELECT count(*) FROM install_log)
              + (SELECT count(*) FROM people) + (SELECT count(*) FROM plugins)
-             + (SELECT count(*) FROM projects WHERE name <> 'default')",
+             + (SELECT count(*) FROM projects WHERE is_default = 0)",
     )
     .fetch_one(connection)
     .await

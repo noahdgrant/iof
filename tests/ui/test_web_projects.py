@@ -50,6 +50,32 @@ def test_a_project_is_made_and_opened_and_the_installs_changes_listed(app, seede
     assert seeded.api("GET", "/v1/teams")["teams"] == []
 
 
+@pytest.mark.changes("PUT /v1/projects/{name}/name")
+def test_a_project_is_renamed_and_keeps_what_it_holds(app, server):
+    server.api("POST", "/v1/projects", {"name": "demo"})
+    server.api("POST", "/v1/flags", {"name": "new-ui"}, project="demo")
+    app.sign_in()
+    app.install_admin(ADMIN)
+    app.open("projects")
+    app.heading("Projects")
+    expect(app.row("default")).to_contain_text("Default")
+
+    app.change("demo", "Rename")
+    dialog = app.dialog()
+    expect(dialog.get_by_label("New name")).to_have_value("demo")
+    expect(dialog.get_by_role("button", name="Rename")).to_be_disabled()
+    dialog.get_by_label("New name").fill("heat-pumps")
+    app.check("rename")
+    app.confirm("Rename")
+
+    expect(app.names()).to_have_text(["default", "heat-pumps"])
+    changes = app.page.get_by_role("list", name="Changes to the install").get_by_role("listitem")
+    expect(changes.first).to_contain_text("Ada Admin renamed the project demo to heat-pumps")
+    assert app.installed_log("rename_project") == ("Ada Admin", {"from": "demo", "to": "heat-pumps"})
+    flags = server.api("GET", "/v1/flags", project="heat-pumps")["flags"]
+    assert [flag["name"] for flag in flags] == ["new-ui"]
+
+
 def test_older_changes_to_the_install_are_shown_on_request(app, server):
     for number in range(25):
         server.api("POST", "/v1/projects", {"name": f"site-{number:02}"})
@@ -72,3 +98,25 @@ def test_a_projects_admin_does_not_manage_the_install(app, server):
     expect(app.page.get_by_role("main")).to_contain_text("Only install admins manage projects.")
     expect(app.button("Create")).to_have_count(0)
     app.check("not-an-install-admin")
+
+
+@pytest.mark.changes("PUT /v1/projects/{name}/name")
+def test_the_default_project_is_renamed_and_stays_the_default(app, server):
+    server.api("POST", "/v1/flags", {"name": "new-ui"})
+    app.sign_in()
+    app.install_admin(ADMIN)
+    app.open("projects")
+    app.heading("Projects")
+
+    app.change("default", "Rename")
+    expect(app.dialog()).to_contain_text("It stays the default project")
+    app.dialog().get_by_label("New name").fill("main")
+    app.confirm("Rename")
+
+    expect(app.names()).to_have_text(["main"])
+    expect(app.row("main")).to_contain_text("Default")
+    # A page that names no project is of it under its new name.
+    app.page.get_by_role("main").get_by_role("link", name="main").click()
+    app.listed()
+    assert app.page.url == f"{server.url}/flags"
+    expect(app.names()).to_have_text(["new-ui"])

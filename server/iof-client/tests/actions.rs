@@ -2002,6 +2002,7 @@ async fn an_install_admin_creates_a_project_and_acts_in_it() {
         Project {
             name: "lab".to_owned(),
             created_at: NOW,
+            default: false,
         }
     );
     let names: Vec<String> = root
@@ -2029,6 +2030,34 @@ async fn an_install_admin_creates_a_project_and_acts_in_it() {
     );
     let log = root.install_change_log().await.unwrap();
     assert_eq!(log.entries[0].action, "create_project");
+}
+
+#[tokio::test]
+async fn an_install_admin_renames_a_project_and_it_keeps_what_it_holds() {
+    let server = Server::start().await;
+    let key = server.admin("root").await;
+    let root = client(&server.url, &key);
+    root.create_project("demo").await.unwrap();
+    let demo = client(&server.url, &key).in_project("demo").unwrap();
+    demo.create_flag("new_ui", "").await.unwrap();
+
+    let renamed = root.rename_project("demo", "prod").await.unwrap();
+
+    assert_eq!(
+        renamed,
+        Project {
+            name: "prod".to_owned(),
+            created_at: NOW,
+            default: false,
+        }
+    );
+    let prod = client(&server.url, &key).in_project("prod").unwrap();
+    assert_eq!(prod.flags().await.unwrap().flags[0].name, "new_ui");
+    let log = root.install_change_log().await.unwrap();
+    assert_eq!(log.entries.last().unwrap().action, "rename_project");
+    // The default project is renamed too, and stays the default.
+    let main = root.rename_project("default", "main").await.unwrap();
+    assert!(main.default, "{main:?}");
 }
 
 #[tokio::test]

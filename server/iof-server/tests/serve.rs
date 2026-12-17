@@ -797,7 +797,38 @@ fn a_project_given_the_default_projects_key_stops_the_server() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr(&output).contains("the projects \"default\" and \"lab\" have the same signing key"),
+        stderr(&output)
+            .contains("the default project and the project \"lab\" have the same signing key"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// Which project is the default is the database's, so a signer table of its name is refused
+/// at start, when the server can see it (IOF-190, IOF-386).
+#[test]
+fn a_signer_table_of_the_default_projects_name_stops_the_server() {
+    let workspace = Workspace::new();
+    let other = workspace.path("other.pem");
+    std::fs::copy(
+        iof_protocol::vectors::path("keys/key-2-private.pem"),
+        &other,
+    )
+    .unwrap();
+    std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let config = workspace.config(&format!(
+        "insecure_http = true\n[projects.default.signer]\nkind = \"file\"\npath = \"{}\"\n\
+         key_id = 2\n",
+        other.display()
+    ));
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains(
+            "[projects.default.signer] names the default project, which signs with [signer]"
+        ),
         "{}",
         stderr(&output)
     );

@@ -64,6 +64,8 @@ interface Detail {
   /** Whether a project requires a flag template for every new flag. */
   required?: boolean;
   on_no_answer?: "allow" | "deny";
+  /** A renamed project's new name; `from` is its old one. */
+  to?: string;
   flags?: string[];
   changes?: { flag?: string }[];
   hooks?: { url?: string; plugin?: string; reason?: string }[];
@@ -296,6 +298,7 @@ export const ACTIONS: Record<Action, Words> = {
   }),
 
   create_project: install((given) => say`created the project ${named(given)}`),
+  rename_project: install(({ from = "", to = "" }) => say`renamed the project ${other(from)} to ${other(to)}`),
   set_install_admin: install((given) =>
     given.install_admin ? say`made ${named(given)} an install admin` : say`stopped ${named(given)} being an install admin`,
   ),

@@ -113,6 +113,10 @@ it("offers each of the project's actions once, and none of the install's", () =>
   expect(offered).not.toContain("create_project");
 });
 
+it("says what a project was called and what it is called now", () => {
+  expect(words("rename_project", { from: "demo", to: "heat-pumps" })).toBe("renamed the project demo to heat-pumps");
+});
+
 it("does not say a retry was made where none was", () => {
   expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 1 })).toBe("retried new-ui on sensor-1");
   expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 0 })).toBe("asked to retry new-ui on sensor-1, which needed no retry");

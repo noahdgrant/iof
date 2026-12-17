@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
 use crate::keys::Caller;
+use crate::projects;
 use crate::roles::{self, Permission, Role};
 use crate::teams::{self, Party};
 
@@ -145,10 +146,14 @@ async fn delete_role(
     let Path(name) = name?;
     everywhere(&caller, Permission::RolesManage)?;
     let mut transaction = api.begin().await?;
+    let default = projects::is_default(&mut transaction, &caller.project).await?;
     let mapped: Vec<Role> = api
         .mapped_roles
         .iter()
-        .filter(|(project, _)| project == &caller.project)
+        .filter(|(project, _)| match project {
+            Some(project) => *project == caller.project,
+            None => default,
+        })
         .map(|(_, role)| role.clone())
         .collect();
     roles::delete(&mut transaction, &caller.project, &name, &mapped)

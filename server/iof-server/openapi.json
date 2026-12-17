@@ -5683,6 +5683,106 @@
         }
       }
     },
+    "/v1/projects/{name}/name": {
+      "put": {
+        "operationId": "renameProject",
+        "summary": "Rename a project, as an install admin",
+        "description": "Everything the project holds moves to the new name in one transaction: its keys, people's roles, flags, devices and change log. The default project stays the default under its new name. The IoF-Project header is ignored. Refused while the server's configuration names the project, in its signer table or an [[oidc.map]] entry's project, while a plugin is granted it, and for the default project while the configuration has a signer table of the new name. The old name is free afterwards.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The project's name now",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The project under its new name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A new name that can't name a project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no project of that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A project has the new name, the server's configuration or a plugin's grant names the project, or the default project would take a name the configuration gives a signer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/install/change-log": {
       "get": {
         "operationId": "installChangeLog",
@@ -10115,6 +10215,7 @@
               "remove_plugin_hook",
               "plugin_action",
               "create_project",
+              "rename_project",
               "set_install_admin",
               "install_plugin",
               "update_plugin",
@@ -10671,7 +10772,11 @@
           },
           "created_at": {
             "$ref": "#/components/schemas/Time",
-            "description": "0 for the default project"
+            "description": "0 for the project the install was made with"
+          },
+          "default": {
+            "type": "boolean",
+            "description": "Present, and true, on the default project alone: the one a call, key or page that names no project acts in, whatever its name"
           }
         }
       },

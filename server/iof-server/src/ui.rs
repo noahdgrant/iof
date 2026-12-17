@@ -24,7 +24,7 @@ use sqlx::AnyPool;
 use crate::api::Clock;
 use crate::config::Oidc;
 use crate::decision_hooks;
-use crate::keys::{Caller, DEFAULT_PROJECT};
+use crate::keys::Caller;
 use crate::oidc::Provider;
 use crate::people;
 use crate::plugins::{Options, Plugins};
@@ -131,7 +131,7 @@ fn host(
     let mapped_roles = sign_in
         .iter()
         .flat_map(|sign_in| &sign_in.oidc.map)
-        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
+        .map(|entry| (entry.project.clone(), entry.role.clone()))
         .collect();
     let options = Options {
         restore_on_enable,
@@ -219,6 +219,8 @@ struct Session {
     caller: Caller,
     token: String,
     projects: Vec<String>,
+    /// The default project's name now, which a page that names no project is of.
+    default_project: String,
     /// The rollout schedules plugin is on in the project, so its page is offered.
     schedules: bool,
 }
@@ -250,8 +252,11 @@ impl Ui {
     async fn find_session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Unanswered> {
         let token = cookie_value(headers, SESSION).ok_or(Unanswered::SignedOut)?;
         let mut connection = self.pool.acquire().await.map_err(failed)?;
+        let default = projects::default_name(&mut connection)
+            .await
+            .map_err(failed)?;
         // A project's name needs no escaping in a URL, so any other text names none.
-        let project = named_project(uri).unwrap_or(DEFAULT_PROJECT);
+        let project = named_project(uri).unwrap_or(&default);
         let caller = people::session_in(&mut connection, token, project, (self.clock)())
             .await
             .map_err(failed)?
@@ -268,6 +273,7 @@ impl Ui {
                 .map_err(failed)?;
         let session = Session {
             projects: listed.into_iter().map(|project| project.name).collect(),
+            default_project: default,
             caller,
             token: token.to_owned(),
             schedules,

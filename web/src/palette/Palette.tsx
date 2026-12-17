@@ -24,8 +24,6 @@ import { useOffered } from "./offers.ts";
 /** The most changes of the page shown at once, where a page has one for each of its rows. */
 const CHANGES = 8;
 
-const DEFAULT_PROJECT = "default";
-
 type Answer = Awaited<ReturnType<Find["read"]>>;
 
 /** The last answer of a kind, with what of it is shown. */
@@ -186,7 +184,7 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
           {projects.length > 0 && (
             <Group heading="Projects">
               {projects.map((name) => (
-                <Choice key={name} value={`project ${name}`} onChoose={() => go({ to: "/flags" }, name === DEFAULT_PROJECT ? undefined : name)}>
+                <Choice key={name} value={`project ${name}`} onChoose={() => go({ to: "/flags" }, name === session.default_project ? undefined : name)}>
                   {name}
                 </Choice>
               ))}

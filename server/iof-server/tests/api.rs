@@ -1663,6 +1663,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/project",
             "GET /v1/projects",
             "POST /v1/projects",
+            "PUT /v1/projects/new-radio/name",
             "GET /v1/publishers",
             "POST /v1/publishers",
             "DELETE /v1/publishers/new-radio",
@@ -1995,6 +1996,13 @@ fn role_table() -> Vec<(
             Method::POST,
             "/v1/projects",
             "/v1/projects",
+            Some(json!({"name": "other"})),
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/projects/{name}/name",
+            "/v1/projects/default/name",
             Some(json!({"name": "other"})),
             "",
         ),
@@ -4526,9 +4534,10 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/openapi.json" => return None,
         "/v1/project" | "/v1/projects" if get => return None,
         // No permission reaches these: they are for install admins (IOF-239).
-        "/v1/projects" | "/v1/install/change-log" | "/v1/people/{id}/install-admin" => {
-            "install admin"
-        }
+        "/v1/projects"
+        | "/v1/projects/{name}/name"
+        | "/v1/install/change-log"
+        | "/v1/people/{id}/install-admin" => "install admin",
         route if route == "/v1/plugins" || route.starts_with("/v1/plugins/") => "install admin",
         "/v1/publishers" | "/v1/publishers/{name}" => "install admin",
         "/v1/roles" | "/v1/teams" if get => return None,
@@ -4804,7 +4813,7 @@ async fn a_role_in_use_or_built_in_cannot_be_deleted_or_edited() {
         api.pool.clone(),
         false,
         Arc::new(|| START),
-        vec![("default".to_owned(), Role::Custom("mapped".to_owned()))],
+        vec![(None, Role::Custom("mapped".to_owned()))],
     );
     let request = Request::delete("/v1/roles/mapped")
         .header("authorization", format!("Bearer {}", api.alice))

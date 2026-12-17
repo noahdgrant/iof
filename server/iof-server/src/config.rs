@@ -12,7 +12,6 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::database::Location;
-use crate::keys::DEFAULT_PROJECT;
 use crate::plugins::publishers::Entry as Publisher;
 use crate::plugins::{Configured, Maximum};
 use crate::projects;
@@ -166,8 +165,10 @@ pub struct Mapping {
 }
 
 impl Mapping {
-    pub fn project(&self) -> &str {
-        self.project.as_deref().unwrap_or(DEFAULT_PROJECT)
+    /// The project the entry names, or `default`, the default project's name now, when it
+    /// names none.
+    pub fn project_or<'a>(&'a self, default: &'a str) -> &'a str {
+        self.project.as_deref().unwrap_or(default)
     }
 }
 
@@ -285,13 +286,9 @@ impl Config {
             check_oidc(oidc, transport == Transport::Http)
                 .map_err(|why| format!("{path}: {why}"))?;
         }
+        // Which project is the default is the database's: the server refuses a table of its
+        // name at start.
         for name in file.projects.keys() {
-            if name == DEFAULT_PROJECT {
-                return Err(format!(
-                    "{path} has [projects.{DEFAULT_PROJECT}.signer]: the default project signs \
-                     with [signer]"
-                ));
-            }
             if !projects::valid_name(name) {
                 return Err(format!(
                     "{path}: {}",
@@ -426,7 +423,7 @@ fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
     if let Some(name) = oidc
         .map
         .iter()
-        .map(Mapping::project)
+        .filter_map(|entry| entry.project.as_deref())
         .find(|name| !projects::valid_name(name))
     {
         return Err(format!(

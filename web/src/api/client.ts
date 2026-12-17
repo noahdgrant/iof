@@ -53,6 +53,8 @@ export interface Session {
   name: string;
   project: string;
   projects: string[];
+  /** The default project's name now: a page whose URL names no project is of it. */
+  default_project: string;
   role: string | null;
   permissions: string[];
   groups: string[] | null;

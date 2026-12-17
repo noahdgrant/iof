@@ -172,7 +172,7 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
     assert_eq!(log["entries"][0]["action"], "create_flag");
     assert_eq!(
         get(&pool, "/v1/projects").await,
-        json!({"projects": [{"name": "default", "created_at": 0}]})
+        json!({"projects": [{"name": "default", "created_at": 0, "default": true}]})
     );
 
     let mut connection = pool.acquire().await.unwrap();

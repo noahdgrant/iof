@@ -70,7 +70,7 @@ export function Dialog(props: {
       className={cn("m-auto w-[min(460px,90%)] rounded-[10px] bg-surface p-[22px] text-ink shadow-2xl", className)}
     >
       <h2 hidden={light} className="mb-2 text-[17px] font-semibold break-words">{title}</h2>
-      {project !== undefined && project !== "default" && <p className="mb-2 text-xs text-ink-muted">In the project {project}</p>}
+      {project !== undefined && <p className="mb-2 text-xs text-ink-muted">In the project {project}</p>}
       {children}
     </dialog>
   );

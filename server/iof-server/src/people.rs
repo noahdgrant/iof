@@ -12,7 +12,7 @@ use sqlx::{AnyConnection, Connection};
 
 use crate::config::Mapping;
 use crate::database::Bit;
-use crate::keys::{self, Caller, DEFAULT_PROJECT, Holder, Kind};
+use crate::keys::{self, Caller, Holder, Kind};
 use crate::oidc::Identity;
 use crate::roles::{self, Access, Role};
 use crate::teams;
@@ -72,9 +72,15 @@ fn fingerprint(token: &str) -> Vec<u8> {
 
 /// The access the first entry of `map` for `project` whose provider group the person is in
 /// gives, or none when no entry matches.
-fn mapped<'a>(map: &'a [Mapping], identity: &Identity, project: &str) -> Option<&'a Mapping> {
-    map.iter()
-        .find(|entry| entry.project() == project && identity.groups.contains(&entry.provider_group))
+fn mapped<'a>(
+    map: &'a [Mapping],
+    identity: &Identity,
+    project: &str,
+    default: &str,
+) -> Option<&'a Mapping> {
+    map.iter().find(|entry| {
+        entry.project_or(default) == project && identity.groups.contains(&entry.provider_group)
+    })
 }
 
 /// The role, groups and flag limit as the person_access table stores them. The configuration
@@ -136,7 +142,10 @@ pub async fn sign_in(
             .fetch_all(&mut *transaction)
             .await
             .map_err(database)?;
-    let mut projects: Vec<&str> = map.iter().map(Mapping::project).collect();
+    let default = crate::projects::default_name(&mut transaction)
+        .await
+        .map_err(database)?;
+    let mut projects: Vec<&str> = map.iter().map(|entry| entry.project_or(&default)).collect();
     projects.extend(given.iter().map(|(project, _)| project.as_str()));
     projects.sort_unstable();
     projects.dedup();
@@ -146,13 +155,13 @@ pub async fn sign_in(
         // is IoF's to set.
         let set_by = match given.iter().find(|(own, _)| own == project) {
             Some((_, from)) => from.as_str(),
-            None if project == DEFAULT_PROJECT => from.as_str(),
+            None if project == default => from.as_str(),
             None => "provider",
         };
         if set_by != "provider" {
             continue;
         }
-        let (role, groups, own_flags) = stored(mapped(map, identity, project));
+        let (role, groups, own_flags) = stored(mapped(map, identity, project, &default));
         sqlx::query(
             "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
              VALUES ($1, $2, $3, $4, $5, 'provider')
@@ -203,7 +212,10 @@ pub async fn session(
     token: &str,
     now: i64,
 ) -> Result<Option<Caller>, Error> {
-    session_in(connection, token, DEFAULT_PROJECT, now).await
+    let project = crate::projects::default_name(connection)
+        .await
+        .map_err(database)?;
+    session_in(connection, token, &project, now).await
 }
 
 /// The person whose session `token` is, while it has not expired, with the role and limits
@@ -349,6 +361,9 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
         i64,
         Bit,
     );
+    let default = crate::projects::default_name(&mut *connection)
+        .await
+        .map_err(database)?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.issuer, p.subject, p.name, a.role, a.groups, coalesce(a.own_flags, 0),
                 coalesce(a.access_from, CASE WHEN $1 = $2 THEN p.access_from ELSE 'provider' END),
@@ -357,7 +372,7 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
          ORDER BY p.id",
     )
     .bind(project)
-    .bind(DEFAULT_PROJECT)
+    .bind(&default)
     .fetch_all(connection)
     .await
     .map_err(database)?;
