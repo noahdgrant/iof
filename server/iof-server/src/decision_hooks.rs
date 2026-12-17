@@ -785,11 +785,21 @@ mod tests {
         }
     }
 
+    /// A group's current and new setting, all devices', its members' other groups', and
+    /// whether the change is asked about.
+    type GroupCase = (
+        Option<&'static str>,
+        &'static str,
+        Option<&'static str>,
+        &'static [&'static str],
+        bool,
+    );
+
     /// IOF-57, IOF-221, IOF-224: a group's change, judged against its members' other groups.
     #[test]
     fn a_groups_setting_is_judged_against_its_members_other_groups() {
         #[rustfmt::skip]
-        let cases: &[(Option<&str>, &str, Option<&str>, &[&str], bool)] = &[
+        let cases: &[GroupCase] = &[
             // Replacing an off with a percentage unmasks another group's on or percentage.
             (Some("off"), "0%",  None,       &["on"],  true),
             (Some("off"), "0%",  None,       &["10%"], true),
