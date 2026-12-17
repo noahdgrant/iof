@@ -24,6 +24,15 @@ it("names the targets set to off as exceptions to those it is on for", () => {
   expect(onFor(set)).toBe("All devices; except Group field, Device sensor-1");
 });
 
+it("shows a group at 0% as a percentage, not as an exception, since it leaves its devices to their other groups", () => {
+  const set = flag({ all_devices: "on", groups: { beta: "0%", field: "off" } });
+  expect(onFor(set)).toBe("All devices, Group beta: 0%; except Group field");
+  expect(targeting(set)).toBe("All devices, beta at 0%, not field");
+  expect(targeting(flag({ groups: { beta: "0%", lab: "on" } }))).toBe("lab, beta at 0%");
+  expect(onFor(flag({ groups: { beta: "0%" } }))).toBe("No devices");
+  expect(isOn(flag({ groups: { beta: "0%" } }))).toBe(false);
+});
+
 it.each(["off", "0%"])("is on for no devices when its only setting is %s", (value) => {
   expect(onFor(flag({ all_devices: value }))).toBe("No devices");
   expect(isOn(flag({ all_devices: value }))).toBe(false);

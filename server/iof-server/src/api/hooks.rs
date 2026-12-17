@@ -118,17 +118,6 @@ impl Proposed {
     }
 }
 
-/// The setting of `flag` at one target, as a share.
-async fn setting_share(
-    connection: &mut AnyConnection,
-    project: &str,
-    flag: &str,
-    target: (&str, &str),
-) -> Result<Option<u8>, sqlx::Error> {
-    let value = setting_value(connection, project, flag, target).await?;
-    Ok(value.as_deref().map(decision_hooks::share))
-}
-
 /// The stored setting of `flag` at one target.
 async fn setting_value(
     connection: &mut AnyConnection,
@@ -211,51 +200,38 @@ pub(super) async fn setting_change(
     target: (&str, &str),
     new: Option<&str>,
 ) -> Result<Change, sqlx::Error> {
-    let mut current = setting_share(connection, project, flag, target).await?;
-    let mut new_share = new.map(decision_hooks::share);
+    let stored = setting_value(connection, project, flag, target).await?;
+    let all = setting_value(connection, project, flag, ("all", "")).await?;
+    if let (("group", group), Some(new)) = (target, new) {
+        let others = members_other_groups(connection, project, flag, group).await?;
+        let change = decision_hooks::group_set(stored.as_deref(), new, all.as_deref(), &others);
+        return Ok(change);
+    }
+    let mut current = stored.as_deref().map(decision_hooks::share);
     let beneath = match target {
         ("device", device) => beneath_device(connection, project, flag, device).await?,
         ("group", group) => {
-            let all = setting_share(connection, project, flag, ("all", ""))
-                .await?
-                .unwrap_or(0);
-            // Once removed, a member also gets what another group of its own says. Before
-            // there is a setting, such a member is already on or held off by that group.
-            // A group of a field that must be known also holds off devices with no value
-            // that are in no known group of its own, so any other group may turn one on.
-            let holds = new.is_none()
-                && current.is_some_and(|current| current < 100)
+            let all = all.as_deref().map_or(0, decision_hooks::share);
+            // Once removed, a member also gets what another group of its own says. A group
+            // of a field that must be known also holds off devices with no value that are in
+            // no known group of its own, so any other group may turn one on.
+            let holds = current.is_some_and(|current| current < 100)
                 && Marked::read(connection, project).await?.used_by(group);
             if holds {
                 current = Some(0);
             }
-            // A group's off holds its members off over their other groups' on, and a
-            // percentage leaves a member it does not take in to them (IOF-57). So replacing
-            // an off with a percentage, even 0%, can turn on a member another group turns on.
-            let unmasks = new.is_some_and(|new| new != "off")
-                && setting_value(connection, project, flag, target)
-                    .await?
-                    .as_deref()
-                    == Some("off");
-            if unmasks {
-                let others = members_other_groups(connection, project, flag, group).await?;
-                let unmasked = others.iter().map(|value| decision_hooks::share(value));
-                new_share = new_share.map(|new| unmasked.fold(new, u8::max));
-            }
-            let others: Vec<String> = match new {
-                Some(_) => Vec::new(),
-                None if holds => {
-                    sqlx::query_scalar(
-                        "SELECT value FROM settings
-                         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3",
-                    )
-                    .bind(project)
-                    .bind(flag)
-                    .bind(group)
-                    .fetch_all(connection)
-                    .await?
-                }
-                None => members_other_groups(connection, project, flag, group).await?,
+            let others: Vec<String> = if holds {
+                sqlx::query_scalar(
+                    "SELECT value FROM settings
+                     WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3",
+                )
+                .bind(project)
+                .bind(flag)
+                .bind(group)
+                .fetch_all(connection)
+                .await?
+            } else {
+                members_other_groups(connection, project, flag, group).await?
             };
             others
                 .iter()
@@ -264,10 +240,10 @@ pub(super) async fn setting_change(
         }
         _ => 0,
     };
-    Ok(match new_share {
+    Ok(match new {
         Some(new) => Change::Set {
             current,
-            new,
+            new: decision_hooks::share(new),
             beneath,
         },
         None => Change::Unset { current, beneath },

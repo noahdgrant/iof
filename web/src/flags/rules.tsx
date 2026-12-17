@@ -95,7 +95,8 @@ function Setting(props: {
   onPercent?: () => void;
 }) {
   const { name, words, value, about, note, may, unused, onFlip, onClear, onPercent } = props;
-  const on = value !== "off" && value !== "0%";
+  // A group at 0% is a percentage, not off: it leaves its devices to their other groups.
+  const on = value !== "off";
   return (
     <>
       <Row>

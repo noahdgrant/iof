@@ -323,6 +323,39 @@ pub(crate) fn share(value: &str) -> u8 {
     }
 }
 
+/// What setting a group's `current` stored setting to `new` does, where `all` is the setting
+/// for all devices and `others` are the settings of the other groups that hold one of its
+/// devices. A group's off holds its members off over their other groups' on, and a
+/// percentage leaves a member it does not take in to them (IOF-57). So:
+///
+/// - Replacing an off with a percentage, `0%` included, can turn on a member another group
+///   turns on, so the highest of those settings counts as its share too.
+/// - Without a setting of its own, a member another group sets off, or to a percentage that
+///   may leave it out, can be off though all devices are on. So what its devices get without
+///   it is all devices' share only when every other group sets the flag on, and else none.
+pub(crate) fn group_set<T: AsRef<str>>(
+    current: Option<&str>,
+    new: &str,
+    all: Option<&str>,
+    others: &[T],
+) -> Change {
+    let shares = || others.iter().map(|value| share(value.as_ref()));
+    let mut new_share = share(new);
+    if current == Some("off") && new != "off" {
+        new_share = shares().fold(new_share, u8::max);
+    }
+    let beneath = if others.iter().all(|value| value.as_ref() == "on") {
+        all.map_or(0, share)
+    } else {
+        0
+    };
+    Change::Set {
+        current: current.map(share),
+        new: new_share,
+        beneath,
+    }
+}
+
 /// A flag's limits. An empty list is no limit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Limits {
@@ -749,6 +782,41 @@ mod tests {
         assert!(is_of_this_server(&std::io::Error::other(of(libc::ENOBUFS))));
         for code in [libc::ECONNREFUSED, libc::ETIMEDOUT, libc::EHOSTUNREACH] {
             assert!(!is_of_this_server(&std::io::Error::other(of(code))));
+        }
+    }
+
+    /// IOF-57, IOF-221, IOF-224: a group's change, judged against its members' other groups.
+    #[test]
+    fn a_groups_setting_is_judged_against_its_members_other_groups() {
+        #[rustfmt::skip]
+        let cases: &[(Option<&str>, &str, Option<&str>, &[&str], bool)] = &[
+            // Replacing an off with a percentage unmasks another group's on or percentage.
+            (Some("off"), "0%",  None,       &["on"],  true),
+            (Some("off"), "0%",  None,       &["10%"], true),
+            (Some("off"), "0%",  Some("on"), &[],      false),
+            (Some("off"), "0%",  None,       &["off"], false),
+            (Some("off"), "off", None,       &["on"],  false),
+            (Some("off"), "10%", None,       &[],      true),
+            // Lowering a percentage, or setting off, only moves devices toward off.
+            (Some("10%"), "0%",  None,       &["on"],  false),
+            (Some("on"),  "off", None,       &["on"],  false),
+            // A first setting: all devices' share is what the members get only when every
+            // other group of theirs is on.
+            (None,        "on",  Some("on"), &[],      false),
+            (None,        "on",  Some("on"), &["on"],  false),
+            (None,        "on",  Some("on"), &["0%"],  true),
+            (None,        "on",  Some("on"), &["off"], true),
+            (None,        "50%", Some("on"), &["50%"], true),
+            (None,        "0%",  Some("on"), &["0%"],  false),
+            (None,        "50%", Some("on"), &[],      false),
+        ];
+        for (current, new, all, others, asked) in cases {
+            let change = group_set(*current, new, *all, others);
+            assert_eq!(
+                change.can_turn_on(),
+                *asked,
+                "{current:?} to {new} over all {all:?} and {others:?}"
+            );
         }
     }
 
