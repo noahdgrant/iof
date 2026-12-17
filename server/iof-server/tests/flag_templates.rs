@@ -1381,6 +1381,23 @@ async fn limits_given_with_a_template_narrow_its_limits_and_never_leave_nothing(
     assert_eq!(names, [json!("inside"), json!("overlapping")]);
 }
 
+/// IOF-98, IOF-369: a template whose limits agents before [2, 1] can't be sent narrows to
+/// limits they can be sent, as a new flag turns nothing on, whatever its limits.
+#[tokio::test]
+async fn a_template_with_a_long_end_narrows_to_one_older_agents_can_be_sent() {
+    let install = Install::new().await;
+    install
+        .template(json!({"name": "radio", "limits": {"firmware": [{"min": "1.2.3.4"}]}}))
+        .await;
+    let limits = json!({"firmware": [{"min": "2.0.0"}]});
+
+    let body = json!({"name": "radio-v2", "template": "radio", "limits": limits});
+    let (status, created) = install.send(Method::POST, "/v1/flags", Some(body)).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["limits"]["firmware"], json!([{"min": "2.0.0"}]));
+}
+
 /// IOF-370.
 #[tokio::test]
 async fn a_free_form_version_survives_narrowing_only_where_both_name_it() {

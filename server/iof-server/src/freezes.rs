@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use serde_json::json;
 use sqlx::{AnyConnection, AnyPool};
 
-use iof_protocol::flag_set;
+use iof_protocol::flag_set::{self, Protocol};
 
 use crate::resolve::inside;
 
@@ -30,18 +30,25 @@ pub(crate) struct Slice {
     pub next: Option<String>,
 }
 
-/// A device's ID, its last set and the firmware version it last reported.
-type SetRow = (String, Vec<u8>, Option<String>);
+/// A device's ID, its last set, the firmware version it last reported and the major and
+/// minor protocol version its agent last reported.
+type SetRow = (String, Vec<u8>, Option<String>, Option<i64>, Option<i64>);
 
 /// Whether the set has the flag on for the device: it lists the flag, and the device's
-/// firmware is within the limits it lists it with, as an agent that reads the set's
-/// protocol matches them. A set that can't be read has nothing on, the safe state.
-fn has_on(flag: &str, (device, set, firmware): &SetRow) -> bool {
-    match flag_set::listed(set, flag) {
-        Ok((protocol, Some(limits))) => inside(&limits, firmware.as_deref(), |limit, firmware| {
+/// firmware is within the limits it lists it with, as the device's agent matches them. That
+/// is the agent it last reported, which may read a later version than the set's, as a set
+/// is not built again for that alone. A set that can't be read has nothing on, the safe
+/// state.
+fn has_on(flag: &str, (device, set, firmware, major, minor): &SetRow) -> bool {
+    let reported = major
+        .zip(*minor)
+        .map(|(major, minor)| (major as u64, minor as u64));
+    let protocol = Protocol::of_reported(reported);
+    match flag_set::listed_on(set, flag) {
+        Ok(Some(limits)) => inside(&limits, firmware.as_deref(), |limit, firmware| {
             limit.admits_on(firmware, protocol)
         }),
-        Ok((_, None)) => false,
+        Ok(None) => false,
         Err(error) => {
             eprintln!("iof-server: cannot read the flag set of device {device:?}: {error}");
             false
@@ -57,7 +64,8 @@ pub(crate) async fn slice(
     after: &str,
 ) -> Result<Slice, sqlx::Error> {
     let sets: Vec<SetRow> = sqlx::query_as(
-        "SELECT s.device_id, s.bytes, d.firmware_version FROM device_sets s
+        "SELECT s.device_id, s.bytes, d.firmware_version, d.protocol_major,
+             d.protocol_minor FROM device_sets s
          JOIN devices d ON d.project = s.project AND d.id = s.device_id
          WHERE s.project = $1 AND s.device_id > $2 ORDER BY s.device_id LIMIT $3",
     )
@@ -92,7 +100,8 @@ pub(crate) async fn on_between(
         ""
     };
     let sql = format!(
-        "SELECT s.device_id, s.bytes, d.firmware_version FROM device_sets s
+        "SELECT s.device_id, s.bytes, d.firmware_version, d.protocol_major,
+             d.protocol_minor FROM device_sets s
          JOIN devices d ON d.project = s.project AND d.id = s.device_id
          WHERE s.project = $1 AND s.device_id > $2 {up_to}"
     );
@@ -276,11 +285,13 @@ pub(crate) async fn take_effect(
             .await?;
     }
     let sets: Vec<SetRow> = sqlx::query_as(
-        "SELECT s.device_id, s.bytes, d.firmware_version FROM device_sets s
+        "SELECT s.device_id, s.bytes, d.firmware_version, d.protocol_major,
+             d.protocol_minor FROM device_sets s
          JOIN devices d ON d.project = s.project AND d.id = s.device_id
          WHERE s.project = $1 AND s.number > $2
          UNION ALL
-         SELECT s.device_id, s.bytes, d.firmware_version FROM loose_devices l
+         SELECT s.device_id, s.bytes, d.firmware_version, d.protocol_major,
+             d.protocol_minor FROM loose_devices l
          JOIN devices d ON d.project = l.project AND d.id = l.device_id
          JOIN device_sets s ON s.project = d.project AND s.device_id = d.id
          WHERE l.project = $1 AND l.number = $2",
