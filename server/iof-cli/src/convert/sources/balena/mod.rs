@@ -319,6 +319,7 @@ impl Choice {
                 .collect(),
             gaps,
             warnings,
+            devices: Vec::new(),
         }
     }
 }
