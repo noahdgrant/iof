@@ -72,6 +72,7 @@ use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
 mod preview;
+mod set_many;
 mod status;
 mod templates;
 pub(crate) use status::PageCounts;
@@ -274,6 +275,7 @@ fn routes() -> Router<Api> {
         .merge(status::routes())
         .merge(templates::routes())
         .merge(narrow_many::routes())
+        .merge(set_many::routes())
         .layer(middleware::from_fn(arrived))
 }
 
@@ -536,9 +538,9 @@ impl Api {
 }
 
 /// Whether the change log entry of `action` is of many flags, which its detail's `flags`
-/// names, as an import's and a narrowing's are.
+/// names, as an import's, a narrowing's and a setting made on many flags are.
 fn names_flags(action: &str) -> bool {
-    action == import::LOGGED || action == narrow_many::LOGGED
+    [import::LOGGED, narrow_many::LOGGED, set_many::LOGGED].contains(&action)
 }
 
 /// Refuses a name that is empty or only spaces.
@@ -1129,7 +1131,8 @@ async fn last_changes(
             let mut entry = entries.get(&id)?.clone();
             if entry["action"] == import::LOGGED {
                 entry["detail"] = json!({"flags": [flag]});
-            } else if entry["action"] == narrow_many::LOGGED {
+            } else if entry["action"] == narrow_many::LOGGED || entry["action"] == set_many::LOGGED
+            {
                 import::only_of(&mut entry["detail"], &flag);
             }
             Some((flag, entry))

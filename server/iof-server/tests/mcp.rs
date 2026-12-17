@@ -257,6 +257,29 @@ async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
     assert_eq!(narrowed["flags"][1]["after"], json!({"hardware": ["B"]}));
 }
 
+/// IOF-389 to IOF-391.
+#[tokio::test]
+async fn one_setting_is_given_to_many_flags_after_a_dry_run() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    for name in ["radio-a", "radio-b"] {
+        done(&client, "createFlag", json!({"body": {"name": name}})).await;
+    }
+    done(&client, "createGroup", json!({"body": {"name": "vip"}})).await;
+    let body = json!({"flags": {"name": "radio-*"}, "group": "vip", "value": "off"});
+    let previewed = done(&client, "previewSetFlags", json!({"body": body})).await;
+    assert_eq!(
+        previewed["flags"].as_array().unwrap().len(),
+        2,
+        "{previewed}"
+    );
+    let set = done(&client, "setFlags", json!({"body": body})).await;
+    assert_eq!(
+        set["flags"][1],
+        json!({"flag": "radio-b", "before": "unset", "after": "off"})
+    );
+}
+
 #[tokio::test]
 async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     let server = Server::start().await;
@@ -569,6 +592,9 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run("listGroupDevices", json!({"group": "g"})).await;
+    let setting = json!({"flags": {"names": ["f"]}, "group": "g", "value": "off"});
+    run("previewSetFlags", json!({"body": setting})).await;
+    run("setFlags", json!({"body": setting})).await;
     run("listGroups", json!({})).await;
     run(
         "createField",

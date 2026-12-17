@@ -1603,6 +1603,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/flag-batches",
             "POST /v1/flag-limits/narrowing",
             "POST /v1/flag-limits/narrowing/preview",
+            "POST /v1/flag-settings",
+            "POST /v1/flag-settings/preview",
             "GET /v1/flag-template-requirement",
             "PUT /v1/flag-template-requirement",
             "GET /v1/flag-templates",
@@ -2207,6 +2209,34 @@ fn role_table() -> Vec<(
             "/v1/flag-limits/narrowing",
             "/v1/flag-limits/narrowing",
             Some(json!({"flags": {"names": ["new-radio"]}, "limits": {"hardware": ["A"]}})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-settings/preview",
+            "/v1/flag-settings/preview",
+            Some(json!({"flags": {"names": ["new-radio"]}, "group": "lab", "value": "on"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-settings/preview",
+            "/v1/flag-settings/preview",
+            Some(json!({"flags": {"names": ["new-radio"]}, "value": "on"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-settings",
+            "/v1/flag-settings",
+            Some(json!({"flags": {"names": ["new-radio"]}, "group": "lab", "value": "on"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-settings",
+            "/v1/flag-settings",
+            Some(json!({"flags": {"names": ["new-radio"]}, "group": "beta", "value": "on"})),
             "OA",
         ),
         (
@@ -4516,6 +4546,10 @@ async fn an_import_is_found_by_its_flags_without_reading_its_entry() {
 /// A preview needs what the change it previews needs.
 fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static str> {
     let get = *method == Method::GET;
+    if let Some(body) = body.filter(|_| route.starts_with("/v1/flag-settings")) {
+        let all = body["group"].is_null() && body["device"].is_null();
+        return Some(if all { "flags.set-all" } else { "flags.set" });
+    }
     if let Some(body) = body.filter(|_| route == "/v1/flags/{name}/preview") {
         return Some(match body["change"].as_str().unwrap() {
             "set" if body["group"].is_null() && body["device"].is_null() => "flags.set-all",

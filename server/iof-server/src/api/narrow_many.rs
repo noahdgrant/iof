@@ -38,10 +38,11 @@ struct Narrowing {
     limits: Limits,
 }
 
-/// The flags a narrowing chooses: every flag, or those that all the criteria given hold for.
+/// The flags a change to many flags chooses: every flag, or those that all the criteria
+/// given hold for.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Selector {
+pub(super) struct Selector {
     #[serde(default)]
     all: bool,
     /// These flags, each of which must exist.
@@ -65,8 +66,10 @@ struct Selector {
 }
 
 impl Selector {
-    /// The names of the flags of the caller's project it chooses, in order.
-    async fn chosen(
+    /// The names of the flags of the caller's project it chooses, in order. A caller limited
+    /// to its own flags is refused them all when it chooses one it does not own, naming
+    /// each such flag (IOF-173).
+    pub(super) async fn chosen(
         &self,
         transaction: &mut Transaction<'static, Any>,
         caller: &Caller,
@@ -131,8 +134,31 @@ impl Selector {
         if chosen.is_empty() {
             return Err(Error::NotFound("no flag is chosen".to_owned()));
         }
+        if caller.own_flags {
+            let owned = teams::owned(transaction, caller).await?;
+            let others: Vec<String> = chosen
+                .iter()
+                .filter(|flag| !owned.contains(flag))
+                .cloned()
+                .collect();
+            if !others.is_empty() {
+                let named = quoted(&others);
+                let message = format!(
+                    "this needs ownership of the flags {named}, and {} is limited to the flags \
+                     it owns",
+                    caller.called()
+                );
+                return Err(Error::Flags(StatusCode::FORBIDDEN, message, others));
+            }
+        }
         Ok(chosen)
     }
+}
+
+/// The flags named in quotes, one after another.
+pub(super) fn quoted(flags: &[String]) -> String {
+    let named: Vec<String> = flags.iter().map(|flag| format!("\"{flag}\"")).collect();
+    named.join(", ")
 }
 
 /// Refuses `names` when a flag of them is not in the project, naming each that is not.
@@ -224,23 +250,6 @@ async fn planned(
     }
     by.rows()?;
     let chosen = narrowing.flags.chosen(transaction, caller).await?;
-    if caller.own_flags {
-        let owned = teams::owned(transaction, caller).await?;
-        let others: Vec<String> = chosen
-            .iter()
-            .filter(|flag| !owned.contains(flag))
-            .cloned()
-            .collect();
-        if !others.is_empty() {
-            let named: Vec<String> = others.iter().map(|flag| format!("\"{flag}\"")).collect();
-            let message = format!(
-                "this needs ownership of the flags {}, and {} is limited to the flags it owns",
-                named.join(", "),
-                caller.called()
-            );
-            return Err(Error::Flags(StatusCode::FORBIDDEN, message, others));
-        }
-    }
     let mut narrowed = Vec::with_capacity(chosen.len());
     let mut refusals = Vec::new();
     let mut emptied = Vec::new();

@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, NewFlag, OnNoAnswer,
-    Page, Party, PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink,
-    TemplateParts, TemplateSettings, publisher_fingerprint,
+    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, ManySetting, NewFlag,
+    OnNoAnswer, Page, Party, PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria,
+    TeamLink, TemplateParts, TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -273,22 +273,44 @@ pub enum FlagVerb {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Set the flag on, off, unset or to a percentage, for all devices, a group or one device
+    /// Set the flag on, off, unset or to a percentage, for all devices, a group or one device.
+    /// Name several flags, or choose them with --all or the options below, which must all
+    /// hold, to set the same on each in one change
     #[command(after_help = "Example:\n  iof flag set dark-mode on --group beta\n  \
-                            iof flag set dark-mode 25%")]
+                            iof flag set dark-mode 25%\n  \
+                            iof flag set --all --state active --group vip-devices off --dry-run")]
     Set {
-        name: String,
-        /// on, off, unset, or a percentage such as 25%: on for that share of all devices
-        /// or of the group. All devices' leaves the rest off; a group's leaves the rest to
-        /// their other groups, so 0% is not off. Raising it keeps the devices already in
-        #[arg(value_parser = setting)]
-        value: Setting,
+        #[command(flatten)]
+        given: Named,
         /// Set it for this group instead of all devices
         #[arg(long, conflicts_with = "device")]
         group: Option<String>,
         /// Set it for this device instead of all devices
         #[arg(long)]
         device: Option<String>,
+        /// Choose every flag
+        #[arg(long)]
+        all: bool,
+        /// Choose the flags whose name matches, where * stands for any text and ? for any
+        /// one character
+        #[arg(long, value_name = "PATTERN")]
+        matching: Option<String>,
+        /// Choose the flags in this lifecycle state. Only an active flag takes a setting
+        #[arg(long, value_enum)]
+        state: Option<ListedState>,
+        /// Choose the flags made from this flag template
+        #[arg(long)]
+        template: Option<String>,
+        /// Choose the flags this owns, as KIND:ID, such as team:3
+        #[arg(long, value_name = "KIND:ID", value_parser = owner)]
+        owner: Option<Party>,
+        /// Choose the flags with this value of a flag field
+        #[arg(long, value_name = "NAME=VALUE", value_parser = pair)]
+        field: Option<(String, String)>,
+        /// Leave each chosen flag that has a setting of its own for the group, device or all
+        /// devices as it is
+        #[arg(long)]
+        skip_set: bool,
         /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
@@ -693,6 +715,65 @@ fn group_setting(text: &str) -> Result<(String, Setting), String> {
         .rsplit_once('=')
         .ok_or_else(|| format!("\"{text}\" is not GROUP=VALUE"))?;
     Ok((group.to_owned(), setting(value)?))
+}
+
+/// The flags `iof flag set` names, then the setting, which clap reads as one list since a
+/// list of names before a required value can't be left empty in clap.
+pub struct Named {
+    names: Vec<String>,
+    value: Setting,
+}
+
+const NAMED: &str = "given";
+
+impl clap::FromArgMatches for Named {
+    fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        let given: Vec<String> = matches
+            .get_many::<String>(NAMED)
+            .map(|given| given.cloned().collect())
+            .unwrap_or_default();
+        let Some((value, names)) = given.split_last() else {
+            let why = "give the value: on, off, unset or a percentage\n";
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::MissingRequiredArgument,
+                why,
+            ));
+        };
+        let value = setting(value).map_err(|why| {
+            let said = format!("invalid value '{value}' for '<NAME>... <VALUE>': {why}\n");
+            clap::Error::raw(clap::error::ErrorKind::ValueValidation, said)
+        })?;
+        Ok(Self {
+            names: names.to_vec(),
+            value,
+        })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
+}
+
+impl Args for Named {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        command.arg(
+            clap::Arg::new(NAMED)
+                .value_name("NAME>... <VALUE")
+                .required(true)
+                .num_args(1..)
+                .help(
+                    "The flag or flags, then the value: on, off, unset, or a percentage such as \
+                     25%: on for that share of all devices or of the group. All devices' leaves \
+                     the rest off; a group's leaves the rest to their other groups, so 0% is not \
+                     off. Raising it keeps the devices already in",
+                ),
+        )
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        Self::augment_args(command)
+    }
 }
 
 /// The firmware and hardware limits as given.
@@ -1963,23 +2044,60 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 Ok(None)
             }
             FlagVerb::Set {
-                name,
-                value,
+                given,
                 group,
                 device,
+                all,
+                matching,
+                state,
+                template,
+                owner,
+                field,
+                skip_set,
                 dry_run,
             } => {
+                let Named { names, value } = given;
+                let names = names.as_slice();
                 let scope = match (group, device) {
                     (Some(group), _) => Scope::Group(group),
                     (None, Some(device)) => Scope::Device(device),
                     (None, None) => Scope::AllDevices,
                 };
-                if *dry_run {
-                    let setting = *value;
-                    return preview(client, name, FlagChange::Set { scope, setting }).await;
+                let chosen = FlagSelector {
+                    all: *all,
+                    names: (!names.is_empty()).then(|| names.to_vec()),
+                    name: matching.clone(),
+                    state: state.map(FlagState::from),
+                    template: template.clone(),
+                    owner: *owner,
+                    field: field.clone(),
+                };
+                let one = FlagSelector {
+                    names: chosen.names.clone(),
+                    ..FlagSelector::default()
+                };
+                match names {
+                    [name] if chosen == one && !*skip_set => {
+                        if *dry_run {
+                            let setting = *value;
+                            return preview(client, name, FlagChange::Set { scope, setting }).await;
+                        }
+                        client.set_flag(name, scope, *value).await?;
+                        Ok(None)
+                    }
+                    _ => {
+                        let many = ManySetting {
+                            flags: chosen,
+                            scope,
+                            setting: *value,
+                            skip_set: *skip_set,
+                        };
+                        if *dry_run {
+                            return printed(client.preview_set_flags(&many).await?);
+                        }
+                        printed(client.set_flags(&many).await?)
+                    }
                 }
-                client.set_flag(name, scope, *value).await?;
-                Ok(None)
             }
             FlagVerb::Disable { name, dry_run } => {
                 if *dry_run {

@@ -1463,6 +1463,175 @@
         }
       }
     },
+    "/v1/flag-settings": {
+      "post": {
+        "operationId": "setFlags",
+        "summary": "Set one setting on many flags in one change",
+        "description": "Sets `value` for all devices, for `group` or for `device` on every flag `flags` chooses, chosen as narrowLimits chooses them, in one transaction. With `skip_set`, a chosen flag that has a setting of its own for that target keeps it and is answered in `skipped`. Every chosen flag must be active. It needs what setting one flag at that target needs, and a caller limited to its own flags must own every flag chosen. A change that turns no device on, such as `off`, is put to no decision hook; one that can turn devices on is put to them flag by flag, as an import's changes are, and one denial refuses it whole. The change log has one `set_settings` entry naming each flag with its setting before and after, and each flag's `flag.setting_set` event is sent. Flags created later are not set. previewSetFlags counts what it would do first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagsSetting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Each flag set with its setting before and after, and each skipped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed: no flag is chosen, both a group and a device are named, a percentage is given for a device, `skip_set` is given with `unset`, or the setting, state, owner or field is not in its form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device it reaches, flags.set-all and no limit to groups for all devices), or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A flag `names` gives, or the group, is not there, or the selector chooses no flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A chosen flag is closed, and a closed flag takes no setting: `flags` names each, and nothing is set. For the change, a chosen flag, or which flags the selector chooses, also changed while the decision hooks decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flag-settings/preview": {
+      "post": {
+        "operationId": "previewSetFlags",
+        "x-iof-read-only": true,
+        "summary": "Say what setting one setting on many flags would do to each and to devices, without making it",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what setFlags needs and refuses what it would refuse but for a hook's denial. For each flag it would set it gives its setting before and after and counts the devices the change would turn it on and off for at their next check-in, the same way previewFlagChange does, and it names each flag it would skip. Without devices.read it gives no count.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagsSetting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the change would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed: no flag is chosen, both a group and a device are named, a percentage is given for a device, `skip_set` is given with `unset`, or the setting, state, owner or field is not in its form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device it reaches, flags.set-all and no limit to groups for all devices), or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A flag `names` gives, or the group, is not there, or the selector chooses no flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A chosen flag is closed, and a closed flag takes no setting: `flags` names each, and nothing is set. For the change, a chosen flag, or which flags the selector chooses, also changed while the decision hooks decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags/{name}/settings/all": {
       "put": {
         "operationId": "setAllDevices",
@@ -10264,6 +10433,7 @@
               "set_group_match",
               "import",
               "narrow_limits",
+              "set_settings",
               "add_plugin_hook",
               "remove_plugin_hook",
               "plugin_action",
@@ -12005,6 +12175,97 @@
                 "effect": {
                   "$ref": "#/components/schemas/FlagEffect",
                   "description": "For a preview, what the narrowing does to devices. Absent without devices.read and for a narrowing made"
+                }
+              }
+            }
+          }
+        }
+      },
+      "FlagsSetting": {
+        "type": "object",
+        "required": [
+          "flags",
+          "value"
+        ],
+        "properties": {
+          "flags": {
+            "$ref": "#/components/schemas/FlagSelector"
+          },
+          "value": {
+            "type": "string",
+            "description": "`on`, `off`, `unset` or a percentage such as `25%`, which is for all devices or a group"
+          },
+          "group": {
+            "type": "string",
+            "description": "Set it for this group. Left out with `device`, for all devices"
+          },
+          "device": {
+            "type": "string",
+            "description": "Set it for this device"
+          },
+          "skip_set": {
+            "type": "boolean",
+            "description": "Leave each chosen flag that has a setting of its own for the target as it is"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlagsSet": {
+        "type": "object",
+        "required": [
+          "flags",
+          "skipped"
+        ],
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a preview, how many devices have checked in that the caller reaches. Absent without devices.read and for a change made"
+          },
+          "flags": {
+            "type": "array",
+            "description": "Each flag set, by name",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "before",
+                "after"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string",
+                  "description": "Its setting for the target before, or `unset`"
+                },
+                "after": {
+                  "type": "string",
+                  "description": "Its setting for the target after, or `unset`"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/FlagEffect",
+                  "description": "For a preview, what the change does to devices. Absent without devices.read and for a change made"
+                }
+              }
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Each flag `skip_set` leaves, by name, with its own setting for the target",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "setting"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "setting": {
+                  "type": "string"
                 }
               }
             }

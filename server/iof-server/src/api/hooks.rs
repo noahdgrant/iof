@@ -425,7 +425,7 @@ async fn changed_since(
         "SELECT action, detail FROM change_log WHERE id > $1 AND project = $2 AND action IN
              ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'disable_flag',
               'enable_flag', 'freeze_flag', 'unfreeze_flag', 'set_state', 'import',
-              'narrow_limits')",
+              'narrow_limits', 'set_settings')",
     )
     .bind(last)
     .bind(project)
@@ -435,7 +435,9 @@ async fn changed_since(
     for (action, detail) in entries {
         let detail: Value = serde_json::from_str(&detail).unwrap_or_default();
         let named = match action.as_str() {
-            "import" | "narrow_limits" => detail["flags"].as_array().cloned().unwrap_or_default(),
+            "import" | "narrow_limits" | "set_settings" => {
+                detail["flags"].as_array().cloned().unwrap_or_default()
+            }
             "create_flag" => vec![detail["name"].clone()],
             _ => vec![detail["flag"].clone()],
         };

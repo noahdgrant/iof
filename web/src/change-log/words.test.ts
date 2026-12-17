@@ -151,3 +151,10 @@ it("says how many flags a narrowing changed, or the one flag it is asked of", ()
   expect(words("narrow_limits", { flags: ["new-ui", "radio"] })).toBe("narrowed the limits of 2 flags");
   expect(words("narrow_limits", { flags: ["new-ui"] })).toBe("narrowed the limits of new-ui");
 });
+
+it("says how many flags one setting was given, or the one flag it is asked of", () => {
+  const off = { scope: "group", group: "vip", value: "off" };
+  expect(words("set_settings", { ...off, flags: ["new-ui", "radio"] })).toBe("turned 2 flags off for the group vip");
+  expect(words("set_settings", { ...off, flags: ["new-ui"] })).toBe("turned new-ui off for the group vip");
+  expect(words("set_settings", { scope: "all", value: "25%", flags: ["a", "b", "c"] })).toBe("set 3 flags to 25% of all devices");
+});

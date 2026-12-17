@@ -229,8 +229,8 @@ pub struct FlagQuery {
     pub counts: bool,
 }
 
-/// The flags [`Client::narrow_limits`] chooses: every flag with `all`, or those that every
-/// criterion given holds for. Give `all` or at least one criterion.
+/// The flags [`Client::narrow_limits`] and [`Client::set_flags`] choose: every flag with
+/// `all`, or those that every criterion given holds for. Give `all` or at least one criterion.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FlagSelector {
     pub all: bool,
@@ -1194,6 +1194,64 @@ pub struct NarrowedFlag {
     pub effect: Option<FlagEffect>,
 }
 
+/// One setting set on many flags, or what it would set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagsSet {
+    /// For a dry run, how many devices have checked in that the caller reaches, or `None`
+    /// for a change made or a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
+    /// Each flag set, by name.
+    pub flags: Vec<SetFlag>,
+    /// Each chosen flag left as it is for having a setting of its own for the target.
+    pub skipped: Vec<SkippedFlag>,
+}
+
+/// One flag's setting for the target before and after.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetFlag {
+    pub flag: String,
+    /// `on`, `off`, a percentage such as `25%`, or `unset`.
+    pub before: String,
+    pub after: String,
+    /// For a dry run, how many devices it turns the flag on and off for, or `None` for a
+    /// change made or a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<FlagEffect>,
+}
+
+/// A chosen flag left as it is, with its own setting for the target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkippedFlag {
+    pub flag: String,
+    pub setting: String,
+}
+
+/// One setting for many flags: [`Client::set_flags`] sets it on every flag `flags` chooses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManySetting<'a> {
+    pub flags: FlagSelector,
+    pub scope: Scope<'a>,
+    pub setting: Setting,
+    /// Leave each chosen flag that has a setting of its own for the scope as it is.
+    pub skip_set: bool,
+}
+
+impl ManySetting<'_> {
+    fn body(&self) -> Value {
+        let mut body = json!({"flags": self.flags.body(), "value": self.setting});
+        match self.scope {
+            Scope::AllDevices => {}
+            Scope::Group(group) => body["group"] = json!(group),
+            Scope::Device(device) => body["device"] = json!(device),
+        }
+        if self.skip_set {
+            body["skip_set"] = json!(true);
+        }
+        body
+    }
+}
+
 /// What an import changed, or would change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Imported {
@@ -1802,7 +1860,8 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 
 impl Call {
     /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
-    /// change to a flag, of a flag from a template, of narrowing many flags or of an import,
+    /// change to a flag, of a flag from a template, of narrowing or setting many flags or of an
+    /// import,
     /// and the count of its devices, is a POST for the body it takes, and changes nothing.
     fn of(method: &Method, path: &[&str]) -> Self {
         match (method, path) {
@@ -1811,7 +1870,8 @@ impl Call {
                 &Method::POST,
                 ["flags" | "flag-templates", _, "preview"]
                 | ["import", "preview"]
-                | ["flag-limits", "narrowing", "preview"],
+                | ["flag-limits", "narrowing", "preview"]
+                | ["flag-settings", "preview"],
             ) => Self::Reads,
             (&Method::POST, ["import", "preview", "counts"]) => Self::Counts,
             _ => Self::Changes,
@@ -2086,6 +2146,24 @@ impl Client {
         let body = json!({"flags": flags.body(), "limits": by});
         let path = ["flag-limits", "narrowing", "preview"];
         self.answer(Method::POST, &path, Some(body)).await
+    }
+
+    /// Sets one setting on every flag `many` chooses, in one change. A change that can turn
+    /// devices on is put to the decision hooks flag by flag, and one denial refuses it with
+    /// [`Error::Forbidden`]. A chosen flag that is closed refuses it with [`Error::Conflict`],
+    /// and so does a caller limited to its own flags that chooses one it does not own with
+    /// [`Error::Forbidden`]. It answers each flag set and each `skip_set` left.
+    pub async fn set_flags(&self, many: &ManySetting<'_>) -> Result<FlagsSet, Error> {
+        self.answer(Method::POST, &["flag-settings"], Some(many.body()))
+            .await
+    }
+
+    /// Says what [`Client::set_flags`] would do to each flag and how many devices it would
+    /// turn each on and off for, without making it or asking a decision hook. It is refused
+    /// where the change would be, but for a hook's denial.
+    pub async fn preview_set_flags(&self, many: &ManySetting<'_>) -> Result<FlagsSet, Error> {
+        let path = ["flag-settings", "preview"];
+        self.answer(Method::POST, &path, Some(many.body())).await
     }
 
     /// Sets the flag on, off or unset, for all devices, a group or one device.

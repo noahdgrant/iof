@@ -17,6 +17,8 @@ WITHOUT_AN_ACTION = {
     "POST /v1/flag-templates/{name}/preview": "changes nothing: it counts the devices a flag from the template would turn on",
     "POST /v1/flag-limits/narrowing/preview": "changes nothing: it counts the devices narrowing many flags would turn off",
     "POST /v1/flag-batches": "the application creates one flag at a time; many at once is for a firmware's CI, through iof flag sync",
+    "POST /v1/flag-settings/preview": "changes nothing: it counts the devices giving many flags one setting would turn on and off",
+    "POST /v1/flag-settings": "the application sets one flag at a time; many at once is for iof flag set and scripts",
 }
 
 
