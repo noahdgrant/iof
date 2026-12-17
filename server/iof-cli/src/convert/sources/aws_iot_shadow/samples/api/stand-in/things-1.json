@@ -1,0 +1,23 @@
+{
+    "things": [
+        {
+            "thingName": "pump-0101",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0101",
+            "attributes": {
+                "site": "oslo-2"
+            },
+            "version": 3
+        },
+        {
+            "thingName": "pump-0102",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0102",
+            "attributes": {
+                "site": "oslo-2"
+            },
+            "version": 1
+        }
+    ],
+    "nextToken": "AAEAAWfl+2x/aBc="
+}

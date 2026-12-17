@@ -1,0 +1,20 @@
+{
+    "state": {
+        "reported": {
+            "mesh-relay": false,
+            "ipv6-only": 1
+        }
+    },
+    "metadata": {
+        "reported": {
+            "mesh-relay": {
+                "timestamp": 1765879940
+            },
+            "ipv6-only": {
+                "timestamp": 1765879940
+            }
+        }
+    },
+    "version": 2,
+    "timestamp": 1765880000
+}

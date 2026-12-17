@@ -1,0 +1,35 @@
+{
+    "state": {
+        "desired": {
+            "fast-ota": true,
+            "low-power-idle": true
+        },
+        "reported": {
+            "fast-ota": true,
+            "low-power-idle": false
+        },
+        "delta": {
+            "low-power-idle": true
+        }
+    },
+    "metadata": {
+        "desired": {
+            "fast-ota": {
+                "timestamp": 1765879880
+            },
+            "low-power-idle": {
+                "timestamp": 1765879880
+            }
+        },
+        "reported": {
+            "fast-ota": {
+                "timestamp": 1765879940
+            },
+            "low-power-idle": {
+                "timestamp": 1765879940
+            }
+        }
+    },
+    "version": 40,
+    "timestamp": 1765880000
+}

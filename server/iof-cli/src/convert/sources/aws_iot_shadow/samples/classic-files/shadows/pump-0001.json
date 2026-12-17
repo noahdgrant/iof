@@ -1,0 +1,52 @@
+{
+    "state": {
+        "desired": {
+            "flags": {
+                "fast-ota": true,
+                "low-power-idle": false
+            },
+            "telemetry_interval_s": 60
+        },
+        "reported": {
+            "flags": {
+                "fast-ota": true,
+                "low-power-idle": false
+            },
+            "telemetry_interval_s": 60,
+            "fw": "2.4.1"
+        }
+    },
+    "metadata": {
+        "desired": {
+            "flags": {
+                "fast-ota": {
+                    "timestamp": 1765879880
+                },
+                "low-power-idle": {
+                    "timestamp": 1765879880
+                }
+            },
+            "telemetry_interval_s": {
+                "timestamp": 1765879880
+            }
+        },
+        "reported": {
+            "flags": {
+                "fast-ota": {
+                    "timestamp": 1765879940
+                },
+                "low-power-idle": {
+                    "timestamp": 1765879940
+                }
+            },
+            "telemetry_interval_s": {
+                "timestamp": 1765879940
+            },
+            "fw": {
+                "timestamp": 1765879940
+            }
+        }
+    },
+    "version": 31,
+    "timestamp": 1765880000
+}

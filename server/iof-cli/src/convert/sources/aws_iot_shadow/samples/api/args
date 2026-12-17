@@ -1,0 +1,8 @@
+--region
+eu-west-1
+--shadow
+flags
+--thing-type
+pump-controller
+--attribute
+site

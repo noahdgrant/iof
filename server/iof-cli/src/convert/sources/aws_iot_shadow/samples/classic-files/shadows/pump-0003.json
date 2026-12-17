@@ -1,0 +1,49 @@
+{
+    "state": {
+        "desired": {
+            "flags": {
+                "fast-ota": "enabled",
+                "low-power-idle": false
+            }
+        },
+        "reported": {
+            "flags": {
+                "fast-ota": false,
+                "low-power-idle": false
+            },
+            "fw": "2.4.1"
+        },
+        "delta": {
+            "flags": {
+                "fast-ota": "enabled"
+            }
+        }
+    },
+    "metadata": {
+        "desired": {
+            "flags": {
+                "fast-ota": {
+                    "timestamp": 1765879880
+                },
+                "low-power-idle": {
+                    "timestamp": 1765879880
+                }
+            }
+        },
+        "reported": {
+            "flags": {
+                "fast-ota": {
+                    "timestamp": 1765879940
+                },
+                "low-power-idle": {
+                    "timestamp": 1765879940
+                }
+            },
+            "fw": {
+                "timestamp": 1765879940
+            }
+        }
+    },
+    "version": 9,
+    "timestamp": 1765880000
+}

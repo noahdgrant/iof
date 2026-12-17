@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::model::{Condition, Flag, Holdings, Kind, Rule, Selects, Serve, Test};
+use super::model::{Condition, Device, Flag, Holdings, Kind, Rule, Selects, Serve, Test};
 use super::report::{Gap, Report, Setting, Warning, WarningWhy, Why};
 
 /// The condition field every device reports, which needs no definition.
@@ -23,6 +23,8 @@ pub struct File {
     groups: Vec<Group>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     flags: Vec<FileFlag>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<FileDevice>,
 }
 
 impl File {
@@ -87,6 +89,13 @@ struct FileFlag {
     settings: Settings,
 }
 
+/// A device's field values.
+#[derive(Debug, Serialize)]
+struct FileDevice {
+    id: String,
+    fields: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Default, Serialize)]
 struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,6 +125,7 @@ pub fn convert(source: &str, holdings: &Holdings, map: Option<&DeviceMap>) -> (F
         groups: Vec::new(),
         unmapped: BTreeSet::new(),
         devices: BTreeSet::new(),
+        valued: BTreeSet::new(),
         report: Report {
             source: source.to_owned(),
             ..Report::default()
@@ -142,6 +152,7 @@ pub fn convert(source: &str, holdings: &Holdings, map: Option<&DeviceMap>) -> (F
             detail: note.detail.clone(),
         });
     }
+    let devices = work.values(&holdings.devices);
     for id in &work.unmapped {
         work.report.warnings.push(Warning {
             flag: None,
@@ -149,18 +160,26 @@ pub fn convert(source: &str, holdings: &Holdings, map: Option<&DeviceMap>) -> (F
             detail: format!("the device map has no \"{id}\", so it is written as it is"),
         });
     }
-    let fields: Vec<FieldDefinition> = work
+    // A field only values name is unmarked: the file gives what values the source has.
+    let mut definitions: BTreeMap<String, (bool, bool)> = work
         .fields
+        .iter()
+        .map(|(name, version)| (name.clone(), (*version, true)))
+        .collect();
+    for name in &work.valued {
+        definitions.entry(name.clone()).or_insert((false, false));
+    }
+    let fields: Vec<FieldDefinition> = definitions
         .into_iter()
-        .map(|(name, version)| FieldDefinition {
+        .map(|(name, (version, must_be_known))| FieldDefinition {
             on: "device",
             name,
             version,
-            must_be_known: true,
+            must_be_known,
         })
         .collect();
     work.report.converted.fields = fields.iter().map(|field| field.name.clone()).collect();
-    work.report.fields_to_supply = work.report.converted.fields.clone();
+    work.report.fields_to_supply = work.fields.keys().cloned().collect();
     work.report.converted.devices = work.devices.len();
     work.report.converted.groups = work.groups.iter().map(|group| group.name.clone()).collect();
     let file = File {
@@ -168,6 +187,7 @@ pub fn convert(source: &str, holdings: &Holdings, map: Option<&DeviceMap>) -> (F
         fields,
         groups: work.groups,
         flags,
+        devices,
     };
     (file, work.report)
 }
@@ -181,6 +201,8 @@ struct Work<'a> {
     unmapped: BTreeSet<String>,
     /// The devices with a setting of their own.
     devices: BTreeSet<String>,
+    /// Each field the file gives a device a value of.
+    valued: BTreeSet<String>,
     report: Report,
 }
 
@@ -345,6 +367,47 @@ impl Work<'_> {
         name
     }
 
+    /// The devices' field values as the file gives them, by IoF's device IDs. A value a
+    /// field can't hold is left out with a warning: it serves no setting, so nothing is
+    /// wider without it.
+    fn values(&mut self, devices: &[Device]) -> Vec<FileDevice> {
+        let mut values: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for device in devices {
+            let id = self.device(&device.id);
+            for (field, value) in &device.fields {
+                let why = if !field_name(field) {
+                    Some(format!("\"{field}\" can't be a field's name"))
+                } else if value.is_empty() || value.chars().any(char::is_control) {
+                    Some(
+                        "a value is text that is not empty and has no control character".to_owned(),
+                    )
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    self.report.warnings.push(Warning {
+                        flag: None,
+                        why: WarningWhy::Source,
+                        detail: format!(
+                            "the value of \"{field}\" for the device \"{}\" is left out: {why}",
+                            device.id
+                        ),
+                    });
+                    continue;
+                }
+                self.valued.insert(field.clone());
+                values
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(field.clone(), value.clone());
+            }
+        }
+        values
+            .into_iter()
+            .map(|(id, fields)| FileDevice { id, fields })
+            .collect()
+    }
+
     /// The device's ID in IoF.
     fn device(&mut self, id: &str) -> String {
         match self.map {
@@ -401,17 +464,20 @@ fn name_part(name: &str) -> String {
         .collect()
 }
 
+/// Whether `name` can be a field's: one or more ASCII letters, digits, `-` and `_`.
+fn field_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// The condition as the file writes it, or why IoF has no equal for it. It keeps to what
 /// the server takes, so the dry run refuses none of them.
 fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
     let field = &condition.field;
     let firmware = field == FIRMWARE_VERSION;
-    if !firmware
-        && (field.is_empty()
-            || !field
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-    {
+    if !firmware && !field_name(field) {
         return Err(format!(
             "the property \"{field}\", whose name can't be a field's"
         ));

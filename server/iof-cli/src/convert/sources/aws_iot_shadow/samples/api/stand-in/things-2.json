@@ -1,0 +1,13 @@
+{
+    "things": [
+        {
+            "thingName": "pump-0103",
+            "thingTypeName": "pump-controller",
+            "thingArn": "arn:aws:iot:eu-west-1:123456789012:thing/pump-0103",
+            "attributes": {
+                "site": "bergen-1"
+            },
+            "version": 2
+        }
+    ]
+}

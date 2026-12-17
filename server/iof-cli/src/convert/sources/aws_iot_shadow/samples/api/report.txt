@@ -1,0 +1,7 @@
+Converted from aws-iot-shadow: 2 flags, 0 groups, 1 field and settings for 2 devices.
+
+Left out:
+  the thing "pump-0102" has no shadow named "flags", so it has no settings of its own
+
+Warnings:
+  low-power-idle: the thing "pump-0101" reports false but desires true, which it has not applied yet: the file gives it on

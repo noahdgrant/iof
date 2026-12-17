@@ -1,0 +1,28 @@
+{
+  "source": "aws-iot-shadow",
+  "converted": {
+    "flags": [
+      "fast-ota",
+      "low-power-idle"
+    ],
+    "groups": [],
+    "fields": [
+      "site"
+    ],
+    "devices": 2
+  },
+  "left_out": [
+    {
+      "why": "source",
+      "detail": "the thing \"pump-0102\" has no shadow named \"flags\", so it has no settings of its own"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "low-power-idle",
+      "why": "source",
+      "detail": "the thing \"pump-0101\" reports false but desires true, which it has not applied yet: the file gives it on"
+    }
+  ],
+  "fields_to_supply": []
+}

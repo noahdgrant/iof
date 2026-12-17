@@ -1,0 +1,24 @@
+{
+    "state": {
+        "desired": {
+            "flags": "pending"
+        },
+        "reported": {
+            "fw": "2.4.1"
+        }
+    },
+    "metadata": {
+        "desired": {
+            "flags": {
+                "timestamp": 1765879880
+            }
+        },
+        "reported": {
+            "fw": {
+                "timestamp": 1765879940
+            }
+        }
+    },
+    "version": 5,
+    "timestamp": 1765880000
+}
