@@ -753,10 +753,11 @@ pub enum GroupVerb {
     },
     /// Define the group by conditions on fields: it holds the devices that meet all of
     /// them, or any one with --any. A condition is name=value, name!=value, "name in a,b",
-    /// "name not in a,b", "name>=1.2.0", "name<2.0.0" or "name range 1.2.0..2.0.0", where
-    /// the name is a device field, or firmware.version for a version comparison. A device
-    /// with no value for a field meets no condition on it. With none and --yes, the match
-    /// is removed and the group is empty
+    /// "name not in a,b", name^=a,b for a value that starts with one of them, case
+    /// included, "name>=1.2.0", "name<2.0.0" or "name range 1.2.0..2.0.0", where the name
+    /// is a device field, or firmware.version for a version comparison. A device with no
+    /// value for a field meets no condition on it. With none and --yes, the match is
+    /// removed and the group is empty
     #[command(
         after_help = "Example:\n  iof group match north site=oslo tier=beta\n  \
                       iof group match new --any 'firmware.version>=2.3.0' 'site not in oslo,bergen'\n\n\

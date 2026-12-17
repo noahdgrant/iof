@@ -3,9 +3,44 @@ use std::path::{Path, PathBuf};
 use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::convert::model::{Condition, Test};
 use crate::convert::testing;
+
+/// The conditions the constraint `constraint` gives, or why IoF has none.
+fn constraint(constraint: Value) -> Result<Vec<Condition>, String> {
+    let reader = super::Reader {
+        environment: "production".to_owned(),
+        firmware_version: None,
+        segments: None,
+    };
+    reader.condition(&serde_json::from_value(constraint).unwrap())
+}
+
+#[test]
+fn str_starts_with_becomes_a_prefix_condition_only_when_it_keeps_case() {
+    let starts = |values: Value, inverted: bool, case_insensitive: bool| {
+        constraint(json!({"contextName": "serialNumber", "operator": "STR_STARTS_WITH",
+                          "values": values, "inverted": inverted,
+                          "caseInsensitive": case_insensitive}))
+    };
+    assert_eq!(
+        starts(json!(["SN-7", "SN-8"]), false, false),
+        Ok(vec![Condition {
+            field: "serialNumber".to_owned(),
+            test: Test::StartsWith(vec!["SN-7".to_owned(), "SN-8".to_owned()]),
+        }])
+    );
+    assert_eq!(
+        starts(json!(["SN-7"]), false, true),
+        Err("the constraint serialNumber STR_STARTS_WITH, which ignores case".to_owned())
+    );
+    assert_eq!(
+        starts(json!(["SN-7"]), true, false),
+        Err("the constraint serialNumber NOT STR_STARTS_WITH".to_owned())
+    );
+}
 
 /// The cases read from a file; `api` is read from the Admin API's stand-in.
 #[test]

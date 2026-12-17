@@ -49,7 +49,7 @@
         "value": "off"
       },
       "why": "no_equal",
-      "detail": "the JsonLogic operator \"starts_with\""
+      "detail": "the JsonLogic operator \"ends_with\""
     },
     {
       "flag": "wifi-roaming",

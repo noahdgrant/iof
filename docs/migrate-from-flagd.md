@@ -18,7 +18,7 @@ A flag carries over like this:
 - **`defaultVariant`** becomes the setting for all devices. With none, or `null`, there is no such setting, and IoF reads off, as your firmware's own default does in flagd.
 - **`state: DISABLED`** becomes off for every device.
 - **`targeting`** is read as flagd evaluates it. Each branch of an `if` becomes a group and its setting, in order, as the first branch a device meets decides for it. A branch inside a branch adds its condition to its parent's. A branch that answers `null` gives the `defaultVariant`.
-- **Conditions.** `==`, `!=`, `in` with a list, and `!` of them, on a context property, become [field conditions](import.md) on a device field of the property's name. `sem_ver` becomes conditions that compare versions, keeping flagd's order: `=` is a range from the version to itself, and `^` and `~` keep the same major, or major and minor, version, as flagd's own evaluator does. `and` and `or` become a group that holds all, or any, of its conditions.
+- **Conditions.** `==`, `!=`, `in` with a list, and `!` of them, on a context property, become [field conditions](import.md) on a device field of the property's name. `starts_with` with a text becomes a condition that the value starts with it, compared with its case, as flagd compares it; `!` of it can't be carried. `sem_ver` becomes conditions that compare versions, keeping flagd's order: `=` is a range from the version to itself, and `^` and `~` keep the same major, or major and minor, version, as flagd's own evaluator does. `and` and `or` become a group that holds all, or any, of its conditions.
 - **`targetingKey`** is the device's ID: `==` and `in` on it become a group of those devices.
 - **`--firmware-property NAME`** names the context property that holds the firmware version. Its conditions go on `firmware.version`, which every device reports, so it needs no field.
 - **`fractional`** with two variants becomes a percentage: the share of the weight on the `true` variant, rounded down to a whole percentage.
@@ -33,7 +33,7 @@ The import file goes to standard output, or to `--out FILE`. The report goes to 
 When a branch can't be carried, its setting is left out with it, and so is every later setting that serves more than off, the `defaultVariant` included, when the branch served off or a share: those devices would otherwise meet a setting flagd kept them from. The report names each.
 
 - **A flag whose variants are not booleans.** An IoF flag turns new behaviour on or off and carries no other value. Keep such a value in your firmware's configuration.
-- **Any other JsonLogic operator**, such as `starts_with`, `ends_with`, `<`, `>`, `in` on text, `cat` or `var` with a default. Where your devices report such a property, give them a field whose values say what the test said, such as a `site-kind` of `lab`, and add the group in IoF.
+- **Any other JsonLogic operator**, such as `ends_with`, `<`, `>`, `in` on text, `cat` or `var` with a default. Where your devices report such a property, give them a field whose values say what the test said, such as a `site-kind` of `lab`, and add the group in IoF.
 - **An `or` inside an `and`, or the reverse.** An IoF group holds all its conditions or any of them. Split the branch into several before you convert, one for each part of the `or`.
 - **A `fractional` over more than two variants**, even when their values are booleans. Rewrite it over one `true` and one `false` variant with the weights you mean.
 - **A variant chosen by an expression**, such as a `var` that names the variant.

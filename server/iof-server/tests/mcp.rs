@@ -635,6 +635,32 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
             )
         );
     }
+    // IOF-385: prefixes, compared as text, case included, `_` only itself.
+    for (conditions, members) in [
+        (json!(["site^=os"]), json!(["pump-3"])),
+        (json!(["site^=b_,o_,osl"]), json!(["pump-3"])),
+        (json!(["site^=oslo"]), json!(["pump-3"])),
+        (json!(["site^=OS,o%"]), json!([])),
+        (
+            json!([{"field": "site", "op": "starts_with", "values": ["ber", "o"]}]),
+            json!(["pump-3"]),
+        ),
+    ] {
+        run(
+            "setGroupMatch",
+            json!({"group": "matched", "body": {"conditions": conditions}}),
+        )
+        .await;
+        let listed = run("listGroups", json!({})).await;
+        let matched = listed["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["name"] == "matched")
+            .unwrap();
+        assert_eq!(matched["devices"], members, "{conditions}");
+        assert_eq!(matched["conditions"][0]["op"], "starts_with");
+    }
     run("deleteField", json!({"on": "flag", "name": "ticket"})).await;
     run(
         "createField",

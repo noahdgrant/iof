@@ -1055,11 +1055,13 @@ pub struct GroupDetail {
 #[serde(untagged)]
 pub enum Condition {
     /// One line, which the server reads: `name=value`, `name!=value`, `name in a,b`,
-    /// `name not in a,b`, `name>=version`, `name<version` or `name range MIN..MAX`. The
-    /// server answers with the parts.
+    /// `name not in a,b`, `name^=a,b`, `name>=version`, `name<version` or
+    /// `name range MIN..MAX`. The server answers with the parts.
     Line(String),
     /// What the line says: the `op` is `equals`, `not_equals`, `at_least` or `below` with
-    /// a `value`, `in` or `not_in` with `values`, or `range` with `min` and `max`.
+    /// a `value`, `in`, `not_in` or `starts_with` with `values`, or `range` with `min` and
+    /// `max`. `starts_with` holds when the value starts with one of them, compared as
+    /// text, case included.
     Parts {
         field: String,
         op: String,

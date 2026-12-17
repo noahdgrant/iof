@@ -442,14 +442,21 @@ async fn a_name_or_value_that_does_not_fit_is_refused() {
         ("/v1/devices/d1/fields", "fields"),
         ("/v1/groups/oslo/match", "match"),
     ] {
-        for value in ["", "two\nlines"] {
+        let not_text = "the value of the field \"site\" must be text with no control characters";
+        // A condition says that its value is empty.
+        let empty = if key == "match" {
+            "the value of the field \"site\" is empty"
+        } else {
+            not_text
+        };
+        for (value, why) in [("", empty), ("two\nlines", not_text)] {
             fleet
                 .answers(
                     Method::PUT,
                     path,
                     json!({key: {"site": value}}),
                     StatusCode::BAD_REQUEST,
-                    "the value of the field \"site\" must be text with no control characters",
+                    why,
                 )
                 .await;
         }
@@ -1060,6 +1067,93 @@ async fn each_condition_on_a_field_holds_its_devices_and_never_one_with_no_value
         fleet.meeting(group, conditions, false).await;
         assert_eq!(fleet.members(group).await, members, "{group}");
     }
+}
+
+/// IOF-385: a value starts with one of the prefixes, compared as text, case included, with
+/// `_` and `%` only themselves, which `LIKE` would take as wildcards. A device with no value
+/// meets none (IOF-259).
+#[tokio::test]
+async fn a_prefix_condition_holds_values_that_start_with_one_exactly() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "database").await;
+    fleet.define("device", "site").await;
+    for (device, database) in [
+        ("d1", "ups_eu"),
+        ("d2", "ups_"),
+        ("d3", "upsx"),
+        ("d4", "UPS_EU"),
+        ("d5", "ups%a"),
+        ("d6", "upsa"),
+        ("d7", "1FTX"),
+        ("e1", "Øst-1"),
+        ("e2", "a\\b"),
+    ] {
+        if !["d1", "d2"].contains(&device) {
+            fleet.check_in(device).await;
+        }
+        fleet
+            .device_fields(device, json!({"database": database, "site": "oslo"}))
+            .await;
+    }
+    fleet.check_in("d8").await;
+    fleet.device_fields("d8", json!({"site": "oslo"})).await;
+
+    for (group, conditions, any, members) in [
+        ("one", json!(["database^=ups_"]), false, json!(["d1", "d2"])),
+        (
+            "object",
+            json!([{"field": "database", "op": "starts_with", "values": ["ups_"]}]),
+            false,
+            json!(["d1", "d2"]),
+        ),
+        (
+            "several",
+            json!(["database^=ups_,1FT"]),
+            false,
+            json!(["d1", "d2", "d7"]),
+        ),
+        ("percent", json!(["database^=ups%"]), false, json!(["d5"])),
+        ("case", json!(["database^=UPS"]), false, json!(["d4"])),
+        ("whole", json!(["database^=1FTX"]), false, json!(["d7"])),
+        ("longer", json!(["database^=1FTXY"]), false, json!([])),
+        // A letter of more than one byte is one, in its case.
+        ("nordic", json!(["database^=Ø"]), false, json!(["e1"])),
+        ("nordic-lower", json!(["database^=ø"]), false, json!([])),
+        (
+            "whole-nordic",
+            json!(["database^=Øst-1"]),
+            false,
+            json!(["e1"]),
+        ),
+        // A backslash is no escape.
+        ("backslash", json!(["database^=a\\"]), false, json!(["e2"])),
+        (
+            "with-site",
+            json!(["database^=1FT,ups_", "site=oslo"]),
+            false,
+            json!(["d1", "d2", "d7"]),
+        ),
+        (
+            "any",
+            json!(["database^=1FT", "site=bergen"]),
+            true,
+            json!(["d7"]),
+        ),
+    ] {
+        fleet.meeting(group, conditions, any).await;
+        assert_eq!(fleet.members(group).await, members, "{group}");
+    }
+    let listed = fleet.read("/v1/groups").await;
+    let several = listed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["name"] == "several")
+        .unwrap();
+    assert_eq!(
+        several["conditions"],
+        json!([{"field": "database", "op": "starts_with", "values": ["ups_", "1FT"]}])
+    );
 }
 
 /// IOF-257: all of the conditions, or any of them.
@@ -1680,8 +1774,8 @@ async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
     fleet.define("device", "site").await;
     fleet.meeting("oslo", json!(["site=oslo"]), false).await;
     let one = |condition: Value| json!({"conditions": [condition]});
-    let shape = "a condition's op is equals, not_equals, at_least or below with a value, in or \
-                 not_in with values, or range with min and max";
+    let shape = "a condition's op is equals, not_equals, at_least or below with a value, in, \
+                 not_in or starts_with with values, or range with min and max";
 
     for (body, status, why) in [
         (
@@ -1698,13 +1792,13 @@ async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
             one(json!("site")),
             StatusCode::BAD_REQUEST,
             "\"site\" is not a condition: give name=value, name!=value, name in a,b, name not \
-             in a,b, name>=version, name<version or name range MIN..MAX",
+             in a,b, name^=a,b, name>=version, name<version or name range MIN..MAX",
         ),
         (
             one(json!("=oslo")),
             StatusCode::BAD_REQUEST,
             "\"=oslo\" is not a condition: give name=value, name!=value, name in a,b, name not \
-             in a,b, name>=version, name<version or name range MIN..MAX",
+             in a,b, name^=a,b, name>=version, name<version or name range MIN..MAX",
         ),
         (
             one(json!({"field": "site", "op": "like", "value": "o"})),
@@ -1727,9 +1821,39 @@ async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
             "a listed value of the field \"site\" has no comma and no space at either end",
         ),
         (
-            one(json!("site!=")),
+            one(json!({"field": "site", "op": "starts_with", "values": ["a", " b"]})),
+            StatusCode::BAD_REQUEST,
+            "a listed value of the field \"site\" has no comma and no space at either end",
+        ),
+        (
+            one(json!({"field": "site", "op": "starts_with", "values": ["os", ""]})),
+            StatusCode::BAD_REQUEST,
+            "a listed value of the field \"site\" is empty",
+        ),
+        (
+            one(json!("site in oslo,,bergen")),
+            StatusCode::BAD_REQUEST,
+            "a listed value of the field \"site\" is empty",
+        ),
+        (
+            one(json!({"field": "site", "op": "in", "values": ["oslo\u{7}"]})),
             StatusCode::BAD_REQUEST,
             "the value of the field \"site\" must be text with no control characters",
+        ),
+        (
+            one(json!({"field": "site", "op": "starts_with", "value": "os"})),
+            StatusCode::BAD_REQUEST,
+            shape,
+        ),
+        (
+            one(json!("firmware.version^=1.")),
+            StatusCode::BAD_REQUEST,
+            "firmware.version is only compared: with >=, < or a range",
+        ),
+        (
+            one(json!("site!=")),
+            StatusCode::BAD_REQUEST,
+            "the value of the field \"site\" is empty",
         ),
         (
             one(json!("firmware.version=1.0.0")),

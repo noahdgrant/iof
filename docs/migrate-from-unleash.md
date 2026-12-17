@@ -36,6 +36,7 @@ The import file goes to standard output, or to `--out FILE`. The report goes to 
 | `flexibleRollout` (gradual rollout) | A percentage for all devices, or for a group when it has constraints |
 | `userWithId` | A group that lists the devices |
 | Constraints `IN` and `NOT_IN`, and `IN` on `userId` alone | Conditions `equals`, `in`, `not_equals` and `not_in` on a field, or a group that lists the devices |
+| Constraint `STR_STARTS_WITH` that is not case-insensitive | Condition `starts_with` on a field, with its values |
 | Constraints `SEMVER_EQ`, `SEMVER_GT`, `SEMVER_GTE` and `SEMVER_LT`, and inverted `SEMVER_EQ`, `SEMVER_GTE`, `SEMVER_LT` and `SEMVER_LTE` | Conditions `equals`, `not_equals`, `at_least` and `below` on a field marked as a version; on `firmware.version`, which takes only `at_least` and `below`, those of `SEMVER_GTE` and `SEMVER_LT` |
 | A segment | Its constraints, joined to the strategy's, in the strategy's group |
 | Disabled and archived features' strategies, and a rollout of 0% | Nothing: they turn on no device |
@@ -47,7 +48,7 @@ Unleash turns a feature on where any of its strategies is on, and an IoF flag gi
 The report names each of these, and the setting each takes out with it:
 
 - **Variants.** An IoF flag turns new behaviour on or off and carries no other value, so a feature with variants, in the environment or in a strategy, is left out whole. Keep a variant's payload in your firmware's configuration, and make a flag of each behaviour it turned on.
-- **Constraints IoF has no condition for**: `STR_STARTS_WITH`, `STR_ENDS_WITH`, `STR_CONTAINS`, `NUM_*`, `DATE_*`, `REGEX` and `IN_CIDR`, `SEMVER_LTE` and an inverted `SEMVER_GT`, any constraint on `sessionId`, `remoteAddress` or `currentTime`, and `userId` beside other constraints, as in a `userWithId` strategy with constraints. The strategy that has one is left out. Give the devices a field whose values say the same, such as a `batch` for serial numbers that start with `SN-7`, and add the group by hand.
+- **Constraints IoF has no condition for**: `STR_ENDS_WITH`, `STR_CONTAINS`, `NUM_*`, `DATE_*`, `REGEX` and `IN_CIDR`, an inverted or case-insensitive `STR_STARTS_WITH` and one with a value that has a comma or a space at either end, `SEMVER_LTE` and an inverted `SEMVER_GT`, any constraint on `sessionId`, `remoteAddress` or `currentTime`, and `userId` beside other constraints, as in a `userWithId` strategy with constraints. The strategy that has one is left out. Give the devices a field whose values say the same, such as a `batch` for serial numbers that end with `-7`, and add the group by hand.
 - **Custom strategies** and the old built-in ones, such as `remoteAddress` and `applicationHostname`, and a rollout whose percentage is not a whole number. The strategy is left out.
 - **A rollout's group ID** other than the feature's name. Unleash gives rollouts with one group ID the same devices across flags; IoF can't, so such a rollout is left out.
 - **A dependency on another feature.** An IoF flag depends on none. The feature is off where its parent was off, so every setting of it that turns devices on is left out. Turn it on once its parent is on for the devices.

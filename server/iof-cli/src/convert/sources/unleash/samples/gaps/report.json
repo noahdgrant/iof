@@ -31,7 +31,7 @@
         "value": "30%"
       },
       "why": "no_equal",
-      "detail": "the constraint serialNumber STR_STARTS_WITH"
+      "detail": "the constraint serialNumber STR_ENDS_WITH"
     },
     {
       "flag": "adaptive-tx",

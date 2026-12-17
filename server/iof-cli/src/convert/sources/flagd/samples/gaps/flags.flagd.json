@@ -17,7 +17,7 @@
       "defaultVariant": "on",
       "targeting": {
         "if": [
-          {"starts_with": [{"var": "site"}, "lab-"]},
+          {"ends_with": [{"var": "site"}, "-lab"]},
           "off",
           {"==": [{"var": "site"}, "oslo"]},
           "on",

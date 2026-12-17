@@ -494,7 +494,9 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
         | Test::NotEquals(value)
         | Test::AtLeast(value)
         | Test::Below(value) => vec![value],
-        Test::In(values) | Test::NotIn(values) => values.iter().collect(),
+        Test::In(values) | Test::NotIn(values) | Test::StartsWith(values) => {
+            values.iter().collect()
+        }
         Test::Range(min, max) => vec![min, max],
     };
     if operands.is_empty()
@@ -504,7 +506,7 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
     {
         return Err(format!("a value of \"{field}\" that is empty or not text"));
     }
-    if matches!(test, Test::In(_) | Test::NotIn(_))
+    if matches!(test, Test::In(_) | Test::NotIn(_) | Test::StartsWith(_))
         && operands
             .iter()
             .any(|value| value.contains(',') || value.trim() != value.as_str())
@@ -546,6 +548,7 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
         Test::Below(value) => one("below", value),
         Test::In(values) => many("in", values),
         Test::NotIn(values) => many("not_in", values),
+        Test::StartsWith(values) => many("starts_with", values),
         Test::Range(min, max) => FileCondition {
             field: field.clone(),
             op: "range",
@@ -560,6 +563,39 @@ fn file_condition(condition: &Condition) -> Result<FileCondition, String> {
 #[cfg(test)]
 mod tests {
     use super::{Condition, Test, file_condition};
+
+    /// A prefix keeps to the rules of a list, as the server's `starts_with` does.
+    #[test]
+    fn a_prefix_condition_is_written_as_a_list_of_prefixes() {
+        let serial = |prefixes: &[&str]| Condition {
+            field: "serial".to_owned(),
+            test: Test::StartsWith(prefixes.iter().map(|one| (*one).to_owned()).collect()),
+        };
+        let written = file_condition(&serial(&["SN-7", "SN_8"])).unwrap();
+        assert_eq!(
+            serde_json::to_value(&written).unwrap(),
+            serde_json::json!({"field": "serial", "op": "starts_with", "values": ["SN-7", "SN_8"]})
+        );
+        assert_eq!(
+            file_condition(&serial(&["SN, 7"])),
+            Err("a listed value of \"serial\" with a comma or a space at either end".to_owned())
+        );
+        assert_eq!(
+            file_condition(&serial(&[" SN"])),
+            Err("a listed value of \"serial\" with a comma or a space at either end".to_owned())
+        );
+        assert_eq!(
+            file_condition(&serial(&[""])),
+            Err("a value of \"serial\" that is empty or not text".to_owned())
+        );
+        assert_eq!(
+            file_condition(&Condition {
+                field: "firmware.version".to_owned(),
+                test: Test::StartsWith(vec!["1.".to_owned()]),
+            }),
+            Err("firmware.version tested other than by at least, below or a range".to_owned())
+        );
+    }
 
     fn on_firmware(test: Test) -> Condition {
         Condition {

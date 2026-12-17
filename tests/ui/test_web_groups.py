@@ -212,6 +212,9 @@ def test_a_group_is_defined_by_each_condition(app, sited):
         (("site", "not_equals", "oslo"), "site is not oslo", second),
         (("site", "in", "oslo, bergen"), "site is one of oslo, bergen", both),
         (("site", "not_in", "bergen, tromso"), "site is none of bergen, tromso", first),
+        (("site", "starts_with", "osl"), "site starts with osl", first),
+        # A prefix is text, case included: o_ is no pattern, and Osl takes in no oslo.
+        (("site", "starts_with", "o_, Osl, bergen"), "site starts with one of o_, Osl, bergen", second),
         (("modem", "at_least", "2.0.0"), "modem is at least 2.0.0", second),
         (("modem", "below", "2.0.0"), "modem is below 2.0.0", first),
         (("modem", "range", "1.0.0", "2.0.0"), "modem is from 1.0.0 to 2.0.0", both),

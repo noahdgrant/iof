@@ -232,6 +232,8 @@ struct Constraint {
     value: Option<String>,
     #[serde(default)]
     inverted: bool,
+    #[serde(default)]
+    case_insensitive: bool,
 }
 
 #[derive(Deserialize)]
@@ -558,6 +560,11 @@ impl Reader {
         let conditions = match (operator, constraint.inverted) {
             ("IN", inverted) => one(list(&constraint.values, inverted)),
             ("NOT_IN", inverted) => one(list(&constraint.values, !inverted)),
+            // IoF compares a prefix with its case.
+            ("STR_STARTS_WITH", false) if constraint.case_insensitive => {
+                Err(format!("{shown}, which ignores case"))
+            }
+            ("STR_STARTS_WITH", false) => one(Test::StartsWith(constraint.values.clone())),
             ("SEMVER_EQ", false) => one(Test::Equals(value())),
             ("SEMVER_EQ", true) => one(Test::NotEquals(value())),
             ("SEMVER_LT", false) | ("SEMVER_GTE", true) => one(Test::Below(value())),

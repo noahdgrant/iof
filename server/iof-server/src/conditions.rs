@@ -1,7 +1,7 @@
-//! The conditions that define a group by fields (IOF-256 to IOF-259): their forms as the API
-//! takes and gives them, the one line each is typed as, and the order of versions.
-//! Whether a device meets them is the database view `group_members`, and for the groups an
-//! import has not made yet [`Test::met_by`], which says the same.
+//! The conditions that define a group by fields (IOF-256 to IOF-259, IOF-385): their forms
+//! as the API takes and gives them, the one line each is typed as, and the order of
+//! versions. Whether a device meets them is the database view `group_members`, and for the
+//! groups an import has not made yet [`Test::met_by`], which says the same.
 
 use std::cmp::Ordering;
 
@@ -29,6 +29,8 @@ pub enum Test {
     NotEquals(String),
     In(Vec<String>),
     NotIn(Vec<String>),
+    /// Starts with one of these, compared as text, case included.
+    StartsWith(Vec<String>),
     AtLeast(String),
     Below(String),
     /// Both ends are in it, as in a flag's firmware limits.
@@ -44,6 +46,7 @@ impl Test {
             Test::NotEquals(other) => value != other,
             Test::In(values) => values.iter().any(|one| one == value),
             Test::NotIn(values) => values.iter().all(|one| one != value),
+            Test::StartsWith(prefixes) => prefixes.iter().any(|one| value.starts_with(one)),
             Test::AtLeast(least) => version_order(value, least).is_ge(),
             Test::Below(end) => is_version(value) && version_order(value, end).is_lt(),
             Test::Range(min, max) => {
@@ -95,13 +98,14 @@ impl Condition {
                     ("not_equals", Some(value), None, None, None) => Test::NotEquals(value),
                     ("in", None, Some(values), None, None) => Test::In(values),
                     ("not_in", None, Some(values), None, None) => Test::NotIn(values),
+                    ("starts_with", None, Some(values), None, None) => Test::StartsWith(values),
                     ("at_least", Some(value), None, None, None) => Test::AtLeast(value),
                     ("below", Some(value), None, None, None) => Test::Below(value),
                     ("range", None, None, Some(min), Some(max)) => Test::Range(min, max),
                     _ => {
                         return Err("a condition's op is equals, not_equals, at_least or below \
-                                    with a value, in or not_in with values, or range with min \
-                                    and max"
+                                    with a value, in, not_in or starts_with with values, or \
+                                    range with min and max"
                             .to_owned());
                     }
                 };
@@ -120,7 +124,7 @@ impl Condition {
         let bad = || {
             format!(
                 "\"{line}\" is not a condition: give name=value, name!=value, name in a,b, \
-                 name not in a,b, name>=version, name<version or name range MIN..MAX"
+                 name not in a,b, name^=a,b, name>=version, name<version or name range MIN..MAX"
             )
         };
         let end = line.find(|c| !name_byte(c)).ok_or_else(bad)?;
@@ -134,6 +138,8 @@ impl Condition {
         let text = str::to_owned;
         let test = if let Some(value) = rest.strip_prefix("!=") {
             Test::NotEquals(text(value))
+        } else if let Some(values) = rest.strip_prefix("^=") {
+            Test::StartsWith(listed(values))
         } else if let Some(value) = rest.strip_prefix(">=") {
             Test::AtLeast(text(value))
         } else if let Some(value) = rest.strip_prefix('<') {
@@ -168,16 +174,27 @@ impl Condition {
         if operands.is_empty() {
             return Err(format!("list at least one value of the field \"{field}\""));
         }
+        let listed = matches!(
+            self.test,
+            Test::In(_) | Test::NotIn(_) | Test::StartsWith(_)
+        );
+        if operands.iter().any(|value| value.is_empty()) {
+            return Err(if listed {
+                format!("a listed value of the field \"{field}\" is empty")
+            } else {
+                format!("the value of the field \"{field}\" is empty")
+            });
+        }
         if operands
             .iter()
-            .any(|value| value.is_empty() || value.chars().any(char::is_control))
+            .any(|value| value.chars().any(char::is_control))
         {
             return Err(format!(
                 "the value of the field \"{field}\" must be text with no control characters"
             ));
         }
         // So a list reads back from its line as it was given.
-        if matches!(self.test, Test::In(_) | Test::NotIn(_))
+        if listed
             && operands
                 .iter()
                 .any(|value| value.contains(',') || value.trim() != *value)
@@ -219,6 +236,7 @@ impl Condition {
             Test::NotEquals(_) => "not_equals",
             Test::In(_) => "in",
             Test::NotIn(_) => "not_in",
+            Test::StartsWith(_) => "starts_with",
             Test::AtLeast(_) => "at_least",
             Test::Below(_) => "below",
             Test::Range(..) => "range",
@@ -232,7 +250,9 @@ impl Condition {
             | Test::NotEquals(value)
             | Test::AtLeast(value)
             | Test::Below(value) => vec![value],
-            Test::In(values) | Test::NotIn(values) => values.iter().map(String::as_str).collect(),
+            Test::In(values) | Test::NotIn(values) | Test::StartsWith(values) => {
+                values.iter().map(String::as_str).collect()
+            }
             Test::Range(min, max) => vec![min, max],
         }
     }
@@ -243,6 +263,7 @@ impl Condition {
         let test = match op {
             "in" => Test::In(operands),
             "not_in" => Test::NotIn(operands),
+            "starts_with" => Test::StartsWith(operands),
             "range" => {
                 let max = operands.pop()?;
                 Test::Range(operands.pop()?, max)
@@ -268,7 +289,9 @@ impl Condition {
     pub fn object(&self) -> Value {
         let mut object = json!({"field": self.field, "op": self.op()});
         match &self.test {
-            Test::In(values) | Test::NotIn(values) => object["values"] = json!(values),
+            Test::In(values) | Test::NotIn(values) | Test::StartsWith(values) => {
+                object["values"] = json!(values);
+            }
             Test::Range(min, max) => {
                 object["min"] = json!(min);
                 object["max"] = json!(max);
@@ -310,6 +333,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_prefix_is_text_case_included_and_holds_no_wildcard() {
+        let test = Test::StartsWith(vec!["ups_".to_owned(), "1FT".to_owned()]);
+        for (value, met) in [
+            ("ups_eu", true),
+            ("ups_", true),
+            ("1FTX", true),
+            ("upsx", false),
+            ("UPS_EU", false),
+            ("1ft", false),
+            ("ups", false),
+        ] {
+            assert_eq!(test.met_by(value), met, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_prefix_follows_the_rules_of_a_list() {
+        for line in ["vin^=", "vin^=1FT,", "vin^=a,,b", "firmware.version^=1"] {
+            assert!(Condition::parse(line).is_err(), "{line}");
+        }
+        let spaced = json!({"field": "vin", "op": "starts_with", "values": [" 1FT"]});
+        assert!(Condition::given(spaced).is_err());
+        let comma = json!({"field": "vin", "op": "starts_with", "values": ["1F,T"]});
+        assert!(Condition::given(comma).is_err());
+        let one = json!({"field": "vin", "op": "starts_with", "value": "1FT"});
+        assert!(Condition::given(one).is_err());
+    }
+
+    #[test]
     fn each_line_reads_as_its_condition_and_writes_back_the_same() {
         for (line, object) in [
             (
@@ -331,6 +383,14 @@ mod tests {
             (
                 "site not in oslo",
                 json!({"field": "site", "op": "not_in", "values": ["oslo"]}),
+            ),
+            (
+                "vin^=1FT",
+                json!({"field": "vin", "op": "starts_with", "values": ["1FT"]}),
+            ),
+            (
+                "database^=ups_,ups%",
+                json!({"field": "database", "op": "starts_with", "values": ["ups_", "ups%"]}),
             ),
             (
                 "firmware.version>=2.3.0-rc.1",

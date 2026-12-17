@@ -14,7 +14,7 @@ import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { useFields } from "../lib/reads.ts";
-import { conditionOf, conditionsOf, draftOf, FIRMWARE, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
+import { conditionOf, conditionsOf, draftOf, FIRMWARE, listed, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
 import { headingIn, idsOf, sheetOf, sorted, type Sheet } from "./ids.ts";
 
 /** Makes a group with no devices, then shows it where the person may read it. */
@@ -288,7 +288,7 @@ function ConditionRow(props: {
   onRemove: () => void;
 }) {
   const { draft, number, fields, versions, onChange, onRemove } = props;
-  const list = draft.op === "in" || draft.op === "not_in";
+  const list = listed(draft.op);
   const part = cn(inline, "min-w-0 flex-1 basis-24");
   return (
     <div role="group" aria-label={`Condition ${number}`} className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -319,7 +319,7 @@ function ConditionRow(props: {
       </select>
       <input
         aria-label={draft.op === "range" ? "Lowest" : list ? "Values" : "Value"}
-        placeholder={draft.op === "range" ? "1.0.0" : list ? "oslo, bergen" : undefined}
+        placeholder={draft.op === "range" ? "1.0.0" : draft.op === "starts_with" ? "1FT, 1FM" : list ? "oslo, bergen" : undefined}
         className={part}
         value={draft.value}
         onChange={(event) => onChange({ ...draft, value: event.target.value })}

@@ -2392,6 +2392,58 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
 }
 
 #[tokio::test]
+async fn a_prefix_condition_is_set_and_read_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client
+        .create_field(FieldTarget::Device, "database")
+        .await
+        .unwrap();
+    for (device, database) in [
+        ("pump-1", Some("ups_eu")),
+        ("pump-2", Some("upsx")),
+        ("pump-3", Some("UPS_EU")),
+        ("pump-4", Some("1FT")),
+        ("pump-5", None),
+    ] {
+        server.device(device).await;
+        if let Some(database) = database {
+            let fields = BTreeMap::from([("database".to_owned(), database.to_owned())]);
+            client.set_device_fields(device, &fields).await.unwrap();
+        }
+    }
+    client.create_group("ups").await.unwrap();
+
+    assert_eq!(
+        client
+            .set_group_conditions(
+                "ups",
+                &[Condition::Line("database^=ups_,1FT".to_owned())],
+                false,
+            )
+            .await,
+        Ok(())
+    );
+
+    let group = client.groups().await.unwrap().groups.remove(0);
+    let prefixes = Condition::Parts {
+        field: "database".to_owned(),
+        op: "starts_with".to_owned(),
+        value: None,
+        values: Some(vec!["ups_".to_owned(), "1FT".to_owned()]),
+        min: None,
+        max: None,
+    };
+    assert_eq!(
+        (group.conditions, group.devices),
+        (
+            vec![prefixes],
+            vec!["pump-1".to_owned(), "pump-4".to_owned()]
+        )
+    );
+}
+
+#[tokio::test]
 async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
