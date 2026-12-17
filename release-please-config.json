@@ -25,6 +25,7 @@
         { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$.dependencies['iof-client'].version" },
         { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$.dependencies['iof-mcp'].version" },
+        { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$.dependencies['iof-protocol'].version" },
         { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-server'].version" },
         { "type": "toml", "path": "server/iof-client/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "server/iof-client/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-server'].version" },
