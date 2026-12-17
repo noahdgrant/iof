@@ -10,10 +10,11 @@ import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useTemplateRequirement, useTemplates } from "../lib/reads.ts";
+import { ApplyTemplate } from "./apply.tsx";
 import { DeleteTemplate, EditTemplate } from "./dialogs.tsx";
-import { gives, type Template } from "./template.ts";
+import { gives, type OffOnly, type Template } from "./template.ts";
 
-type Ask = { kind: "create" } | { kind: "edit" | "delete"; template: Template };
+type Ask = { kind: "create" } | { kind: "edit" | "delete"; template: Template } | { kind: "apply"; template: Template; offer: OffOnly };
 
 /** Whether the project requires a template, which is set on the project's settings page. */
 function Requirement({ required, project }: { required: boolean | undefined; project: string | undefined }) {
@@ -127,8 +128,16 @@ export function TemplatesPage() {
       )}
       {asked?.kind === "create" && <EditTemplate {...context} session={session} />}
       {asked?.kind === "edit" && (
-        <EditTemplate {...context} session={session} template={asked.template} last={current} onDelete={() => setAsked({ kind: "delete", template: asked.template })} />
+        <EditTemplate
+          {...context}
+          session={session}
+          template={asked.template}
+          last={current}
+          onDelete={() => setAsked({ kind: "delete", template: asked.template })}
+          onOffOnly={(offer) => setAsked({ kind: "apply", template: asked.template, offer })}
+        />
       )}
+      {asked?.kind === "apply" && <ApplyTemplate {...context} template={asked.template.name} offer={asked.offer} />}
       {asked?.kind === "delete" && <DeleteTemplate {...context} template={asked.template} last={required === true && templates?.length === 1} />}
     </>
   );

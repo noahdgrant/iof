@@ -13,7 +13,7 @@
 
 ## Summary
 
-A project's admins make **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from. A project's admins can require that every new flag comes from one, which the API, `iof`, the MCP server and an [import](import.md) all keep to.
+A project's admins make **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from, and changing a template changes no flag, but the web UI offers a change that only turns flags off to the open flags made from it. A project's admins can require that every new flag comes from one, which the API, `iof`, the MCP server and an [import](import.md) all keep to.
 
 ## Requirements
 
@@ -26,6 +26,7 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's and carries the templates and the requirement ([import design](import.md#templates-and-the-requirement)).
 - IOF-362: templates, creating a flag from one and the requirement through the API, `iof`, the web UI and the MCP server.
 - IOF-368 to IOF-370, IOF-373: limits given when creating a flag narrow the template's, and a result that leaves the flag nowhere to run is refused.
+- IOF-392: a template change that only turns flags off, offered to the open flags made from the template.
 
 ## Design
 
@@ -73,6 +74,15 @@ The change log has `create_flag_template` and `set_flag_template`, each with the
 
 A flag keeps the template's name after the template changes or goes. A template deleted and made again under the same name is not told apart from the first.
 
+### A change applied to the flags made from it
+
+Changing a template changes no flag made from it: the flag has a copy of what the template gave, and its team may have changed that since. A change that only turns flags off is the exception a person can choose, once it is saved ([decision](templates/decisions/2026-12-17-apply-a-change-that-only-turns-flags-off.md), IOF-392). The web UI compares the template as the form started from it with what was saved. When every setting that changed, for all devices or a group, became `off`, and the limits are as they were or changed and still name something, it offers to apply that to each open flag made from the template, chosen as `{"template": "<name>", "state": "active"}`:
+
+- each setting set off, through [`POST /v1/flag-settings`](server.md#setting-many-flags) with `skip_set`, so that a flag with its own setting for that target, whatever it is, keeps it;
+- the limits, through [`POST /v1/flag-limits/narrowing`](server.md#narrowing-limits) by the template's new limits, which narrows only, so a flag already narrower is not changed.
+
+The offer reads both previews first and shows each setting with the flags it changes and those it skips, each with its own setting, the flags whose limits it narrows, and how many flags change and how many devices that turns off, counting a device once for each flag. Nothing is applied until the person confirms, and a change that would turn any device on is refused there. A setting that became on, a percentage or none, or limits removed, could turn devices on, so no offer is made: those flags are changed one at a time as before. The description, owners and field values are not applied. Each part is its own change, logged as `set_settings` or `narrow_limits`, and the parts are made one after another, settings first: a refusal of one leaves those before it made, and says so. With no open flag made from the template, or none it would change or skip, no offer is shown.
+
 ### Storage
 
 | Table or column | Holds |
@@ -100,7 +110,7 @@ Saying the setting it already has changes nothing and writes no log entry. A cha
 
 ### The web UI
 
-`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template is changed in a form that starts from all it has, since saving replaces it whole. The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
+`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template is changed in a form that starts from all it has, since saving replaces it whole, and a saved change that only turns flags off is then offered to the open flags made from it ([above](#a-change-applied-to-the-flags-made-from-it)). The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
 
 The new-flag form offers the project's templates, and only them while the project requires one. It takes the flag's limits, a row for each firmware version or range and the hardware revisions one a line, which narrow a chosen template's (IOF-373). A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on with those limits, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
 
@@ -118,4 +128,4 @@ See the [requirements decision](../requirements/iof/decisions/2026-12-14-flag-te
 
 ## Validation
 
-`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `tests/ui/test_web_templates.py` and `tests/ui/test_web_project_settings.py` drive each action of the web UI to its change log entry. `iof` and `iof-client` have tests of each command and method.
+`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `tests/ui/test_web_templates.py` and `tests/ui/test_web_project_settings.py` drive each action of the web UI to its change log entry, a template change applied to the flags made from it among them. `iof` and `iof-client` have tests of each command and method.

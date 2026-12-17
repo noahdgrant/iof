@@ -1,6 +1,7 @@
 """Flag templates in the web application (design/templates.md, IOF-362): the page that manages
 them, the new-flag form that offers them and the limits a new flag is given (IOF-368, IOF-369,
-IOF-373), and a flag's page, which names the template it came from."""
+IOF-373), a change that only turns flags off applied to the open flags made from a template
+(IOF-392), and a flag's page, which names the template it came from."""
 import pytest
 from playwright.sync_api import expect
 
@@ -86,6 +87,56 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
     app.confirm("Delete")
     expect(main).to_contain_text("No templates yet.")
     assert detail(app, "delete_flag_template") == {"name": "radio-change"}
+
+
+@pytest.mark.changes("POST /v1/flag-settings")
+def test_a_change_that_only_turns_flags_off_is_applied_to_the_open_flags_made_from_it(app, seeded):
+    seeded.api("POST", "/v1/groups", {"name": "vip-devices"})
+    seeded.api("PUT", "/v1/groups/vip-devices/devices", {"devices": ["sensor-1", "sensor-2"]})
+    seeded.api("POST", "/v1/flag-templates", {"name": "radio", "settings": {"all_devices": "on", "groups": {}}})
+    for flag in ["radio-a", "radio-b", "radio-c", "radio-old"]:
+        seeded.api("POST", "/v1/flags", {"name": flag, "template": "radio"})
+    # A flag with its own setting for the group is skipped, and a closed one is not chosen.
+    seeded.api("PUT", "/v1/flags/radio-b/settings/groups/vip-devices", {"value": "on"})
+    seeded.api("PUT", "/v1/flags/radio-old/state", {"state": "dropped"})
+    seeded.check_in("sensor-1", ["radio-a", "radio-b", "radio-c"], {})
+    seeded.check_in("sensor-2", ["radio-a"], {})
+    sign_in(app)
+    dialog = app.dialog()
+
+    app.button("radio").click()
+    dialog.get_by_role("button", name="Add group").click()
+    dialog.get_by_label("Group", exact=True).fill("vip-devices")
+    dialog.get_by_label("Serve").select_option("Off")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_accessible_name("Apply to the flags made from radio")
+    said = dialog.get_by_role("list", name="What it does")
+    expect(said).to_contain_text("Sets the group vip-devices off on 2 flags: radio-a, radio-c.")
+    expect(said).to_contain_text("Skips radio-b: it has its own setting for the group vip-devices, on.")
+    expect(dialog).to_contain_text(
+        "Changes 2 flags. Turns them off for 3 devices at their next check-in, counting a device once for each flag, and on for none."
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    app.check("apply-template")
+    app.confirm("Apply")
+
+    assert detail(app, "set_settings")["flags"] == ["radio-a", "radio-c"]
+    for flag, setting in [("radio-a", "off"), ("radio-b", "on"), ("radio-c", "off"), ("radio-old", None)]:
+        assert seeded.api("GET", f"/v1/flags/{flag}")["settings"]["groups"].get("vip-devices") == setting, flag
+
+
+def test_a_change_that_can_turn_a_device_on_is_not_offered(app, seeded):
+    seeded.api("POST", "/v1/flag-templates", {"name": "radio"})
+    seeded.api("POST", "/v1/flags", {"name": "radio-a", "template": "radio"})
+    sign_in(app)
+    dialog = app.dialog()
+
+    app.button("radio").click()
+    dialog.get_by_role("button", name="Add group").click()
+    dialog.get_by_label("Group", exact=True).fill("lab")
+    app.confirm("Save")
+    expect(row(app, "radio")).to_contain_text("Group lab: on")
+    assert "lab" not in seeded.api("GET", "/v1/flags/radio-a")["settings"]["groups"]
 
 
 def test_the_last_template_is_kept_while_the_project_requires_one(app, seeded):
