@@ -1315,6 +1315,122 @@ async fn removing_an_off_that_hides_a_group_s_on_is_asked_about() {
     }
 }
 
+/// The groups alpha and beta, each holding d1, by a list or by fields.
+async fn alpha_and_beta(install: &Install, by_fields: bool) {
+    let groups = ["alpha", "beta"];
+    for group in groups {
+        install
+            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
+            .await;
+    }
+    if by_fields {
+        match_groups(install, &groups).await;
+    } else {
+        for group in groups {
+            let members = format!("/v1/groups/{group}/devices");
+            install
+                .ok(Method::PUT, &members, Some(json!({"devices": ["d1"]})))
+                .await;
+        }
+    }
+}
+
+/// Sets alpha to `alpha` through the route, or with `import` an import of the flag's whole
+/// settings with `all`, `beta` and `alpha`.
+async fn set_alpha(
+    install: &Install,
+    import: bool,
+    all: &str,
+    beta: Option<&str>,
+    alpha: &str,
+) -> (StatusCode, Value) {
+    if import {
+        let mut groups = json!({"alpha": alpha});
+        if let Some(beta) = beta {
+            groups["beta"] = json!(beta);
+        }
+        let file = json!({"version": 1, "flags": [
+            {"name": "radio", "settings": {"all_devices": all, "groups": groups}}
+        ]});
+        install.send(Method::POST, "/v1/import", Some(file)).await
+    } else {
+        install.set("groups/alpha", alpha).await
+    }
+}
+
+/// IOF-57: a group's percentage, 0% included, leaves a member it does not take in to its
+/// other groups, so replacing a group's off with one can turn on a member another group
+/// turns on, through the route or an import. With no such group it turns nothing on and is
+/// not asked about.
+#[tokio::test]
+async fn replacing_an_off_that_hides_a_group_s_on_with_a_percentage_is_asked_about() {
+    for (beta, by_fields, import, is_asked) in [
+        ("on", false, false, true),
+        ("on", true, false, true),
+        ("on", false, true, true),
+        ("off", false, false, false),
+        ("off", false, true, false),
+    ] {
+        let case = format!("beta {beta}, by fields: {by_fields}, import: {import}");
+        let install = Install::new().await;
+        install.flag("radio").await;
+        alpha_and_beta(&install, by_fields).await;
+        install.set("all", "off").await;
+        install.set("groups/beta", beta).await;
+        install.set("groups/alpha", "off").await;
+        let before = install.radio().await;
+        let server = denying().await;
+        install.hook(&server.uri(), 5000, "allow").await;
+
+        let (status, answer) = set_alpha(&install, import, "off", Some(beta), "0%").await;
+
+        if is_asked {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{case}: {answer}");
+            assert_eq!(install.radio().await, before, "{case}");
+            assert_eq!(asked(&server).await.len(), 1, "{case}");
+        } else {
+            assert!(status.is_success(), "{case}: {answer}");
+            assert_eq!(asked(&server).await, Vec::<Value>::new(), "{case}");
+        }
+    }
+}
+
+/// IOF-57, IOF-221: a member that another group's percentage leaves out is off though all
+/// devices are on, so a first setting of on for a group of its own can turn it on, through
+/// the route or an import. Where every other group of a member is on, all devices' on is
+/// what the members get already, and nothing is asked.
+#[tokio::test]
+async fn a_first_group_setting_is_judged_against_the_members_other_groups() {
+    for (beta, import, is_asked) in [
+        ("0%", false, true),
+        ("0%", true, true),
+        ("off", false, true),
+        ("on", false, false),
+        ("on", true, false),
+    ] {
+        let case = format!("beta {beta}, import: {import}");
+        let install = Install::new().await;
+        install.flag("radio").await;
+        alpha_and_beta(&install, false).await;
+        install.set("all", "on").await;
+        install.set("groups/beta", beta).await;
+        let before = install.radio().await;
+        let server = denying().await;
+        install.hook(&server.uri(), 5000, "allow").await;
+
+        let (status, answer) = set_alpha(&install, import, "on", Some(beta), "on").await;
+
+        if is_asked {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{case}: {answer}");
+            assert_eq!(install.radio().await, before, "{case}");
+            assert_eq!(asked(&server).await.len(), 1, "{case}");
+        } else {
+            assert!(status.is_success(), "{case}: {answer}");
+            assert_eq!(asked(&server).await, Vec::<Value>::new(), "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn widening_or_clearing_a_stored_firmware_limit_is_asked_about() {
     let cases = [

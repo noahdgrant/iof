@@ -139,8 +139,10 @@ pub enum Setting {
     Off,
     /// No setting at this level, so a lower-precedence level decides.
     Unset,
-    /// On for this share, from 0 to 100, of the devices of all devices or a group, and
-    /// off for the rest. The server refuses it for one device, and above 100.
+    /// On for this share, from 0 to 100, of the devices of all devices or a group. All
+    /// devices' is off for the rest; a group's leaves the rest to their other groups, and
+    /// is off for them only when none turns it on, so 0% is not off. The server refuses it
+    /// for one device, and above 100.
     Percentage(u8),
 }
 

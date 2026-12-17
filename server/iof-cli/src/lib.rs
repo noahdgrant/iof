@@ -279,7 +279,8 @@ pub enum FlagVerb {
     Set {
         name: String,
         /// on, off, unset, or a percentage such as 25%: on for that share of all devices
-        /// or of the group, and off for the rest. Raising it keeps the devices already in
+        /// or of the group. All devices' leaves the rest off; a group's leaves the rest to
+        /// their other groups, so 0% is not off. Raising it keeps the devices already in
         #[arg(value_parser = setting)]
         value: Setting,
         /// Set it for this group instead of all devices

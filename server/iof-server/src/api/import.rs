@@ -71,6 +71,9 @@ struct View {
     groups: HashMap<String, Vec<String>>,
     /// The fields each of those devices has a value for, whoever set it.
     values: HashMap<String, BTreeSet<String>>,
+    /// The other groups that hold one of the devices of each group the file has a setting
+    /// for.
+    neighbours: HashMap<String, BTreeSet<String>>,
     marked: Marked,
 }
 
@@ -81,11 +84,31 @@ impl View {
         file: &File,
     ) -> Result<Self, Error> {
         let state = State::read(connection, project).await?;
-        let settings = file.flags.iter().flat_map(|flag| &flag.settings);
-        let set: BTreeSet<&str> = settings
-            .filter(|setting| setting.value.scope == "device")
-            .map(|setting| setting.value.scope_id.as_str())
-            .collect();
+        let settings = || file.flags.iter().flat_map(|flag| &flag.settings);
+        let of = |scope: &'static str| {
+            settings()
+                .filter(move |setting| setting.value.scope == scope)
+                .map(|setting| setting.value.scope_id.as_str())
+                .collect::<BTreeSet<&str>>()
+        };
+        let set = of("device");
+        let set_groups = of("group");
+        let mut neighbours: HashMap<String, BTreeSet<String>> = HashMap::new();
+        if !set_groups.is_empty() {
+            let pairs: Vec<(String, String)> = sqlx::query_as(
+                "SELECT DISTINCT a.group_name, b.group_name FROM group_members a
+                 JOIN group_members b ON b.project = a.project AND b.device_id = a.device_id
+                     AND b.group_name != a.group_name
+                 WHERE a.project = $1 AND a.group_name IN (SELECT value FROM json_each($2))",
+            )
+            .bind(project)
+            .bind(json!(set_groups).to_string())
+            .fetch_all(&mut *connection)
+            .await?;
+            for (group, other) in pairs {
+                neighbours.entry(group).or_default().insert(other);
+            }
+        }
         let mut groups: HashMap<String, Vec<String>> = HashMap::new();
         let mut values: HashMap<String, BTreeSet<String>> = HashMap::new();
         if !set.is_empty() {
@@ -117,6 +140,7 @@ impl View {
             state,
             groups,
             values,
+            neighbours,
             marked,
         })
     }
@@ -706,6 +730,17 @@ impl Change {
         match &self.write {
             Write::Setting(scope, id, value) => {
                 let all = setting("all", "").map(String::as_str);
+                if *scope == "group" {
+                    let others: Vec<&String> = view
+                        .neighbours
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|group| setting("group", group))
+                        .collect();
+                    let current = setting(scope, id).map(String::as_str);
+                    return Some(decision_hooks::group_set(current, value, all, &others));
+                }
                 let beneath = match *scope {
                     "device" => {
                         let groups = view.groups.get(id).into_iter().flatten();
@@ -723,7 +758,6 @@ impl Change {
                             .all(|field| has.is_some_and(|has| has.contains(field)));
                         hooks::taken(flag, id, missing, &groups, all)
                     }
-                    "group" => all.map_or(0, decision_hooks::share),
                     _ => 0,
                 };
                 Some(decision_hooks::Change::Set {

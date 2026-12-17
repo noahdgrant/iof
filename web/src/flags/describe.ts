@@ -14,19 +14,26 @@ const KEPT = "Only devices that had it";
 
 const off = (value: string) => value === "off" || value === "0%";
 
+/** A group at 0% turns the flag on for none of its devices, and leaves them to their other
+ * groups (IOF-57), so it is no exception the way off is. */
+const zero = (value: string | undefined) => value === "0%";
+
 /** The targets whose settings turn the flag on, and those whose settings turn it off.
  * A disabled flag, or one closed as dropped, is on for none, one closed as kept is on for
  * all, and a frozen one for the devices that had it, whatever is set. */
 function targets({ state, disabled, frozen, settings, rollouts }: Flag) {
   const on: string[] = [];
   const except: string[] = [];
-  if (disabled || state === "dropped") return { on, except };
-  if (state === "kept") return { on: ["All devices"], except };
-  if (frozen) return { on: [KEPT], except };
+  /** Groups at 0%, which turn it on for none. */
+  const none: string[] = [];
+  if (disabled || state === "dropped") return { on, except, none };
+  if (state === "kept") return { on: ["All devices"], except, none };
+  if (frozen) return { on: [KEPT], except, none };
   /** A target's name, with its percentage and, where the person may count, how many of
    * the devices IoF knows now it picks. */
   const add = (name: string, value: string, rollout: Rollout, group: boolean) => {
-    if (off(value)) except.push(name);
+    if (group && zero(value)) none.push(`${name}: ${picksShort(rollout ?? undefined, 0, group)}`);
+    else if (off(value)) except.push(name);
     else if (value === "on") on.push(name);
     else on.push(`${name}: ${picksShort(rollout ?? undefined, Number(value.slice(0, -1)), group)}`);
   };
@@ -35,7 +42,7 @@ function targets({ state, disabled, frozen, settings, rollouts }: Flag) {
     add(`Group ${group}`, value, rollouts?.groups[group], true);
   }
   for (const [device, value] of Object.entries(settings.devices)) add(`Device ${device}`, value, undefined, false);
-  return { on, except };
+  return { on, except, none };
 }
 
 export type Status = "Disabled" | "Frozen" | "On" | "Rolling out" | "Off";
@@ -76,13 +83,16 @@ export function targeting(flag: Flag): string {
   if (flag.disabled) return "Off everywhere";
   if (flag.frozen) return KEPT;
   const { all_devices: all, groups, devices } = flag.settings;
-  const without = Object.keys(groups).filter((group) => off(groups[group]!));
+  const without = Object.keys(groups).filter((group) => off(groups[group]!) && !zero(groups[group]));
   const except = without.length ? `, not ${without.join(", ")}` : "";
-  if (all === "on") return `All devices${except}`;
+  const atZero = Object.keys(groups)
+    .filter((group) => zero(groups[group]))
+    .map((group) => `${group} at 0%`);
+  if (all === "on") return `All devices${atZero.map((group) => `, ${group}`).join("")}${except}`;
   const parts: string[] = [];
   if (all && !off(all)) parts.push(`${all} of devices`);
   const named = Object.keys(groups).filter((group) => !off(groups[group]!));
-  if (named.length) parts.push(named.join(", "));
+  if (named.length || atZero.length) parts.push([...named, ...atZero].join(", "));
   const single = Object.values(devices).filter((value) => !off(value)).length;
   if (single) parts.push(`${single} ${single === 1 ? "device" : "devices"}`);
   return parts.length ? `${parts.join(" + ")}${except}` : "No devices";
@@ -93,7 +103,8 @@ export const isOn = (flag: Flag) => targets(flag).on.length > 0;
 
 /** Who the flag is on for, in one line. */
 export function onFor(flag: Flag): string {
-  const { on, except } = targets(flag);
+  const { on, except, none } = targets(flag);
   if (on.length === 0) return "No devices";
-  return except.length === 0 ? on.join(", ") : `${on.join(", ")}; except ${except.join(", ")}`;
+  const listed = [...on, ...none].join(", ");
+  return except.length === 0 ? listed : `${listed}; except ${except.join(", ")}`;
 }

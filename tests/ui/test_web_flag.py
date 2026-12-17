@@ -183,11 +183,11 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     expect(dialog).to_contain_text("No device changes at its next check-in.")
     dialog.get_by_label("A percentage").check()
     dialog.get_by_label("Share of the group, in percent").fill("50")
-    app.confirms("Picks 1 of the 2 devices in the group IoF knows now. About 50% of devices that check in later get it.", "The rest of the group gets it off.")
+    app.confirms("Picks 1 of the 2 devices in the group IoF knows now. About 50% of devices that check in later get it.", "The rest of the group is left to their other groups, and is off unless one of them turns it on.")
     app.check("add-group")
     app.confirm("Add group")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "50%"}, says="set the flag to 50% of the group field")
-    expect(rule).to_contain_text("the rest of the group off")
+    expect(rule).to_contain_text("the rest left to their other groups")
     expect(rule).to_contain_text("Picks 1 of the 2 devices in the group IoF knows now. About 50% of devices that check in later get it.")
 
     app.button("Add group").click()
@@ -197,7 +197,7 @@ def test_a_flag_is_set_for_a_group(app, seeded):
 
     app.button("Percentage for group field").click()
     dialog.get_by_label("Share of group field, in percent").fill("10")
-    app.confirms("On for 50% of group field now.", "Picks 0 of the 2 devices in the group IoF knows now. About 10%", "The rest of the group gets it off.")
+    app.confirms("On for 50% of group field now.", "Picks 0 of the 2 devices in the group IoF knows now. About 10%", "The rest of the group is left to their other groups, and is off unless one of them turns it on.")
     app.confirm("Set to 10%")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "10%"})
 

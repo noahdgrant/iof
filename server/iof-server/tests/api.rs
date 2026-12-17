@@ -5820,7 +5820,7 @@ async fn a_percentage_counts_as_its_targets_setting_at_each_level() {
     api.set("/v1/flags/new_ui/settings/devices/d6", "on").await;
     assert_eq!(api.flag_on_device("d6", "new_ui").await["resolution"], "on");
 
-    // Groups that disagree give off: one is on, the other's percentage leaves d10 out.
+    // A group's percentage that leaves d10 out leaves it to its other groups: beta's on.
     api.expect(
         Method::POST,
         "/v1/groups",
@@ -5836,6 +5836,12 @@ async fn a_percentage_counts_as_its_targets_setting_at_each_level() {
     )
     .await;
     api.set("/v1/flags/new_ui/settings/groups/beta", "on").await;
+    assert_eq!(
+        api.flag_on_device("d10", "new_ui").await["resolution"],
+        "on"
+    );
+    // Groups that disagree give off (IOF-11).
+    api.set(LAB, "off").await;
     assert_eq!(
         api.flag_on_device("d10", "new_ui").await["resolution"],
         "off"
@@ -5857,6 +5863,74 @@ async fn a_percentage_counts_as_its_targets_setting_at_each_level() {
         api.flag_on_device("d7", "new_ui").await["resolution"],
         "off"
     );
+}
+
+/// IOF-57: a group's percentage leaves a member it does not take in to its other groups, in
+/// what the device list, the flag list's counts and a preview say. A member no group turns
+/// the flag on for is off, whatever all devices say.
+#[tokio::test]
+async fn a_groups_percentage_leaves_the_members_it_does_not_take_in_to_their_other_groups() {
+    let api = fleet().await;
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "employees"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/employees/devices",
+        Some(json!({"devices": ["d2", "d6"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    // Lab's 30% takes in d1 and leaves out d6 and d10.
+    api.set(ALL, "on").await;
+    api.set(LAB, "30%").await;
+
+    // Turning employees on turns on d6, the member of lab its percentage leaves out.
+    let change = json!({"change": "set", "value": "on", "group": "employees"});
+    let previewed = api
+        .expect(
+            Method::POST,
+            "/v1/flags/new_ui/preview",
+            Some(change),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(previewed["effect"]["turns_on"], 1, "{previewed}");
+    assert_eq!(previewed["effect"]["turns_off"], 0, "{previewed}");
+    api.set("/v1/flags/new_ui/settings/groups/employees", "on")
+        .await;
+
+    // d10 is taken in by none of its groups, so all devices' on does not reach it.
+    assert_eq!(
+        on_devices(&api).await,
+        ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9"]
+    );
+    let d6 = api.flag_on_device("d6", "new_ui").await;
+    assert_eq!(
+        (&d6["resolution"], &d6["level"]),
+        (&json!("on"), &json!("group"))
+    );
+    let d10 = api.flag_on_device("d10", "new_ui").await;
+    assert_eq!(
+        (&d10["resolution"], &d10["level"]),
+        (&json!("off"), &json!("group"))
+    );
+    let flag = listed_flag(&api, &api.alice).await;
+    assert_eq!(flag["counts"]["on_for"], 9, "{flag}");
+    assert_eq!(
+        flag["rollouts"]["groups"]["lab"],
+        json!({"in": 1, "devices": 3})
+    );
+
+    // Lab at 0% is not off: employees still turn d6 on.
+    api.set(LAB, "0%").await;
+    let flag = listed_flag(&api, &api.alice).await;
+    assert_eq!(flag["counts"]["on_for"], 8, "{flag}");
+    assert_eq!(api.flag_on_device("d6", "new_ui").await["resolution"], "on");
 }
 
 /// A group's count is of its members, one that has not checked in included.

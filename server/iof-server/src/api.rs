@@ -2999,14 +2999,17 @@ async fn load_inputs(
         }
     }
     for (flag, scope, value) in settings {
-        let setting = resolve::setting_for(&value, &flag, &device.id);
+        let setting = || resolve::setting_for(&value, &flag, &device.id);
         let Some(inputs) = inputs.get_mut(flag.as_str()) else {
             continue;
         };
         match scope.as_str() {
-            "device" => inputs.device_setting = Some(setting),
-            "group" => inputs.group_settings.push(setting),
-            _ => inputs.all_devices_setting = Some(setting),
+            "device" => inputs.device_setting = Some(setting()),
+            "group" => {
+                let setting = resolve::group_setting_for(&value, &flag, &device.id);
+                inputs.group_settings.push(setting);
+            }
+            _ => inputs.all_devices_setting = Some(setting()),
         }
     }
     Ok(flags

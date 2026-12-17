@@ -441,10 +441,15 @@ const PercentChips = ({ percent, onPick }: { percent: number | undefined; onPick
   </div>
 );
 
-/** What a group's percentage does to those it leaves out: it decides for them too, so they do
- * not get what all devices get. */
+/** What a group's percentage does to those it leaves out: their other groups decide, and with
+ * none that turns it on they get it off, not what all devices get (IOF-57). So 0% is not off. */
 const Rest = ({ percent }: { percent: number | undefined }) =>
-  percent !== undefined && percent > 0 && percent < 100 ? <p>The rest of the group gets it off.</p> : null;
+  percent !== undefined && percent < 100 ? (
+    <p>
+      The rest of the group is left to their other groups, and is off unless one of them turns it on.
+      {percent === 0 && " So 0% is not off."}
+    </p>
+  ) : null;
 
 /** Changes the share of all devices, or of a group, a flag is on for, showing what it
  * picks and does first. */
