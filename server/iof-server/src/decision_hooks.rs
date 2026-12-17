@@ -389,6 +389,9 @@ pub(crate) enum Change {
     /// Closing a flag as kept, or reopening one closed as dropped. The other two moves only
     /// take devices toward off, so they are never proposed.
     Move,
+    /// A setting that an import's other changes, of who its groups hold or of devices'
+    /// values, bring to turn the flag on for a device that had it off.
+    Regrouped,
 }
 
 impl Change {
@@ -408,7 +411,11 @@ impl Change {
                     && within(&old.firmware, &new.firmware, covered))
                     || reaches_older_agents(&old.firmware, &new.firmware)
             }
-            Change::Enable | Change::Unfreeze | Change::Retry | Change::Move => true,
+            Change::Enable
+            | Change::Unfreeze
+            | Change::Retry
+            | Change::Move
+            | Change::Regrouped => true,
         }
     }
 }

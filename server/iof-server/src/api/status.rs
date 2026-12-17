@@ -429,6 +429,7 @@ impl Count {
             flags: &self.flags,
             after: &self.after,
             until: until.as_deref(),
+            ids: None,
         };
 
         let mut rules = self.rules(transaction).await?;

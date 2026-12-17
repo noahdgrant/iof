@@ -4,7 +4,7 @@
 //! `design/import.md`.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use iof_protocol::report::FlagState;
 use serde::Serialize;
@@ -275,7 +275,38 @@ impl Side {
             (true, None) => vec![KeptOff::NoSetting],
         }
     }
+
+    /// The setting that turns the flag `name` on for `device`, which is in the groups
+    /// `within`, where its settings decide that it is on: its own, the first group by name
+    /// that takes it in, or all devices'. `None` where no setting decides, as for a flag
+    /// closed as kept or frozen.
+    fn turned_on_by(&self, name: &str, device: &str, within: &HashSet<&str>) -> Option<Target> {
+        if self.rules.inputs.closed.is_some() || self.rules.frozen {
+            return None;
+        }
+        if let Some(value) = self.devices.get(device) {
+            return Some(("device".to_owned(), device.to_owned(), value.clone()));
+        }
+        let mut groups: Vec<(&str, &String)> = within
+            .iter()
+            .filter_map(|group| Some((*group, self.groups.get(*group)?)))
+            .collect();
+        if !groups.is_empty() {
+            groups.sort_unstable();
+            let taken_in = groups.into_iter().find(|(_, value)| {
+                resolve::group_setting_for(value, name, device) == resolve::GroupSetting::On
+            });
+            let (group, value) = taken_in?;
+            return Some(("group".to_owned(), group.to_owned(), value.clone()));
+        }
+        let all = self.rules.all_devices.clone()?;
+        Some(("all".to_owned(), String::new(), all))
+    }
 }
+
+/// A setting: its scope, the group's name or the device's ID, or nothing for all devices, and
+/// its value.
+pub(super) type Target = (String, String, String);
 
 /// What a change does to who is in the groups.
 #[derive(Default)]
@@ -335,12 +366,19 @@ pub(super) struct Moves {
     after: String,
     /// The devices counted, where they are not all of the project's.
     only: Option<HashSet<String>>,
+    /// Where it is asked, of each of `flags`, the settings that turn it on for a device it
+    /// was off for, each with the first such device by ID.
+    reached: Option<Vec<BTreeMap<Target, String>>>,
+    /// The devices left to read, by ID, where they are not all of the project's.
+    listed: Option<VecDeque<String>>,
 }
 
 /// What devices that run the same have in common, and so is worked out once.
 struct Alike {
     /// Of each flag, before and after the change.
     gates: Vec<(Gate, Gate)>,
+    /// The same as if they declared every flag, where `Moves::reached` is asked.
+    answers: Vec<(Gate, Gate)>,
     /// The places of the flags they declare.
     declared: Vec<usize>,
     devices: u64,
@@ -365,7 +403,31 @@ impl Moves {
             keeps: vec![0; flags.len()],
             after: String::new(),
             only: None,
+            reached: None,
+            listed: None,
         }
+    }
+
+    /// Reads only the devices `ids`: those the change can change, where they are known.
+    pub(super) fn listed(mut self, ids: BTreeSet<String>) -> Self {
+        self.listed = Some(ids.into_iter().collect());
+        self
+    }
+
+    /// Finds the settings that turn each flag on for a device it was off for, whether the
+    /// device declares the flag or not, of the devices whose groups or values the change
+    /// changes: what the decision hooks are asked about. What it counts is then of those
+    /// devices only.
+    pub(super) fn asking(mut self) -> Self {
+        self.reached = Some(vec![BTreeMap::new(); self.flags.len()]);
+        self
+    }
+
+    /// Of each flag, the settings that turn it on for a device it was off for, and the first
+    /// such device by ID, where `asking`.
+    pub(super) fn reached(self) -> impl Iterator<Item = (String, BTreeMap<Target, String>)> {
+        let reached = self.reached.unwrap_or_default();
+        self.flags.into_iter().zip(reached)
     }
 
     /// Counts only the devices `ids`, which a caller limited to groups reaches.
@@ -383,12 +445,28 @@ impl Moves {
     /// Counts the next devices, and says whether any may be left. Every device is counted
     /// once and whole, from one moment.
     pub(super) async fn slice(&mut self, connection: &mut AnyConnection) -> Result<bool, Error> {
-        let (devices, until) = fleet::devices(connection, &self.project, &self.after).await?;
+        let (devices, until, ids) = match &mut self.listed {
+            None => {
+                let (devices, until) =
+                    fleet::devices(connection, &self.project, &self.after).await?;
+                (devices, until, None)
+            }
+            Some(listed) => {
+                let next = listed.len().min(fleet::SLICE as usize);
+                let ids = serde_json::to_string(&listed.drain(..next).collect::<Vec<_>>())
+                    .expect("IDs are JSON");
+                let devices = fleet::listed(connection, &self.project, &ids).await?;
+                // More follow while any is left, and `after` stays where it is.
+                let more = (!listed.is_empty()).then(|| self.after.clone());
+                (devices, more, Some(ids))
+            }
+        };
         let part = Part {
             project: &self.project,
             flags: &self.flags,
             after: &self.after,
             until: until.as_deref(),
+            ids: ids.as_deref(),
         };
 
         // The groups as they are, and those the change makes others of.
@@ -416,12 +494,19 @@ impl Moves {
             .iter()
             .map(|(before, after)| (needed(before, &marked), needed(after, &later_marked)))
             .collect();
+        // A device held off for want of a value can be let go by a condition that no longer
+        // asks for it, whatever its groups.
+        let needs_change = needed.iter().any(|(before, after)| before != after);
         let mut asked = self.regrouped.fields();
         let both = needed.iter().flat_map(|(a, b)| a.iter().chain(b));
         asked.extend(both.map(String::as_str));
         let values = part.values(connection, &asked).await?;
 
         let frozen = |side: &Option<Side>| side.as_ref().is_some_and(|side| side.rules.frozen);
+        // A flag frozen before or after is turned on by no setting, so what its freeze keeps
+        // is not asked.
+        let asking = self.reached.is_some();
+        let frozen = |side: &Option<Side>| !asking && frozen(side);
         let mut kept = match self.sides.iter().any(|(before, _)| frozen(before)) {
             true => part.kept(connection).await?,
             false => vec![HashSet::new(); self.flags.len()],
@@ -454,16 +539,6 @@ impl Moves {
             if self.only.as_ref().is_some_and(|only| !only.contains(id)) {
                 continue;
             }
-            let runs = fleet::runs(device);
-            let alike = match alike.entry(runs) {
-                Entry::Occupied(known) => known.into_mut(),
-                Entry::Vacant(new) => new.insert(Alike::of(&self.sides, &places, device)?),
-            };
-            alike.devices += 1;
-            let reported = reports.remove(id).unwrap_or_default();
-            let reported = told
-                .entry(reported)
-                .or_insert_with_key(|text| read_reports(text, &places));
             let now = within.get(id).unwrap_or(&nowhere);
             let now: HashSet<&str> = now.iter().map(String::as_str).collect();
             let untouched = |group: &&str| !self.regrouped.groups.contains_key(*group);
@@ -473,6 +548,21 @@ impl Moves {
                 .filter(untouched)
                 .chain(self.regrouped.holding(device, values.get(id)))
                 .collect();
+            // Only a device whose groups, values or fields that must be known change can be
+            // turned on by that.
+            if asking && !needs_change && now == later && !self.regrouped.values.contains_key(id) {
+                continue;
+            }
+            let runs = fleet::runs(device);
+            let alike = match alike.entry(runs) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(Alike::of(&self.sides, &places, device, asking)?),
+            };
+            alike.devices += 1;
+            let reported = reports.remove(id).unwrap_or_default();
+            let reported = told
+                .entry(reported)
+                .or_insert_with_key(|text| read_reports(text, &places));
             let has = values.get(id);
             let given = self.regrouped.values.get(id);
             let known = |field: &String| has.is_some_and(|has| has.contains_key(field));
@@ -504,6 +594,29 @@ impl Moves {
                     },
                     _ => vec![KeptOff::NotOffered],
                 };
+                if let Some(reached) = &mut self.reached {
+                    // A device the flag as the change leaves it turns on with the groups,
+                    // values and fields held off it has now, and through the same setting, is
+                    // turned on by the flag's own changes, such as wider limits, which are
+                    // asked about themselves. Any other is turned on by its groups or values.
+                    let (open_before, open_after) = alike.answers[flag];
+                    let name = &self.flags[flag];
+                    let by = |within: &HashSet<&str>| {
+                        let after = after.as_ref()?;
+                        after.turned_on_by(name, id, within)
+                    };
+                    let covered = |by_later: &Target| {
+                        on(after, open_after, &now, missed_before)
+                            && by(&now).as_ref() == Some(by_later)
+                    };
+                    if on(after, open_after, &later, missed_after)
+                        && !on(before, open_before, &now, missed_before)
+                        && let Some(by) = by(&later)
+                        && !covered(&by)
+                    {
+                        reached[flag].entry(by).or_insert_with(|| id.to_owned());
+                    }
+                }
                 let effect = &mut self.effects[flag];
                 let count = |counted: &mut BTreeMap<KeptOff, u64>, why: Vec<KeptOff>| {
                     why.into_iter()
@@ -544,6 +657,7 @@ impl Alike {
         sides: &[(Option<Side>, Option<Side>)],
         places: &HashMap<&str, usize>,
         device: &DeviceRow,
+        asking: bool,
     ) -> Result<Self, Error> {
         let declares = fleet::declared(device)?;
         let declared: Vec<usize> = declares
@@ -557,8 +671,16 @@ impl Alike {
             };
             (gate(before), gate(after))
         });
+        let answers = sides.iter().filter(|_| asking).map(|(before, after)| {
+            let gate = |side: &Option<Side>| {
+                side.as_ref()
+                    .map_or(Gate::default(), |side| side.rules.gate(true, device))
+            };
+            (gate(before), gate(after))
+        });
         Ok(Self {
             gates: gates.collect(),
+            answers: answers.collect(),
             declared,
             devices: 0,
         })

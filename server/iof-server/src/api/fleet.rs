@@ -15,7 +15,7 @@ use crate::database;
 use crate::resolve::{self, Level, Outcome, Setting};
 
 /// How many devices a part of the fleet has.
-const SLICE: i64 = 5_000;
+pub(super) const SLICE: i64 = 5_000;
 
 /// A device's ID, firmware version, hardware revision, declared flags and the major and
 /// minor protocol version its agent last reported, as stored.
@@ -150,14 +150,35 @@ pub(super) fn declared(device: &DeviceRow) -> Result<HashSet<String>, Error> {
         .collect())
 }
 
-/// The devices after `after` up to `until`, or to the last of the project, and what is
-/// asked of them for `flags`.
+/// The devices `ids`, a JSON list, of the project.
+pub(super) async fn listed(
+    connection: &mut AnyConnection,
+    project: &str,
+    ids: &str,
+) -> Result<Vec<DeviceRow>, Error> {
+    let sql = format!(
+        "SELECT id, firmware_version, hardware_revision, declared_flags, protocol_major,
+             protocol_minor FROM devices
+         WHERE project = $1 AND {} ORDER BY id",
+        database::in_list(connection, "id", "$2")
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(project)
+        .bind(ids)
+        .fetch_all(connection)
+        .await?)
+}
+
+/// The devices after `after` up to `until`, or to the last of the project, or else those
+/// of `ids`, and what is asked of them for `flags`.
 #[derive(Clone, Copy)]
 pub(super) struct Part<'a> {
     pub project: &'a str,
     pub flags: &'a [String],
     pub after: &'a str,
     pub until: Option<&'a str>,
+    /// The devices, as a JSON list of IDs, in place of `after` and `until`.
+    pub ids: Option<&'a str>,
 }
 
 impl Part<'_> {
@@ -169,8 +190,11 @@ impl Part<'_> {
     ) -> sqlx::query::QueryAs<'q, Any, T, AnyArguments> {
         let query = sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
             .bind(self.project.to_owned())
-            .bind(serde_json::to_string(names).expect("names are JSON"))
-            .bind(self.after.to_owned());
+            .bind(serde_json::to_string(names).expect("names are JSON"));
+        if let Some(ids) = self.ids {
+            return query.bind(ids.to_owned());
+        }
+        let query = query.bind(self.after.to_owned());
         match self.until {
             Some(until) => query.bind(until.to_owned()),
             None => query,
@@ -180,7 +204,10 @@ impl Part<'_> {
     /// The condition that holds `column` to the devices of this part, whose values
     /// [`Part::asked`] binds. With no upper end the column has none, rather than a value
     /// that stands for none, so that the database reads only the part from its index.
-    fn holds(&self, column: &str) -> String {
+    fn holds(&self, connection: &AnyConnection, column: &str) -> String {
+        if self.ids.is_some() {
+            return database::in_list(connection, column, "$3");
+        }
         match self.until {
             Some(_) => format!("{column} > $3 AND {column} <= $4"),
             None => format!("{column} > $3"),
@@ -198,7 +225,7 @@ impl Part<'_> {
             "SELECT flag, scope, scope_id, value FROM settings
              WHERE project = $1 AND flag IN (SELECT value FROM json_each($2))
                  AND (scope <> 'device' OR ({}))",
-            self.holds("scope_id")
+            self.holds(connection, "scope_id")
         );
         let settings: Vec<(String, String, String, String)> =
             self.asked(&sql, &self.flags).fetch_all(connection).await?;
@@ -223,7 +250,7 @@ impl Part<'_> {
             "SELECT group_name, device_id FROM group_members
              WHERE project = $1 AND {} AND {}",
             database::of_groups(connection, "$2"),
-            self.holds("device_id")
+            self.holds(connection, "device_id")
         );
         Ok(self.asked(&sql, groups).fetch_all(connection).await?)
     }
@@ -241,7 +268,7 @@ impl Part<'_> {
         let sql = format!(
             "SELECT device_id, name, value FROM device_fields
              WHERE project = $1 AND name IN (SELECT value FROM json_each($2)) AND {}",
-            self.holds("device_id")
+            self.holds(connection, "device_id")
         );
         let rows: Vec<(String, String, String)> =
             self.asked(&sql, names).fetch_all(connection).await?;
@@ -263,7 +290,7 @@ impl Part<'_> {
              JOIN frozen_devices y
                  ON y.project = z.project AND y.flag = z.flag AND y.number = z.number
              WHERE z.project = $1 AND z.flag IN (SELECT value FROM json_each($2)) AND {}",
-            self.holds("y.device_id")
+            self.holds(connection, "y.device_id")
         );
         let rows: Vec<(String, String)> =
             self.asked(&sql, &self.flags).fetch_all(connection).await?;
@@ -307,7 +334,7 @@ impl Part<'_> {
              FROM device_flags f
              WHERE f.project = $1 AND f.flag IN (SELECT value FROM json_each($2)) AND {}
              GROUP BY f.device_id",
-            self.holds("f.device_id")
+            self.holds(connection, "f.device_id")
         );
         let reports: Vec<(String, String)> =
             self.asked(&sql, &self.flags).fetch_all(connection).await?;

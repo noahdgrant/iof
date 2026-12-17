@@ -193,11 +193,17 @@ pub(crate) async fn serving_pool(
 /// JSON list bound as `parameter`, such as `$2`. PostgreSQL works out every group's
 /// members and then picks those of a subquery, but looks only at the groups of an array.
 pub(crate) fn of_groups(connection: &AnyConnection, parameter: &str) -> String {
+    in_list(connection, "group_name", parameter)
+}
+
+/// The condition that holds `column` to the texts in the JSON list bound as `parameter`,
+/// given to PostgreSQL as an array, as [`of_groups`] does.
+pub(crate) fn in_list(connection: &AnyConnection, column: &str, parameter: &str) -> String {
     let names = format!("(SELECT value FROM json_each({parameter}))");
     if connection.backend_name() == "PostgreSQL" {
-        format!("group_name = ANY(ARRAY{names})")
+        format!("{column} = ANY(ARRAY{names})")
     } else {
-        format!("group_name IN {names}")
+        format!("{column} IN {names}")
     }
 }
 

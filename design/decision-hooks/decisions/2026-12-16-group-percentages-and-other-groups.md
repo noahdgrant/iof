@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [an import is judged by what it leaves](2026-12-17-an-import-is-judged-by-what-it-leaves.md) |
 | Date | 2026-12-16 |
 | Author | Noah Grant |
 | Design | [decision hooks design](../../decision-hooks.md#what-is-asked-about) |

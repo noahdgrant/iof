@@ -1474,9 +1474,14 @@ impl Install {
     ) -> (StatusCode, Value) {
         let asked = busy.asked.load(Ordering::SeqCst);
         let meanwhile = async {
-            while busy.asked.load(Ordering::SeqCst) == asked {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
+            let waited = async {
+                while busy.asked.load(Ordering::SeqCst) == asked {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(30), waited)
+                .await
+                .expect("a hook is asked about the import");
             change.await;
         };
         tokio::join!(self.post(&self.root, path, text), meanwhile).0
@@ -2336,4 +2341,366 @@ async fn a_template_that_turns_no_device_on_is_not_put_to_the_hooks_by_a_file() 
 
     assert_eq!(service.received_requests().await.unwrap().len(), 0);
     assert_eq!(flag_of(&install, "plain").await["template"], "quiet");
+}
+
+/// A project with the devices `d1` and `d2`, which declare the flags `f`, `g` and `h`, and
+/// groups that set them: `beta` sets `f` on, `quiet` sets it off, `eu` holds devices by
+/// their region and sets `g` on, and `plain` sets nothing, where all devices have `h` off.
+async fn with_grouped_flags() -> Install {
+    let install = Install::new().await;
+    for device in ["d1", "d2"] {
+        install.check_in(device, "1.0.0", &["f", "g", "h"]).await;
+    }
+    let setup = file(&[
+        r#""fields": [{"on": "device", "name": "region"}]"#,
+        r#""groups": [{"name": "beta", "devices": ["d2"]}, {"name": "quiet", "devices": []},
+            {"name": "eu", "match": {"region": "eu"}}, {"name": "plain", "devices": []}]"#,
+        r#""flags": [{"name": "f", "settings": {"groups": {"beta": "on", "quiet": "off"}}},
+            {"name": "g", "settings": {"groups": {"eu": "on"}}},
+            {"name": "h", "settings": {"all_devices": "off"}}]"#,
+    ]);
+    install.import(&setup).await;
+    install
+}
+
+/// What a hook was asked, in order.
+async fn questions(service: &MockServer) -> Vec<Value> {
+    let asked = service.received_requests().await.unwrap();
+    asked
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect()
+}
+
+/// Files imported first, API calls made then, the file, the line it is refused at and what
+/// the hook is asked.
+type Case<'a> = (&'a [&'a String], &'a [Call<'a>], &'a String, usize, Value);
+
+/// A `PUT` of the body to the path.
+type Call<'a> = (&'a str, Value);
+
+/// IOF-277: an import is one change, so the hooks are asked about what the file leaves. A
+/// file that only says who a group holds, or a device's values, turns a flag on for a
+/// device through a group that sets it on, and that setting is put to the hooks.
+#[tokio::test]
+async fn a_hook_is_asked_about_a_flag_a_file_turns_on_through_a_group() {
+    let stored_on = file(&[r#""groups": [{"name": "beta", "devices": ["d1", "d2"]}]"#]);
+    let by_value = file(&[r#""devices": [{"id": "d1", "fields": {"region": "eu"}}]"#]);
+    // All devices have `f` on, and `d1` is held off by `quiet`.
+    let held_off: &[Call] = &[
+        ("/v1/flags/f/settings/all", json!({"value": "on"})),
+        ("/v1/groups/quiet/devices", json!({"devices": ["d1"]})),
+    ];
+    // A new group set on in the file: its own setting turns on no device it holds as
+    // stored, so only the members it is given make it turn one on.
+    let set_in_file = file(&[
+        r#""groups": [{"name": "quiet", "devices": []}, {"name": "gamma", "devices": ["d1"]}]"#,
+        r#""flags": [{"name": "f", "settings": {"all_devices": "on",
+            "groups": {"beta": "on", "quiet": "off", "gamma": "on"}}}]"#,
+    ]);
+    let let_go = file(&[r#""groups": [{"name": "quiet", "devices": []}]"#]);
+    let in_us = file(&[r#""devices": [{"id": "d1", "fields": {"region": "us"}}]"#]);
+    let condition = file(&[r#""groups": [{"name": "eu", "match": {"region": "us"}}]"#]);
+    // `m` is on for all devices but those without a `tier`, which `vip` needs known: a
+    // condition that no longer uses it lets them go.
+    let needs_tier = file(&[
+        r#""fields": [{"on": "device", "name": "tier", "must_be_known": true}]"#,
+        r#""groups": [{"name": "vip", "match": {"tier": "vip"}}]"#,
+        r#""flags": [{"name": "m", "settings": {"all_devices": "on", "groups": {"vip": "off"}}}]"#,
+    ]);
+    let no_tier = file(&[r#""groups": [{"name": "vip", "match": {"region": "eu"}}]"#]);
+    let group = |flag: &str, group: &str| json!({"flag": flag, "scope": "group", "group": group, "value": "on"});
+    let all = |flag: &str| json!({"flag": flag, "scope": "all", "value": "on"});
+    let cases: [Case; 6] = [
+        (&[], &[], &stored_on, 2, group("f", "beta")),
+        (&[], &[], &by_value, 2, group("g", "eu")),
+        (&[], held_off, &set_in_file, 4, group("f", "gamma")),
+        (&[], held_off, &let_go, 2, all("f")),
+        (&[&in_us], &[], &condition, 2, group("g", "eu")),
+        (&[&needs_tier], &[], &no_tier, 2, all("m")),
+    ];
+    for (setup, calls, text, line, asked) in cases {
+        let install = with_grouped_flags().await;
+        for setup in setup {
+            install.import(setup).await;
+        }
+        for (path, body) in calls {
+            install.ok(Method::PUT, path, body.clone()).await;
+        }
+        let service = install.hook(false).await;
+        let before = install.everything().await.0;
+
+        let (status, answer) = install.post(&install.root, "/v1/import", text).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{text}: {answer}");
+        assert_eq!(answer["line"], line, "{text}: {answer}");
+        assert!(answer["error"].as_str().unwrap().contains("release freeze"));
+        assert_eq!(install.everything().await.0, before);
+        let questions = questions(&service).await;
+        let regrouped: Vec<&Value> = questions
+            .iter()
+            .filter(|question| question["data"]["regrouped"] == true)
+            .collect();
+        assert_eq!(regrouped.len(), 1, "{text}: {questions:?}");
+        let mut expected = asked;
+        expected["regrouped"] = json!(true);
+        expected["by"] = json!("root");
+        expected["by_kind"] = json!("key");
+        if let Some(from) = regrouped[0]["data"].get("from") {
+            expected["from"] = from.clone();
+        }
+        assert_eq!(regrouped[0]["type"], "flag.setting_set");
+        assert_eq!(regrouped[0]["data"], expected, "{text}");
+        let log = install.log("").await;
+        assert_eq!(log.last().unwrap().0, "deny_change");
+    }
+}
+
+/// IOF-224, IOF-221: a file that turns no device on asks no hook, though it changes who a
+/// group holds.
+#[tokio::test]
+async fn a_file_that_regroups_devices_and_turns_none_on_asks_no_hook() {
+    let files = [
+        file(&[r#""groups": [{"name": "quiet", "devices": ["d1"]}]"#]),
+        file(&[r#""groups": [{"name": "plain", "devices": ["d1", "d2"]}]"#]),
+        file(&[r#""groups": [{"name": "beta", "devices": []}]"#]),
+    ];
+    for text in files {
+        let install = with_grouped_flags().await;
+        let service = install.hook(false).await;
+        install.import(&text).await;
+        assert_eq!(questions(&service).await, Vec::<Value>::new(), "{text}");
+    }
+}
+
+/// What the hooks were asked about is what is written: a device that comes to meet a
+/// group's new condition while the hooks decide would turn on a flag no hook was asked
+/// about, so the import is refused.
+#[tokio::test]
+async fn a_flag_that_comes_to_be_turned_on_while_the_hooks_decide_refuses_the_import() {
+    let install = with_grouped_flags().await;
+    install
+        .import(&file(&[
+            r#""groups": [{"name": "new", "conditions": ["firmware.version>=3.0.0"]}]"#,
+            r#""flags": [{"name": "k", "settings": {"groups": {"new": "on"}}}]"#,
+        ]))
+        .await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let text = file(&[r#""groups": [{"name": "beta", "devices": ["d1", "d2"]},
+            {"name": "new", "conditions": ["firmware.version>=2.0.0"]}]"#]);
+    let before = install.state().await;
+
+    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'")
+        .execute(&install.pool);
+    let (status, answer) = install
+        .import_while(&busy, "/v1/import", &text, updated)
+        .await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(install.state().await, before);
+    // Asked again, the hooks hear of both, and it is made.
+    let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// A device that a flag's widened limits let in is asked about as the limits, and not as one
+/// its new group turns on, though the file moves it too.
+#[tokio::test]
+async fn a_device_widened_limits_let_in_is_asked_about_as_the_limits() {
+    let install = with_grouped_flags().await;
+    install
+        .import(&file(&[
+            r#""flags": [{"name": "h", "limits": {"hardware": ["Z"]}, "settings": {"all_devices": "on"}}]"#,
+        ]))
+        .await;
+    let service = install.hook(false).await;
+    let text = file(&[
+        r#""groups": [{"name": "plain", "devices": ["d1"]}]"#,
+        r#""flags": [{"name": "h", "limits": {"hardware": ["B", "Z"]}, "settings": {"all_devices": "on"}}]"#,
+    ]);
+
+    let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["line"], 3, "{answer}");
+    let questions = questions(&service).await;
+    assert_eq!(questions.len(), 1, "{questions:?}");
+    assert_eq!(questions[0]["type"], "flag.limits_set");
+}
+
+/// Widened limits in the same file do not hide a group's setting that turns a device on:
+/// the limits alone would leave it off, so the hooks hear of both.
+#[tokio::test]
+async fn a_group_setting_is_asked_about_beside_the_limits_that_widen_in_the_same_file() {
+    let install = with_grouped_flags().await;
+    let settings = r#""settings": {"groups": {"beta": "on", "quiet": "off"}}"#;
+    install
+        .import(&file(&[&format!(
+            r#""flags": [{{"name": "f", "limits": {{"hardware": ["Z"]}}, {settings}}}]"#
+        )]))
+        .await;
+    let service = install.hook(false).await;
+    let text = file(&[
+        r#""groups": [{"name": "beta", "devices": ["d1", "d2"]}]"#,
+        &format!(r#""flags": [{{"name": "f", "limits": {{"hardware": ["B", "Z"]}}, {settings}}}]"#),
+    ]);
+
+    let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["line"], 2, "{answer}");
+    let questions = questions(&service).await;
+    let regrouped = questions
+        .iter()
+        .find(|question| question["data"]["regrouped"] == true)
+        .unwrap_or_else(|| panic!("{questions:?}"));
+    assert_eq!(
+        regrouped["data"],
+        json!({"flag": "f", "scope": "group", "group": "beta", "value": "on",
+               "regrouped": true, "by": "root", "by_kind": "key"})
+    );
+}
+
+/// Imports `setup`, then `text` with a hook that denies everything, and answers what the
+/// import did and the data of each question about a setting that regrouping turns on.
+async fn regrouped_beside(setup: &[&str], text: &[&str]) -> (StatusCode, Value, Vec<Value>) {
+    let install = with_grouped_flags().await;
+    install.import(&file(setup)).await;
+    let service = install.hook(false).await;
+    let (status, answer) = install.post(&install.root, "/v1/import", &file(text)).await;
+    let regrouped = questions(&service)
+        .await
+        .into_iter()
+        .map(|question| question["data"].clone());
+    let regrouped = regrouped.filter(|data| data["regrouped"] == true);
+    (status, answer, regrouped.collect())
+}
+
+/// A flag's own change in the same file covers a device only where it turns the device on
+/// through the setting that did before the file moved it: a device that leaves one group
+/// set on for another is asked about the other, whatever the limits or the flag's state.
+#[tokio::test]
+async fn a_device_moved_to_another_group_set_on_is_asked_about_that_group() {
+    let alpha = r#""groups": [{"name": "alpha", "devices": ["d1"]}]"#;
+    let settings = r#""settings": {"groups": {"alpha": "on", "beta": "on", "quiet": "off"}}"#;
+    let moved = r#""groups": [{"name": "alpha", "devices": []},
+        {"name": "beta", "devices": ["d1", "d2"]}]"#;
+    let flag = |more: &str| format!(r#""flags": [{{"name": "f", {more}, {settings}}}]"#);
+    let cases = [
+        (
+            flag(r#""limits": {"hardware": ["Z"]}"#),
+            flag(r#""limits": {"hardware": ["B", "Z"]}"#),
+        ),
+        (flag(r#""state": "dropped""#), flag(r#""state": "active""#)),
+    ];
+    for (before, after) in cases {
+        let (status, answer, regrouped) =
+            regrouped_beside(&[alpha, &before], &[moved, &after]).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{after}: {answer}");
+        assert_eq!(
+            regrouped,
+            [
+                json!({"flag": "f", "scope": "group", "group": "beta", "value": "on",
+                    "regrouped": true, "by": "root", "by_kind": "key"})
+            ],
+            "{after}"
+        );
+    }
+}
+
+/// Wider limits in the same file hide no setting that a device's new groups, values or
+/// fields held off bring to turn it on.
+#[tokio::test]
+async fn wider_limits_in_the_same_file_hide_no_setting_regrouping_turns_on() {
+    let narrow = r#""limits": {"hardware": ["Z"]}"#;
+    let wide = r#""limits": {"hardware": ["B", "Z"]}"#;
+    let flag = |name: &str, limits: &str, settings: &str| {
+        format!(r#""flags": [{{"name": "{name}", {limits}, "settings": {settings}}}]"#)
+    };
+    let percentage = r#"{"groups": {"beta": "100%", "quiet": "off"}}"#;
+    let all = r#"{"all_devices": "on", "groups": {"beta": "on", "quiet": "off"}}"#;
+    let needs = r#"{"all_devices": "on", "groups": {"vip": "off"}}"#;
+    let tier = r#""fields": [{"on": "device", "name": "tier", "must_be_known": true}]"#;
+    let cases = [
+        (
+            vec![flag("f", narrow, percentage)],
+            vec![
+                r#""groups": [{"name": "beta", "devices": ["d1", "d2"]}]"#.to_owned(),
+                flag("f", wide, percentage),
+            ],
+            json!({"flag": "f", "scope": "group", "group": "beta", "value": "100%"}),
+        ),
+        (
+            vec![
+                r#""groups": [{"name": "quiet", "devices": ["d1"]}]"#.to_owned(),
+                flag("f", narrow, all),
+            ],
+            vec![
+                r#""groups": [{"name": "quiet", "devices": []}]"#.to_owned(),
+                flag("f", wide, all),
+            ],
+            json!({"flag": "f", "scope": "all", "value": "on"}),
+        ),
+        (
+            vec![
+                tier.to_owned(),
+                r#""groups": [{"name": "vip", "match": {"tier": "vip"}}]"#.to_owned(),
+                flag("h", narrow, needs),
+            ],
+            vec![
+                r#""groups": [{"name": "vip", "match": {"region": "eu"}}]"#.to_owned(),
+                flag("h", wide, needs),
+            ],
+            json!({"flag": "h", "scope": "all", "value": "on"}),
+        ),
+    ];
+    for (setup, text, asked) in cases {
+        let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+        let text: Vec<&str> = text.iter().map(String::as_str).collect();
+        let (status, answer, regrouped) = regrouped_beside(&setup, &text).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{text:?}: {answer}");
+        let mut expected = asked;
+        expected["regrouped"] = json!(true);
+        expected["by"] = json!("root");
+        expected["by_kind"] = json!("key");
+        assert!(regrouped.contains(&expected), "{text:?}: {regrouped:?}");
+    }
+}
+
+/// A device that wider limits turn on through the group that held it already is asked
+/// about as the limits, and a file that only moves devices toward off asks nothing.
+#[tokio::test]
+async fn wider_limits_are_not_asked_about_twice_and_moves_toward_off_not_at_all() {
+    let settings = r#""settings": {"groups": {"beta": "on", "quiet": "off"}}"#;
+    let flag = |limits: &str| {
+        format!(r#""flags": [{{"name": "f", "limits": {{"hardware": {limits}}}, {settings}}}]"#)
+    };
+    let in_beta = r#""groups": [{"name": "beta", "devices": ["d1", "d2"]}]"#;
+    let (_, answer, regrouped) = regrouped_beside(
+        &[in_beta, &flag(r#"["Z"]"#)],
+        &[
+            r#""groups": [{"name": "plain", "devices": ["d1"]},
+                {"name": "eu", "match": {"region": "us"}}]"#,
+            r#""devices": [{"id": "d1", "fields": {"region": "us"}}]"#,
+            &flag(r#"["B", "Z"]"#),
+        ],
+    )
+    .await;
+    // `g` is turned on for `d1` by `eu`, through its new value.
+    let flags: Vec<&Value> = regrouped.iter().map(|data| &data["flag"]).collect();
+    assert_eq!(flags, [&json!("g")], "{answer}");
+
+    let (status, answer, regrouped) = regrouped_beside(
+        &[in_beta],
+        &[
+            r#""groups": [{"name": "beta", "devices": []},
+                {"name": "quiet", "devices": ["d1", "d2"]},
+                {"name": "eu", "match": {"region": "nowhere"}}]"#,
+            r#""devices": [{"id": "d2", "fields": {"region": "us"}}]"#,
+            &flag(r#"["Z"]"#),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(regrouped, Vec::<Value>::new());
 }

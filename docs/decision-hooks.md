@@ -58,7 +58,7 @@ A change can also be refused because the flag or the device changed while its de
 
 Removing a device removes its own settings. If that would turn a flag on, your service is asked first, as for removing the setting.
 
-An [import](import.md) asks your service about each change of the file that could turn a flag on, and stops at the first denial. One whose questions don't all fit in the server's `request_timeout_seconds` is refused with 408, whatever your rule.
+An [import](import.md) asks your service about each change of the file that could turn a flag on, and stops at the first denial. A file that adds a device to a group, takes one out of a group, changes a group's conditions or gives a device a value can turn a flag on through a setting: a group's, all devices' or a device's own, whether the file changes that setting or not. Your service is then asked about that setting, as the file leaves it, with `"regrouped": true` in `data`, even where the setting alone would not be asked about. Where several groups of a device turn the flag on, it is asked about one of them. Adding a device to a group through the API alone is never asked about. An import whose questions don't all fit in the server's `request_timeout_seconds` is refused with 408, whatever your rule.
 
 The server has at most 16 questions out at a time, for all projects together. Others wait their turn, and your timeout starts when yours is sent. If the server itself can't send a question, for want of a free socket for example, it refuses the change with 503 and doesn't apply your rule.
 
