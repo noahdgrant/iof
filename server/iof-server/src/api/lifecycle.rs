@@ -442,9 +442,9 @@ impl Stale {
             ));
         }
         match &self.not_declared_from {
-            Some(version) if semver::Version::parse(version).is_err() => Err(Error::BadRequest(
-                format!("\"{version}\" is not a semantic version"),
-            )),
+            Some(version) if !conditions::is_version(version) => {
+                Err(Error::BadRequest(format!("\"{version}\" is not a version")))
+            }
             _ => Ok(()),
         }
     }
@@ -482,7 +482,7 @@ impl Stale {
             // A version that can't be compared may be a later one.
             let newer = flag.versions.keys().any(|version| {
                 version.as_deref().is_none_or(|version| {
-                    semver::Version::parse(version).is_err()
+                    !conditions::is_version(version)
                         || conditions::version_order(version, from).is_ge()
                 })
             });

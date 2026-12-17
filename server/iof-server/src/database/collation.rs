@@ -1,7 +1,7 @@
-//! Registers semantic version order, `iof_semver`, on every SQLite connection of this
+//! Registers the order of versions, `iof_version`, on every SQLite connection of this
 //! process. The view of each group's members compares versions with it, and a connection
 //! of sqlx's `Any` driver takes no collation of its own, so SQLite is asked to add it to
-//! each connection it opens. PostgreSQL has the function `iof_semver_key` in its place.
+//! each connection it opens. PostgreSQL has the function `iof_version_key` in its place.
 
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::Once;
@@ -26,7 +26,7 @@ unsafe extern "C" fn add(
     _error: *mut *mut c_char,
     _api: *const ffi::sqlite3_api_routines,
 ) -> c_int {
-    const NAME: &[u8] = b"iof_semver\0";
+    const NAME: &[u8] = b"iof_version\0";
     // SAFETY: SQLite passes the connection it is opening, the name ends in a NUL, and
     // `compare` reads no argument of its own.
     unsafe {

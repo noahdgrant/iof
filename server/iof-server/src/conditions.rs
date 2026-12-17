@@ -1,11 +1,10 @@
 //! The conditions that define a group by fields (IOF-256 to IOF-259): their forms as the API
-//! takes and gives them, the one line each is typed as, and semantic version order.
+//! takes and gives them, the one line each is typed as, and the order of versions.
 //! Whether a device meets them is the database view `group_members`, and for the groups an
 //! import has not made yet [`Test::met_by`], which says the same.
 
 use std::cmp::Ordering;
 
-use semver::Version;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -18,16 +17,120 @@ pub fn is_value(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(char::is_control)
 }
 
-/// The name of the database's collation of semantic versions: see `version_order`.
-pub const COLLATION: &str = "iof_semver";
+/// The name of the database's collation of versions: see `version_order`.
+pub const COLLATION: &str = "iof_version";
 
-/// Orders two texts as semantic versions, build metadata aside. What is not a semantic
-/// version sorts below every version, so `x >= '0.0.0-0'`, the lowest version, says that
-/// `x` is one.
+/// A version as a condition compares it (IOF-258): its numbers, each without the zeros it
+/// starts with, and with the numbers that are 0 at the end left out, then the identifiers
+/// of its pre-release. Build metadata is left out.
+struct Version<'a> {
+    numbers: Vec<&'a str>,
+    pre_release: Vec<&'a str>,
+}
+
+/// Whether an identifier of a pre-release or build metadata is made of what SemVer allows.
+fn identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Orders two whole numbers of any number of digits, neither starting with a zero.
+fn number_order(a: &str, b: &str) -> Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+impl<'a> Version<'a> {
+    /// One or more numbers joined by `.`, then a pre-release and build metadata as SemVer
+    /// 2.0.0 writes them.
+    fn parse(text: &'a str) -> Option<Self> {
+        let (rest, build) = match text.split_once('+') {
+            Some((rest, build)) => (rest, Some(build)),
+            None => (text, None),
+        };
+        if build.is_some_and(|build| !build.split('.').all(identifier)) {
+            return None;
+        }
+        let (numbers, pre_release) = match rest.split_once('-') {
+            Some((numbers, pre_release)) => (numbers, Some(pre_release)),
+            None => (rest, None),
+        };
+        let mut kept = Vec::new();
+        for number in numbers.split('.') {
+            if !digits(number) {
+                return None;
+            }
+            kept.push(number.trim_start_matches('0'));
+        }
+        while kept.last().is_some_and(|number| number.is_empty()) {
+            kept.pop();
+        }
+        let pre_release: Vec<&str> =
+            pre_release.map_or_else(Vec::new, |pre| pre.split('.').collect());
+        let numeric_with_zero =
+            |part: &&str| digits(part) && part.len() > 1 && part.starts_with('0');
+        if pre_release
+            .iter()
+            .any(|part| !identifier(part) || numeric_with_zero(part))
+        {
+            return None;
+        }
+        Some(Self {
+            numbers: kept,
+            pre_release,
+        })
+    }
+
+    fn order(&self, other: &Self) -> Ordering {
+        // With the zeros at the end left out, a version that has more numbers is the later.
+        let numbers = self
+            .numbers
+            .iter()
+            .zip(&other.numbers)
+            .map(|(a, b)| number_order(a, b))
+            .find(|order| order.is_ne())
+            .unwrap_or_else(|| self.numbers.len().cmp(&other.numbers.len()));
+        numbers.then_with(
+            || match (self.pre_release.is_empty(), other.pre_release.is_empty()) {
+                (true, true) => Ordering::Equal,
+                // A release is after its pre-releases.
+                (true, false) => Ordering::Greater,
+                (false, true) => Ordering::Less,
+                (false, false) => self
+                    .pre_release
+                    .iter()
+                    .zip(&other.pre_release)
+                    .map(|(a, b)| match (digits(a), digits(b)) {
+                        (true, true) => number_order(a, b),
+                        (true, false) => Ordering::Less,
+                        (false, true) => Ordering::Greater,
+                        (false, false) => a.cmp(b),
+                    })
+                    .find(|order| order.is_ne())
+                    .unwrap_or_else(|| self.pre_release.len().cmp(&other.pre_release.len())),
+            },
+        )
+    }
+}
+
+/// Whether `text` is a version that a condition can compare.
+pub fn is_version(text: &str) -> bool {
+    Version::parse(text).is_some()
+}
+
+/// Orders two texts as versions (IOF-258): number by number from the left, as numbers, a
+/// missing number counting as 0, then pre-releases as SemVer orders them. Build metadata is
+/// left out. What is no version sorts below every version, so `x >= '0-0'`, the lowest
+/// version, says that `x` is one.
 pub fn version_order(a: &str, b: &str) -> Ordering {
     match (Version::parse(a), Version::parse(b)) {
-        (Ok(a), Ok(b)) => a.cmp_precedence(&b),
-        (a, b) => a.is_ok().cmp(&b.is_ok()),
+        (Some(a), Some(b)) => a.order(&b),
+        (a, b) => a.is_some().cmp(&b.is_some()),
     }
 }
 
@@ -46,17 +149,15 @@ pub enum Test {
 
 impl Test {
     /// Whether a field that has `value` passes. One with no value passes no test. What is no
-    /// semantic version sorts below every version, so it is neither at least one nor, here,
-    /// below one.
+    /// version sorts below every version, so it is neither at least one nor, here, below one.
     pub(crate) fn met_by(&self, value: &str) -> bool {
-        let is_version = || Version::parse(value).is_ok();
         match self {
             Test::Equals(wanted) => value == wanted,
             Test::NotEquals(other) => value != other,
             Test::In(values) => values.iter().any(|one| one == value),
             Test::NotIn(values) => values.iter().all(|one| one != value),
             Test::AtLeast(least) => version_order(value, least).is_ge(),
-            Test::Below(end) => is_version() && version_order(value, end).is_lt(),
+            Test::Below(end) => is_version(value) && version_order(value, end).is_lt(),
             Test::Range(min, max) => {
                 version_order(value, min).is_ge() && version_order(value, max).is_le()
             }
@@ -198,8 +299,8 @@ impl Condition {
             ));
         }
         if self.compares_versions() {
-            if let Some(bad) = operands.iter().find(|v| Version::parse(v).is_err()) {
-                return Err(format!("\"{bad}\" is not a semantic version"));
+            if let Some(bad) = operands.iter().find(|version| !is_version(version)) {
+                return Err(format!("\"{bad}\" is not a version"));
             }
             if let Test::Range(min, max) = &self.test
                 && version_order(min, max) == Ordering::Greater
@@ -322,7 +423,8 @@ mod tests {
 
     #[test]
     fn semantic_version_order_takes_in_pre_releases_and_leaves_build_metadata_out() {
-        // The order SemVer 2.0.0 gives as its example, with what is no version first.
+        // The order SemVer 2.0.0 gives as its example, with what is no version first. The
+        // tests of the server hold this and the database to a longer list.
         let ascending = [
             "nightly",
             "0.0.0-0",
@@ -340,7 +442,16 @@ mod tests {
             assert_eq!(version_order(pair[1], pair[0]), Ordering::Greater);
         }
         assert_eq!(version_order("1.0.0+a", "1.0.0+b"), Ordering::Equal);
-        assert_eq!(version_order("1.0", "v1.0.0"), Ordering::Equal);
+        assert_eq!(version_order("nightly", "v1.0.0"), Ordering::Equal);
+    }
+
+    #[test]
+    fn dotted_numbers_compare_as_numbers_and_a_missing_one_is_zero() {
+        assert_eq!(version_order("2.3", "2.3.0"), Ordering::Equal);
+        assert_eq!(version_order("2024.01", "2024.1"), Ordering::Equal);
+        assert_eq!(version_order("1.10", "1.9"), Ordering::Greater);
+        assert_eq!(version_order("1.2.3.4", "1.2.3"), Ordering::Greater);
+        assert_eq!(version_order("38.30-rc.1", "38.30.0"), Ordering::Less);
     }
 
     #[test]

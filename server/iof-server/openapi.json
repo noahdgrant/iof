@@ -1933,7 +1933,7 @@
             "name": "not_declared_from",
             "in": "query",
             "required": false,
-            "description": "Stale when no device on this semantic version or later declares it",
+            "description": "Stale when no device on this version or later declares it, in the order of version conditions",
             "schema": {
               "type": "string"
             }
@@ -5897,7 +5897,7 @@
                   "version": {
                     "type": "boolean",
                     "default": false,
-                    "description": "The device field holds a semantic version, which conditions may compare"
+                    "description": "The device field holds a version, which conditions may compare"
                   },
                   "reported": {
                     "type": "boolean",
@@ -6260,7 +6260,7 @@
       "put": {
         "operationId": "setGroupMatch",
         "summary": "Define the group by conditions on its devices' fields. Give match, for fields that each equal a value, or conditions; either one empty removes them",
-        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. Versions are compared by semantic version order, pre-releases included, and a value that is not a semantic version meets no comparison.",
+        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. A version is one or more dot-separated numbers, such as 38.30 or 1.2.3.4, compared number by number as numbers with a missing number counting as 0, then a pre-release and build metadata as in SemVer 2.0.0, so every semantic version keeps its order. A value in any other form meets no comparison.",
         "parameters": [
           {
             "name": "group",
@@ -8834,7 +8834,7 @@
           },
           "version": {
             "type": "boolean",
-            "description": "The device field holds a semantic version"
+            "description": "The device field holds a version"
           },
           "reported": {
             "type": "boolean",

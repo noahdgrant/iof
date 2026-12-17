@@ -247,7 +247,7 @@ def test_a_group_is_defined_by_each_condition(app, sited):
     app.watch.expect_refusal(f"{app.server.url}/api/v1/groups/north/match", 400)
     rows.nth(1).get_by_label("Value").fill("newest")
     dialog.get_by_role("button", name="Save").click()
-    expect(dialog.get_by_role("alert")).to_have_text('"newest" is not a semantic version')
+    expect(dialog.get_by_role("alert")).to_have_text('"newest" is not a version')
     app.button("Remove condition 2").click()
     app.button("Remove condition 1").click()
     expect(dialog).to_contain_text("the group holds no devices")

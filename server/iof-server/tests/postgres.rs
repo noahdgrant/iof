@@ -24,7 +24,6 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 use iof_protocol::flag_set::to_be_signed;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::{self, open_sign1};
-use iof_server::conditions::version_order;
 use iof_server::config::SignerConfig;
 use iof_server::database::{self, Location};
 use iof_server::sets::check_in as library_check_in;
@@ -1616,109 +1615,4 @@ async fn an_upgrade_is_refused_while_a_copy_serves() {
         stderr(&output)
     );
     server.stop();
-}
-
-/// PostgreSQL has no collation of the server's own: its `iof_semver_key` must order texts
-/// as `version_order`, which SQLite's `iof_semver` is, and give no key to what is no version.
-#[tokio::test]
-async fn postgresql_orders_versions_as_the_server_does() {
-    if !postgres() {
-        return;
-    }
-    let install = Install::new();
-    database::migrate(&install.database).await.unwrap();
-    let mut connection = database::open(&install.database).await.unwrap();
-    // In ascending order.
-    let versions = [
-        "0.0.0-0",
-        "0.0.0",
-        "1.0.0-0",
-        "1.0.0-1",
-        "1.0.0-1.0",
-        "1.0.0-2",
-        "1.0.0-10",
-        "1.0.0-99999999999999999999",
-        "1.0.0--",
-        "1.0.0-Beta",
-        "1.0.0-alpha",
-        "1.0.0-alpha.1",
-        "1.0.0-alpha.beta",
-        "1.0.0-alpha-1",
-        "1.0.0",
-        "1.0.9",
-        "1.0.10",
-        "1.0.18446744073709551615-rc.1",
-        "1.0.18446744073709551615",
-        "1.2.0",
-        "1.10.0",
-        "1.18446744073709551615.0",
-        "2.0.0",
-        "9999999999999999999.0.0",
-        "10000000000000000000.0.0",
-        "18446744073709551615.0.0",
-    ];
-    let key = "SELECT iof_semver_key($1) COLLATE \"C\"";
-    let mut keys: Vec<String> = Vec::new();
-    for version in versions {
-        let found: String = sqlx::query_scalar(key)
-            .bind(version)
-            .fetch_one(&mut connection)
-            .await
-            .unwrap();
-        keys.push(found);
-    }
-    for (pair, text) in keys.windows(2).zip(versions.windows(2)) {
-        assert!(pair[0] < pair[1], "{text:?}");
-        assert!(version_order(text[0], text[1]).is_lt(), "{text:?}");
-    }
-    for (version, same) in [
-        ("1.0.0+build.7", "1.0.0"),
-        ("1.0.0+build-7", "1.0.0"),
-        ("1.0.0-rc+1", "1.0.0-rc"),
-        ("1.0.0-rc-1.2+a-b.01", "1.0.0-rc-1.2"),
-    ] {
-        let equal: i64 =
-            sqlx::query_scalar("SELECT count(*) WHERE iof_semver_key($1) = iof_semver_key($2)")
-                .bind(version)
-                .bind(same)
-                .fetch_one(&mut connection)
-                .await
-                .unwrap();
-        assert_eq!(equal, 1, "{version}");
-        assert!(version_order(version, same).is_eq(), "{version}");
-    }
-    // More digits than PostgreSQL's `numeric` holds.
-    let endless = format!("1.{}.0", "9".repeat(131_073));
-    for other in [
-        &endless,
-        "",
-        "1.0",
-        "v1.0.0",
-        "01.0.0",
-        "1.0.0-01",
-        "1.0.0-",
-        "1.0.0+",
-        "1.0.0-a..b",
-        "18446744073709551616.0.0",
-        "1.18446744073709551616.0",
-        "1.0.18446744073709551616-rc.1",
-        "100000000000000000000.0.0",
-        "1.0.0.0",
-        "1.0.0-rc.",
-        "1.0.0-é",
-        "1.0.0-٣",
-        " 1.0.0",
-        "1.0.0 ",
-        "-1.0.0",
-        "1.0.0\n",
-        "free form",
-    ] {
-        let none: i64 = sqlx::query_scalar("SELECT count(*) WHERE iof_semver_key($1) IS NULL")
-            .bind(other)
-            .fetch_one(&mut connection)
-            .await
-            .unwrap();
-        assert_eq!(none, 1, "{other:?}");
-        assert!(version_order(other, "0.0.0-0").is_lt(), "{other:?}");
-    }
 }

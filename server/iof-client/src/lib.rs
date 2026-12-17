@@ -378,7 +378,7 @@ pub struct StaleCriteria {
     pub on_at_least: Option<u8>,
     /// Stale when at most this percentage of the devices declaring the flag have it on.
     pub on_at_most: Option<u8>,
-    /// Stale when no device on this semantic version or later declares the flag.
+    /// Stale when no device on this version or later declares the flag.
     pub not_declared_from: Option<String>,
 }
 
