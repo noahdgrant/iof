@@ -1,0 +1,71 @@
+name: Cancel a closed PR's runs
+
+# A workflow's concurrency group cancels a run only when a newer one starts, and closing or
+# merging a pull request starts none. The runs left behind hold runners main's runs wait for,
+# so when a pull request closes, merged or not, its runs still queued or running are cancelled.
+#
+# pull_request_target, not pull_request: a fork's pull_request runs get a read-only token,
+# which cannot cancel. This runs as the base branch's copy of this file, checks out nothing
+# and runs no code from the pull request; what it reads of the pull request goes through env.
+#
+# This job waits for a runner like any other, so on a full account it starts only once one is
+# free; it then clears the closed pull request's runs that are still waiting.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  cancel:
+    name: Cancel the closed PR's runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel the runs still queued or in progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # A run is the pull request's when its event is pull_request and its head branch,
+        # repository and commit are the pull request's head, so main's runs and those of a
+        # fork's branch of the same name stay. Runs of the head's earlier commits are not
+        # matched: most were cancelled by their concurrency groups when it was pushed, and
+        # those of workflows without one take seconds. Two open pull requests from one branch
+        # and commit share their runs, so closing one cancels the other's. This run's own
+        # event is pull_request_target, so it is never among them. If the pull request was
+        # reopened before this job started, its runs are the reopened one's and stay. A run
+        # that ends before its cancel arrives answers 409, which is not a failure.
+        run: |
+          state="$(gh api "repos/$REPO/pulls/$PR" --jq .state)"
+          if [[ "$state" != closed ]]; then
+            echo "#$PR is $state again, so its runs stay"
+            exit 0
+          fi
+          cancelled=0
+          for status in requested waiting pending queued in_progress; do
+            ids="$(gh api --paginate -X GET "repos/$REPO/actions/runs" \
+              -f event=pull_request -f branch="$HEAD_REF" -f head_sha="$HEAD_SHA" \
+              -f status="$status" -F per_page=100 \
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO) | .id')"
+            for id in $ids; do
+              echo "Cancelling run $id ($status)"
+              if ! out="$(gh api -X POST "repos/$REPO/actions/runs/$id/cancel" 2>&1)"; then
+                grep -q 'HTTP 409' <<<"$out" || { echo "$out" >&2; exit 1; }
+                echo "Run $id had already ended"
+                continue
+              fi
+              cancelled=$((cancelled + 1))
+            done
+          done
+          echo "Cancelled $cancelled runs of #$PR"
