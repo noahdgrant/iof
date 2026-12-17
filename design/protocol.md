@@ -164,10 +164,12 @@ flag = {
   ? 2: uint,                       ; revert number to retry
 }
 limit = tstr / [min: version / null, max: version / null]   ; exact, or inclusive range
-version = [major: uint, minor: uint, patch: uint]
+version = [+ uint]                                           ; three numbers to an older agent, below
 ```
 
-A flag that isn't listed is off. Deleting a flag therefore needs nothing extra (IOF-94). A disabled name is listed under key 4 so the device can give `disable` as the reason. A range matches only a firmware version written as exactly three dot-separated numbers; any other form matches only an exact string.
+A flag that isn't listed is off. Deleting a flag therefore needs nothing extra (IOF-94). A disabled name is listed under key 4 so the device can give `disable` as the reason. A range matches a firmware version written as one or more dot-separated numbers, each of 64 bits at most, such as `38.30` or `1.2.3.4`. The agent compares them number by number from the left, and a missing number counts as 0, so `2.3` is `2.3.0` (IOF-98). Any other form, a pre-release such as `1.2.3-rc.1` included, matches only an exact string (IOF-99).
+
+A `version` of other than three numbers is an addition to major version 2: an agent that reads one reports a higher minor number than one that does not. To an agent that last reported a lower one, IoF sends a shorter one padded with zeros, and leaves out a flag whose limits hold a longer one, which keeps it off there ([decision](../requirements/iof/decisions/2026-12-16-dotted-versions.md)). Such an agent still matches a range only to a firmware version of three numbers.
 
 #### Report
 

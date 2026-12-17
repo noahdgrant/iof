@@ -25,7 +25,7 @@ An operator can turn a flag on for all devices, a group or one device. Trying a 
 
 ### Goals
 
-- IOF-57: a percentage for all devices or a group, which comes to on or off for each device and counts as the target's setting.
+- IOF-57: a percentage for all devices or a group. For all devices it comes to on or off for each device. A group's turns the flag on for the members it takes in, and leaves the rest to the device's other groups.
 - IOF-180, IOF-181, IOF-182: a stable slice per flag; raising keeps members; lowering turns the flag off on those that drop out.
 - IOF-183: no change to the protocol or the agent.
 - IOF-184, IOF-185: the permissions and limits of any setting, and the change log.
@@ -42,7 +42,7 @@ An operator can turn a flag on for all devices, a group or one device. Trying a 
 
 ### The value
 
-A percentage is written `25%`: a whole number from 0 to 100 and a percent sign, with no sign, space or leading zero. It replaces a target's on or off, and they replace it. `0%` is off for every device of the target, which is not the same as unset: an unset target leaves a lower level to decide.
+A percentage is written `25%`: a whole number from 0 to 100 and a percent sign, with no sign, space or leading zero. It replaces a target's on or off, and they replace it. `0%` takes in no device, which is not the same as unset: an unset target leaves a lower level to decide, and a group at `0%` keeps the flag off for its members that no other group turns on.
 
 ### Which devices are in
 
@@ -67,10 +67,13 @@ A share is of the hash, not a count: `10%` of 20 devices can take in none or fiv
 
 ### Resolution
 
-The percentage becomes on or off for the device before the steps of "Resolving a device's flags" in the [server design](server.md) run, so whether the flag is disabled, limits, reverts and the order of levels treat it as any setting (IOF-9 to IOF-11). Because a device has one place per flag:
+A percentage is worked out for the device before the steps of "Resolving a device's flags" in the [server design](server.md) run, so whether the flag is disabled, limits, reverts and the order of levels treat it as any setting (IOF-9, IOF-10). For all devices it comes to on or off. For a group it comes to on for a member it takes in, and to **not taken in** for the others ([decision](../requirements/iof/decisions/2026-12-16-group-percentages-leave-devices-to-other-groups.md)). Among a device's groups:
 
-- A group's percentage decides for its members instead of all devices' setting, so a group at `10%` under all devices at `50%` has `10%` of its members on.
-- A device in several groups that set a percentage is on only below the lowest of them, since any off wins.
+- Any group that sets the flag off turns it off (IOF-11). A group's off is an operator's choice, and IoF has no order of groups to choose between two choices.
+- Otherwise any group that sets it on, or whose percentage takes the device in, turns it on. Not being taken in is nobody's choice, so it never outweighs another group's on.
+- Otherwise, when any group sets a percentage, the device is off. The group still decides for its members instead of all devices' setting, so a group at `10%` under all devices at `50%` has `10%` of its members on.
+
+So rings work as operators expect. With `employees` on and `beta` at `50%`, every employee device in `beta` has the flag on, and of the other members of `beta`, the half the percentage takes in. Because a device has one place per flag, a device in several groups that set a percentage and none that sets on or off is on below the highest of them.
 
 A set built from a percentage is byte for byte one built from on or off (IOF-183). When a percentage changes, a device whose result is unchanged gets no new set (IOF-19). A device that drops out gets a set without the flag at its next check-in and turns it off (IOF-182). One that comes back in puts it on trial again.
 
@@ -116,7 +119,8 @@ The percentage is the `value` of the target's row in `settings`. Migration `0007
 | Failure | Effect | Handling |
 |---|---|---|
 | A small target | The devices in are far from the percentage, or none | The count is shown before and after the change |
-| A percentage replaces `on` | Devices at or above it turn the flag off | The confirmation says how many are in |
+| A percentage replaces `on` | Devices at or above it turn the flag off, unless another of their groups turns it on | The confirmation says how many are in |
+| An operator sets a group to `0%` to keep it off | Its members that another group turns on keep the flag on | Set the group to off, which wins over every other group |
 | A newer `iof` against an older server | The server refuses the value with 400 | Upgrade the server first |
 | Back out of the upgrade | An older server has no migration `0007` | Restore the backup taken before it, which loses later actions |
 
@@ -127,6 +131,7 @@ No new route. The one new input is the percentage's text, checked by the API and
 ## Validation
 
 - Resolution tests with buckets worked out apart from the code, every percentage from 0 to 100 over 500 devices, and two flags (IOF-180, IOF-181).
+- Resolution tests of a device in a group at on, at off and at a percentage, with another group at a percentage that does and does not take it in, under all devices unset, on and at a percentage (IOF-57).
 - API, `iof` and web UI tests of setting, raising, lowering, counts and each refusal (IOF-57, IOF-184, IOF-185).
 - Check-in tests that a set from a percentage is the set from on or off, also after a restart, and an end-to-end test on the Linux sample that lowers one past the device (IOF-180, IOF-182, IOF-183). The protocol's vectors are unchanged.
 

@@ -105,11 +105,11 @@ For one device and one flag, the first matching step decides:
 | 5b | The flag is [frozen](freezing.md) | On for a device the freeze keeps, off for any other (IOF-269) |
 | 6 | The device has its own setting | That setting (IOF-9) |
 | 6a | A group whose conditions use a [field that must be known](fields.md#a-field-that-must-be-known), which the device has no value for, sets the flag off, or to a percentage under 100% | Off (IOF-343) |
-| 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
+| 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on, or to a percentage that takes the device in: on. Otherwise any group sets a percentage: off (IOF-10, IOF-11, IOF-57) |
 | 8 | The all-devices setting | That setting |
 | 9 | Nothing | Off |
 
-A setting is on, off or unset, or for all devices and a group a percentage, which comes to on or off for each device before these steps run (IOF-57; see the [percentage rollout design](percentage.md)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus disabled names.
+A setting is on, off or unset, or for all devices and a group a percentage, which is worked out for each device before these steps run: on or off for all devices, and for a group on, or not taken in, which step 7 counts as neither on nor off (IOF-57; see the [percentage rollout design](percentage.md#resolution)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus disabled names.
 
 Step 6a looks at the field and not at who the group holds: the device may be one the group turns the flag off for, so it is treated as one. Every count and [preview](#operator-api) of what devices get applies it.
 

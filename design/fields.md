@@ -28,7 +28,8 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 - IOF-225: custom fields on devices and flags, set and shown through the API, `iof` and the web UI.
 - IOF-226: a flag setting or a percentage for a group defined by its fields.
 - IOF-256, IOF-257: equals, not equal, in a list and not in a list, all of them or any.
-- IOF-258: version comparisons on the firmware version and on fields marked as versions.
+- IOF-385: a condition that the value starts with one of a list of prefixes.
+- IOF-258: version comparisons on the firmware version and on fields marked as versions, by an order that takes dotted numbers of any length.
 - IOF-259: a device with no value for a field meets no condition on it.
 - IOF-343: a field marked as one that must be known, and a device with no value for it.
 - IOF-260 to IOF-262: a report carries the values of reported fields, which only a connector delivers and no operator sets, and they match like any other.
@@ -46,7 +47,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 
 - **Signed reports** (IOF-115): a reported value is as true as the connector and device that send it.
 - **A field with two sources.** Each device field is set by operators, reported by devices or set by the connector, and by nothing else.
-- **Patterns, and conditions nested in conditions.** A group is one list, all of which hold or any.
+- **Patterns beyond a prefix, and conditions nested in conditions.** A group is one list, all of which hold or any.
 - **Typed values.** A value is text, which a version comparison reads as a version.
 - **Groups of flags**, or searching by a flag's fields.
 
@@ -87,18 +88,19 @@ A condition names a device field, or `firmware.version`, which no field can be c
 | `not_equals` | `site!=oslo` | is other text |
 | `in` | `site in oslo,bergen` | is one of these |
 | `not_in` | `site not in oslo,bergen` | is none of these |
+| `starts_with` | `vin^=1FT,1FM` | starts with one of these |
 | `at_least` | `modem>=2.0.0` | is a version at or above it |
 | `below` | `modem<2.0.0` | is a version below it |
 | `range` | `modem range 1.0.0..2.0.0` | is a version from one to the other, both in |
 
-- Text is compared exactly. A listed value holds no comma and has no space at either end, so a list reads back from its line.
+- Text is compared exactly, case included. A listed value is not empty, holds no comma and has no space at either end, so a list reads back from its line. A prefix is text too: `_` and `%` in it are only themselves, so `database^=ups_` takes in `ups_eu` and not `upsx` (IOF-385).
 - A device with no value for a field **meets no condition on it**, `not_equals` and `not_in` included (IOF-259), so "every site but Oslo" takes in no device with no site.
-- Versions are compared by SemVer 2.0.0 precedence: pre-releases come before their release, and build metadata is left out. A value that is not a semantic version, such as `2.3` or `nightly`, meets no comparison.
-- Comparisons are only on `firmware.version`, which takes nothing else, and on a field marked as a version. This is separate from a flag's firmware limits (IOF-76, IOF-98), which stay major.minor.patch.
+- A **version** is one or more numbers joined by `.`, such as `38.30`, `1.2.3` or `1.2.3.4`, and may then carry a pre-release and build metadata as SemVer 2.0.0 writes them, such as `1.2.3-rc.1+b7`. Versions are compared number by number from the left, as numbers, so `1.10` is after `1.9` and `2024.01` is `2024.1`, and a missing number counts as 0, so `2.3` is `2.3.0` (IOF-258). Then a pre-release comes before its release, and pre-releases are ordered as SemVer orders them. Build metadata is left out. Every semantic version keeps its SemVer order. A value in any other form, such as `nightly` or `v2`, meets no comparison.
+- Comparisons are only on `firmware.version`, which takes nothing else, and on a field marked as a version. A flag's firmware limits (IOF-76, IOF-98) compare numbers in the same order and take no pre-release, as the [protocol design](protocol.md#flag-set) says.
 
 Only devices that have checked in are members, whatever values wait for one that has not.
 
-Membership is a database view, `group_members`: the listed rows, and each device that meets the conditions. It compares versions with a collation the server registers on its connection, `iof_semver`, so another program that opens the data file can read the tables and not that view. PostgreSQL compares with a function in the database, `iof_semver_key`, held to the same order ([decision and measurement](server/decisions/2026-12-14-versions-on-postgresql.md)). Resolution, check-ins, retries, percentages and the limit to groups all read it. Nothing is copied, so nothing can be out of date, and the next check-in after a change builds a new set if the content differs (IOF-19). A device that leaves a group falls back to the levels below it, and one in several groups gets off when any says off (IOF-11), as with listed groups.
+Membership is a database view, `group_members`: the listed rows, and each device that meets the conditions. It compares versions with a collation the server registers on its connection, `iof_version`, so another program that opens the data file can read the tables and not that view. PostgreSQL compares with a function in the database, `iof_version_key`, held to the same order ([decision and measurement](server/decisions/2026-12-14-versions-on-postgresql.md)). Resolution, check-ins, retries, percentages and the limit to groups all read it. Nothing is copied, so nothing can be out of date, and the next check-in after a change builds a new set if the content differs (IOF-19). A device that leaves a group falls back to the levels below it, and one in several groups gets off when any says off (IOF-11), as with listed groups.
 
 A [decision hook](decision-hooks.md) is never asked about a device's values or a group's conditions: they are group membership, which is never asked about (IOF-221). What a hook is asked about a setting counts the devices a group holds by its conditions as it counts listed ones.
 
@@ -234,7 +236,7 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 | A field marked as one that must be known is given to only some devices | Every other device is off for the flags its groups turn off for some | Give every device a value; a device's page names what it lacks |
 | A caller limited to groups sets a flag off for its group of such a field | Devices with no value, outside its groups, go off too, toward the safe state; removing the setting releases them | Mark only fields whose values every device gets |
 | A value is mistyped | The device is not in the group, and its flags follow the levels below | The group's page lists its members |
-| A device reports a version that is not semantic | It meets no comparison | The device's page shows what it reported |
+| A device reports a version in no form IoF compares | It meets no comparison | The device's page shows what it reported |
 | A field was defined without the mark | Comparisons on it are refused | Remove it and define it again, which removes its values |
 | A replace leaves out a field | The device leaves the groups that match it | The confirmation names the whole new value; the change log has it |
 | A changed field moves a device out of a group that set a flag off | A lower level may turn it on | As taking it off a listed group does, with no decision hook asked; only `groups.manage` can |
@@ -247,16 +249,17 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 
 ## Security
 
-The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). Through a field that makes groups it can also make new groups, up to the field's limit, which hold no setting until an operator gives one. A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
+The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL, and a prefix is compared as text, never as a pattern; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). Through a field that makes groups it can also make new groups, up to the field's limit, which hold no setting until an operator gives one. A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
 
 ## Validation
 
-- API tests of defining, setting, changing and removing, of each condition, all of and any of, version order and the missing value, of a device joining and leaving, of each refusal and each role and limit, and of two projects.
+- API tests of defining, setting, changing and removing, of each condition, all of and any of, a prefix that holds `_` or `%` and one in another case, version order with two, three and four numbers and pre-releases, and the missing value, of a device joining and leaving, of each refusal and each role and limit, and of two projects.
 - Server tests of a value from a connector's key, with no key and a wrong one, for an undefined field and an operator's, and of an operator's attempt; agent tests of when a report carries the values.
 - Check-in tests that a changed field changes the device's next set.
 - Check-in tests of a field that makes groups: a new value, a taken name, a value that can't be a name, the limit, an emptied group's settings, a removed group made again, a condition that can't change, and the mark taken off; and of removing a group that something names.
 - `iof-client`, `iof` and web UI tests of each action.
 - Schema tests of what the database refuses, and of the upgrade of an earlier match.
+- One list of versions, in order, that holds SQLite's collation, PostgreSQL's function and Rust's comparison to one order.
 - Browser tests that screenshot a group built with each condition.
 
 ## Open questions

@@ -115,7 +115,7 @@ The caller says what is stale in the query, and nothing is stored, so there is n
 |---|---|
 | `active_days`, `kept_days`, `dropped_days` | It has been in that state at least this long |
 | `on_at_least`, `on_at_most` | The percentage of the devices declaring it that have it on is at least, or at most, this |
-| `not_declared_from` | No device on this semantic version or later declares it. A declaring device whose version is not a semantic version counts as later |
+| `not_declared_from` | No device on this version or later declares it, in the order of [version conditions](fields.md#groups-defined-by-fields). A declaring device whose version is in no form IoF compares counts as later |
 
 Each flag lists the criteria it meets in `stale`; meeting any one makes it stale. A closed flag is judged by its age and by `not_declared_from`, which shows that no firmware in the fleet needs its check any more. The share criteria skip a flag that no device declares.
 
