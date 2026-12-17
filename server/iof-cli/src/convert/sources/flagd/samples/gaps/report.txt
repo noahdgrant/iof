@@ -1,0 +1,10 @@
+Converted from flagd: 3 flags, 0 groups, 0 fields and settings for 0 devices.
+
+Left out:
+  cellular-fallback: rule "targeting" and its setting 15%, as IoF has no equal for a fractional over 3 variants: on, canary, off
+  display-theme: the flag, as its variants are strings
+  sensor-batching: rule "branch 1" and its setting on, as IoF has no equal for an "or" inside an "and"
+  upload-interval: the flag, as its variants are numbers
+  wifi-roaming: rule "branch 1" and its setting off, as IoF has no equal for the JsonLogic operator "starts_with"
+  wifi-roaming: its setting on of rule "branch 2", as it comes after rule "branch 1", which held devices back from it
+  wifi-roaming: the setting on for all devices, as it comes after rule "branch 1", which held devices back from it

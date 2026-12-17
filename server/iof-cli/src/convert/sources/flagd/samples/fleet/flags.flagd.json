@@ -1,0 +1,70 @@
+{
+  "$schema": "https://flagd.dev/schema/v0/flags.json",
+  "metadata": {
+    "flagSetId": "sensor-fleet",
+    "version": "14"
+  },
+  "$evaluators": {
+    "betaSites": {
+      "in": [{"var": "site"}, ["oslo", "bergen"]]
+    },
+    "currentFirmware": {
+      "sem_ver": [{"var": "appVersion"}, ">=", "v2.4"]
+    }
+  },
+  "flags": {
+    "fast-join": {
+      "state": "ENABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "on",
+      "metadata": {"description": "Joins the network with fewer retries"}
+    },
+    "new-modem-driver": {
+      "state": "ENABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "off",
+      "targeting": {
+        "if": [
+          {"and": [{"$ref": "betaSites"}, {"$ref": "currentFirmware"}]},
+          "on",
+          {"in": [{"var": "targetingKey"}, ["sensor-0042", "sensor-0107"]]},
+          "on",
+          "off"
+        ]
+      }
+    },
+    "low-power-radio": {
+      "state": "ENABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "off",
+      "targeting": {
+        "if": [
+          {"==": [{"var": "hardwareRevision"}, "C"]},
+          "off",
+          {"fractional": [
+            {"cat": [{"var": "$flagd.flagKey"}, {"var": "targetingKey"}]},
+            ["on", 20],
+            ["off", 80]
+          ]}
+        ]
+      }
+    },
+    "led-heartbeat": {
+      "state": "ENABLED",
+      "variants": {"true": true, "false": false},
+      "defaultVariant": null,
+      "targeting": {
+        "if": [
+          {"sem_ver": [{"var": "appVersion"}, "^", "3.0.0"]},
+          {"if": [{"!": {"in": [{"var": "site"}, ["lab", "store"]]}}, true, false]},
+          null
+        ]
+      }
+    },
+    "ota-delta-updates": {
+      "state": "DISABLED",
+      "variants": {"on": true, "off": false},
+      "defaultVariant": "on"
+    }
+  }
+}

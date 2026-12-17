@@ -1,0 +1,35 @@
+{
+  "source": "flagd",
+  "converted": {
+    "flags": [
+      "fast-join",
+      "led-heartbeat",
+      "low-power-radio",
+      "new-modem-driver",
+      "ota-delta-updates"
+    ],
+    "groups": [
+      "flagd-led-heartbeat-1",
+      "flagd-low-power-radio-1",
+      "flagd-new-modem-driver-1",
+      "flagd-new-modem-driver-2"
+    ],
+    "fields": [
+      "hardwareRevision",
+      "site"
+    ],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "low-power-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "hardwareRevision",
+    "site"
+  ]
+}
