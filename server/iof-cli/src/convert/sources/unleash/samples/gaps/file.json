@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "unleash-adaptive-tx-1",
+      "conditions": [
+        {
+          "field": "region",
+          "op": "equals",
+          "value": "lab"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "adaptive-tx",
+      "description": "Transmit power that follows the link",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "unleash-adaptive-tx-1": "on"
+        }
+      }
+    },
+    {
+      "name": "smart-scan"
+    },
+    {
+      "name": "fast-join",
+      "description": "Joins faster, with fewer retries",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "fast-join-v2",
+      "description": "The second join handshake",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "night-mode",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "spare-flag",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

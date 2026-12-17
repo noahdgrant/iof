@@ -1,0 +1,44 @@
+{
+  "features": [
+    {"name": "screen-theme", "type": "experiment", "description": "Which colour scheme the screen uses", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "adaptive-tx", "type": "release", "description": "Transmit power that follows the link", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "smart-scan", "type": "experiment", "description": "", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "fast-join", "type": "release", "description": "Joins faster, with fewer retries", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "fast-join-v2", "type": "release", "description": "The second join handshake", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "night-mode", "type": "release", "description": "", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "spare-flag", "type": "release", "description": "", "archived": false, "project": "firmware", "stale": false, "impressionData": false}
+  ],
+  "featureStrategies": [
+    {"name": "flexibleRollout", "id": "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b", "featureName": "screen-theme", "title": null, "parameters": {"groupId": "screen-theme", "rollout": "100", "stickiness": "default"}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "flexibleRollout", "id": "0f1a2b3c-4d5e-4f6a-9b7c-8d9e0f1a2b3c", "featureName": "adaptive-tx", "title": "Serials from the new line", "parameters": {"groupId": "adaptive-tx", "rollout": "30", "stickiness": "default"}, "constraints": [{"contextName": "serialNumber", "operator": "STR_STARTS_WITH", "values": ["SN-7"], "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "default", "id": "1a2b3c4d-5e6f-4a7b-8c8d-9e0f1a2b3c4d", "featureName": "adaptive-tx", "title": "Strong links", "parameters": {}, "constraints": [{"contextName": "linkMargin", "operator": "NUM_GTE", "value": "12", "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 1},
+    {"name": "default", "id": "2b3c4d5e-6f7a-4b8c-9d9e-0f1a2b3c4d5e", "featureName": "adaptive-tx", "title": "Lab", "parameters": {}, "constraints": [{"contextName": "region", "operator": "IN", "values": ["lab"], "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 2},
+    {"name": "flexibleRollout", "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "featureName": "smart-scan", "title": "Q3 trial", "parameters": {"groupId": "q3-trial", "rollout": "20", "stickiness": "default"}, "constraints": [{"contextName": "region", "operator": "IN", "values": ["eu-north"], "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "flexibleRollout", "id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a", "featureName": "smart-scan", "title": "Everyone", "parameters": {"groupId": "smart-scan", "rollout": "50", "stickiness": "default"}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 1},
+    {"name": "default", "id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", "featureName": "fast-join", "title": "After the maintenance window", "parameters": {}, "constraints": [{"contextName": "currentTime", "operator": "DATE_AFTER", "value": "2026-11-01T02:00:00.000Z", "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "flexibleRollout", "id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c", "featureName": "fast-join", "title": "Beta sites", "parameters": {"groupId": "fast-join", "rollout": "100", "stickiness": "default"}, "constraints": [], "variants": [], "disabled": false, "segments": [1], "sortOrder": 1},
+    {"name": "flexibleRollout", "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d", "featureName": "fast-join-v2", "title": null, "parameters": {"groupId": "fast-join-v2", "rollout": "40", "stickiness": "default"}, "constraints": [{"contextName": "region", "operator": "IN", "values": ["eu-north", "eu-west"], "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "batteryAbove", "id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e", "featureName": "night-mode", "title": "Charged devices", "parameters": {"percent": "60"}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0}
+  ],
+  "featureEnvironments": [
+    {"name": "screen-theme", "enabled": true, "featureName": "screen-theme", "environment": "production", "variants": [
+      {"name": "blue", "weight": 500, "weightType": "variable", "stickiness": "default", "overrides": [], "payload": {"type": "string", "value": "#1e40af"}},
+      {"name": "green", "weight": 500, "weightType": "variable", "stickiness": "default", "overrides": [], "payload": {"type": "string", "value": "#166534"}}
+    ]},
+    {"name": "adaptive-tx", "enabled": true, "featureName": "adaptive-tx", "environment": "production", "variants": []},
+    {"name": "smart-scan", "enabled": true, "featureName": "smart-scan", "environment": "production", "variants": []},
+    {"name": "fast-join", "enabled": true, "featureName": "fast-join", "environment": "production", "variants": []},
+    {"name": "fast-join-v2", "enabled": true, "featureName": "fast-join-v2", "environment": "production", "variants": []},
+    {"name": "night-mode", "enabled": true, "featureName": "night-mode", "environment": "production", "variants": []},
+    {"name": "spare-flag", "enabled": true, "featureName": "spare-flag", "environment": "production", "variants": []}
+  ],
+  "contextFields": [],
+  "featureTags": [],
+  "segments": [
+    {"id": 1, "name": "beta-sites"}
+  ],
+  "tagTypes": [],
+  "dependencies": [
+    {"feature": "fast-join-v2", "dependencies": [{"feature": "fast-join", "enabled": true, "variants": []}]}
+  ]
+}

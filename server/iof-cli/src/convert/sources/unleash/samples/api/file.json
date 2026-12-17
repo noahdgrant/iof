@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "hwRevision",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "modemVersion",
+      "version": true,
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "region",
+      "must_be_known": true
+    },
+    {
+      "on": "device",
+      "name": "site",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "unleash-new-radio-1",
+      "devices": [
+        "sensor-0042",
+        "sensor-0107"
+      ]
+    },
+    {
+      "name": "unleash-new-radio-2",
+      "conditions": [
+        {
+          "field": "region",
+          "op": "in",
+          "values": [
+            "eu-north",
+            "eu-west"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unleash-fast-join-1",
+      "conditions": [
+        {
+          "field": "firmware.version",
+          "op": "at_least",
+          "value": "2.4.0"
+        }
+      ]
+    },
+    {
+      "name": "unleash-fast-join-2",
+      "conditions": [
+        {
+          "field": "site",
+          "op": "in",
+          "values": [
+            "oslo",
+            "bergen"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unleash-mesh-relay-1",
+      "conditions": [
+        {
+          "field": "hwRevision",
+          "op": "not_equals",
+          "value": "r1"
+        },
+        {
+          "field": "modemVersion",
+          "op": "at_least",
+          "value": "1.2.0"
+        },
+        {
+          "field": "modemVersion",
+          "op": "not_equals",
+          "value": "1.2.0"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "dark-mode",
+      "description": "A darker screen",
+      "settings": {
+        "all_devices": "on"
+      }
+    },
+    {
+      "name": "new-radio",
+      "description": "The new radio driver",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "unleash-new-radio-1": "on",
+          "unleash-new-radio-2": "25%"
+        }
+      }
+    },
+    {
+      "name": "fast-join",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "unleash-fast-join-1": "on",
+          "unleash-fast-join-2": "on"
+        }
+      }
+    },
+    {
+      "name": "ota-delta",
+      "description": "Delta firmware updates",
+      "settings": {
+        "all_devices": "10%"
+      }
+    },
+    {
+      "name": "mesh-relay",
+      "description": "Relay for neighbours on the mesh",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "unleash-mesh-relay-1": "on"
+        }
+      }
+    },
+    {
+      "name": "low-power",
+      "description": "Deeper sleep between reports",
+      "settings": {
+        "all_devices": "off"
+      }
+    }
+  ]
+}

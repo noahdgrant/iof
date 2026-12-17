@@ -1,0 +1,49 @@
+{
+  "features": [
+    {"name": "dark-mode", "type": "release", "description": "A darker screen", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "new-radio", "type": "release", "description": "The new radio driver", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "fast-join", "type": "release", "description": "", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "ota-delta", "type": "experiment", "description": "Delta firmware updates", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "mesh-relay", "type": "release", "description": "Relay for neighbours on the mesh", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "low-power", "type": "operational", "description": "Deeper sleep between reports", "archived": false, "project": "firmware", "stale": false, "impressionData": false},
+    {"name": "old-ui", "type": "release", "description": "The first screen layout", "archived": true, "project": "firmware", "stale": true, "impressionData": false}
+  ],
+  "featureStrategies": [
+    {"name": "default", "id": "6f1c1c1e-3b0c-4f0e-9a51-0d1c2b3a4e5f", "featureName": "dark-mode", "title": null, "parameters": {}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "flexibleRollout", "id": "8a2d4f6b-1c3e-4a5b-8d7f-9e0a1b2c3d4e", "featureName": "new-radio", "title": "Nordic sites", "parameters": {"groupId": "new-radio", "rollout": "25", "stickiness": "default"}, "constraints": [{"contextName": "region", "operator": "IN", "values": ["eu-north", "eu-west"], "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "userWithId", "id": "0b1c2d3e-4f5a-4b6c-8d9e-0f1a2b3c4d5e", "featureName": "new-radio", "title": "Bench units", "parameters": {"userIds": "sensor-0042, sensor-0107"}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 1},
+    {"name": "flexibleRollout", "id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "featureName": "new-radio", "title": "Old rollout", "parameters": {"groupId": "new-radio", "rollout": "50", "stickiness": "default"}, "constraints": [], "variants": [], "disabled": true, "segments": [], "sortOrder": 2},
+    {"name": "flexibleRollout", "id": "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b", "featureName": "fast-join", "title": "Firmware 2.4 and later", "parameters": {"groupId": "fast-join", "rollout": "100", "stickiness": "default"}, "constraints": [{"contextName": "appVersion", "operator": "SEMVER_GTE", "value": "2.4.0", "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "default", "id": "3f4a5b6c-7d8e-4f9a-8b1c-2d3e4f5a6b7c", "featureName": "fast-join", "title": "Beta sites", "parameters": {}, "constraints": [], "variants": [], "disabled": false, "segments": [1], "sortOrder": 1},
+    {"name": "flexibleRollout", "id": "4a5b6c7d-8e9f-4a0b-9c2d-3e4f5a6b7c8d", "featureName": "ota-delta", "title": "", "parameters": {"groupId": "ota-delta", "rollout": "10", "stickiness": "serialNumber"}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "flexibleRollout", "id": "5b6c7d8e-9f0a-4b1c-8d3e-4f5a6b7c8d9e", "featureName": "mesh-relay", "title": "New modems", "parameters": {"groupId": "mesh-relay", "rollout": "100", "stickiness": "default"}, "constraints": [{"contextName": "hwRevision", "operator": "NOT_IN", "values": ["r1"], "inverted": false, "caseInsensitive": false}, {"contextName": "modemVersion", "operator": "SEMVER_GT", "value": "1.2.0", "inverted": false, "caseInsensitive": false}], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "default", "id": "6c7d8e9f-0a1b-4c2d-9e4f-5a6b7c8d9e0f", "featureName": "low-power", "title": null, "parameters": {}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0},
+    {"name": "default", "id": "7d8e9f0a-1b2c-4d3e-8f5a-6b7c8d9e0f1a", "featureName": "old-ui", "title": null, "parameters": {}, "constraints": [], "variants": [], "disabled": false, "segments": [], "sortOrder": 0}
+  ],
+  "featureEnvironments": [
+    {"name": "dark-mode", "enabled": true, "featureName": "dark-mode", "environment": "production", "variants": []},
+    {"name": "new-radio", "enabled": true, "featureName": "new-radio", "environment": "production", "variants": []},
+    {"name": "fast-join", "enabled": true, "featureName": "fast-join", "environment": "production", "variants": []},
+    {"name": "ota-delta", "enabled": true, "featureName": "ota-delta", "environment": "production", "variants": []},
+    {"name": "mesh-relay", "enabled": true, "featureName": "mesh-relay", "environment": "production", "variants": []},
+    {"name": "low-power", "enabled": false, "featureName": "low-power", "environment": "production", "variants": []},
+    {"name": "old-ui", "enabled": true, "featureName": "old-ui", "environment": "production", "variants": []}
+  ],
+  "contextFields": [
+    {"name": "region", "description": "The device's region", "legalValues": [{"value": "eu-north"}, {"value": "eu-west"}, {"value": "us-east"}], "stickiness": false},
+    {"name": "site", "description": "The site the device is fitted at", "legalValues": [], "stickiness": false},
+    {"name": "hwRevision", "description": "The board revision", "legalValues": [{"value": "r1"}, {"value": "r2"}, {"value": "r3"}], "stickiness": false},
+    {"name": "modemVersion", "description": "The modem's firmware version", "legalValues": [], "stickiness": false},
+    {"name": "serialNumber", "description": "The device's serial number", "legalValues": [], "stickiness": true}
+  ],
+  "featureTags": [
+    {"featureName": "new-radio", "tagType": "simple", "tagValue": "radio"}
+  ],
+  "segments": [
+    {"id": 1, "name": "beta-sites"}
+  ],
+  "tagTypes": [
+    {"name": "simple", "description": "Used to simplify filtering of features", "icon": "#"}
+  ],
+  "dependencies": []
+}
