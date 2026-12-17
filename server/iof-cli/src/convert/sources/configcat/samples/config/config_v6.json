@@ -1,0 +1,53 @@
+{
+  "p": {"u": "https://cdn-global.configcat.com", "r": 0, "s": "8f3a2c"},
+  "s": [
+    {"n": "Beta sites", "r": [{"a": "Site", "c": 0, "l": ["oslo", "bergen"]}]},
+    {"n": "Field units", "r": [
+      {"a": "Ring", "c": 28, "s": "field"},
+      {"a": "Model", "c": 0, "l": ["x1", "x2"]}
+    ]}
+  ],
+  "f": {
+    "new-radio": {
+      "t": 0,
+      "r": [
+        {"c": [{"u": {"a": "Identifier", "c": 0, "l": ["lab-1", "lab-2"]}}],
+         "s": {"v": {"b": true}, "i": "a1"}},
+        {"c": [
+           {"u": {"a": "AppVersion", "c": 9, "s": "2.4.0"}},
+           {"u": {"a": "AppVersion", "c": 6, "s": "3.0.0"}},
+           {"u": {"a": "Country", "c": 0, "l": ["NO", "SE"]}}
+         ],
+         "s": {"v": {"b": true}, "i": "a2"}},
+        {"c": [{"s": {"s": 0, "c": 0}}],
+         "p": [{"p": 30, "v": {"b": true}, "i": "a3"}, {"p": 70, "v": {"b": false}, "i": "a4"}]}
+      ],
+      "v": {"b": false},
+      "i": "a0"
+    },
+    "low-power": {
+      "t": 0,
+      "r": [
+        {"c": [{"s": {"s": 1, "c": 1}}], "s": {"v": {"b": false}, "i": "b1"}}
+      ],
+      "v": {"b": true},
+      "i": "b0"
+    },
+    "gps-v2": {
+      "t": 0,
+      "r": [
+        {"c": [
+           {"p": {"f": "ota-enabled", "c": 0, "v": {"b": true}}},
+           {"u": {"a": "Serial", "c": 30, "l": ["SN-7"]}}
+         ],
+         "s": {"v": {"b": true}, "i": "c1"}},
+        {"c": [{"u": {"a": "Identifier", "c": 28, "s": "unit-9"}}],
+         "s": {"v": {"b": false}, "i": "c2"}}
+      ],
+      "p": [{"p": 25, "v": {"b": true}, "i": "c3"}, {"p": 75, "v": {"b": false}, "i": "c4"}],
+      "v": {"b": false},
+      "i": "c0"
+    },
+    "ota-enabled": {"t": 0, "v": {"b": true}, "i": "d0"}
+  }
+}

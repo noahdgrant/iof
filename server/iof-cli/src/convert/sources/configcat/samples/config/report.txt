@@ -1,0 +1,7 @@
+Converted from configcat: 4 flags, 6 groups, 5 fields and settings for 2 devices.
+
+Warnings:
+  gps-v2: IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+  new-radio: IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on
+
+Devices report only their ID and versions. Supply each device's values of: Country, Model, Ring, Serial, Site

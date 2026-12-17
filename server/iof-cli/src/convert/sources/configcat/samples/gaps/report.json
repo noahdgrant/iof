@@ -1,0 +1,124 @@
+{
+  "source": "configcat",
+  "converted": {
+    "flags": [
+      "beta-gate",
+      "eco-mode",
+      "fast-boot",
+      "new-ui"
+    ],
+    "groups": [
+      "configcat-new-ui-1"
+    ],
+    "fields": [
+      "Country"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "beta-gate",
+      "rule": "targeting rule 1",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "the prerequisite flag \"fast-boot\", whose value is not the same for every device"
+    },
+    {
+      "flag": "eco-mode",
+      "rule": "targeting rule 1",
+      "setting": {
+        "target": "group",
+        "value": "10%"
+      },
+      "why": "no_equal",
+      "detail": "IS NOT IN SEGMENT \"Testers\": Email CONTAINS ANY OF, which has no opposite IoF can test"
+    },
+    {
+      "flag": "eco-mode",
+      "rule": "targeting rule 2",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"targeting rule 1\""
+    },
+    {
+      "flag": "fast-boot",
+      "rule": "targeting rule 1",
+      "setting": {
+        "target": "group",
+        "value": "off"
+      },
+      "why": "no_equal",
+      "detail": "Email CONTAINS ANY OF"
+    },
+    {
+      "flag": "fast-boot",
+      "rule": "targeting rule 2",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"targeting rule 1\""
+    },
+    {
+      "flag": "fast-boot",
+      "setting": {
+        "target": "all_devices",
+        "value": "on"
+      },
+      "why": "after_left_out_rule",
+      "detail": "rule \"targeting rule 1\""
+    },
+    {
+      "flag": "max-retries",
+      "why": "not_on_or_off",
+      "detail": "it is a whole number setting, whose values are numbers"
+    },
+    {
+      "flag": "new-ui",
+      "rule": "targeting rule 1",
+      "setting": {
+        "target": "group",
+        "value": "on"
+      },
+      "why": "no_equal",
+      "detail": "Email EQUALS (hashed), whose values the config JSON holds only as salted hashes"
+    },
+    {
+      "flag": "ratio",
+      "why": "not_on_or_off",
+      "detail": "it is a decimal number setting, whose values are numbers"
+    },
+    {
+      "flag": "theme",
+      "why": "not_on_or_off",
+      "detail": "it is a text setting, whose values are text"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "new-ui",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 50% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "new-ui",
+      "why": "source",
+      "detail": "targeting rule 2's percentage options turn 50.5% on, written as 50%"
+    },
+    {
+      "flag": "new-ui",
+      "why": "source",
+      "detail": "its percentage options go by the attribute \"Country\", which keeps devices with the same value together and passes over a device without it, where IoF's percentage places each device alone"
+    }
+  ],
+  "fields_to_supply": [
+    "Country"
+  ]
+}

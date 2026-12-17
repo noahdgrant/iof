@@ -1,0 +1,47 @@
+{
+  "source": "configcat",
+  "converted": {
+    "flags": [
+      "gps-v2",
+      "low-power",
+      "new-radio",
+      "ota-enabled"
+    ],
+    "groups": [
+      "configcat-gps-v2-1",
+      "configcat-gps-v2-2",
+      "configcat-low-power-1",
+      "configcat-low-power-2",
+      "configcat-new-radio-1",
+      "configcat-new-radio-2"
+    ],
+    "fields": [
+      "Country",
+      "Model",
+      "Ring",
+      "Serial",
+      "Site"
+    ],
+    "devices": 2
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "gps-v2",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "new-radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "Country",
+    "Model",
+    "Ring",
+    "Serial",
+    "Site"
+  ]
+}
