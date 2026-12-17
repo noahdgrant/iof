@@ -112,6 +112,33 @@ impl Given {
             })
     }
 
+    /// A credential kept in a file, such as a service account's key: the file its option
+    /// names, or else the file its environment variable names, as Google's
+    /// `GOOGLE_APPLICATION_CREDENTIALS` does. A relative path is read from the base.
+    pub fn credential_file(&self, credential: &Credential) -> Result<Secret, Error> {
+        let path = match self.path(credential.option) {
+            Some(path) => path,
+            None => (self.environment)(credential.variable)
+                .filter(|value| !value.is_empty())
+                .map(|value| self.base.join(value))
+                .ok_or_else(|| {
+                    Error::CannotRun(format!(
+                        "no {}: set {} to its file or pass --{} FILE",
+                        credential.what, credential.variable, credential.option
+                    ))
+                })?,
+        };
+        let text = read(&path)?;
+        if text.trim().is_empty() {
+            return Err(Error::CannotRun(format!(
+                "{} is empty: it should hold {}",
+                path.display(),
+                credential.what
+            )));
+        }
+        Ok(Secret(text))
+    }
+
     /// A client for the API at `url`, which repeats a call that can pass.
     pub fn api(&self, url: &str) -> Result<Api, Error> {
         Api::new(url, self.first_wait)
@@ -148,6 +175,18 @@ impl Credential {
             .value_name("FILE")
             .help(format!(
                 "A file holding the {}. Without it, {} holds it",
+                self.what, self.variable
+            ))
+    }
+
+    /// The option that names the file holding it, for a credential read with
+    /// `Given::credential_file`, whose variable names the file too.
+    pub fn file_arg(&self) -> Arg {
+        Arg::new(self.option)
+            .long(self.option)
+            .value_name("FILE")
+            .help(format!(
+                "A file holding the {}. Without it, the file {} names",
                 self.what, self.variable
             ))
     }
@@ -231,6 +270,27 @@ mod tests {
         assert_eq!(
             read(&[], None).unwrap_err().to_string(),
             "no API token: set TOOL_TOKEN or pass --token-file FILE"
+        );
+    }
+
+    #[test]
+    fn a_credential_file_comes_from_its_option_before_the_file_its_variable_names() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("given"), "from-option").unwrap();
+        std::fs::write(dir.path().join("named"), "from-variable").unwrap();
+        let read = |args: &[&str], variable| {
+            given(args, dir.path().to_path_buf(), variable)
+                .credential_file(&TOKEN)
+                .map(|secret| secret.expose().to_owned())
+        };
+        assert_eq!(
+            read(&["--token-file", "given"], Some("named")).unwrap(),
+            "from-option"
+        );
+        assert_eq!(read(&[], Some("named")).unwrap(), "from-variable");
+        assert_eq!(
+            read(&[], None).unwrap_err().to_string(),
+            "no API token: set TOOL_TOKEN to its file or pass --token-file FILE"
         );
     }
 

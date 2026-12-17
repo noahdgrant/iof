@@ -1,0 +1,40 @@
+Converted from firebase-remote-config: 13 flags, 2 groups, 1 field and settings for 0 devices.
+
+Left out:
+  a_user_property: rule "Gold tier" and its setting off, as IoF has no equal for the element app.userProperty['tier'].exactlyMatches(['gold'])
+  a_user_property: its setting on of rule "Germany", as it comes after rule "Gold tier", which held devices back from it
+  a_user_property: the setting on for all devices, as it comes after rule "Gold tier", which held devices back from it
+  b_audience_on: rule "Beta audience" and its setting on, as IoF has no equal for the element app.audiences.inAtLeastOne(['Beta'])
+  c_times: rule "Early installs" and its setting off, as IoF has no equal for the element app.firstOpenTimestamp <= ('2025-01-01T00:00:00')
+  c_times: rule "After launch" and its setting on, as IoF has no equal for the element device.dateTime > dateTime('2026-06-01T00:00:00')
+  c_times: its setting on of rule "Germany", as it comes after rule "Early installs", which held devices back from it
+  d_text_operators: rule "Lab sites" and its setting on, as IoF has no equal for the element app.customSignal['site'].contains(['lab'])
+  d_text_operators: rule "Not test sites" and its setting on, as IoF has no equal for the element app.customSignal['site'].notContains(['test'])
+  d_text_operators: rule "Serials" and its setting on, as IoF has no equal for the element app.customSignal['serial'].matches(['^SN-7.*$'])
+  d_text_operators: rule "High level" and its setting off, as IoF has no equal for the element app.customSignal['level'] > 3
+  d_text_operators: its setting on of rule "Germany", as it comes after rule "High level", which held devices back from it
+  e_versions: rule "Above 2.0" and its setting on, as IoF has no equal for the element app.version.>(['2.0.0']), where IoF compares versions by at least (>=) and below (<)
+  e_versions: rule "Up to 140" and its setting on, as IoF has no equal for the element app.build.<=(['140']), where IoF compares versions by at least (>=) and below (<)
+  e_versions: rule "Exactly 2.1" and its setting off, as IoF has no equal for the element app.version.==(['2.1.0']), where IoF compares versions by at least (>=) and below (<)
+  e_versions: rule "Not 2.2" and its setting on, as IoF has no equal for the element app.version.!=(['2.2.0']), where IoF compares versions by at least (>=) and below (<)
+  e_versions: the setting on for all devices, as it comes after rule "Exactly 2.1", which held devices back from it
+  f_percentages: rule "Top half" and its setting on, as IoF has no equal for the element percent > 50, a percentage IoF can carry only as percent <= N or between 0 and N, once
+  f_percentages: rule "Middle" and its setting on, as IoF has no equal for the element percent between 20 and 60, a percentage IoF can carry only as percent <= N or between 0 and N, once
+  f_percentages: rule "Seeded A" and its setting on, as IoF has no equal for the element percent('wave') <= 10, whose seed other conditions share to split devices together
+  f_percentages: rule "Seeded B" and its setting off, as IoF has no equal for the element percent('wave') between 0 and 30, whose seed other conditions share to split devices together
+  f_percentages: its setting on of rule "France", as it comes after rule "Seeded B", which held devices back from it
+  g_or: rule "Phones" and its setting off, as IoF has no equal for the expression "device.os == 'android' || device.os == 'ios'", which joins with || or !, where only && is documented
+  g_or: its setting on of rule "France", as it comes after rule "Phones", which held devices back from it
+  h_experiment: rule "Germany" and its setting off, as IoF has no equal for an A/B test's variants, which serve some devices true and others false
+  h_experiment: the setting on for all devices, as it comes after rule "Germany", which held devices back from it
+  j_rollout_off: rule "Germany" and its setting off, as IoF has no equal for a rollout that serves "false", not true
+  j_rollout_off: the setting on for all devices, as it comes after rule "Germany", which held devices back from it
+  n_number: the flag, as its value type is NUMBER, whose values are not on and off
+  o_json: the flag, as its value type is JSON, whose values are not on and off
+  p_no_type: the flag, as its value type is STRING, whose values are not on and off
+  i_personalization: its default value is a personalization's values, so it is written as off
+  k_in_app_default: its default value is the app's own default, which the template does not hold, so it is written as off
+  l_unreadable: its default value is the value "maybe", which an app reads as neither true nor false, so it is written as off
+  m_no_default: it has no default value, so an app gets the default built into it, which the template does not hold: it is written as off
+
+Devices report only their ID and versions. Supply each device's values of: device_country

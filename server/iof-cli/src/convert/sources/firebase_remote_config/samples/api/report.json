@@ -1,0 +1,27 @@
+{
+  "source": "firebase-remote-config",
+  "converted": {
+    "flags": [
+      "dark_mode",
+      "verbose_logs"
+    ],
+    "groups": [
+      "firebase-remote-config-dark_mode-1"
+    ],
+    "fields": [
+      "device_os"
+    ],
+    "devices": 0
+  },
+  "left_out": [],
+  "warnings": [
+    {
+      "flag": "dark_mode",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 15% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    }
+  ],
+  "fields_to_supply": [
+    "device_os"
+  ]
+}

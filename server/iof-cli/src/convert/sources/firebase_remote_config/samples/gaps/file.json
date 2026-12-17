@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "on": "device",
+      "name": "device_country",
+      "must_be_known": true
+    }
+  ],
+  "groups": [
+    {
+      "name": "firebase-remote-config-b_audience_on-1",
+      "conditions": [
+        {
+          "field": "device_country",
+          "op": "equals",
+          "value": "de"
+        }
+      ]
+    },
+    {
+      "name": "firebase-remote-config-k_in_app_default-1",
+      "conditions": [
+        {
+          "field": "device_country",
+          "op": "equals",
+          "value": "fr"
+        }
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "name": "a_user_property"
+    },
+    {
+      "name": "b_audience_on",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "firebase-remote-config-b_audience_on-1": "on"
+        }
+      }
+    },
+    {
+      "name": "c_times",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "d_text_operators",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "e_versions"
+    },
+    {
+      "name": "f_percentages",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "g_or",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "h_experiment"
+    },
+    {
+      "name": "i_personalization",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "j_rollout_off"
+    },
+    {
+      "name": "k_in_app_default",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "firebase-remote-config-k_in_app_default-1": "on"
+        }
+      }
+    },
+    {
+      "name": "l_unreadable",
+      "settings": {
+        "all_devices": "off"
+      }
+    },
+    {
+      "name": "m_no_default",
+      "settings": {
+        "all_devices": "off",
+        "groups": {
+          "firebase-remote-config-b_audience_on-1": "on"
+        }
+      }
+    }
+  ]
+}

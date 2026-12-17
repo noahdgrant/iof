@@ -1,0 +1,67 @@
+{
+  "source": "firebase-remote-config",
+  "converted": {
+    "flags": [
+      "fast_ota",
+      "gateway_mesh",
+      "low_power_mode",
+      "mesh_relay",
+      "new_radio"
+    ],
+    "groups": [
+      "firebase-remote-config-gateway_mesh-1",
+      "firebase-remote-config-gateway_mesh-2",
+      "firebase-remote-config-low_power_mode-1",
+      "firebase-remote-config-low_power_mode-2",
+      "firebase-remote-config-mesh_relay-1",
+      "firebase-remote-config-new_radio-1"
+    ],
+    "fields": [
+      "bootloader",
+      "device_country",
+      "hardware",
+      "site"
+    ],
+    "devices": 0
+  },
+  "left_out": [
+    {
+      "flag": "welcome_banner",
+      "why": "not_on_or_off",
+      "detail": "its value type is STRING, whose values are not on and off"
+    }
+  ],
+  "warnings": [
+    {
+      "flag": "fast_ota",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 25% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "mesh_relay",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 30% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "new_radio",
+      "why": "percentage",
+      "detail": "IoF picks other devices for 20% than the source did, as its hash is its own: some devices turn the behaviour off and others on"
+    },
+    {
+      "flag": "fast_ota",
+      "why": "source",
+      "detail": "its percentage 25.5 is rounded down to 25%, as IoF's are whole"
+    },
+    {
+      "flag": "low_power_mode",
+      "why": "source",
+      "detail": "its conditions set it differently: a device in groups that disagree gets off in IoF, where Remote Config gave it the first true condition's value"
+    }
+  ],
+  "fields_to_supply": [
+    "bootloader",
+    "device_country",
+    "hardware",
+    "site"
+  ]
+}

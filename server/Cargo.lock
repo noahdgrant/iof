@@ -1630,6 +1630,7 @@ dependencies = [
  "iof-server-test-support",
  "percent-encoding",
  "reqwest",
+ "ring",
  "rmcp",
  "serde",
  "serde_json",

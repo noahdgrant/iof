@@ -1,0 +1,21 @@
+{
+  "conditions": [
+    {"name": "Builds from 140", "expression": "app.build >= '140' && device.os == 'android'"},
+    {"name": "Rollout", "expression": "percent <= 15"}
+  ],
+  "parameters": {
+    "dark_mode": {
+      "defaultValue": {"value": "false"},
+      "conditionalValues": {
+        "Builds from 140": {"value": "true"},
+        "Rollout": {"value": "true"}
+      },
+      "valueType": "BOOLEAN"
+    },
+    "verbose_logs": {
+      "defaultValue": {"value": "true"},
+      "valueType": "BOOLEAN"
+    }
+  },
+  "version": {"versionNumber": "7"}
+}
