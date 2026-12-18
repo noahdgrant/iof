@@ -219,6 +219,12 @@ What the [mockups](../research/2026-12-12-web-ui-mockups.md) show that IoF does 
 
 Each browser test that drives an action to its change log entry is marked with the routes the action calls, and fails if its browser made no accepted request to one of them. `tests/ui/test_routes.py` fails when the OpenAPI document has a route that changes something and neither a marked test nor a reason to have no action (`tests/ui/routes.py`), so a new route fails it until the UI has the action. The tests of each page check that a viewer is offered none of its changes. A test of the API fails when its source routes a path, or a path answers a method, that the document leaves out.
 
+### Every operator action
+
+The ui-reach part of the checks holds IOF-59 and IOF-230 from the sources, before any browser runs (`scripts/check-ui-reach.py`). It fails when `web/src` calls neither an operation of `openapi.json`, read and changing alike, nor an action a plugin under `server/plugins/` declares in `describe()`. Every plugin action goes through the one operation `actPlugin`, so the operations alone would not show a missing one. A call is a method and a path given as a string, as `operator(project).GET("/v1/flags", …)` does. An action is called when a file names it as a string and calls `actPlugin` with the plugin's name, or imports a file that does, as the rollout schedules pages call `act(…, "preset-list", …)`. A test file calls nothing, and a file that only puts an action in words, as the change log does, does not call it.
+
+What the web UI does not reach is listed in `scripts/checks/ui-reach/unreached.txt`, one line each, in byte order, with the reason: `operation <operationId>: <reason>`, `action <plugin>/<action>: <reason>`, or `plugin <plugin>: <reason>` for a plugin only the tests install. To add an exception, add its line; the check names any it finds without one. An entry for something the web UI calls, or for nothing, fails the check, so the list only shrinks: the change that adds the call takes the entry off.
+
 ### Not for production
 
 On an install whose configuration sets `not_for_production`, such as the try-it image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-15-try-it-image.md)).
@@ -253,7 +259,7 @@ A person reaches only what their role and limits allow, because every call goes 
 - OIDC tests against a test provider on a local port: both signature algorithms, each refused token, PKCE and the authorization URL, the code exchange, retries, an endpoint over plain HTTP refused, and a redirect not followed.
 - API tests of the session routes, the CSRF header, the new reads, pages and filters, and the preview, their rows in the role table, a person as caller, and each answer against the OpenAPI document.
 - Browser tests of each page and change in both themes: sign-in, expiry, sign-out, limited people, refusals, the keyboard alone, an accessibility check of every page, and no request to another host.
-- The tests of "Keeping the UI whole".
+- The tests of "Keeping the UI whole", and the check of "Every operator action".
 - Unit tests of the application's logic.
 
 ## Rollout and back-out
