@@ -3,8 +3,12 @@
 # two plugins, it passes when the web application calls every operation and plugin action or
 # the list of exceptions names it with a reason, and fails naming the cause on a new operation
 # or plugin action the web application does not call, an entry with no reason, an entry for
-# what the web application calls, an entry for nothing, and a list out of order. An action
-# named only in words, or only in a test, is not called.
+# what the web application calls, an entry for nothing, an entry for a plugin with no actions,
+# and a list out of order. An action named only in words, only in a test, only in the type of
+# the function that calls the plugin, or in a file that calls that function but not with it, is
+# not called, and a call that gives the action in a variable fails naming its file and line. It
+# reads actions only from describe() outside tests and comments, and cannot read a describe()
+# whose actions it cannot name each of, or that changes them after it builds them.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 here="$PWD"
@@ -42,14 +46,22 @@ file server/plugins/schedules/src/lib.rs '    fn describe() -> Description {
             actions: vec![action("start"), action("preset-new")],
         }
     }'
-file server/plugins/probe/src/lib.rs 'actions: vec![
-    Action { name: "look".to_owned(), needs: Access::Reading },
-]'
+file server/plugins/probe/src/lib.rs 'fn describe() -> Description { Description { actions: vec![
+    Action {
+        name: "look".to_owned(),
+        description: "Says, then [lists], name: \"not-an-action\"".to_owned(),
+        inputs: vec![Input { name: "flag".to_owned() }],
+        needs: Access::Reading,
+    },
+] } }'
+file server/plugins/example/src/lib.rs 'fn describe() -> Description { Description { settings: vec![], actions: Vec::new() } }'
 file web/src/flags/page.tsx 'operator(project).GET("/v1/flags", { params: {} });'
-file web/src/schedules/schedule.ts 'export const act = (action: string) =>
+file web/src/schedules/schedule.ts 'export const STATES = { running: "pause" };
+export const act = <Answer = unknown>(action: "start" | "preset-new" | "pause") =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: "schedules", action } } });'
-file web/src/schedules/dialogs.tsx 'import { act } from "./schedule.ts";
-act("start");'
+file web/src/schedules/dialogs.tsx 'import { STATES, act as run } from "./schedule.ts";
+run<{ ok: boolean }>("start");
+const asked = "pause";'
 file web/src/change-log/words.ts 'const PRESET = { "schedules": 1, "preset-new": "made" };'
 file web/src/schedules/dialogs.test.tsx 'import { act } from "./schedule.ts";
 act("preset-new");'
@@ -58,6 +70,16 @@ action schedules/preset-new: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "all reached or listed" 0 "but the 3 $list names"
+file "$list" '# The exceptions.
+action schedules/preset-new: not yet
+operation getOpenApi: the document itself
+plugin example: it has no actions
+plugin probe: only the tests install it'
+check "an entry for a plugin with no actions" 1 "$list:4: plugin example has no actions: the entry excuses nothing"
+file "$list" '# The exceptions.
+action schedules/preset-new: not yet
+operation getOpenApi: the document itself
+plugin probe: only the tests install it'
 
 api 'GET /v1/flags listFlags' 'POST /v1/plugins/{name}/actions/{action} actPlugin' 'GET /v1/openapi.json getOpenApi' \
   'DELETE /v1/flags/{name} deleteFlag'
@@ -69,10 +91,60 @@ api 'GET /v1/flags listFlags' 'POST /v1/plugins/{name}/actions/{action} actPlugi
 rm "$work/web/src/flags/remove.tsx"
 
 sed -i 's/action("preset-new")/action("preset-new"), action("pause")/' "$work/server/plugins/schedules/src/lib.rs"
-check "a new plugin action" 1 "the web UI does not call action schedules/pause"
+check "a new plugin action named only in the type and other strings" 1 "the web UI does not call action schedules/pause"
+file web/src/schedules/move.tsx 'import { act } from "./schedule";
+export const Move = ({ move }: { move: string }) => (move === "pause" ? setAsked("pause") : act("start"));'
+check "a new plugin action compared and set as state" 1 "the web UI does not call action schedules/pause"
+file web/src/schedules/move.tsx 'import { act } from "./schedule";
+const asked = "pause";
+export const Move = ({ move }: { move: string }) =>
+  act(move);'
+check "a call of the wrapper with a variable action" 1 "schedules/move.tsx:4: act is called with the action in a variable: pass the action as a string"
+file web/src/schedules/move.tsx 'const action = pick();
+operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: "schedules", action } } });'
+check "a call of the operation with a variable action" 1 "schedules/move.tsx:2: the action of /v1/plugins/{name}/actions/{action} is in a variable: pass the action as a string"
+rm "$work/web/src/schedules/move.tsx"
 file web/src/schedules/pause.tsx 'import { act } from "./schedule";
 act("pause");'
 check "the new action called" 0 ""
+
+# unreadable <case> <describe()>: the check cannot read the actions of this plugin.
+unreadable() {
+  local before
+  before="$(cat "$work/server/plugins/probe/src/lib.rs")"
+  file server/plugins/probe/src/lib.rs "$2"
+  check "$1" 2 "cannot read the actions of plugin probe"
+  file server/plugins/probe/src/lib.rs "$before"
+}
+# reads <case> <file>: the check reads the actions of the schedules plugin from describe() alone.
+reads() {
+  file server/plugins/schedules/src/other.rs "$2"
+  check "$1" 0 "but the 3 $list names"
+  rm "$work/server/plugins/schedules/src/other.rs"
+}
+reads "actions in a doc comment" '/// Every one of its actions: start, stop
+//! Its actions: all of them'
+reads "actions as a field and a parameter" 'struct Asked { actions: Vec<String> }
+fn count(actions: &[Action]) -> usize { actions.len() }'
+reads "actions in a test" '#[cfg(test)]
+mod tests {
+    fn describe() -> Description { Description { actions: vec![Action { name: "ghost".to_owned() }] } }
+}'
+reads "actions in another function" 'fn others() -> Description { Description { actions: vec![action("ghost")] } }'
+reads "actions in a comment of describe()" 'fn describe() -> Description {
+    /* actions: vec![action("ghost")] */
+    // actions: vec![action("ghost")]
+    Description { actions: Vec::new() }
+}'
+reads "actions in the words of describe()" 'fn describe() -> Description {
+    Description { summary: "Pauses, as its other actions, do. actions are kept: actions: flag".into(), actions: Vec::new() }
+}'
+unreadable "actions changed after they are built" 'fn describe() -> Description { let mut d = Description { actions: Vec::new() }; d.actions.push(action("look")); d }'
+unreadable "actions from a const" 'fn describe() -> Description { Description { actions: ACTIONS.to_vec() } }'
+unreadable "actions from a helper" 'fn describe() -> Description { Description { actions: vec![action("look"), change()] } }'
+unreadable "actions from an iterator" 'fn describe() -> Description { Description { actions: NAMES.iter().map(|name| action(name)).collect() } }'
+unreadable "actions by shorthand" 'fn describe() -> Description { let actions = all(); Description { actions } }'
+unreadable "an action with no name of its own" 'fn describe() -> Description { Description { actions: vec![Action { needs: Access::Reading, inputs: vec![Input { name: "flag" }] }] } }'
 
 file "$list" 'action schedules/preset-new:
 operation getOpenApi: the document itself
