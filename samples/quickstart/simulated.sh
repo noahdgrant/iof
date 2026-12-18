@@ -9,13 +9,17 @@ rm -rf "$dir" /dev/shm/iof-*
 mkdir -m 700 "$dir"
 umask 077
 pids=()
+# The script's own stderr, the container's output, which a caller's redirection of a
+# function leaves alone.
+exec 3>&2
 trap 'kill "${pids[@]}" 2>/dev/null || true; wait; exit 0' INT TERM
 
-# wait_until <command...>: until it succeeds, or one of the programs ends.
+# wait_until <command...>: until it succeeds, or one of the programs ends, when it writes
+# the server's log to the container's output and fails.
 wait_until() {
   until "$@"; do
     for pid in "${pids[@]}"; do
-      kill -0 "$pid" 2>/dev/null || { cat "$dir/server.log" >&2; exit 1; }
+      kill -0 "$pid" 2>/dev/null || { cat "$dir/server.log" >&3; exit 1; }
     done
     sleep 0.2
   done

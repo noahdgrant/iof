@@ -52,6 +52,10 @@ shows() { iof device show "$1" 2>/dev/null | report_holds new-greeting "${@:2}";
 expect_greeting() {
   until_by "$((SECONDS + step_limit))" greets "$1" || fail "the device did not print '$1'"
 }
+# expect_device_greeting <device> <line>: the device prints that line.
+expect_device_greeting() {
+  until_by "$((SECONDS + step_limit))" greets "$2" "$1" || fail "$1 did not print '$2'"
+}
 # expect_report <off|confirmed|reverted> [<revert reason>]: of linux-1.
 expect_report() {
   until_by "$((SECONDS + step_limit))" shows linux-1 "$@" ||

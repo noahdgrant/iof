@@ -110,20 +110,28 @@ iof flag set new-greeting off
 
 Then make a preset, a schedule's steps kept under a name, and start a schedule from it. Each step is a percentage of the devices and a wait in seconds. This one turns the flag on for 33% of them, waits ten seconds, then turns it on for all of them. It takes each next step only once every device of the step has confirmed the flag:
 
-<!-- guide-test: then expect_schedule done && expect_every_device confirmed "greeting: hello, this is the new greeting" -->
 ```sh
 iof schedule preset new quick --step 33:10 --step 100:0 --confirmed 100
 iof schedule start new-greeting --preset quick
 ```
 
+The first step's 33% is `linux-2` alone, so it goes first. Its log is in the container:
+
+<!-- guide-test: then expect_device_greeting linux-2 "greeting: hello, this is the new greeting" -->
+```sh
+docker compose -f samples/quickstart/compose.yaml exec -T quickstart tail -n 3 /tmp/iof/linux-2.log
+```
+
+Within a few seconds its last line is `greeting: hello, this is the new greeting`, while `linux-1` in the second terminal still prints `greeting: hello`. Run it again if it had not changed yet.
+
 ## 9. Watch it finish
 
-<!-- guide-test: then expect_schedule done -->
+<!-- guide-test: then expect_schedule done && expect_every_device confirmed "greeting: hello, this is the new greeting" -->
 ```sh
 iof schedule list
 ```
 
-The schedule says which step it is at and what it waits for. Run it again until its `state` is `done`. Every device then prints the new greeting, and `iof device show linux-2` shows the flag `confirmed`. A real rollout waits far longer at each step, and can pause when too many devices revert the flag: [rollout schedules](plugins.md#rollout-schedules) and their [design](../design/rollout-schedules.md) have the rest.
+The schedule says which step it is at and what it waits for. Run it again until its `state` is `done`. By then the second step has reached `linux-1` and `linux-3`: the second terminal shows `greeting: hello, this is the new greeting`, and `iof device show linux-3` shows the flag `confirmed`. A real rollout waits far longer at each step, and can pause when too many devices revert the flag: [rollout schedules](plugins.md#rollout-schedules) and their [design](../design/rollout-schedules.md) have the rest.
 
 ## 10. Turn it off
 

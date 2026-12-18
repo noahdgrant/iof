@@ -53,7 +53,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     find . /src/docs -path ./target -prune -o -path ./plugins/target -prune -o -type f \
       -exec touch {} + \
     && cargo build --release --locked --bin iof-server --bin iof \
-    && rustup target add wasm32-wasip2 \
     && (cd plugins && cargo build --release --locked --target wasm32-wasip2 \
       -p iof-plugin-rollout-schedules) \
     && mkdir -p /out/bin /out/plugins \
