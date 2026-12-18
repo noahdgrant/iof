@@ -1451,6 +1451,70 @@ async fn a_start_with_neither_steps_nor_a_preset_uses_the_preset_its_flag_field_
 }
 
 #[tokio::test]
+async fn preset_for_answers_the_preset_a_bare_start_would_use_or_why_none() {
+    let r = rollout().await;
+    r.ok("preset-new", standard()).await;
+    let asked = json!({"flag": FLAG});
+
+    // With no field named in the plugin's settings, no field is read.
+    let unread = r.ok("preset-for", asked.clone()).await;
+    assert_eq!(unread["field"], Value::Null);
+    assert_eq!(unread["preset"], Value::Null);
+    assert!(
+        unread["reason"].as_str().unwrap().contains("preset_field"),
+        "{unread}"
+    );
+
+    preset_field(&r).await;
+    let none = r.ok("preset-for", asked.clone()).await;
+    assert_eq!(none["field"], "rollout_preset");
+    assert_eq!(none["preset"], Value::Null);
+    assert!(
+        none["reason"]
+            .as_str()
+            .unwrap()
+            .contains("has no value for the field \"rollout_preset\""),
+        "{none}"
+    );
+
+    field_value(&r, json!({"rollout_preset": "fast"})).await;
+    let unknown = r.ok("preset-for", asked.clone()).await;
+    assert_eq!(unknown["preset"], Value::Null);
+    assert!(
+        unknown["reason"]
+            .as_str()
+            .unwrap()
+            .contains("no preset is named \"fast\""),
+        "{unknown}"
+    );
+
+    field_value(&r, json!({"rollout_preset": "standard"})).await;
+    let found = r.ok("preset-for", asked.clone()).await;
+    assert_eq!(
+        found,
+        json!({"field": "rollout_preset", "preset": standard(), "reason": null})
+    );
+    // A start with neither takes the same one.
+    let started = r.ok("start", asked).await;
+    assert_eq!(started["preset"], "standard");
+
+    let missing = r.refused("preset-for", json!({"flag": "nothing"})).await;
+    assert!(missing.contains("no flag is named"), "{missing}");
+
+    // It changes nothing: a reader asks it, and the change log does not hear of it.
+    let viewer = key(&r.install, "eve", "viewer", None).await;
+    let (status, answer) = r.act(&viewer, "preset-for", json!({"flag": FLAG})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["preset"]["name"], "standard");
+    let log = r.install.log("/v1/change-log").await;
+    assert!(
+        !log.iter()
+            .any(|(_, _, _, detail)| detail["action"] == "preset-for"),
+        "{log:?}"
+    );
+}
+
+#[tokio::test]
 async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
     let r = rollout().await;
     r.install

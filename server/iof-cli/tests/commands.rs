@@ -2989,7 +2989,8 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
             "preset-new",
             "preset-set",
             "preset-remove",
-            "preset-list"
+            "preset-list",
+            "preset-for"
         ]
     );
 
@@ -3073,6 +3074,13 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
     assert_eq!(changed["revert_limit"], Value::Null);
     let presets = answer(server.iof(&["schedule", "preset", "list"]));
     assert_eq!(presets["presets"][0]["name"], "standard");
+    // With no field named in the plugin's settings, a bare start takes no preset, and says why.
+    let picked = answer(server.iof(&["schedule", "preset", "for", "new_ui"]));
+    assert_eq!(picked["preset"], Value::Null);
+    assert!(
+        picked["reason"].as_str().unwrap().contains("preset_field"),
+        "{picked}"
+    );
     let started = answer(server.iof(&["schedule", "start", "new_ui", "--preset", "standard"]));
     assert_eq!(
         (

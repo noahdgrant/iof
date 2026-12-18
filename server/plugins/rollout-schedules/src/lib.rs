@@ -608,6 +608,12 @@ struct Named {
     name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfFlag {
+    flag: String,
+}
+
 /// What a preset's key starts with, in its project's keys.
 const PRESET: &str = "preset:";
 
@@ -693,18 +699,53 @@ fn plan(project: &str, asked: &Start, flag: &Value) -> Result<Plan, String> {
     if asked.confirmed_percent.is_some() || asked.revert_limit.is_some() {
         return Err("give steps with confirmed_percent and revert_limit".to_owned());
     }
+    match field_preset(project, flag)?.found {
+        Ok(preset) => Ok(copied(preset)),
+        Err(why) => Err(format!("give steps or a preset: {why}")),
+    }
+}
+
+/// The preset the flag's field names, which a start with neither steps nor a preset uses.
+/// `start` and `preset-for` both find it here, so they cannot disagree.
+struct FieldPreset {
+    /// The field the plugin's setting names, if it names one.
+    field: Option<String>,
+    /// The preset, or why there is none.
+    found: Result<Preset, String>,
+}
+
+fn field_preset(project: &str, flag: &Value) -> Result<FieldPreset, String> {
     let Some(field) = setting(PRESET_FIELD).filter(|field| !field.is_empty()) else {
-        return Err(format!(
-            "give steps or a preset: no flag field names one, since the plugin's setting \
-             {PRESET_FIELD} is not given"
-        ));
+        return Ok(FieldPreset {
+            field: None,
+            found: Err(format!(
+                "no flag field names one, since the plugin's setting {PRESET_FIELD} is not given"
+            )),
+        });
     };
-    let Some(name) = flag["fields"][&field].as_str() else {
-        return Err(format!(
-            "give steps or a preset: the flag has no value for the field \"{field}\""
-        ));
+    let found = match flag["fields"][&field].as_str() {
+        None => Err(format!("the flag has no value for the field \"{field}\"")),
+        Some(name) => preset(project, name)?.ok_or_else(|| {
+            format!("the field \"{field}\" names \"{name}\", and no preset is named \"{name}\"")
+        }),
     };
-    Ok(copied(known_preset(project, name)?))
+    Ok(FieldPreset {
+        field: Some(field),
+        found,
+    })
+}
+
+/// The preset a start of the flag with neither steps nor a preset would use, or none and why.
+fn preset_for(request: &Request) -> Result<Value, String> {
+    let OfFlag { flag } = body(request)?;
+    let Some(read) = Reader::default().flag(&request.project, &flag)? else {
+        return Err(format!("no flag is named \"{flag}\""));
+    };
+    let FieldPreset { field, found } = field_preset(&request.project, &read)?;
+    Ok(match found {
+        Ok(preset) => json!({"field": field, "preset": preset, "reason": null}),
+        Err(why) => json!({"field": field, "preset": null, "reason": why}),
+    })
 }
 
 fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
@@ -1087,6 +1128,12 @@ impl Plugin for Schedules {
                     "Lists the project's presets",
                     Access::Reading,
                 ),
+                action(
+                    "preset-for",
+                    "Says which preset a start of the flag with neither steps nor a preset would \
+                     use, from the flag's field, or why none: flag",
+                    Access::Reading,
+                ),
             ],
         }
     }
@@ -1117,6 +1164,7 @@ impl Plugin for Schedules {
             "preset-set" => preset_written(&request, false)?,
             "preset-remove" => preset_removed(&request)?,
             "preset-list" => presets(&request)?,
+            "preset-for" => preset_for(&request)?,
             other => return Err(format!("there is no action \"{other}\"")),
         };
         Ok(answer.to_string())

@@ -1538,6 +1538,10 @@ pub enum PresetVerb {
     /// Remove a preset. A schedule started from it goes on
     #[command(after_help = "Example:\n  iof schedule preset remove standard")]
     Remove { name: String },
+    /// Say which preset `iof schedule start <flag>` would take from the flag's field, or why
+    /// none
+    #[command(after_help = "Example:\n  iof schedule preset for dark-mode")]
+    For { flag: String },
 }
 
 #[derive(Args)]
@@ -1833,6 +1837,7 @@ async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>,
         ScheduleVerb::Preset(PresetVerb::Remove { name }) => {
             ("preset-remove", json!({"name": name}))
         }
+        ScheduleVerb::Preset(PresetVerb::For { flag }) => ("preset-for", json!({"flag": flag})),
         ScheduleVerb::Pause { flag, group } => ("pause", of_flag(flag, group)),
         ScheduleVerb::Resume { flag, group } => ("resume", of_flag(flag, group)),
         ScheduleVerb::Stop { flag, group } => ("stop", of_flag(flag, group)),

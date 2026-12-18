@@ -9,6 +9,7 @@ import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
+import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
@@ -186,6 +187,13 @@ export function SchedulesPage() {
   return (
     <>
       <PageHeader title="Rollout schedules">
+        {on && reads && (
+          <Button asChild variant="quiet">
+            <Link to="/schedules/presets" search={{ project }} className="no-underline">
+              Presets
+            </Link>
+          </Button>
+        )}
         {starts && (
           <ChangeButton offer="Start schedule" variant="primary" onClick={() => setAsked("start")}>
             Start

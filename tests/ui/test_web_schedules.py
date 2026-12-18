@@ -1,4 +1,6 @@
 """The rollout schedules page of the web application (design/rollout-schedules.md)."""
+import time
+
 import pytest
 from playwright.sync_api import expect
 
@@ -145,6 +147,273 @@ def test_a_schedule_is_started_from_a_preset(app, schedules_on):
     app.button("Start").click()
     dialog.get_by_label("Preset").select_option("")
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
+
+
+ACTIONS = "/v1/plugins/rollout-schedules/actions"
+
+STANDARD = {
+    "name": "standard",
+    "steps": [{"percent": 50, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}],
+    "confirmed_percent": 90,
+    "revert_limit": 2,
+}
+
+
+def field_names_preset(server, flag, preset):
+    """Names the flag field the plugin reads in its settings, and sets `flag`'s to `preset`.
+    The plugin reads its settings again on its own, so this waits until it answers so."""
+    server.api("POST", "/v1/fields", {"on": "flag", "name": "rollout_preset"})
+    server.api("PUT", "/v1/plugins/rollout-schedules/settings", {"settings": {"preset_field": "rollout_preset"}})
+    server.api("PUT", f"/v1/flags/{flag}/fields", {"fields": {"rollout_preset": preset}})
+    for _ in range(100):
+        if server.api("POST", f"{ACTIONS}/preset-for", {"flag": flag})["field"] == "rollout_preset":
+            return
+        time.sleep(0.1)
+    raise AssertionError("the plugin never read its setting")
+
+
+def test_the_start_form_picks_the_preset_the_flag_field_names(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", STANDARD)
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    field_names_preset(schedules_on, "new-ui", "slow")
+    sign_in(app)
+    app.button("Start").click()
+    dialog = app.dialog()
+    preset = dialog.get_by_label("Preset")
+    expect(preset).to_have_value("")
+    dialog.get_by_label("Flag").fill("new-ui")
+    expect(preset).to_have_value("slow")
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks this preset.")
+    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    app.check("picked")
+
+    # The operator chooses another, or none.
+    preset.select_option("")
+    expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks the preset slow.")
+    preset.select_option("standard")
+    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    app.confirm("Start")
+    expect(app.row("new-ui")).to_contain_text("from the preset standard")
+
+    # A flag whose field names no preset says why none is picked.
+    schedules_on.api("POST", "/v1/flags", {"name": "radio"})
+    app.button("Start").click()
+    dialog.get_by_label("Flag").fill("radio")
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks no preset: the flag has no value for the field")
+    expect(preset).to_have_value("")
+
+
+def test_another_flag_in_the_start_form_drops_the_preset_the_first_picked(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    field_names_preset(schedules_on, "new-ui", "slow")
+    schedules_on.api("POST", "/v1/flags", {"name": "radio"})
+    sign_in(app)
+    app.button("Start").click()
+    dialog = app.dialog()
+    preset = dialog.get_by_label("Preset")
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    expect(preset).to_have_value("slow")
+
+    # Until the plugin answers for the other flag, the form holds neither preset nor Start.
+    held = []
+    app.page.route(f"**/api{ACTIONS}/preset-for", lambda route: held.append(route), times=1)
+    dialog.get_by_label("Flag", exact=True).fill("radio")
+    expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
+    expect(preset).to_have_value("")
+    expect(dialog).not_to_contain_text("picks this preset")
+    fill_step(app, 1, 50, 0, "seconds")
+    fill_step(app, 2, 100, 0, "seconds")
+    dialog.get_by_label("Must confirm").fill("90")
+    expect(dialog).to_contain_text("Sets 50% for all devices now.")
+    expect(dialog.get_by_role("button", name="Start")).to_be_disabled()
+    for _ in range(100):
+        if held:
+            break
+        app.page.wait_for_timeout(50)
+    assert len(held) == 1
+    held[0].continue_()
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks no preset")
+    expect(preset).to_have_value("")
+    expect(dialog.get_by_role("button", name="Start")).to_be_enabled()
+    app.confirm("Start")
+    expect(app.row("radio")).not_to_contain_text("from the preset")
+
+
+def test_a_preset_for_that_fails_is_shown(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", STANDARD)
+    sign_in(app)
+    url = f"{app.server.url}/api{ACTIONS}/preset-for"
+    app.watch.expect_refusal(url, 500)
+    app.page.route(url, lambda route: route.fulfill(status=500, json={"error": "the plugin is gone"}))
+    app.button("Start").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    expect(dialog).to_contain_text("the plugin is gone")
+    # The form sends what it shows, so the operator may still start on steps of their own.
+    expect(dialog.get_by_label("Preset")).to_be_enabled()
+    fill_step(app, 1, 50, 0, "seconds")
+    fill_step(app, 2, 100, 0, "seconds")
+    dialog.get_by_label("Must confirm").fill("90")
+    expect(dialog).to_contain_text("Sets 50% for all devices now.")
+    expect(dialog.get_by_role("button", name="Start")).to_be_enabled()
+
+
+def held_route(app, url):
+    """Holds the next request to `url` until the test continues it, and returns the held list."""
+    held = []
+    app.page.route(url, lambda route: held.append(route), times=1)
+    return held
+
+
+def wait_held(app, held):
+    for _ in range(100):
+        if held:
+            return held[0]
+        app.page.wait_for_timeout(50)
+    raise AssertionError("the request was never made")
+
+
+def test_the_preset_is_chosen_only_once_the_field_has_picked(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", STANDARD)
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    field_names_preset(schedules_on, "new-ui", "slow")
+    sign_in(app)
+    held = held_route(app, f"**/api{ACTIONS}/preset-for")
+    app.button("Start").click()
+    dialog = app.dialog()
+    preset = dialog.get_by_label("Preset")
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    # A late answer would overwrite a choice made meanwhile, so there is none to make.
+    route = wait_held(app, held)
+    expect(preset).to_be_disabled()
+    expect(dialog).to_contain_text("Reading the flag's preset")
+    route.continue_()
+    expect(preset).to_have_value("slow")
+    expect(preset).to_be_enabled()
+    expect(dialog).not_to_contain_text("Reading the flag's preset")
+    preset.select_option("standard")
+    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    app.page.wait_for_timeout(300)
+    expect(preset).to_have_value("standard")
+    app.confirm("Start")
+    expect(app.row("new-ui")).to_contain_text("from the preset standard")
+
+
+def test_start_waits_for_the_presets_to_be_read(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    field_names_preset(schedules_on, "new-ui", "slow")
+    sign_in(app)
+    held = held_route(app, f"**/api{ACTIONS}/preset-list")
+    app.button("Start").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    fill_step(app, 1, 50, 0, "seconds")
+    fill_step(app, 2, 100, 0, "seconds")
+    dialog.get_by_label("Must confirm").fill("90")
+    expect(dialog).to_contain_text("Sets 50% for all devices now.")
+    route = wait_held(app, held)
+    expect(dialog.get_by_role("button", name="Start")).to_be_disabled()
+    route.continue_()
+    expect(dialog.get_by_label("Preset")).to_have_value("slow")
+    expect(dialog.get_by_role("button", name="Start")).to_be_enabled()
+
+
+def test_a_preset_made_after_the_start_form_opened_is_picked(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", STANDARD)
+    field_names_preset(schedules_on, "new-ui", "standard")
+    sign_in(app)
+    app.button("Start").click()
+    dialog = app.dialog()
+    expect(dialog.get_by_label("Preset")).to_have_value("")
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    schedules_on.api("PUT", "/v1/flags/new-ui/fields", {"fields": {"rollout_preset": "late"}})
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    expect(dialog.get_by_label("Preset")).to_have_value("late")
+    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks this preset.")
+
+
+def test_a_preset_made_after_a_start_form_with_none_opened_is_picked(app, schedules_on):
+    field_names_preset(schedules_on, "new-ui", "late")
+    sign_in(app)
+    app.button("Start").click()
+    dialog = app.dialog()
+    expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
+    expect(dialog.get_by_label("Preset")).to_have_count(0)
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    dialog.get_by_label("Flag", exact=True).fill("new-ui")
+    expect(dialog.get_by_label("Preset")).to_have_value("late")
+    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    expect(dialog).to_contain_text("The flag's field rollout_preset picks this preset.")
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_presets_are_made_changed_and_removed(app, schedules_on):
+    sign_in(app)
+    app.page.get_by_role("link", name="Presets").click()
+    app.heading("Presets")
+    main, dialog = app.page.get_by_role("main"), app.dialog()
+    expect(main).to_contain_text("No presets yet.")
+
+    app.button("New").click()
+    create = dialog.get_by_role("button", name="Create")
+    expect(create).to_be_disabled()
+    dialog.get_by_label("Name").fill("a b")
+    expect(dialog).to_contain_text("A name is ASCII letters, digits, - and _")
+    dialog.get_by_label("Name").fill("standard")
+    fill_step(app, 1, 10, 1, "days")
+    fill_step(app, 2, 100, 0, "seconds")
+    dialog.get_by_label("Must confirm").fill("90")
+    dialog.get_by_label("Pause when more devices").fill("2")
+    expect(dialog).to_contain_text("It pauses itself once more than 2 devices have reverted the flag.")
+    app.check("new")
+    app.confirm("Create")
+    expect(app.row("standard")).to_contain_text("10% for 1 day, then 100%")
+    expect(app.row("standard")).to_contain_text("90% must confirm · pauses past 2 reverts")
+    preset = {**STANDARD, "steps": [{"percent": 10, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}]}
+    assert schedules_on.api("POST", f"{ACTIONS}/preset-list", {})["presets"] == [preset]
+    detail = {"plugin": "rollout-schedules", "flag": None, "group": None}
+    assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "preset-new"})
+    app.check("listed")
+
+    # Changing it starts from what it holds.
+    app.button("Change standard").click()
+    expect(dialog.get_by_role("group", name="Step 1").get_by_label("Wait")).to_have_value("1")
+    expect(dialog.get_by_role("group", name="Step 1").get_by_label("Unit")).to_have_value("days")
+    expect(dialog.get_by_label("Must confirm")).to_have_value("90")
+    fill_step(app, 1, 25, 2, "hours")
+    dialog.get_by_label("Pause when more devices").fill("")
+    expect(dialog).to_contain_text("never pauses itself")
+    app.confirm("Save")
+    expect(app.row("standard")).to_contain_text("25% for 2 hours, then 100%")
+    expect(app.row("standard")).to_contain_text("no revert limit")
+    assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "preset-set"})
+
+    app.button("Remove standard").click()
+    expect(dialog).to_contain_text("A schedule started from it goes on")
+    app.confirm("Remove")
+    expect(main).to_contain_text("No presets yet.")
+    assert schedules_on.api("POST", f"{ACTIONS}/preset-list", {})["presets"] == []
+    assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "preset-remove"})
+
+    # The way back.
+    app.page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="Rollout schedules").click()
+    app.heading("Rollout schedules")
+
+
+def test_a_reader_sees_the_presets_and_no_control(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/preset-new", STANDARD)
+    app.sign_in(path="schedules/presets", heading="Presets", person=VIEWER)
+    expect(app.row("standard")).to_contain_text("50% for 1 day, then 100%")
+    for change in ["New", "Change standard", "Remove standard"]:
+        expect(app.button(change)).to_have_count(0)
+    app.check("reader")
+
+    # One limited to groups may set flags, but not every flag for all devices.
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    expect(app.row("standard")).to_be_visible()
+    expect(app.button("New")).to_have_count(0)
 
 
 def test_a_start_the_plugin_refuses_keeps_what_was_typed(app, schedules_on):

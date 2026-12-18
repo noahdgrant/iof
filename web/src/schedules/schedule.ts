@@ -42,6 +42,14 @@ export interface Preset {
   revert_limit: number | null;
 }
 
+/** The preset a start of a flag with neither steps nor a preset copies, as `preset-for`
+ * answers it: the field the plugin reads, and the preset or why there is none. */
+export interface PresetFor {
+  field: string | null;
+  preset: Preset | null;
+  reason: string | null;
+}
+
 /** What `start` takes: steps of its own, or a preset's. */
 export type Start = { flag: string; group?: string } & (
   | { steps: Step[]; confirmed_percent: number; revert_limit?: number }
@@ -53,7 +61,7 @@ export type Start = { flag: string; group?: string } & (
 export const act = <Answer = unknown>(
   project: string | undefined,
   csrf: string,
-  action: "start" | "pause" | "resume" | "stop" | "list" | "preset-list",
+  action: "start" | "pause" | "resume" | "stop" | "list" | "preset-list" | "preset-new" | "preset-set" | "preset-remove" | "preset-for",
   body: object,
 ) =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", {
@@ -77,11 +85,16 @@ export const liveFirst = (schedules: Schedule[]) => [...schedules.filter(isLive)
 export const UNITS = { seconds: 1, minutes: 60, hours: 3600, days: 86400 } as const;
 export type Unit = keyof typeof UNITS;
 
-/** Seconds in the largest unit that keeps them whole: `90 minutes`, `2 days`. */
-export function duration(seconds: number): string {
+/** The largest unit that keeps the seconds whole, and how many of it they are. */
+function inUnits(seconds: number): [number, Unit] {
   const units = Object.entries(UNITS).reverse() as [Unit, number][];
   const [unit, size] = units.find(([, each]) => seconds > 0 && seconds % each === 0) ?? ["seconds", 1];
-  const amount = seconds / size;
+  return [seconds / size, unit];
+}
+
+/** Seconds in the largest unit that keeps them whole: `90 minutes`, `2 days`. */
+export function duration(seconds: number): string {
+  const [amount, unit] = inUnits(seconds);
   return `${count(amount)} ${amount === 1 ? unit.slice(0, -1) : unit}`;
 }
 
@@ -120,6 +133,12 @@ export interface Draft {
 }
 
 const whole = (typed: string) => (/^\d+$/.test(typed.trim()) ? Number(typed) : undefined);
+
+/** A step as its form shows it, the wait in the largest unit that keeps it whole. */
+export function draftOf({ percent, wait_seconds: wait }: Step): Draft {
+  const [amount, unit] = inUnits(wait);
+  return { percent: String(percent), wait: String(amount), unit };
+}
 
 /** The step a form holds, or nothing while a part is missing or out of range. */
 export function stepOf({ percent, wait, unit }: Draft): Step | undefined {
