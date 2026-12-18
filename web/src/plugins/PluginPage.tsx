@@ -1,6 +1,6 @@
 /** One plugin: whether it runs and why it failed, what it says of itself, and what it is
  * granted, set to and held to, each changed where it is read. */
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { Ago } from "../components/ago.tsx";
@@ -238,11 +238,8 @@ export function PluginPage() {
         {plugin.summary && <p className="text-ink-muted">{plugin.summary}</p>}
         {plugin.actions.length > 0 && (
           <p className="text-xs text-ink-muted">
-            Operators run its actions from{" "}
-            <Link to="/plugin-actions" search={{ project }}>
-              Plugin actions
-            </Link>{" "}
-            in each project it is granted, and from a flag's page.
+            Operators run its actions from its own page, under Release in the rail of each project it is on in,
+            and from a flag's page.
           </p>
         )}
       </header>

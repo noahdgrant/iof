@@ -16,6 +16,7 @@ import { FINDS } from "../finds.ts";
 import { count } from "../lib/count.ts";
 import { useProject } from "../lib/project.ts";
 import { useSettled } from "../lib/settled.ts";
+import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { pagesFor } from "../shell/rail.ts";
 import type { Find, Found, Place } from "./find.ts";
 import { fits, holds } from "./match.ts";
@@ -107,7 +108,8 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
   const matching = useOffered().filter((offer) => fits(typed, offer));
   // With nothing typed they are the page's own few, all of which a person may want to see.
   const changes = typed === "" ? matching : matching.slice(0, CHANGES);
-  const pages = pagesFor(session, built).filter(({ label }) => holds(typed, label));
+  const places = usePlaceEntries(project, session);
+  const pages = pagesFor(session, built, places).filter(({ label }) => holds(typed, label));
   const projects = session.projects.length < 2 ? [] : session.projects.filter((name) => name !== session.project && typed !== "" && holds(typed, `project ${name}`));
 
   /** The palette is gone, and the focus back where it was, before what was chosen happens. */
@@ -155,8 +157,8 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
           )}
           {pages.length > 0 && (
             <Group heading="Pages">
-              {pages.map(({ to, label }) => (
-                <Choice key={to} value={`page ${to}`} onChoose={() => go({ to }, project)}>
+              {pages.map(({ to, params, label }) => (
+                <Choice key={`${to} ${label}`} value={`page ${to} ${label}`} onChoose={() => go({ to, params }, project)}>
                   {label}
                 </Choice>
               ))}

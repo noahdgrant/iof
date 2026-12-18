@@ -1,6 +1,6 @@
 import { createRoute } from "@tanstack/react-router";
 
 import { shell } from "../shell/route.tsx";
-import { PluginActionsPage } from "./PluginActionsPage.tsx";
+import { PluginPlacePage } from "./PluginPlacePage.tsx";
 
-export const pluginActions = createRoute({ getParentRoute: () => shell, path: "plugin-actions", component: PluginActionsPage });
+export const pluginPlace = createRoute({ getParentRoute: () => shell, path: "p/$plugin", component: PluginPlacePage });
