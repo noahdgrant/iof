@@ -590,6 +590,44 @@ async fn a_refused_set_makes_one_event_for_each_new_refusal() {
     assert_eq!(got[1].body["data"]["reason"], "signature");
 }
 
+/// A device's first check-in, and again once it is removed (IOF-351).
+#[tokio::test]
+async fn a_device_s_first_check_in_makes_one_event_and_again_once_it_is_removed() {
+    let install = Install::new().await;
+    let new = receiver(200).await;
+    install
+        .endpoint("default", &new.uri(), &["device.first_check_in"])
+        .await;
+    let mut connection = install.pool.acquire().await.unwrap();
+    // A check-in without a report records the device as well.
+    reports::apply(&mut connection, "default", "d2", None, START)
+        .await
+        .unwrap();
+    drop(connection);
+
+    install.report(report(1, true, vec![])).await;
+    install.report(report(2, false, vec![])).await;
+    install
+        .ok("default", Method::DELETE, "/v1/devices/d1", None)
+        .await;
+    install.report(report(1, true, vec![])).await;
+    for _ in 0..4 {
+        install.at(0).await;
+    }
+
+    let got = got(&new).await;
+    let devices: Vec<&Value> = got.iter().map(|got| &got.body["data"]).collect();
+    assert_eq!(types(&got), ["device.first_check_in"; 3]);
+    assert_eq!(
+        devices,
+        [
+            &json!({"device": "d2"}),
+            &json!({"device": "d1"}),
+            &json!({"device": "d1"})
+        ]
+    );
+}
+
 /// A reset device numbers its reports from 0 again, so its refusal is taken from a report
 /// older than the one on record.
 #[tokio::test]

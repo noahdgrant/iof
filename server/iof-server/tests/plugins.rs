@@ -690,6 +690,23 @@ async fn events_reach_the_plugins_that_chose_them_in_their_projects() {
 }
 
 #[tokio::test]
+async fn a_plugin_hears_of_a_device_s_first_check_in_and_not_its_next() {
+    let install = Install::new().await;
+    let grant = json!({"projects": ["default"], "events": ["device.first_check_in"], "storage_bytes": 65536});
+    install.probe("a", grant, json!({})).await;
+    install.plugins.run_due().await;
+
+    install.check_in().await;
+    install.check_in().await;
+    install.plugins.run_due().await;
+
+    assert_eq!(
+        install.status("a", "events").await.as_deref(),
+        Some("device.first_check_in default {\"device\":\"dev-1\"}\n")
+    );
+}
+
+#[tokio::test]
 async fn a_plugins_own_events_reach_webhooks_and_other_plugins_but_not_itself() {
     let install = Install::new().await;
     install

@@ -34,6 +34,7 @@ The requirements ask for a small core, with optional features as plugins that op
 - IOF-207, IOF-230: settings and status shown in `iof` and the web UI.
 - IOF-236: a plugin offers actions that operators of a project call, held to the access the action says it needs.
 - IOF-216: a plugin's events reach webhooks.
+- IOF-351: a plugin that chose it hears of a device's first check-in.
 - IOF-232: installing and changing plugins is in the install's change log.
 
 ### Non-goals
@@ -217,7 +218,7 @@ Version 1.2 adds migration 0012: the declared needs and usage columns, and the m
 
 Version 0.3.0 of the interface came with migration 0023 (0008 on PostgreSQL), which renames the events in each grant and stops each plugin that is on, since it was built for 0.2.0, until a version built for 0.3.0 is installed ([decision](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 
-Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event, and adds `guide`, Markdown, to the description `describe` returns (IOF-399), which is kept with the description and needs no migration of its own. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
+Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event, and adds `guide`, Markdown, to the description `describe` returns (IOF-399), which is kept with the description and needs no migration of its own, and the event `device.first_check_in` (IOF-351), which a plugin hears only when its grant chooses it. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
 
 Migration 0011 adds the tables above, and lets the change logs and flag owners name a plugin. A new or upgraded install runs no plugin. Backing out is turning plugins off or removing them; an older server needs the database restored from before the upgrade. Version 1.1 changed the interface to 0.2.0, which adds the `act` export and the `actions` of a description, so a component built for 0.1.0 does not load; none was released.
 
