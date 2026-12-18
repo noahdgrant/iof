@@ -244,7 +244,9 @@ def test_a_flags_limits_fields_and_owners_are_set(app, seeded):
     app.open_flag("new-ui")
 
     app.ask("limits", "Edit limits")
-    app.tab_to(app.dialog().get_by_label("Hardware revisions"))
+    app.tab_to(app.dialog().get_by_role("button", name="Add hardware revision"))
+    app.press("Enter")
+    app.tab_to(app.dialog().get_by_label("Hardware revision 1", exact=True))
     app.type("rev-b")
     app.make("Save", says="No device changes at its next check-in.")
     app.made("set_limits", {"flag": "new-ui", "firmware": [], "hardware": ["rev-b"]})
