@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The web UI reaches every operation of the operator API and every action of a plugin
+# shipped with the server, or scripts/checks/ui-reach/unreached.txt says why not (IOF-59,
+# IOF-230; design/ui.md, "Every operator action"). CI runs it in the Docs and CI scripts job
+# in .github/workflows/check-docs.yml.
+set -euo pipefail
+python3 scripts/check-ui-reach.py
+scripts/test-check-ui-reach.sh

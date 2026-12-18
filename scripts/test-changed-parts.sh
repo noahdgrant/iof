@@ -362,7 +362,7 @@ case_ ui-module $'server\npostgres\nui\nimage' \
   server/iof-server/src/ui/browser_api.rs
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 # The web application is no part of a device, a connector or an end-to-end test.
-only web-application $'web\nui\nimage\ntry-it' web/src/main.tsx web/package-lock.json web/.node-version
+only web-application $'ui-reach\nweb\nui\nimage\ntry-it' web/src/main.tsx web/package-lock.json web/.node-version
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 # A name git would quote chooses its file's parts as any other: one with a character that is not

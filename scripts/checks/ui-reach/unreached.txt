@@ -1,0 +1,12 @@
+# What the web UI does not call, each with the reason, which scripts/check-ui-reach.py holds
+# to: an entry for something the web UI calls fails it, so this list only shrinks. One entry a
+# line, `operation <operationId>: <reason>`, `action <plugin>/<action>: <reason>` or
+# `plugin <plugin>: <reason>`, in byte order (design/ui.md, "Every operator action").
+action rollout-schedules/preset-new: not yet in the web UI, which only picks a preset to start from
+action rollout-schedules/preset-remove: not yet in the web UI, which only picks a preset to start from
+action rollout-schedules/preset-set: not yet in the web UI, which only picks a preset to start from
+operation createFlags: for scripts that make many flags in one change; the web UI makes them one at a time
+operation getOpenApi: the API's own document, for tools and scripts that call the API
+operation setGroupDevices: replaces a group's whole list of devices, for scripts that keep it from a file; the web UI adds and removes devices
+operation showFlagTemplate: the web UI reads every template whole from the list of them
+plugin probe: only the server's tests install it
