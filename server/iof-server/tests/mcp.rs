@@ -910,6 +910,8 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     assert_eq!(found["guides"][0]["plugin"], "q", "{found}");
     run("readGuide", json!({"name": "zephyr"})).await;
     run("readPluginGuide", json!({"plugin": "q"})).await;
+    let listed = run("listPluginActions", json!({})).await;
+    assert_eq!(listed["actions"][2]["name"], "tune", "{listed}");
     let template = json!({"name": "radio", "description": "A radio change"});
     run("createFlagTemplate", json!({"body": template})).await;
     run("listFlagTemplates", json!({})).await;
@@ -1109,4 +1111,75 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
         .read_resource(ReadResourceRequestParams::new("iof://plugin-guides/probe"))
         .await;
     assert!(gone.is_err());
+}
+
+/// Each action of a plugin on in the project is a tool of its own, made from what the
+/// plugin describes, with no code for that plugin in the MCP server (IOF-393).
+#[tokio::test]
+async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let client = server.connect(&root, None).await;
+    let component = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        support::component("probe"),
+    );
+    let installed = json!({"name": "watch", "component": component,
+                           "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
+    done(&client, "installPlugin", json!({"body": installed})).await;
+    let grant = json!({"projects": ["default"], "role": "operator"});
+    done(
+        &client,
+        "setPluginGrant",
+        json!({"name": "watch", "body": grant}),
+    )
+    .await;
+    done(
+        &client,
+        "setPluginEnabled",
+        json!({"name": "watch", "body": {"enabled": true}}),
+    )
+    .await;
+    done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
+    let operator = server.key("oli", Role::Operator, None).await;
+    let client = server.connect(&operator, None).await;
+
+    let tools = client.list_all_tools().await.unwrap();
+    let tune = tools
+        .iter()
+        .find(|tool| tool.name == "watch__tune")
+        .unwrap();
+    let input = Value::Object((*tune.input_schema).clone());
+    assert_eq!(input["required"], json!(["flag", "count"]));
+    assert_eq!(input["properties"]["other"]["format"], "iof-flag");
+    let look = tools
+        .iter()
+        .find(|tool| tool.name == "watch__look")
+        .unwrap();
+    assert_eq!(
+        look.annotations.as_ref().unwrap().read_only_hint,
+        Some(true)
+    );
+
+    let answer = done(
+        &client,
+        "watch__tune",
+        json!({"flag": "radio", "count": 2, "speed": "fast", "steps": [{"percent": 5}]}),
+    )
+    .await;
+    assert_eq!(answer["by"], "oli");
+    assert_eq!(answer["body"]["speed"], "fast");
+    // The server holds the arguments to the action's input.
+    let said = refused(&client, "watch__tune", json!({"flag": "radio"})).await;
+    assert_eq!(said["status"], 400);
+    assert!(
+        said["error"]
+            .as_str()
+            .unwrap()
+            .contains("\"count\" is required")
+    );
 }

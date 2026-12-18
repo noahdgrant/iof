@@ -2,6 +2,7 @@
 //! each held to the plugin's grant (IOF-200). The grant is read again at each, so a plugin
 //! turned off or changed while a call runs can do nothing more with it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use axum::body::Body;
@@ -36,10 +37,55 @@ pub(super) struct Running {
     pub name: String,
     pub grant: Grant,
     pub settings: Vec<(String, String)>,
-    /// The call is a decision hook's, which may only read.
-    pub deciding: bool,
+    /// Whose call may only read, a decision hook's or an action's that says it changes
+    /// nothing, or `None`.
+    pub reading_only: Option<OnlyReads>,
+    /// Set when such a call tries to change something.
+    pub tried_to_change: Arc<AtomicBool>,
     /// The most a response from outside may be: what the plugin could hold of it.
     pub memory_bytes: u64,
+}
+
+/// A call that may only read.
+#[derive(Clone, Copy)]
+pub(super) enum OnlyReads {
+    /// A decision hook's, which may send anything to a granted host, such as a question
+    /// to a service that decides.
+    Decision,
+    /// An action's that says it changes nothing, which may only read from a granted host
+    /// too, with GET or HEAD (IOF-395), since the web UI runs it with no confirmation.
+    Action,
+}
+
+impl OnlyReads {
+    fn why(self) -> &'static str {
+        match self {
+            Self::Decision => "a decision may only read",
+            Self::Action => "the action says it changes nothing",
+        }
+    }
+}
+
+impl Running {
+    /// Refuses a change in a call that may only read, and remembers that it tried.
+    fn may_change(&self) -> Result<(), Error> {
+        match self.reading_only {
+            Some(only) => {
+                self.tried_to_change.store(true, Ordering::Relaxed);
+                not_granted(only.why())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses a request to another host, in an action that says it changes nothing, by
+    /// any method but GET or HEAD.
+    fn may_send(&self, method: &str) -> Result<(), Error> {
+        match self.reading_only {
+            Some(OnlyReads::Action) if !matches!(method, "GET" | "HEAD") => self.may_change(),
+            _ => Ok(()),
+        }
+    }
 }
 
 pub(super) struct Context {
@@ -167,9 +213,7 @@ impl Context {
     /// As `live`, for what changes something.
     async fn changing(&self) -> Result<&Running, Error> {
         let running = self.live().await?;
-        if running.deciding {
-            return not_granted("a decision may only read");
-        }
+        running.may_change()?;
         Ok(running)
     }
 
@@ -217,8 +261,8 @@ impl Context {
     ) -> Result<Response, Error> {
         let (running, project) = self.in_project(&project).await?;
         let method = Method::from_bytes(method.as_bytes()).map_err(failed)?;
-        if running.deciding && method != Method::GET {
-            return not_granted("a decision may only read");
+        if method != Method::GET {
+            running.may_change()?;
         }
         if !path.starts_with("/v1/") {
             return Err(failed("an operation's path starts /v1/"));
@@ -257,6 +301,7 @@ impl Context {
 
     async fn request(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
         let running = self.live().await?;
+        running.may_send(&request.method)?;
         let url = Url::parse(&request.url).map_err(failed)?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err(failed("a request is http or https"));

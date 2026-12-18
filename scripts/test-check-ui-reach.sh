@@ -9,6 +9,9 @@
 # not called, and a call that gives the action in a variable fails naming its file and line. It
 # reads actions only from describe() outside tests and comments, and cannot read a describe()
 # whose actions it cannot name each of, or that changes them after it builds them.
+# A generic form that lists every action and runs one taking the plugin and the action from the
+# list, in one file, reaches them all; without the list in the same file such a call fails as
+# any other variable action.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 here="$PWD"
@@ -188,6 +191,33 @@ action schedules/preset-new: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "a line that is no entry" 1 "$list:1: \"what is this\" is not"
+api 'GET /v1/flags listFlags' 'POST /v1/plugins/{name}/actions/{action} actPlugin' 'GET /v1/openapi.json getOpenApi' \
+  'GET /v1/plugin-actions listPluginActions'
+file web/src/actions/list.ts 'export const listed = () => operator(project).GET("/v1/plugin-actions", {});'
+file "$list" 'action schedules/preset-new: not yet
+operation getOpenApi: the document itself
+plugin probe: only the tests install it'
+check "a list of actions with nothing to run them reaches none" 0 "but the 3 $list names"
+file web/src/actions/run.ts 'export const listed = () => operator(project).GET("/v1/plugin-actions", {});
+export const run = (action: Listed) =>
+  operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: action.plugin, action: action.name } } });'
+check "a generic form reaches every action" 1 "$list:3: the web UI calls every action of probe"
+file "$list" 'operation getOpenApi: the document itself'
+check "a generic form, and the list without its actions" 0 "but the 1 $list names"
+rm "$work/web/src/actions/list.ts"
+file web/src/actions/run.ts 'export const run = (action: Listed) =>
+  operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: action.plugin, action: action.name } } });'
+check "a generic form with no list of actions" 1 "actions/run.ts:2: the plugin and the action of /v1/plugins/{name}/actions/{action} are in variables"
+file web/src/actions/list.ts 'export const listed = () => operator(project).GET("/v1/plugin-actions", {});'
+check "a generic form with the list of actions in another file" 1 "actions/run.ts:2: the plugin and the action of /v1/plugins/{name}/actions/{action} are in variables, and this file does not call GET /v1/plugin-actions to take them from: pass the action as a string"
+file web/src/actions/named.ts 'export const listed = () => operator(project).GET("/v1/plugin-actions", {});
+export const run = (action: Listed) =>
+  operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: action.plugin, action: action.name } } }, "probe");'
+check "a generic form in a file that names a plugin" 1 "actions/named.ts:3: the plugin and the action"
+rm "$work/web/src/actions/named.ts"
+check "a form for one plugin is not generic" 1 "the web UI does not call action schedules/preset-new"
+rm -r "$work/web/src/actions"
+
 rm "$work/$list"
 check "no list" 2 "cannot read $list"
 

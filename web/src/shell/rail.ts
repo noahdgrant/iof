@@ -21,6 +21,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
       { to: "/flag-templates", label: "Flag templates", shown: (session) => mayUnlimited(session, "flag-templates.manage") },
       { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules },
       { to: "/stale", label: "Stale flags", shown: (session) => may(session, "devices.read") },
+      { to: "/plugin-actions", label: "Plugin actions", shown: ({ role }) => role !== null },
     ],
   },
   {

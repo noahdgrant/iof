@@ -41,6 +41,7 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/plugins/{name}/limits", put(set_limits))
         .route("/v1/plugins/{name}/settings", put(set_settings))
         .route("/v1/plugins/{name}/actions/{action}", post(act))
+        .route("/v1/plugin-actions", get(list_actions))
         .route("/v1/publishers", get(list_publishers).post(add_publisher))
         .route("/v1/publishers/{name}", delete(remove_publisher))
 }
@@ -386,6 +387,31 @@ async fn set_settings(
     no_content()
 }
 
+/// Each action of each plugin that is on in the project and has not failed, with what it
+/// takes, where it is offered and what it answers, from which the web UI, `iof` and the MCP
+/// server offer it (IOF-393). Any operator of the project may read it; calling an action
+/// needs what it says it needs.
+async fn list_actions(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    allowed(roles::any(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
+    let actions: Vec<Value> = installed
+        .into_iter()
+        .filter(|plugin| {
+            plugin.state == PluginState::Running && plugin.grant.projects.contains(&caller.project)
+        })
+        .flat_map(|plugin| {
+            let name = plugin.name;
+            plugin.actions.into_iter().map(move |action| {
+                let mut listed = json!(action);
+                listed["plugin"] = json!(name);
+                listed
+            })
+        })
+        .collect();
+    Ok(Json(json!({"actions": actions})).into_response())
+}
+
 /// Calls an action of a plugin for an operator of the project, who needs what the action
 /// says it needs (IOF-236). Unlike the routes above it is not for install admins alone, and
 /// it reads the project header.
@@ -419,6 +445,8 @@ async fn act(
                 .map_or("", |failure| failure.reason.as_str())
         )));
     }
+    // Before the plugin sees it, and before the access it needs is read from it (IOF-394).
+    plugins::schema::matches(&described.input, &body, "").map_err(Error::BadRequest)?;
     let target = match described.needs {
         Access::Reading => {
             allowed(roles::permission(&caller, Permission::DevicesRead))?;
@@ -491,7 +519,7 @@ async fn act(
     });
     let answer = api
         .plugins
-        .act(plugin.id, request.to_string())
+        .act(plugin.id, request.to_string(), described.changes)
         .await
         .map_err(Error::Conflict)?;
     let answer = answer.map_err(Error::BadRequest)?;

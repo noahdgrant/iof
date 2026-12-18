@@ -1,15 +1,17 @@
-//! The plugin the server's tests drive. Its setting `on_start`, `on_event`, `on_timer` or
-//! `on_decide` holds the commands run at that call, one a line, with words split by spaces
-//! and the last taking the rest of the line. The results are the status line `ran`, and are
-//! stored under that name to be shown again. It also fails on demand: `panic`, `loop`,
-//! `memory`, `error` and `sleep`.
+//! The plugin the server's tests drive. Its setting `on_start`, `on_event`, `on_timer`,
+//! `on_decide` or `on_act` holds the commands run at that call, one a line, with words split
+//! by spaces and the last taking the rest of the line. The results are the status line `ran`,
+//! and are stored under that name to be shown again; an action's are in its answer. It also
+//! fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a field
+//! of each kind and have each placement (IOF-393).
 
 use std::cell::RefCell;
 
 use iof_plugin::{
-    Access, Action, Decision, Description, Event, Plugin, Request, Setting, SettingKind,
+    Access, Action, Decision, Description, Event, Placement, Plugin, Request, Setting, SettingKind,
     StatusLine, host, line, setting,
 };
+use serde_json::json;
 
 struct Probe;
 
@@ -22,6 +24,23 @@ const GUIDE: &str = "# The probe plugin\n\n\
     [How plugins work](plugins.md#write-your-own).\n\n\
     ![The probe](https://example.com/probe.png) [Its home](https://example.com/probe)\n\n\
     Before\x1b]52;c;cHJvYmU=\x07\tafter\r\n";
+
+/// What each action answers: the request echoed, with what the commands of `on_act` said.
+fn answer() -> String {
+    json!({
+        "type": "object",
+        "required": ["action", "project", "by", "by_kind", "body"],
+        "properties": {
+            "action": {"type": "string", "title": "Action"},
+            "project": {"type": "string", "title": "Project"},
+            "by": {"type": "string", "title": "By"},
+            "by_kind": {"type": "string", "title": "By kind"},
+            "body": {"type": "object", "title": "Body"},
+            "ran": {"type": "array", "title": "Ran", "items": {"type": "string"}},
+        },
+    })
+    .to_string()
+}
 
 thread_local! {
     /// What this call's commands answered, which needs no storage to be shown.
@@ -186,6 +205,7 @@ impl Plugin for Probe {
                 text("on_event", SettingKind::Text),
                 text("on_timer", SettingKind::Text),
                 text("on_decide", SettingKind::Text),
+                text("on_act", SettingKind::Text),
                 text("count", SettingKind::Number),
                 text("flag", SettingKind::Boolean),
             ],
@@ -194,18 +214,74 @@ impl Plugin for Probe {
                     name: "look".to_owned(),
                     description: "Says who asked and what, for an operator who reads".to_owned(),
                     needs: Access::Reading,
+                    applies_to: Placement::Project,
+                    input: json!({"type": "object"}).to_string(),
+                    result: answer(),
+                    changes: false,
                 },
                 Action {
                     name: "change".to_owned(),
                     description: "Says who asked and what, for one who may set the flag".to_owned(),
                     needs: Access::SettingAFlag,
+                    applies_to: Placement::Project,
+                    input: json!({
+                        "type": "object",
+                        "properties": {
+                            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+                            "group": {"type": "string", "format": "iof-group", "title": "Group"},
+                        },
+                    })
+                    .to_string(),
+                    result: answer(),
+                    changes: true,
+                },
+                Action {
+                    name: "tune".to_owned(),
+                    description: "Takes a field of each kind, on a flag's page".to_owned(),
+                    needs: Access::SettingAFlag,
+                    applies_to: Placement::Flag,
+                    input: json!({
+                        "type": "object",
+                        "required": ["flag", "count"],
+                        "properties": {
+                            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+                            "group": {"type": "string", "format": "iof-group", "title": "Group"},
+                            "note": {"type": "string", "title": "Note",
+                                     "description": "Any words", "default": "hello"},
+                            "count": {"type": "integer", "title": "Count", "default": 3},
+                            "share": {"type": "number", "title": "Share"},
+                            "loud": {"type": "boolean", "title": "Loud", "default": false},
+                            "speed": {"type": "string", "title": "Speed",
+                                      "enum": ["slow", "fast"], "default": "slow"},
+                            "other": {"type": "string", "format": "iof-flag",
+                                      "title": "Other flag"},
+                            "tags": {"type": "array", "title": "Tags",
+                                     "items": {"type": "string"}},
+                            "steps": {
+                                "type": "array",
+                                "title": "Steps",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["percent"],
+                                    "properties": {
+                                        "percent": {"type": "integer", "title": "Percent"},
+                                        "wait_seconds": {"type": "integer", "title": "Wait"},
+                                    },
+                                },
+                            },
+                        },
+                    })
+                    .to_string(),
+                    result: answer(),
+                    changes: true,
                 },
             ],
             guide: Some(GUIDE.to_owned()),
         }
     }
 
-    /// Echoes the request, unless the body has `refuse`, which it refuses with, `crash`, or
+    /// Runs the commands of the setting `on_act`, and echoes the request with what they
+    /// said as `ran`, unless the body has `refuse`, which it refuses with, `crash`, or
     /// `not_json`, which it answers with text that is not JSON.
     fn act(request: Request) -> Result<String, String> {
         if let Some(why) = request.body.get("refuse").and_then(|why| why.as_str()) {
@@ -217,14 +293,20 @@ impl Plugin for Probe {
         if request.body.get("not_json").is_some() {
             return Ok("this is not JSON".to_owned());
         }
-        Ok(serde_json::json!({
+        // What they said goes in the answer and not storage, which an action that changes
+        // nothing may not write.
+        let ran = commands("on_act")?;
+        let mut answer = json!({
             "action": request.action,
             "project": request.project,
             "by": request.by,
             "by_kind": request.by_kind,
             "body": request.body,
-        })
-        .to_string())
+        });
+        if !ran.is_empty() {
+            answer["ran"] = json!(ran);
+        }
+        Ok(answer.to_string())
     }
 
     fn start() -> Result<(), String> {

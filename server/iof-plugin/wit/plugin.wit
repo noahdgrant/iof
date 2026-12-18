@@ -101,12 +101,41 @@ world plugin {
         setting-a-flag,
     }
 
+    /// Where an action is offered.
+    enum placement {
+        /// The project: the web UI offers it on the plugin's page.
+        project,
+        /// One flag, which the input's required `flag` names: the web UI offers it on
+        /// that flag's page, with `flag` filled in.
+        %flag,
+    }
+
     /// One thing the plugin does when an operator asks, through `POST
     /// /v1/plugins/{name}/actions/{action}` in a project it is granted.
     record action {
+        /// ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`.
         name: string,
         description: string,
         needs: access,
+        applies-to: placement,
+        /// What the action takes, as a JSON Schema of the request's `body`, in the subset
+        /// the plugin guide gives: an `object` at the top, and in it `object`, `string`,
+        /// `integer`, `number`, `boolean`, `enum` of text and numbers and `array`, with
+        /// `title`, `description`, `default` and `required`, and the formats `iof-flag`
+        /// and `iof-group`. The top object's properties are `iof plugin act`'s options:
+        /// each is ASCII letters, digits, `-` and `_`, none starts with `-` or `_`, none
+        /// is `help`, `project` or `server`, which are iof's own, and no two are the same
+        /// once `_` is `-`. The server refuses a request whose body does not match it
+        /// before the plugin is called, and refuses to install a plugin whose schema uses
+        /// more.
+        input: string,
+        /// What the action answers, as a JSON Schema in the same subset. `{}` is any JSON.
+        %result: string,
+        /// Whether it changes anything. During an action that says it changes nothing,
+        /// the server refuses `call` with any method but GET, `fetch` with any method but
+        /// GET or HEAD, a write to storage, `emit` and a timer, and refuses the action
+        /// too, so the declaration holds.
+        changes: bool,
     }
 
     record description {

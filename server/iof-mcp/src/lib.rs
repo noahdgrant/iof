@@ -1,5 +1,6 @@
 //! IoF's MCP server (IOF-227): a tool for each operation of the operator API, made from
-//! its OpenAPI document, so a new route is a new tool with no change here. A tool call
+//! its OpenAPI document, so a new route is a new tool with no change here, and one for each
+//! action of each plugin on in the project, made from what the plugin describes. A tool call
 //! becomes one call of that route through a [`Backend`], which carries the key: the API
 //! alone decides what the key may do (IOF-228) and writes the change log (IOF-229). IoF's
 //! guides and the project's plugins' guides are resources, read through the API too
@@ -18,6 +19,7 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer};
 use serde_json::{Value, json};
 
+mod actions;
 mod guides;
 #[cfg(feature = "http")]
 mod http;
@@ -74,6 +76,8 @@ pub trait Backend: Send + Sync + 'static {
 /// The MCP server over one backend. Cloning it shares both.
 pub struct Server<B> {
     operations: Arc<[Operation]>,
+    /// The API lists plugins' actions, so each is a tool.
+    lists_actions: bool,
     backend: Arc<B>,
 }
 
@@ -81,6 +85,7 @@ impl<B> Clone for Server<B> {
     fn clone(&self) -> Self {
         Self {
             operations: self.operations.clone(),
+            lists_actions: self.lists_actions,
             backend: self.backend.clone(),
         }
     }
@@ -90,8 +95,13 @@ impl<B: Backend> Server<B> {
     /// A server with a tool for each operation under `/v1` in `openapi`. The error is a
     /// sentence naming what in the document can't be made into a tool.
     pub fn new(openapi: &Value, backend: B) -> Result<Self, String> {
+        let operations: Arc<[Operation]> = tools::operations(openapi)?.into();
+        let lists_actions = operations
+            .iter()
+            .any(|operation| operation.tool.name == actions::LISTING);
         Ok(Self {
-            operations: tools::operations(openapi)?.into(),
+            operations,
+            lists_actions,
             backend: Arc::new(backend),
         })
     }
@@ -126,6 +136,14 @@ impl<B: Backend> Server<B> {
             .iter()
             .find(|operation| operation.tool.name == name)
     }
+
+    /// The plugins' actions in the connection's project, if the API lists them.
+    async fn actions(&self, request: &Request) -> Vec<actions::Action> {
+        if !self.lists_actions {
+            return Vec::new();
+        }
+        actions::listed(&*self.backend, request).await
+    }
 }
 
 impl<B: Backend> ServerHandler for Server<B> {
@@ -142,9 +160,11 @@ impl<B: Backend> ServerHandler for Server<B> {
     async fn list_tools(
         &self,
         _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let tools = self.operations.iter().map(|op| op.tool.clone()).collect();
+        let mut tools: Vec<_> = self.operations.iter().map(|op| op.tool.clone()).collect();
+        let actions = self.actions(&context.extensions).await;
+        tools.extend(actions.into_iter().map(|action| action.tool));
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -176,12 +196,24 @@ impl<B: Backend> ServerHandler for Server<B> {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let operation = self.operation(&request.name).ok_or_else(|| {
-            ErrorData::invalid_params(format!("no tool is named \"{}\"", request.name), None)
-        })?;
-        let call = match operation.call(request.arguments.unwrap_or_default()) {
-            Ok(call) => call,
-            Err(why) => return Ok(failed(why).into()),
+        let arguments = request.arguments.unwrap_or_default();
+        let call = if let Some(operation) = self.operation(&request.name) {
+            match operation.call(arguments) {
+                Ok(call) => call,
+                Err(why) => return Ok(failed(why).into()),
+            }
+        } else {
+            let actions = self.actions(&context.extensions).await;
+            let action = actions
+                .iter()
+                .find(|action| action.tool.name == request.name)
+                .ok_or_else(|| {
+                    ErrorData::invalid_params(
+                        format!("no tool is named \"{}\"", request.name),
+                        None,
+                    )
+                })?;
+            action.call(arguments)
         };
         let answer = self.backend.call(call, &context.extensions).await;
         Ok(match answer {

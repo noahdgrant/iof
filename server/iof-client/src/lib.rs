@@ -2943,6 +2943,12 @@ impl Client {
         .await
     }
 
+    /// Each action of each plugin on in the project, with what it takes, where it is offered
+    /// and what it answers, as the server describes them.
+    pub async fn plugin_actions(&self) -> Result<Value, Error> {
+        self.answer(Method::GET, &["plugin-actions"], None).await
+    }
+
     /// Reads every change, oldest first.
     pub async fn change_log(&self) -> Result<ChangeLog, Error> {
         self.answer(Method::GET, &["change-log"], None).await

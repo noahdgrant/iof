@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`plugins.rs`](../server/iof-server/src/plugins.rs), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`plugins/sandbox.rs`](../server/iof-server/src/plugins/sandbox.rs), [`plugins/host.rs`](../server/iof-server/src/plugins/host.rs), [`plugins/needs.rs`](../server/iof-server/src/plugins/needs.rs), [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), [`iof-plugin`](../server/iof-plugin), [the example](../server/plugins/example) |
+| Code | [`plugins.rs`](../server/iof-server/src/plugins.rs), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`plugins/sandbox.rs`](../server/iof-server/src/plugins/sandbox.rs), [`plugins/host.rs`](../server/iof-server/src/plugins/host.rs), [`plugins/needs.rs`](../server/iof-server/src/plugins/needs.rs), [`plugins/schema.rs`](../server/iof-server/src/plugins/schema.rs), [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), [`iof-plugin`](../server/iof-plugin), [the example](../server/plugins/example) |
 | Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [rollout schedules design](rollout-schedules.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [projects design](projects.md); [plugin guide](../docs/plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
@@ -52,7 +52,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ### The interface
 
-[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.4.0 since its storage is held by project ([below](#storage)) and a description carries a plugin's guide ([guides](server.md#guides)). The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
+[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.4.0 since its storage is held by project ([below](#storage), [decision](projects/decisions/2026-12-17-renaming-a-project.md)), its actions describe what they take, where they go and what they answer ([decision](plugins/decisions/2026-12-17-action-descriptions.md)), and a description carries a plugin's guide ([guides](server.md#guides)). The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
 
 | Export | Called |
 |---|---|
@@ -132,16 +132,31 @@ While it has failed, its `on_no_answer` rule stands for its answer (IOF-206). Tu
 
 ### Actions
 
-A plugin's own work for an operator, such as starting a schedule, needs a way in that is not the install admin's settings. `describe` lists the plugin's **actions**, each with a name, a description and what it `needs`:
+A plugin's own work for an operator, such as starting a schedule, needs a way in that is not the install admin's settings. `describe` lists the plugin's **actions**, each with a name, a description, what it `needs`, what it takes, where it is offered, what it answers and whether it changes anything (IOF-393):
 
 | Needs | The caller must |
 |---|---|
 | `reading` | hold `devices.read` |
 | `setting-a-flag` | be allowed to set the flag the request's `flag` names, for the group its `group` names or for all devices without one, as the routes that set a flag need it: `flags.set` and the group, or `flags.set-all` and no limit to groups, and the flag among those a caller limited to its own flags owns. A request with no `flag` is about every flag, such as a plugin's presets for them, and needs `flags.set-all` with no limit to groups or to owned flags; it names no `group` |
 
-`POST /v1/plugins/{name}/actions/{action}` calls one, in the project the `IoF-Project` header names, with the action's own JSON as the body. It is the one plugin route that is not for install admins alone and works in a project. The server checks that the plugin is on, has not failed and is granted the project, then holds the caller to the action's `needs`, and only then calls `act` with `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the device groups the caller is limited to, or null. An action that shows what the project holds shows a limited caller only what those groups reach (IOF-161). The answer is the JSON `act` returns; an answer that is not JSON stops the plugin. A connector's key has no role and is refused.
+| Field | Holds |
+|---|---|
+| `input` | A JSON Schema of the request's body, in the subset below, with an object at the top |
+| `result` | A JSON Schema of the answer, in the same subset. `{}` is any JSON |
+| `applies-to` | `project`, offered on the plugin's page, or `flag`, offered on the page of the flag its input's required `flag` names |
+| `changes` | Whether it changes anything |
+
+The subset is what a form can show: `type` of `object`, `string`, `integer`, `number`, `boolean` or `array`; `enum` of text and numbers, each of the type; `properties`, `required` and `items`; `title`, `description` and `default`; and `format` `iof-flag` or `iof-group` on a string, for a flag picker and a group picker. `{}` is any JSON. The server checks each schema when the plugin is installed and refuses one that uses more, or an action for a flag whose input does not require a `flag` of the format `iof-flag` ([`plugins/schema.rs`](../server/iof-server/src/plugins/schema.rs)). As in JSON Schema, an object lets through a property it does not name, and an `integer` is a number with no fraction, `1.0` as well as `1`; a property that is not required may also be null.
+
+`GET /v1/plugin-actions` lists each action of each plugin that is on and running in the project, with the plugin's name, for any operator of the project, so that each surface offers them with no code for a plugin: the web UI makes a form of each input, on the plugin's page or the flag's, and shows the answer by its `result`; `iof plugin act <plugin> <action>` takes each property as an option, with help made from the description, or the body as one JSON object; and the MCP server offers each as a tool named `<plugin>__<action>` whose input schema is the action's. A plugin with pages of its own, such as rollout schedules, keeps them.
+
+Each surface needs the names to fit it, so the server refuses to install a plugin otherwise. A plugin's name, whether declared or given at install, and an action's are ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, so `<plugin>__<action>` names one action of one plugin. Some MCP clients refuse a tool name longer than 64 characters: the MCP server keeps the first 55 characters of a longer one and adds `-` and eight hex digits of a hash of the pair, the same in every build. Were two actions still one name, as with a server that let other names in, the second gets that mark too, and one that would still clash is left out with a line on the MCP server's standard error naming it. The top object's properties of an input are `iof plugin act`'s options, so each is ASCII letters, digits, `-` and `_`, none starts with `-` or `_`, none is `help`, `project` or `server`, which are `iof`'s own options, and no two are the same once `_` is `-`.
+
+`POST /v1/plugins/{name}/actions/{action}` calls one, in the project the `IoF-Project` header names, with the action's own JSON as the body. It is the one plugin route that is not for install admins alone and works in a project. The server checks that the plugin is on, has not failed and is granted the project, refuses a body that does not match the action's `input` with 400, saying where (IOF-394), then holds the caller to the action's `needs`, and only then calls `act` with `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the device groups the caller is limited to, or null. An action that shows what the project holds shows a limited caller only what those groups reach (IOF-161). The answer is the JSON `act` returns; an answer that is not JSON stops the plugin. A connector's key has no role and is refused.
 
 `act` returning an error is a refusal, answered 400 with its words, and does not stop the plugin. A trap, a limit passed or an answer that is not JSON stops it as any other call does, and the caller gets 409. An action that needs `setting-a-flag` is recorded in the project's change log as `plugin_action` with the plugin, the action, the flag and the group, both null for one with no flag, under the caller's name; what the plugin then changes is its own, logged under its name and put to decision hooks as any plugin's change is.
+
+An action that says it changes nothing may only read while it runs, as a decision hook may (IOF-395): the server refuses `call` with any method but GET, a write to or a removal from storage, `emit` and a timer, and, unlike a decision hook, `fetch` with any method but GET or HEAD, which never leaves the server, and then refuses the action with 400 and a sentence that says it tried, whatever the plugin answered, so the plugin need not check the refusal for the declaration to hold. The plugin goes on, and what it says of itself after the action is not kept. A decision hook may send any method, since asking a service that decides may take a POST; an action that changes nothing runs with no confirmation in the web UI and as a read-only MCP tool, so a request that could change another service would change it unasked. The web UI runs such an action with no confirmation, and the MCP server marks its tool read-only.
 
 The server does one call of a plugin at a time, so an action never reads what an event or a timer is writing: the actions, `start`, events and timers of one plugin take turns.
 
@@ -168,7 +183,7 @@ A `[[plugins]]` entry of the configuration file names a plugin and its file, and
 
 ### Operator API
 
-Each route but the action route needs an install admin and ignores the `IoF-Project` header.
+Each route but the action routes needs an install admin and ignores the `IoF-Project` header.
 
 | Route | Does |
 |---|---|
@@ -177,10 +192,11 @@ Each route but the action route needs an install admin and ignores the `IoF-Proj
 | `PUT /v1/plugins/{name}/enabled` | Turn on or off |
 | `PUT /v1/plugins/{name}/grant`, `.../limits`, `.../settings` | Replace each. Limits take either, and one left out is the declared one |
 | `POST /v1/plugins/{name}/actions/{action}` | Call an action: any caller the action's `needs` lets in, in a project |
+| `GET /v1/plugin-actions` | The actions of the plugins on in the project, with all each describes: any operator of the project |
 
 The install's change log gains `install_plugin`, `update_plugin`, `remove_plugin`, `set_plugin_enabled`, `set_plugin_grant`, `set_plugin_limits`, `set_plugin_settings` and `set_plugin_maximum`. Entries the configuration file made name `configuration`.
 
-`iof plugin` has `list`, `show`, `install`, `remove`, `enable`, `disable`, `grant`, `limit`, `set` and `act`; `install` and `limit` take `--memory` and `--call-timeout` and no numbers otherwise. The web UI pages are in the [web UI design](ui.md), and a plugin's page there shows the limits in force, what the plugin asks for and what its calls used; the install form takes the same overrides, left empty for the declared limits.
+`iof plugin` has `list`, `show`, `install`, `remove`, `enable`, `disable`, `grant`, `limit`, `set`, `actions` and `act`; `install` and `limit` take `--memory` and `--call-timeout` and no numbers otherwise. The web UI pages are in the [web UI design](ui.md), and a plugin's page there shows the limits in force, what the plugin asks for and what its calls used; the install form takes the same overrides, left empty for the declared limits.
 
 ## Alternatives considered
 
@@ -210,7 +226,7 @@ A plugin's memory limit bounds one call. Calls of one plugin run beside each oth
 
 ## Validation
 
-`server/iof-server/tests/plugin_needs.rs` installs each way with no numbers, with an override, with no declaration, over a maximum and over the request timeout as a hook, and reads what calls used and why a plugin was stopped; `src/plugins/needs.rs` tests the scan. `server/iof-server/tests/plugins.rs` runs the example plugin, a test plugin that does what its settings say, and a plugin written by hand in WebAssembly text against a server: each grant with and without it, each way of failing with check-ins running, hooks under both rules, and the configuration file; and each action's access, its refusals, a plugin that refuses an action and one that crashes on it. The `iof` and web UI tests install and manage a plugin. The [rollout schedules design](rollout-schedules.md) has the tests of the plugin that uses actions.
+`server/iof-server/tests/plugin_needs.rs` installs each way with no numbers, with an override, with no declaration, over a maximum and over the request timeout as a hook, and reads what calls used and why a plugin was stopped; `src/plugins/needs.rs` tests the scan. `server/iof-server/tests/plugins.rs` runs the example plugin, a test plugin that does what its settings say, and a plugin written by hand in WebAssembly text against a server: each grant with and without it, each way of failing with check-ins running, hooks under both rules, and the configuration file; and each action's access, its refusals, a plugin that refuses an action and one that crashes on it, a body that does not match an action's input, and an action that says it changes nothing trying each kind of change. `src/plugins/schema.rs` tests the subset. The test plugin's actions take a field of each kind and have each place, and the `iof`, MCP and web UI tests run them with no code for it. The `iof` and web UI tests install and manage a plugin. The [rollout schedules design](rollout-schedules.md) has the tests of the plugin that uses actions.
 
 ## Rollout and back-out
 
@@ -219,6 +235,8 @@ Version 1.2 adds migration 0012: the declared needs and usage columns, and the m
 Version 0.3.0 of the interface came with migration 0023 (0008 on PostgreSQL), which renames the events in each grant and stops each plugin that is on, since it was built for 0.2.0, until a version built for 0.3.0 is installed ([decision](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 
 Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event, and adds `guide`, Markdown, to the description `describe` returns (IOF-399), which is kept with the description and needs no migration of its own, and the event `device.first_check_in` (IOF-351), which a plugin hears only when its grant chooses it. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
+
+The action descriptions of 0.4.0 need no migration of their own: a description stored before it reads as actions that take any object, answer any JSON, go on the plugin's page and change something, and the plugin is stopped as above until a version built for 0.4.0 is installed ([decision](plugins/decisions/2026-12-17-action-descriptions.md)).
 
 Migration 0011 adds the tables above, and lets the change logs and flag owners name a plugin. A new or upgraded install runs no plugin. Backing out is turning plugins off or removing them; an older server needs the database restored from before the upgrade. Version 1.1 changed the interface to 0.2.0, which adds the `act` export and the `actions` of a description, so a component built for 0.1.0 does not load; none was released.
 

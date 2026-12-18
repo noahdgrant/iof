@@ -54,8 +54,12 @@
   (export $setting "setting" (type $setting-type))
   (type $access-type (enum "reading" "setting-a-flag"))
   (export $access "access" (type $access-type))
+  (type $placement-type (enum "project" "flag"))
+  (export $placement "placement" (type $placement-type))
   (type $action-type
-    (record (field "name" string) (field "description" string) (field "needs" $access)))
+    (record (field "name" string) (field "description" string) (field "needs" $access)
+      (field "applies-to" $placement) (field "input" string) (field "result" string)
+      (field "changes" bool)))
   (export $action "action" (type $action-type))
   (type $description-type
     (record (field "summary" string) (field "settings" (list $setting))

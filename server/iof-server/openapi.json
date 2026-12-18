@@ -8169,14 +8169,14 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "What the action takes. An action that needs setting a flag takes `flag`, and `group` when it is for a group"
+                "description": "What the action takes, which its `input` describes (`GET /v1/plugin-actions`). An action that needs setting a flag takes `flag`, and `group` when it is for a group"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "The plugin's answer",
+            "description": "The plugin's answer, which the action's `result` describes",
             "content": {
               "application/json": {
                 "schema": {}
@@ -8184,7 +8184,7 @@
             }
           },
           "400": {
-            "description": "The body is malformed, or the plugin refused, and the error says why",
+            "description": "The body is malformed or does not match the action's input, or the plugin refused, and the error says why. An action that says it changes nothing and tries to is refused",
             "content": {
               "application/json": {
                 "schema": {
@@ -8225,6 +8225,61 @@
           },
           "409": {
             "description": "The plugin has failed, or failed on this call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugin-actions": {
+      "get": {
+        "operationId": "listPluginActions",
+        "summary": "Every action of each plugin that is on in the project, with what it takes and answers",
+        "description": "The actions of the plugins that are on and running in the project, ordered by plugin and as each plugin describes them. Any operator of the project may read it; calling an action needs what it says it needs. The web UI makes a form of each, `iof plugin act` takes each input as an option, and the MCP server offers each as a tool.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The actions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "actions"
+                  ],
+                  "properties": {
+                    "actions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProjectPluginAction"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "It is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -12122,26 +12177,7 @@
             "type": "array",
             "description": "What operators can ask the plugin to do",
             "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "description",
-                "needs"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "needs": {
-                  "enum": [
-                    "reading",
-                    "setting_a_flag"
-                  ]
-                }
-              }
+              "$ref": "#/components/schemas/PluginAction"
             }
           },
           "source": {
@@ -12624,6 +12660,105 @@
             "items": {
               "$ref": "#/components/schemas/GuidePart"
             }
+          }
+        }
+      },
+      "PluginAction": {
+        "type": "object",
+        "description": "One thing operators can ask a plugin to do, described fully enough for any surface to offer it: what it takes, where it is offered, what it answers and whether it changes anything",
+        "required": [
+          "name",
+          "description",
+          "needs",
+          "applies_to",
+          "input",
+          "result",
+          "changes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "needs": {
+            "enum": [
+              "reading",
+              "setting_a_flag"
+            ],
+            "description": "What the operator must be allowed to do: read devices, or set the flag the body's `flag` names, for the group its `group` names or for all devices"
+          },
+          "applies_to": {
+            "enum": [
+              "project",
+              "flag"
+            ],
+            "description": "Where it is offered: the plugin's page, or the page of the flag its input's required `flag` names"
+          },
+          "input": {
+            "type": "object",
+            "description": "A JSON Schema of the body, in the subset plugins use: `object`, `string`, `integer`, `number`, `boolean`, `enum` and `array`, with `title`, `description`, `default` and `required`, and the formats `iof-flag` and `iof-group`. A body that does not match is refused before the plugin is called"
+          },
+          "result": {
+            "type": "object",
+            "description": "A JSON Schema of the answer, in the same subset. `{}` is any JSON"
+          },
+          "changes": {
+            "type": "boolean",
+            "description": "Whether it changes anything. One that says it does not is refused anything that would, and is called by the web UI with no confirmation"
+          }
+        }
+      },
+      "ProjectPluginAction": {
+        "type": "object",
+        "description": "An action of a plugin that is on in the project, as the plugin describes it, with the plugin's name",
+        "required": [
+          "plugin",
+          "name",
+          "description",
+          "needs",
+          "applies_to",
+          "input",
+          "result",
+          "changes"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string",
+            "description": "The plugin's name"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "needs": {
+            "enum": [
+              "reading",
+              "setting_a_flag"
+            ],
+            "description": "What the operator must be allowed to do: read devices, or set the flag the body's `flag` names, for the group its `group` names or for all devices"
+          },
+          "applies_to": {
+            "enum": [
+              "project",
+              "flag"
+            ],
+            "description": "Where it is offered: the plugin's page, or the page of the flag its input's required `flag` names"
+          },
+          "input": {
+            "type": "object",
+            "description": "A JSON Schema of the body, in the subset plugins use: `object`, `string`, `integer`, `number`, `boolean`, `enum` and `array`, with `title`, `description`, `default` and `required`, and the formats `iof-flag` and `iof-group`. A body that does not match is refused before the plugin is called"
+          },
+          "result": {
+            "type": "object",
+            "description": "A JSON Schema of the answer, in the same subset. `{}` is any JSON"
+          },
+          "changes": {
+            "type": "boolean",
+            "description": "Whether it changes anything. One that says it does not is refused anything that would, and is called by the web UI with no confirmation"
           }
         }
       }

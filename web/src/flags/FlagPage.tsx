@@ -15,6 +15,7 @@ import { ago } from "../lib/ago.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { mayEverywhere, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
+import { FlagActions } from "../plugin-actions/FlagActions.tsx";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
@@ -267,6 +268,8 @@ export function FlagPage() {
         />
         <Fields flag={flag} onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined} />
       </div>
+
+      <FlagActions flag={flag} project={project} session={session.data} />
 
       {mayEverywhere(session.data, "change-log.read") && (
         <>

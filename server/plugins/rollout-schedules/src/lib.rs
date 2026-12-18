@@ -16,8 +16,8 @@
 use std::collections::{HashMap, HashSet};
 
 use iof_plugin::{
-    Access, Action, Description, Event, Plugin, Request, Setting, SettingKind, StatusLine, host,
-    line, setting,
+    Access, Action, Description, Event, Placement, Plugin, Request, Setting, SettingKind,
+    StatusLine, host, line, setting,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1062,11 +1062,77 @@ struct Schedules;
 
 impl Plugin for Schedules {
     fn describe() -> Description {
-        let action = |name: &str, description: &str, needs| Action {
-            name: name.to_owned(),
-            description: description.to_owned(),
-            needs,
+        let target = json!({
+            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+            "group": {"type": "string", "format": "iof-group", "title": "Group",
+                      "description": "The group the schedule is for. Left out, all devices"},
+        });
+        let steps = json!({
+            "type": "array",
+            "title": "Steps",
+            "description": "Each a percentage of devices and how long to wait at it",
+            "items": {
+                "type": "object",
+                "required": ["percent", "wait_seconds"],
+                "properties": {
+                    "percent": {"type": "integer", "title": "Percent"},
+                    "wait_seconds": {"type": "integer", "title": "Wait (seconds)"},
+                },
+            },
+        });
+        let confirmed = json!({"type": "integer", "title": "Confirmed percent",
+            "description": "The share of a step's devices that must confirm before the next"});
+        let revert_limit = json!({"type": "integer", "title": "Revert limit",
+            "description": "How many devices may revert before the schedule pauses"});
+        let schedule = json!({
+            "type": "object",
+            "properties": {
+                "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+                "group": {"type": "string", "format": "iof-group", "title": "Group"},
+                "state": {"type": "string", "title": "State",
+                          "enum": ["running", "paused", "stopped", "done"]},
+                "step": {"type": "integer", "title": "Step"},
+                "steps": steps,
+                "percent": {"type": "integer", "title": "Percent"},
+                "confirmed_percent": confirmed,
+                "revert_limit": revert_limit,
+                "since": {"type": "integer", "title": "Since",
+                          "description": "When the step was applied, in Unix milliseconds"},
+                "reason": {"type": "string", "title": "Reason"},
+                "waiting": {"type": "string", "title": "Waiting for"},
+                "started_by": {"type": "string", "title": "Started by"},
+                "preset": {"type": "string", "title": "Preset"},
+            },
+        });
+        let preset = json!({
+            "type": "object",
+            "required": ["name", "steps", "confirmed_percent"],
+            "properties": {
+                "name": {"type": "string", "title": "Name"},
+                "steps": steps,
+                "confirmed_percent": confirmed,
+                "revert_limit": revert_limit,
+            },
+        });
+        let of_flag = |more: Value| {
+            let mut properties = target.clone();
+            if let (Some(properties), Some(more)) = (properties.as_object_mut(), more.as_object()) {
+                properties.extend(more.clone());
+            }
+            json!({"type": "object", "required": ["flag"], "properties": properties})
         };
+        let action =
+            |name: &str, description: &str, needs, applies_to, input: &Value, result| Action {
+                name: name.to_owned(),
+                description: description.to_owned(),
+                needs,
+                applies_to,
+                input: input.to_string(),
+                result: Value::to_string(&result),
+                changes: !["list", "preset-list", "preset-for"].contains(&name),
+            };
+        let named = json!({"type": "object", "required": ["name"],
+                           "properties": {"name": {"type": "string", "title": "Name"}}});
         Description {
             summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
                       and pauses it when devices revert"
@@ -1081,58 +1147,103 @@ impl Plugin for Schedules {
             actions: vec![
                 action(
                     "start",
-                    "Gives a flag's percentage rollout a schedule: flag, optional group, and \
-                     either steps (percent, wait_seconds), confirmed_percent and an optional \
-                     revert_limit, or a preset, or neither, for the preset the flag's field names",
+                    "Gives a flag's percentage rollout a schedule: either steps, \
+                     confirmed_percent and an optional revert_limit, or a preset, or neither, \
+                     for the preset the flag's field names",
                     Access::SettingAFlag,
+                    Placement::Flag,
+                    &of_flag(json!({
+                        "steps": steps,
+                        "confirmed_percent": confirmed,
+                        "revert_limit": revert_limit,
+                        "preset": {"type": "string", "title": "Preset",
+                                   "description": "A preset to copy, in place of steps"},
+                    })),
+                    schedule.clone(),
                 ),
                 action(
                     "pause",
-                    "Pauses a schedule: flag, optional group",
+                    "Pauses a schedule",
                     Access::SettingAFlag,
+                    Placement::Flag,
+                    &of_flag(json!({})),
+                    schedule.clone(),
                 ),
                 action(
                     "resume",
-                    "Resumes a paused schedule from the flag as it is now: flag, optional group",
+                    "Resumes a paused schedule from the flag as it is now",
                     Access::SettingAFlag,
+                    Placement::Flag,
+                    &of_flag(json!({})),
+                    schedule.clone(),
                 ),
                 action(
                     "stop",
-                    "Stops a schedule for good: flag, optional group",
+                    "Stops a schedule for good",
                     Access::SettingAFlag,
+                    Placement::Flag,
+                    &of_flag(json!({})),
+                    schedule.clone(),
                 ),
                 action(
                     "list",
                     "Lists the project's schedules, with each one's step and why it waits",
                     Access::Reading,
+                    Placement::Project,
+                    &json!({"type": "object"}),
+                    json!({"type": "object", "required": ["schedules"], "properties": {
+                        "schedules": {"type": "array", "title": "Schedules", "items": schedule},
+                    }}),
                 ),
                 action(
                     "preset-new",
-                    "Makes a preset: name, steps (percent, wait_seconds), confirmed_percent and \
-                     an optional revert_limit. Names no flag, so it needs setting any flag for \
-                     all devices",
+                    "Makes a preset. Names no flag, so it needs setting any flag for all devices",
                     Access::SettingAFlag,
+                    Placement::Project,
+                    &preset,
+                    preset.clone(),
                 ),
                 action(
                     "preset-set",
-                    "Replaces a preset, which changes no schedule started from it: as preset-new",
+                    "Replaces a preset, which changes no schedule started from it",
                     Access::SettingAFlag,
+                    Placement::Project,
+                    &preset,
+                    preset.clone(),
                 ),
                 action(
                     "preset-remove",
-                    "Removes a preset, which stops no schedule started from it: name",
+                    "Removes a preset, which stops no schedule started from it",
                     Access::SettingAFlag,
+                    Placement::Project,
+                    &named,
+                    named.clone(),
                 ),
                 action(
                     "preset-list",
                     "Lists the project's presets",
                     Access::Reading,
+                    Placement::Project,
+                    &json!({"type": "object"}),
+                    json!({"type": "object", "required": ["presets"], "properties": {
+                        "presets": {"type": "array", "title": "Presets", "items": preset},
+                    }}),
                 ),
                 action(
                     "preset-for",
                     "Says which preset a start of the flag with neither steps nor a preset would \
-                     use, from the flag's field, or why none: flag",
+                     use, from the flag's field, or why none",
                     Access::Reading,
+                    Placement::Flag,
+                    &json!({"type": "object", "required": ["flag"], "properties": {
+                        "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+                    }}),
+                    json!({"type": "object", "properties": {
+                        "field": {"type": "string", "title": "Field",
+                                  "description": "The flag field the plugin's setting names"},
+                        "preset": preset,
+                        "reason": {"type": "string", "title": "Why none"},
+                    }}),
                 ),
             ],
             guide: None,

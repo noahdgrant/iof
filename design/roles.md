@@ -153,6 +153,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings`, `POST /v1/plugins/{name}/update` | install admin (IOF-239) | — | — |
 | `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |
 | `POST /v1/plugins/{name}/actions/{action}` | what the action [declares](plugins.md#actions) | As the action declares | As the action declares |
+| `GET /v1/plugin-actions` | any role (IOF-393) | — | — |
 | `GET /v1/openapi.json`, `/v1/flags`, `/v1/flags/{name}`, `/v1/roles`, `/v1/teams` | any role | In `/v1/flags` and `/v1/flags/{name}`, only its groups' and their devices' settings; device settings and counts of devices need `devices.read`, and the last change needs `change-log.read` and no limit to groups | — |
 | `GET /v1/flags/{name}/status` | `devices.read` | Counts only the devices it reaches | — |
 | `GET /v1/groups` | `devices.read` | Only its groups | — |

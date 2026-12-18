@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
     FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, ManySetting, NewFlag,
@@ -19,6 +19,7 @@ use iof_client::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod act;
 mod check;
 pub mod convert;
 pub mod docs;
@@ -1415,18 +1416,30 @@ pub enum PluginVerb {
         #[arg(value_parser = pair)]
         settings: Vec<(String, String)>,
     },
+    /// List the actions of each plugin on in the project, with what each takes and answers
+    #[command(after_help = "Example:\n  iof plugin actions")]
+    Actions,
     /// Ask a plugin that is on in the project for one of its actions, as any operator the
     /// action's access lets in
     #[command(
-        after_help = "Example:\n  iof plugin act rollout-schedules list\n  iof plugin act watch \
-                      change '{\"flag\":\"dark-mode\"}'\n\n`iof plugin show` lists a plugin's actions."
+        disable_help_flag = true,
+        after_help = "Example:\n  iof plugin act rollout-schedules list\n  iof plugin act \
+                      rollout-schedules pause --flag dark-mode\n  iof plugin act watch change \
+                      '{\"flag\":\"dark-mode\"}'\n\n`iof plugin actions` lists the actions, and \
+                      `iof plugin act <name> <action> --help` the options of one."
     )]
     Act {
-        name: String,
-        action: String,
-        /// The action's JSON, such as {"flag":"dark-mode"}
-        #[arg(value_parser = json_object, default_value = "{}")]
-        body: Value,
+        /// Print help: the options of the action, when a plugin and an action are named
+        #[arg(short, long)]
+        help: bool,
+        #[arg(required_unless_present = "help")]
+        name: Option<String>,
+        #[arg(required_unless_present = "help")]
+        action: Option<String>,
+        /// The action's inputs as options, such as --flag dark-mode, or its body as one JSON
+        /// object, such as {"flag":"dark-mode"}
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        inputs: Vec<String>,
     },
 }
 
@@ -1457,15 +1470,6 @@ pub enum PublisherVerb {
         #[arg(long)]
         yes: bool,
     },
-}
-
-/// A JSON object, as a plugin action's body.
-fn json_object(text: &str) -> Result<Value, String> {
-    match serde_json::from_str::<Value>(text) {
-        Ok(value) if value.is_object() => Ok(value),
-        Ok(_) => Err("the body is a JSON object".to_owned()),
-        Err(error) => Err(format!("\"{text}\" is not JSON: {error}")),
-    }
 }
 
 #[derive(Subcommand)]
@@ -1911,6 +1915,25 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error
             file,
             dry_run: true,
         } => return dry_import(&client, &text_of(file)?).await.map(Some),
+        Noun::Plugin(PluginVerb::Act {
+            help,
+            name: Some(name),
+            action: Some(action),
+            inputs,
+        }) => {
+            let mut inputs = inputs.clone();
+            if *help {
+                inputs.push("--help".to_owned());
+            }
+            // With no options too, the action's input says its defaults.
+            let body = match plugin_action_asked(&client, name, action, &inputs).await? {
+                act::Asked::Help(help) => return Ok(Some(help)),
+                act::Asked::Body(body) => body,
+            };
+            printed(client.plugin_action(name, action, &body).await?)?
+        }
+        // With no plugin or no action, `--help` is the command's own.
+        Noun::Plugin(PluginVerb::Act { .. }) => return Ok(own_help(command)),
         command => answer(&client, command).await?,
     };
     let Some(answer) = answer else {
@@ -1920,6 +1943,54 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error
         .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
     text.push('\n');
     Ok(Some(text))
+}
+
+/// The help of a command that asks for its own and needs no server to print it, as `iof
+/// plugin act --help` does, whose help flag is its own so that it can print an action's.
+pub fn own_help(command: &Noun) -> Option<String> {
+    match command {
+        Noun::Plugin(PluginVerb::Act {
+            help: true,
+            name,
+            action,
+            ..
+        }) if name.is_none() || action.is_none() => {
+            let mut cli = Cli::command();
+            let act = cli
+                .find_subcommand_mut("plugin")?
+                .find_subcommand_mut("act")?;
+            Some(act.render_long_help().to_string())
+        }
+        _ => None,
+    }
+}
+
+/// What the inputs of `iof plugin act` ask: a JSON object is the body as it is, and options
+/// are read as the action's input describes, which the server lists.
+async fn plugin_action_asked(
+    client: &Client,
+    plugin: &str,
+    action: &str,
+    inputs: &[String],
+) -> Result<act::Asked, Error> {
+    if let [only] = inputs
+        && only.trim_start().starts_with('{')
+    {
+        return act::asked(&Value::Null, inputs);
+    }
+    let listed = client.plugin_actions().await?;
+    let described = listed["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|described| described["plugin"] == plugin && described["name"] == action)
+        .ok_or_else(|| {
+            Error::CannotRun(format!(
+                "no plugin \"{plugin}\" that is on in this project has the action \"{action}\": \
+                 iof plugin actions lists them"
+            ))
+        })?;
+    act::asked(described, inputs)
 }
 
 /// Prints what the file would change at once, and gives the rest of the same JSON object:
@@ -2731,9 +2802,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.set_plugin_settings(name, &settings).await?;
                 Ok(None)
             }
-            PluginVerb::Act { name, action, body } => {
-                printed(client.plugin_action(name, action, body).await?)
-            }
+            PluginVerb::Actions => printed(client.plugin_actions().await?),
+            // `run` answers it.
+            PluginVerb::Act { .. } => Ok(None),
         },
         Noun::Schedule(verb) => schedule(client, verb).await,
         Noun::ChangeLog(ChangeLogVerb::Show(list)) => {

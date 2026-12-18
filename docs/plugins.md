@@ -259,11 +259,37 @@ impl Plugin for Mine {
 iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
 ```
 
-A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each an `Action` with:
+
+- `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
+- `needs`: `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices).
+- `input`: a JSON Schema of the body it takes, as a string, with `"type": "object"` at the top. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
+- `result`: a JSON Schema of what it answers, in the same subset, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
+- `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
+- `changes`: `false` for an action that only reads. The web UI runs it with no confirmation and the MCP server marks it read-only. While it runs, the server refuses `host::call` with any method but GET, `host::fetch` with any method but GET or HEAD, writes to storage, `host::emit` and timers, and then refuses the action itself, so don't write in it, not even a cache, and don't send anything another service would act on.
+
+```rust
+Action {
+    name: "pause".into(),
+    description: "Pauses a schedule".into(),
+    needs: Access::SettingAFlag,
+    applies_to: Placement::Flag,
+    input: json!({"type": "object", "required": ["flag"], "properties": {
+        "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
+        "group": {"type": "string", "format": "iof-group", "title": "Group"},
+    }}).to_string(),
+    result: json!({"type": "object", "properties": {
+        "state": {"type": "string", "title": "State", "enum": ["running", "paused"]},
+    }}).to_string(),
+    changes: true,
+}
+```
+
+Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. With nothing more, operators call it from your plugin's page or the flag's in the web UI, with `iof plugin act <name> <action> --flag dark-mode` (`--help` lists its options, and one JSON object is the body as it is), as an MCP tool named `<name>__<action>`, or with `POST /v1/plugins/{name}/actions/{action}`; `iof plugin actions` and `GET /v1/plugin-actions` list them. The server checks the body against `input` and the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
 A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 
-A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.4.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.4.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 

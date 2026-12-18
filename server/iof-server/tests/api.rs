@@ -1655,6 +1655,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/people",
             "PUT /v1/people/1/access",
             "PUT /v1/people/1/install-admin",
+            "GET /v1/plugin-actions",
             "GET /v1/plugin-guides/new-radio",
             "GET /v1/plugins",
             "POST /v1/plugins",
@@ -2044,6 +2045,13 @@ fn role_table() -> Vec<(
             "/v1/people/1/install-admin",
             Some(json!({"install_admin": true})),
             "",
+        ),
+        (
+            Method::GET,
+            "/v1/plugin-actions",
+            "/v1/plugin-actions",
+            None,
+            "VOAvoa",
         ),
         (Method::GET, "/v1/plugins", "/v1/plugins", None, ""),
         (
@@ -4594,6 +4602,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
             return None;
         }
         "/v1/project" | "/v1/projects" if get => return None,
+        "/v1/plugin-actions" => return None,
         // No permission reaches these: they are for install admins (IOF-239).
         "/v1/projects"
         | "/v1/projects/{name}/name"
@@ -4792,6 +4801,45 @@ async fn a_custom_role_gets_exactly_its_permissions() {
             if !fits {
                 wrong.push(format!("{permission}: {method} {path}: {status} {answer}"));
             }
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A key with no role reaches no route that needs no permission, apart from the list of
+/// the projects it may choose and IoF's guides, which need no key. A plugin's guide is found
+/// as the list finds it, which finds none with no role.
+#[tokio::test]
+async fn a_key_with_no_role_reaches_no_route_any_role_may_call() {
+    let (fixture, _, target) = roles_fixture().await;
+    let (id, token) = fixture.key("none", json!({"role": "viewer"})).await;
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let mut wrong = Vec::new();
+    for (method, route, path, body, _) in role_table() {
+        if needs(&method, route, body.as_ref()).is_some() {
+            continue;
+        }
+        let path = path.replace("{target}", &target.to_string());
+        let (status, answer) = fixture
+            .copy()
+            .await
+            .call_as(Some(&token), method.clone(), &path, body)
+            .await;
+        let open = matches!(route, "/v1/projects" | "/v1/guides" | "/v1/guides/{name}");
+        let fits = if open {
+            status.is_success()
+        } else if route == "/v1/plugin-guides/{plugin}" {
+            status == StatusCode::NOT_FOUND
+        } else {
+            status == StatusCode::FORBIDDEN
+        };
+        if !fits {
+            wrong.push(format!("{method} {path}: {status} {answer}"));
         }
     }
 

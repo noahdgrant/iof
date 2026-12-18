@@ -360,3 +360,96 @@ fn a_document_that_cannot_make_tools_is_refused() {
         "a takes two arguments named \"body\""
     );
 }
+
+/// An API that lists two plugin actions and answers a call of one with what it was given.
+#[derive(Clone, Default)]
+struct Plugins {
+    calls: Arc<Mutex<Vec<Call>>>,
+}
+
+impl Backend for Plugins {
+    async fn call(&self, call: Call, _: &Request) -> Result<Answer, String> {
+        self.calls.lock().unwrap().push(call.clone());
+        let body = match call.path.as_slice() {
+            [listing] if listing == "plugin-actions" => json!({"actions": [
+                {"plugin": "watch", "name": "look", "description": "Looks",
+                 "needs": "reading", "applies_to": "project", "changes": false,
+                 "input": {"type": "object"}, "result": {"type": "object"}},
+                {"plugin": "watch", "name": "tune", "description": "Tunes",
+                 "needs": "setting_a_flag", "applies_to": "flag", "changes": true,
+                 "input": {"type": "object", "required": ["flag"], "properties": {
+                     "flag": {"type": "string", "format": "iof-flag"},
+                     "count": {"type": "integer", "default": 3}}},
+                 "result": {}},
+            ]}),
+            _ => json!({"given": call.body}),
+        };
+        Ok(Answer {
+            status: 200,
+            body: Some(body),
+        })
+    }
+}
+
+fn listing_actions() -> Value {
+    let mut document = document();
+    document["paths"]["/v1/plugin-actions"] = json!({"get": {"operationId": "listPluginActions"}});
+    document
+}
+
+/// Each action of a plugin on in the project is a tool whose input is the action's, with no
+/// code for that plugin here (IOF-393).
+#[tokio::test]
+async fn each_plugin_action_is_a_tool_with_its_input() {
+    let backend = Plugins::default();
+    let server = Server::new(&listing_actions(), backend.clone()).unwrap();
+    let (near, far) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move { server.serve(far).await.unwrap().waiting().await });
+    let client = ().serve(near).await.unwrap();
+
+    let tools = client.list_all_tools().await.unwrap();
+    let tune = tools
+        .iter()
+        .find(|tool| tool.name == "watch__tune")
+        .unwrap();
+    assert_eq!(
+        Value::Object((*tune.input_schema).clone())["properties"]["count"],
+        json!({"type": "integer", "default": 3})
+    );
+    assert!(tune.description.as_deref().unwrap().starts_with("Tunes"));
+    let look = tools
+        .iter()
+        .find(|tool| tool.name == "watch__look")
+        .unwrap();
+    assert_eq!(
+        look.annotations.as_ref().unwrap().read_only_hint,
+        Some(true)
+    );
+    assert_eq!(
+        tune.annotations.as_ref().unwrap().read_only_hint,
+        Some(false)
+    );
+
+    let result = call(&client, "watch__tune", json!({"flag": "radio", "count": 2})).await;
+    assert_eq!(
+        result.structured_content,
+        Some(json!({"given": {"flag": "radio", "count": 2}}))
+    );
+    let made = backend.calls.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(made.method, "POST");
+    assert_eq!(made.path, ["plugins", "watch", "actions", "tune"]);
+}
+
+/// A server whose API does not list plugins' actions offers its operations alone.
+#[tokio::test]
+async fn an_api_that_lists_no_actions_offers_no_action_tools() {
+    let backend = Plugins::default();
+    let server = Server::new(&document(), backend.clone()).unwrap();
+    let (near, far) = tokio::io::duplex(1 << 20);
+    tokio::spawn(async move { server.serve(far).await.unwrap().waiting().await });
+    let client = ().serve(near).await.unwrap();
+
+    let tools = client.list_all_tools().await.unwrap();
+    assert!(tools.iter().all(|tool| !tool.name.contains("__")));
+    assert!(backend.calls.lock().unwrap().is_empty());
+}

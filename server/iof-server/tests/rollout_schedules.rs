@@ -1514,6 +1514,46 @@ async fn preset_for_answers_the_preset_a_bare_start_would_use_or_why_none() {
     );
 }
 
+/// `preset-for` is offered on a flag's page, takes the flag alone and says it changes nothing,
+/// so the web UI asks it without a confirmation (IOF-393).
+#[tokio::test]
+async fn preset_for_is_described_as_a_flag_action_that_changes_nothing() {
+    let r = rollout().await;
+    let (status, answer) = r
+        .install
+        .call(
+            &r.operator,
+            "default",
+            Method::GET,
+            "/v1/plugin-actions",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let described = answer["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["name"] == "preset-for")
+        .unwrap_or_else(|| panic!("{answer}"));
+    assert_eq!(described["applies_to"], "flag");
+    assert_eq!(described["changes"], false);
+    assert_eq!(described["needs"], "reading");
+    assert_eq!(described["input"]["required"], json!(["flag"]));
+    let taken: Vec<&String> = described["input"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(taken, ["flag"]);
+    let answered: Vec<&String> = described["result"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    assert_eq!(answered, ["field", "preset", "reason"]);
+}
+
 #[tokio::test]
 async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
     let r = rollout().await;
