@@ -14,8 +14,9 @@
 # and the masked CI/CD variables IOF_KEY, an operator key whose role has flags.create, and
 # IOF_NOTE_TOKEN, a project access token with the api scope that comments on merge requests.
 # IOF_PROJECT, IOF_TEMPLATE and IOF_MIN_FIRMWARE are optional, as sync.sh says. On a merge
-# request it comments what merging would create; on the default branch it creates the flags
-# and runs `iof flag check`. docs/ci.md in IoF's repository says more.
+# request it comments what merging would create, in one note that each later run changes; on
+# the default branch it creates the flags and runs `iof flag check`. docs/ci.md in IoF's
+# repository says more.
 
 .iof-flag-sync:
   image: alpine:3.22
@@ -27,7 +28,8 @@
     - sha256sum -c "$archive.tar.gz.sha256"
     - tar -xzf "$archive.tar.gz"
     - export IOF="$PWD/$archive/iof"
-    - curl -fsSL --retry 3 -o /tmp/sync.sh "https://raw.githubusercontent.com/noahdgrant/iof/v$IOF_VERSION/ci/flag-sync/sync.sh"
+    - scripts="https://raw.githubusercontent.com/noahdgrant/iof/v$IOF_VERSION/ci/flag-sync"
+    - curl -fsSL --retry 3 -o /tmp/sync.sh "$scripts/sync.sh" -o /tmp/post-gitlab.sh "$scripts/post-gitlab.sh"
     - export IOF_SYNC_REPORT="$PWD/iof-flag-sync.md"
 
 iof flag sync dry run:
@@ -36,10 +38,7 @@ iof flag sync dry run:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - bash /tmp/sync.sh dry-run
-    - >-
-      curl -fsS --retry 3 -X POST -H "PRIVATE-TOKEN: $IOF_NOTE_TOKEN"
-      --data-urlencode "body@$IOF_SYNC_REPORT"
-      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+    - bash /tmp/post-gitlab.sh "$IOF_SYNC_REPORT" "$CI_MERGE_REQUEST_IID"
   artifacts:
     paths: [iof-flag-sync.md]
 

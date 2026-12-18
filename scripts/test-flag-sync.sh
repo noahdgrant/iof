@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The flag sync a firmware repository's CI runs (ci/flag-sync, IOF-374 to IOF-377), against a
-# test iof-server and a stand-in for GitHub's comments API: a dry run on a change request
-# creates nothing and comments what it found, once however often it runs, and a sync creates
+# test iof-server and a stand-in for GitHub's comments API and GitLab's merge request notes
+# API: a dry run on a change request creates nothing and comments what it found, once however
+# often it runs, on GitHub and on GitLab, and a sync creates
 # the new flags off, with their descriptions and minimum firmware, and changes no other.
 #
 #   test-flag-sync.sh                      the whole test, with the Action's scripts run here
@@ -84,11 +85,16 @@ EOF
   printf '# Uses the new radio profile.\nconfirm-after-boots 3\n' >"$dir/flags/new-radio.restart"
   admin flag list >"$dir/flags-before.json"
 
-  # GitHub's comments API, for one pull request, keeping its comments in comments.json.
+  # GitHub's comments API, for one pull request, keeping its comments in comments.json, and
+  # GitLab's notes API, for one merge request, keeping its notes in notes.json. The merge
+  # request starts with a note GitLab wrote, as one does when a commit is pushed.
   python3 -I - "$dir" >"$dir/github.log" 2>&1 <<'PY' &
 import http.server, json, os, re, sys
 store = os.path.join(sys.argv[1], "comments.json")
 json.dump([], open(store, "w"))
+note_store = os.path.join(sys.argv[1], "notes.json")
+json.dump([{"id": 1, "body": "added 1 commit", "system": True}], open(note_store, "w"))
+notes_path = "/projects/42/merge_requests/7/notes"
 
 class Comments(http.server.BaseHTTPRequestHandler):
     def answer(self, status, body):
@@ -99,7 +105,31 @@ class Comments(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def gitlab(self, method):
+        if self.headers.get("PRIVATE-TOKEN") != "test-token":
+            return self.answer(401, {"message": "401 Unauthorized"})
+        notes = json.load(open(note_store))
+        if method == "GET":
+            if self.path == notes_path + "?per_page=100&sort=asc":
+                return self.answer(200, notes)
+            return self.answer(404, {"message": "404 Not Found"})
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["body"]
+        if method == "POST" and self.path == notes_path:
+            note = {"id": max(one["id"] for one in notes) + 1, "body": body, "system": False}
+            notes.append(note)
+        else:
+            found = re.fullmatch(re.escape(notes_path) + r"/(\d+)", self.path)
+            ids = [one["id"] for one in notes]
+            if method != "PUT" or not found or int(found[1]) not in ids:
+                return self.answer(404, {"message": "404 Not Found"})
+            note = notes[ids.index(int(found[1]))]
+            note["body"] = body
+        json.dump(notes, open(note_store, "w"))
+        self.answer(201 if method == "POST" else 200, note)
+
     def do_GET(self):
+        if self.path.startswith("/projects/"):
+            return self.gitlab("GET")
         if self.headers.get("Authorization") != "Bearer test-token":
             return self.answer(401, {"message": "Bad credentials"})
         if re.fullmatch(r"/repos/firmware/app/issues/7/comments\?per_page=100", self.path):
@@ -125,10 +155,15 @@ class Comments(http.server.BaseHTTPRequestHandler):
         self.answer(201 if method == "POST" else 200, comment)
 
     def do_POST(self):
+        if self.path.startswith("/projects/"):
+            return self.gitlab("POST")
         self.write("POST")
 
     def do_PATCH(self):
         self.write("PATCH")
+
+    def do_PUT(self):
+        self.gitlab("PUT")
 
 server = http.server.HTTPServer(("127.0.0.1", 0), Comments)
 print(f"serving http://127.0.0.1:{server.server_port}", flush=True)
@@ -178,6 +213,17 @@ dry_run_done() {
   [ "$(jq length "$dir/comments.json")" = 1 ] || fail "comments: $(cat "$dir/comments.json")"
   [ "$(jq -r '.[0].body' "$dir/comments.json")" = "$(cat "$report")" ] ||
     fail "the comment is not the report: $(cat "$dir/comments.json")"
+}
+
+# The GitLab CI file's dry run job, after sync.sh: post-gitlab.sh on merge request 7.
+gitlab_note() {
+  local report=$1
+  IOF_NOTE_TOKEN=test-token CI_API_V4_URL="$(cat "$dir/github-url")" CI_PROJECT_ID=42 \
+    ci/flag-sync/post-gitlab.sh "$report" 7
+  # GitLab's own note, and one note that is the report.
+  [ "$(jq length "$dir/notes.json")" = 2 ] || fail "notes: $(cat "$dir/notes.json")"
+  [ "$(jq -r '.[1].body' "$dir/notes.json")" = "$(cat "$report")" ] ||
+    fail "the note is not the report: $(cat "$dir/notes.json")"
 }
 
 synced() {
@@ -237,9 +283,17 @@ case "${1:-}" in
     start "$dir"
     action dry-run
     dry_run_done "$dir" "$dir/dry-run.md"
-    # Run again, it changes its comment rather than adding one.
+    gitlab_note "$dir/dry-run.md"
+    # Run again, it changes its comment and its note rather than adding one, to a report
+    # that differs from the first.
+    rm "$dir/flags/new-led.live"
     action dry-run
-    dry_run_done "$dir" "$dir/dry-run.md"
+    grep -q new-led "$dir/dry-run.md" && fail "the second report names new-led"
+    gitlab_note "$dir/dry-run.md"
+    [ "$(jq length "$dir/comments.json")" = 1 ] || fail "comments: $(cat "$dir/comments.json")"
+    [ "$(jq -r '.[0].body' "$dir/comments.json")" = "$(cat "$dir/dry-run.md")" ] ||
+      fail "the comment is not the second report: $(cat "$dir/comments.json")"
+    touch "$dir/flags/new-led.live"
     action sync
     synced "$dir" "$dir/sync.md"
     # A sync with nothing new creates nothing.
