@@ -1,10 +1,10 @@
-// The IoF plugin interface, version 0.3.0 (IOF-196). A plugin is a WebAssembly component
+// The IoF plugin interface, version 0.4.0 (IOF-196). A plugin is a WebAssembly component
 // of the world `plugin`. See docs/plugins.md and design/plugins.md.
 //
 // The server makes a new instance for each call it makes, so nothing a plugin keeps in
 // memory lasts to the next: what must last goes in its storage.
 
-package iof:plugin@0.3.0;
+package iof:plugin@0.4.0;
 
 /// What the server offers a plugin. Each function is held to the plugin's grant, and one
 /// the grant does not cover answers `not-granted`.
@@ -52,11 +52,15 @@ interface host {
     /// event `plugin.<plugin's name>.<event>`. `data` is JSON.
     emit: func(project: string, event: string, data: string) -> result<_, error>;
 
-    /// The plugin's own storage.
-    storage-get: func(key: string) -> result<option<list<u8>>, error>;
-    storage-set: func(key: string, value: list<u8>) -> result<_, error>;
-    storage-delete: func(key: string) -> result<_, error>;
-    storage-keys: func() -> result<list<string>, error>;
+    /// The plugin's own storage. A key with a `project` is held by that project: it goes with
+    /// the project when the project is renamed, and the plugin reads and writes it only
+    /// while it is granted the project. A key with no project is the plugin's across the
+    /// install. Keep what is about one project in that project's keys.
+    storage-get: func(project: option<string>, key: string) -> result<option<list<u8>>, error>;
+    storage-set: func(project: option<string>, key: string, value: list<u8>) -> result<_, error>;
+    storage-delete: func(project: option<string>, key: string) -> result<_, error>;
+    /// The keys held by `project`, or the install-wide keys when it is none.
+    storage-keys: func(project: option<string>) -> result<list<string>, error>;
 
     /// The time in Unix milliseconds.
     now: func() -> result<u64, error>;

@@ -51,7 +51,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ### The interface
 
-[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.3.0 since flags are disabled and enabled by those names. The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
+[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.4.0 since its storage is held by project ([below](#storage)). The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
 
 | Export | Called |
 |---|---|
@@ -76,7 +76,7 @@ An install admin replaces a plugin's whole grant at once. What it leaves out is 
 | `projects` | act in these projects, and hear their events |
 | `role`, `groups`, `own_flags` | call the operator API in each of them as a key with that access would. Without a role it calls nothing |
 | `events` | receive these of the [webhook events](webhooks.md) |
-| `storage_bytes` | keep keys and values, up to this many bytes in all |
+| `storage_bytes` | keep keys and values, in its projects and across the install, up to this many bytes in all of those it can reach ([below](#storage)) |
 | `clock` | read the time and set timers |
 | `hosts` | send HTTP requests to these `host` or `host:port` |
 | `decision_hook` | be asked about changes in its projects, with `on_no_answer` of `allow` or `deny` |
@@ -97,7 +97,13 @@ An event is queued for each plugin that is on, has not failed, and is granted bo
 
 A dispatcher looks each second for plugins with work: `start`, then queued events in order, then due timers, one call at a time for each plugin and each plugin beside the others. A queued event or timer is removed once its call returns, so a server that stops in between runs it again.
 
-Turning a plugin off, or changing its grant, drops its waiting events and timers. Its storage stays until it is removed.
+Turning a plugin off, or changing its grant, drops its waiting events and timers. Its storage stays until it is removed. Renaming a project changes no grant but the name, so it drops nothing, and a waiting event is delivered naming the project's name at delivery ([projects design](projects.md#renaming-a-project)).
+
+### Storage
+
+Each storage function, `storage-get`, `storage-set`, `storage-delete` and `storage-keys`, takes a `project` as `call` and `emit` do. A key with a project is held by that project: it is stored with the project, goes with it when the project is renamed, and the plugin reads or writes it only while it is granted the project. A key with no project is the plugin's across the install, and a rename leaves it as it is. A plugin keeps what is about one project in that project's keys, so it never puts a project's name in a key. `storage_bytes` counts what the plugin can reach: its install-wide keys and the keys of the projects it is granted. The keys of a project its grant no longer names are kept, and don't count. They are there again, and count again, if it is granted the project again, and go when the plugin is removed. Counting them would leave a plugin that filled such a project's keys unable to store anything, with no way to delete them. Granting the project again can put the plugin over its size, and then every `storage-set` is refused until the plugin deletes keys or an install admin raises `storage_bytes`.
+
+A call names a project as the grant named it when the call began. A project renamed during the call keeps its place in the grant, and any other change to the grant ends the call, so the host acts in the project at the same place under its name now (IOF-386). It reads the name in the transaction that writes the key or the event, so a project created under the old name meanwhile gets nothing. A request of `call` that is already under way when the rename commits, such as one held by a decision hook, is refused (401), as a person's or a key's request would be; the plugin's later calls act in the renamed project.
 
 ### Limits and failure
 
@@ -105,7 +111,7 @@ A plugin is held to `memory_bytes` and `call_timeout_ms`. Memory counts the inst
 
 **Named.** The plugin is installed under the name it declares, so installing takes no name. `--as <name>` for the `iof` tool, `name` in a `[[plugins]]` entry and the page's name field install it under another, such as a second copy with other grants or settings. A name already installed is refused as a conflict that names the plugin there, by the fingerprint of its component, and suggests another name; there is no other way to update a plugin than the configuration file, which takes up a new file for an entry's name as before. An entry with no `name` is installed under the declared one, and two entries that come to one name are refused.
 
-**Declared.** Only the plugin's author knows what it needs, so the component says. It carries a custom section named `iof:plugin-needs` holding JSON, `{"name": "watch", "interface": "0.3.0", "memory_bytes": 67108864, "call_timeout_ms": 500}`: a name that is valid for a plugin, the version of the interface it was built for, and both numbers above 0, and nothing else. The server reads it from the bytes, at the top of the component or inside a core module in it, before it compiles or runs anything. One that has none, has two, or cannot be read is refused, and the message says how to declare. The `export!` macro of the [`iof-plugin`](../server/iof-plugin) crate writes it for a Rust plugin, from a string literal and two number literals, with the version of the interface; a plugin in another language adds the section in its build. It is not in the WIT interface, so declaring needs changed no version of the interface.
+**Declared.** Only the plugin's author knows what it needs, so the component says. It carries a custom section named `iof:plugin-needs` holding JSON, `{"name": "watch", "interface": "0.4.0", "memory_bytes": 67108864, "call_timeout_ms": 500}`: a name that is valid for a plugin, the version of the interface it was built for, and both numbers above 0, and nothing else. The server reads it from the bytes, at the top of the component or inside a core module in it, before it compiles or runs anything. One that has none, has two, or cannot be read is refused, and the message says how to declare. The `export!` macro of the [`iof-plugin`](../server/iof-plugin) crate writes it for a Rust plugin, from a string literal and two number literals, with the version of the interface; a plugin in another language adds the section in its build. It is not in the WIT interface, so declaring needs changed no version of the interface.
 
 **Overridden.** Installing takes no numbers. An install admin may give either limit in place of the declared one, at install and later with `iof plugin limit` or the web UI, and a `[[plugins]]` entry may carry `memory_bytes` or `call_timeout_ms`. A limit left out is the declared one, so setting limits again with one left out returns it. What is stored is the limit in force, and the declared needs beside it.
 
@@ -156,8 +162,8 @@ A `[[plugins]]` entry of the configuration file names a plugin and its file, and
 |---|---|
 | `plugins` | Name, component, the limits in force and the declared needs, what its calls used, whether on, grant, settings, description, status and failure |
 | `plugin_maximum` | The one row of the install's maximum, with a NULL for none |
-| `plugin_storage` | Each plugin's keys and values |
-| `plugin_events`, `plugin_timers` | What waits for each plugin |
+| `plugin_storage` | Each plugin's keys and values, with the project that holds each or NULL for the install's |
+| `plugin_events`, `plugin_timers` | What waits for each plugin, an event with its project |
 
 ### Operator API
 
@@ -210,6 +216,8 @@ A plugin's memory limit bounds one call. Calls of one plugin run beside each oth
 Version 1.2 adds migration 0012: the declared needs and usage columns, and the maximum's table. A plugin installed before it has the limits it was given as its declared needs, and a component that declares nothing still runs, but installing it again is refused; since interface 0.3.0 it does not run either. Components declare with the `export!` macro, which the example and rollout schedules plugins do; one built with it loads on a server without this version, since Wasmtime ignores a custom section, though that server asks for numbers.
 
 Version 0.3.0 of the interface came with migration 0023 (0008 on PostgreSQL), which renames the events in each grant and stops each plugin that is on, since it was built for 0.2.0, until a version built for 0.3.0 is installed ([decision](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
+
+Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
 
 Migration 0011 adds the tables above, and lets the change logs and flag owners name a plugin. A new or upgraded install runs no plugin. Backing out is turning plugins off or removing them; an older server needs the database restored from before the upgrade. Version 1.1 changed the interface to 0.2.0, which adds the `act` export and the `actions` of a description, so a component built for 0.1.0 does not load; none was released.
 

@@ -11,7 +11,7 @@ Only what an install admin grants it. A new plugin is off and has nothing.
 | Projects | act in them |
 | A role, and optionally groups and "own flags only" | call the operator API in those projects, as a key with that access would |
 | Events | be told of them, as a [webhook](webhooks.md) is |
-| Storage, with a size | keep keys and values |
+| Storage, with a size | keep keys and values, in each of its projects and across the install |
 | Clock | read the time and set timers |
 | Hosts | send HTTP requests to them |
 | Decision hook, with `allow` or `deny` | be asked before a change turns a flag on, as a [decision hook](decision-hooks.md) is |
@@ -21,6 +21,8 @@ It has no files, environment variables or sockets of the machine. What it change
 The plugin itself says how much memory and how much time a call needs, and you install it with no numbers. You may give others, and set a maximum for the whole install. A plugin that passes a limit, crashes or returns an error is **stopped and shown as failed**, and says which limit and by how much. Check-ins go on. It stays stopped until you turn it on again, or change its grant, limits or settings. While a plugin that is a decision hook has failed, the `allow` or `deny` you chose applies to every change it would have been asked about.
 
 The server makes a new instance for each call, so a plugin keeps nothing in memory from one call to the next.
+
+Keep what is about one project in that project's keys: give the storage functions the project, as `host::storage_set(Some(&event.project), "last", ...)` does below, and never put a project's name in a key. A project's keys go with it when an install admin renames it, and the plugin carries on under the new name with nothing to do. A key with no project, `None`, is the plugin's across the install. The storage size counts the install-wide keys and those of the projects the plugin is granted now. A project's keys are kept when its grant is taken away, without counting, and are there again if the project is granted again. They count again then, so granting a project again can put a plugin over its size: every `storage-set` is refused until it deletes keys or an install admin raises `storage_bytes`.
 
 ## 1. Build
 
@@ -228,15 +230,24 @@ impl Plugin for Mine {
 
     fn on_event(event: Event) -> Result<(), String> {
         if event.event_type == "flag.disabled" {
-            host::storage_set("last", event.data["flag"].to_string().as_bytes())
+            let flag = event.data["flag"].to_string();
+            host::storage_set(Some(&event.project), "last", flag.as_bytes())
                 .map_err(|error| format!("{error:?}"))?;
         }
         Ok(())
     }
 
     fn status() -> Vec<StatusLine> {
-        let last = host::storage_get("last").ok().flatten().unwrap_or_default();
-        vec![line("last disabled", String::from_utf8_lossy(&last))]
+        host::projects()
+            .into_iter()
+            .map(|project| {
+                let last = host::storage_get(Some(&project), "last")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                line(&format!("last disabled in {project}"), String::from_utf8_lossy(&last))
+            })
+            .collect()
     }
 }
 
@@ -245,7 +256,7 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
-A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.3.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.4.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 

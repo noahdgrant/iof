@@ -131,7 +131,8 @@ A rename is refused:
 | The new name is not a project name, or is another project's | 400, 409 | Choose another |
 | The server's configuration names the project, in `[projects.<name>.signer]` or an `[[oidc.map]]` entry; the refusal says which | 409 | Name the new name there, restart the server, then rename |
 | The project is the default one, and the configuration has a `[projects.<name>.signer]` table of the new name, which would give it a second key | 409 | Remove the table and restart the server first |
-| A plugin is granted the project; the refusal names it | 409 | Take the grant away, rename, and grant it again |
+
+A plugin granted the project goes on as it was. Its grant names the new name where it named the old one, in the same transaction, and nothing else of it changes, so it is not started again and its waiting events and timers are kept. Its keys in the project are held by the project and move with it, and its install-wide keys are left as they are ([plugins design](plugins.md#storage)). A waiting event is delivered naming the project's name at delivery. A call of the plugin that began before the rename names the project as it was then, and still acts in it: a project keeps its place in the grant, and any other change to a grant ends the calls under it. A request of the plugin's that is already under way when the rename commits, such as one held by a decision hook, is refused, as a person's or a key's would be.
 
 The configuration may name a project that does not exist yet, so it is changed first. Between the restart and the rename the old project has no signer, sends no new sets and keeps the provider's roles only until each person signs in again, so the rename follows the restart.
 

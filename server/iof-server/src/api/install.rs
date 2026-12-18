@@ -106,9 +106,10 @@ struct NewName {
     name: String,
 }
 
-/// Renames a project, and everything it holds goes with it (IOF-386). The default project
-/// stays the default. What names it outside the database, the server's configuration and a
-/// plugin's grant, can't follow, so the rename is refused while either does. The
+/// Renames a project, and everything it holds goes with it (IOF-386), a plugin's grant of it
+/// and the plugin's keys in it included. The default project stays the default. The
+/// server's configuration, which names it outside the database, can't follow, so the
+/// rename is refused while it does. The
 /// configuration's `[signer]` and an `[[oidc.map]]` entry with no `project` are the default
 /// project's whatever its name, so they don't count.
 async fn rename_project(
@@ -145,24 +146,10 @@ async fn rename_project(
              signs with [signer]: remove that table and restart the server first"
         )));
     }
-    let granted: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, grants FROM plugins ORDER BY name")
-            .fetch_all(&mut *transaction)
-            .await?;
-    for (plugin, grants) in granted {
-        let grant: plugins::Grant = serde_json::from_str(&grants).map_err(|error| {
-            Error::Internal(format!("the plugin \"{plugin}\"'s grant: {error}"))
-        })?;
-        if grant.projects.contains(&from) {
-            return Err(Error::Conflict(format!(
-                "the plugin \"{plugin}\" is granted the project \"{from}\": take the grant \
-                 away, rename the project and grant it again"
-            )));
-        }
-    }
     projects::rename(&mut transaction, &from, &to)
         .await
         .map_err(project_error)?;
+    plugins::rename_project(&mut transaction, &from, &to).await?;
     let detail = json!({"from": from, "to": to});
     api.log_install(&mut transaction, &caller, "rename_project", detail.clone())
         .await?;

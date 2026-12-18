@@ -1133,6 +1133,98 @@ async fn a_schedule_waits_while_the_plugin_is_off_and_goes_on_when_it_is_on() {
     assert_eq!(r.setting().await, "100%");
 }
 
+/// Renaming the project changes nothing of its schedules and presets, and the plugin is
+/// not started again. A new project of the old name has none of them (IOF-386).
+#[tokio::test]
+async fn a_schedule_and_a_preset_go_on_in_their_project_under_its_new_name() {
+    let r = rollout().await;
+    r.ok("preset-new", standard()).await;
+    r.start(&[(50, 60), (100, 0)], 0, None).await;
+    let generation = || async {
+        let row: (i64, i64) = sqlx::query_as("SELECT generation, started FROM plugins")
+            .fetch_one(&r.install.pool)
+            .await
+            .unwrap();
+        row
+    };
+    let before = generation().await;
+    let in_main = |token: String, action: &'static str| {
+        let install = &r.install;
+        async move {
+            let path = format!("/v1/plugins/rollout-schedules/actions/{action}");
+            let (status, answer) = install
+                .call(&token, "main", Method::POST, &path, Some(json!({})))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{action}: {answer}");
+            answer
+        }
+    };
+
+    let (status, answer) = r
+        .install
+        .call(
+            &r.install.root,
+            "default",
+            Method::PUT,
+            "/v1/projects/default/name",
+            Some(json!({"name": "main"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let listed = in_main(r.operator.clone(), "list").await;
+    assert_eq!(listed["schedules"][0]["project"], "main", "{listed}");
+    assert_eq!(listed["schedules"][0]["state"], "running");
+    assert_eq!(
+        in_main(r.operator.clone(), "preset-list").await,
+        json!({"presets": [standard()]})
+    );
+    r.pass(MINUTE).await;
+    let (_, flags) = r
+        .install
+        .call(&r.install.root, "main", Method::GET, "/v1/flags", None)
+        .await;
+    let flag = flags["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|flag| flag["name"] == FLAG)
+        .unwrap();
+    assert_eq!(flag["settings"]["all_devices"], "100%");
+    assert_eq!(generation().await, before);
+
+    r.install
+        .ok(
+            Method::POST,
+            "/v1/projects",
+            Some(json!({"name": "default"})),
+        )
+        .await;
+    let mut both = grant();
+    both["projects"] = json!(["main", "default"]);
+    r.install.grant("rollout-schedules", both).await;
+    r.install.plugins.run_due().await;
+    let in_default = |action: &'static str| {
+        let install = &r.install;
+        async move {
+            let path = format!("/v1/plugins/rollout-schedules/actions/{action}");
+            let (status, answer) = install
+                .call(
+                    &install.root,
+                    "default",
+                    Method::POST,
+                    &path,
+                    Some(json!({})),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{action}: {answer}");
+            answer
+        }
+    };
+    assert_eq!(in_default("list").await, json!({"schedules": []}));
+    assert_eq!(in_default("preset-list").await, json!({"presets": []}));
+}
+
 #[tokio::test]
 async fn nothing_of_schedules_is_there_until_the_plugin_is_installed_and_on() {
     let install = Install::new().await;

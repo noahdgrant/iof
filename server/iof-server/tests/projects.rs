@@ -1749,28 +1749,34 @@ async fn a_rename_is_refused_while_the_configuration_names_the_project() {
     assert_eq!(install.names().await, ["default", "mapped", "signed"]);
 }
 
-/// A plugin's grant names its projects, so it is taken away first and given again after.
+/// A plugin's grant names the project under its new name, at the same place, and nothing
+/// else of the plugin changes, so it is not started again (IOF-386).
 #[tokio::test]
-async fn a_rename_is_refused_while_a_plugin_is_granted_the_project() {
+async fn a_rename_names_the_new_name_in_a_plugins_grant() {
     let install = install_with(|app, _| app).await;
     install.project("demo").await;
+    install.project("lab").await;
     sqlx::query(
         "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
                               call_timeout_ms, grants, installed_at)
          VALUES ('lookup', $1, '', '{}', 1, 1, $2, 1)",
     )
     .bind(vec![0u8])
-    .bind(json!({"projects": ["demo"]}).to_string())
+    .bind(json!({"projects": ["demo", "lab"], "storage_bytes": 9}).to_string())
     .execute(&install.pool)
     .await
     .unwrap();
 
     let (status, answer) = install.rename(&install.root, "demo", "prod").await;
-    assert_eq!(status, 409, "{answer}");
-    assert_eq!(
-        answer["error"],
-        "the plugin \"lookup\" is granted the project \"demo\": take the grant away, rename \
-         the project and grant it again"
-    );
-    assert_eq!(install.names().await, ["default", "demo"]);
+    assert_eq!(status, 200, "{answer}");
+
+    let (grants, generation): (String, i64) =
+        sqlx::query_as("SELECT grants, generation FROM plugins WHERE name = 'lookup'")
+            .fetch_one(&install.pool)
+            .await
+            .unwrap();
+    let grants: Value = serde_json::from_str(&grants).unwrap();
+    assert_eq!(grants["projects"], json!(["prod", "lab"]));
+    assert_eq!(grants["storage_bytes"], 9);
+    assert_eq!(generation, 0);
 }

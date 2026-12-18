@@ -70,7 +70,7 @@ A new or upgraded install runs no schedule, since it has no plugin on (IOF-208).
 | `revert_limit` | Optional. The schedule pauses when more devices than this have reverted the flag. None means it never pauses on reverts |
 | State | `running`, `paused`, `stopped` or `done`, with the reason for the last three |
 
-A schedule started from a [preset](#presets) also holds the preset's name. One schedule is live for a target at a time. A stopped or finished one is replaced by starting another. Each is kept as one key in the plugin's storage, so it survives a restart of the server.
+A schedule started from a [preset](#presets) also holds the preset's name. One schedule is live for a target at a time. A stopped or finished one is replaced by starting another. Each is kept as one key in its project's keys of the plugin's storage, named by its flag and group and not by the project, so it survives a restart of the server and goes with the project when it is renamed (IOF-386).
 
 ### What the step's devices are
 
@@ -113,7 +113,7 @@ A resume while reverts are still past the limit pauses again at the next look. R
 
 ### Presets
 
-A preset is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept for one project as one key of the plugin's storage beside the schedules. A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a start's are. `preset-new` makes one and is refused for a name already there, `preset-set` replaces one that is there, `preset-remove` removes one, and `preset-list` lists the project's (IOF-387).
+A preset is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept as one key of its project's keys in the plugin's storage, beside the schedules. A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a start's are. `preset-new` makes one and is refused for a name already there, `preset-set` replaces one that is there, `preset-remove` removes one, and `preset-list` lists the project's (IOF-387).
 
 `start` takes one of three things beside `flag` and `group`:
 
@@ -201,7 +201,7 @@ The `iof` and web UI tests start, pause, resume and stop a schedule, and start o
 
 ## Rollout and back-out
 
-Install the component, grant it, turn it on. The upgrade has no migration beyond the plugins design's. A server whose plugin interface changed stops the plugin until a version built for it is installed ([plugins design](plugins.md)). If the names a fingerprint is made from changed too, as with interface 0.3.0, each schedule pauses at its next step, until an operator resumes it. Turning the plugin off stops every schedule where it is; what steps already took stays. Removing it removes its schedules with its storage.
+Install the component, grant it, turn it on. The upgrade has no migration beyond the plugins design's. A server whose plugin interface changed stops the plugin until a version built for it is installed ([plugins design](plugins.md)). If the names a fingerprint is made from changed too, as with interface 0.3.0, each schedule pauses at its next step, until an operator resumes it. With interface 0.4.0 a schedule or preset kept before is an install-wide key the plugin no longer reads, so each is started or made again. Turning the plugin off stops every schedule where it is; what steps already took stays. Removing it removes its schedules with its storage.
 
 ## Open questions
 

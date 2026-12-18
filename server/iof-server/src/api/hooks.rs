@@ -777,7 +777,8 @@ impl Api {
                 .await?
                 .ok_or_else(|| {
                     Error::Unauthorized(
-                        "the plugin was turned off or changed while its change was decided"
+                        "the plugin was turned off or changed, or its project renamed, while \
+                         its change was decided"
                             .to_owned(),
                     )
                 }),
