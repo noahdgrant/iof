@@ -29,20 +29,65 @@ fi
 set -euo pipefail
 . scripts/end-to-end-lib.sh
 fail() { echo "test-quickstart: $1" >&2; exit 1; }
-# How long what the guide says "within a few seconds" may take, in seconds.
+# How long what the guide says "within a few seconds" may take, in seconds, and how long
+# the guide's rollout schedule may: its steps' waits, and the plugin's looks between them.
 step_limit=60
-# greets <line>: whether the device's last greeting is that line.
+schedule_limit=240
+devices=(linux-1 linux-2 linux-3)
+# greets <line> [<device>]: whether the device's last greeting is that line. linux-1's is
+# the container's output; the others' are in their logs in the container.
 greets() {
-  [ "$(docker compose -f samples/quickstart/compose.yaml logs --no-log-prefix 2>/dev/null |
-    grep '^greeting: ' | tail -n 1)" = "$1" ]
+  local device=${2:-linux-1} log
+  if [ "$device" = linux-1 ]; then
+    log="$(docker compose -f samples/quickstart/compose.yaml logs --no-log-prefix 2>/dev/null)"
+  else
+    log="$(docker compose -f samples/quickstart/compose.yaml exec -T quickstart \
+      cat "/tmp/iof/$device.log" 2>/dev/null)" || return 1
+  fi
+  [ "$(grep '^greeting: ' <<<"$log" | tail -n 1)" = "$1" ]
 }
-# shows <off|confirmed>: whether IoF holds that report of the flag, through the guide's iof.
-shows() { iof device show linux-1 2>/dev/null | report_holds new-greeting "$1"; }
+# shows <device> <off|confirmed|reverted> [<revert reason>]: whether IoF holds that report
+# of the flag from the device, through the guide's iof.
+shows() { iof device show "$1" 2>/dev/null | report_holds new-greeting "${@:2}"; }
 expect_greeting() {
   until_by "$((SECONDS + step_limit))" greets "$1" || fail "the device did not print '$1'"
 }
+# expect_device_greeting <device> <line>: the device prints that line.
+expect_device_greeting() {
+  until_by "$((SECONDS + step_limit))" greets "$2" "$1" || fail "$1 did not print '$2'"
+}
+# expect_report <off|confirmed|reverted> [<revert reason>]: of linux-1.
 expect_report() {
-  until_by "$((SECONDS + step_limit))" shows "$1" || fail "IoF did not show the flag $1"
+  until_by "$((SECONDS + step_limit))" shows linux-1 "$@" ||
+    fail "IoF did not show the flag $* on linux-1"
+}
+# schedule_is <state>: whether `iof schedule list` has the flag's schedule in that state.
+schedule_is() {
+  iof schedule list 2>/dev/null | python3 -I -c '
+import json, sys
+def found(value):
+    if isinstance(value, dict):
+        if value.get("flag") == "new-greeting" and value.get("state") == sys.argv[1]:
+            return True
+        value = list(value.values())
+    return isinstance(value, list) and any(found(item) for item in value)
+sys.exit(0 if found(json.load(sys.stdin)) else 1)
+' "$1"
+}
+expect_schedule() {
+  until_by "$((SECONDS + schedule_limit))" schedule_is "$1" ||
+    fail "iof schedule list did not show the schedule of new-greeting $1"
+}
+# expect_every_device <state> <greeting>: every device reports the flag in that state and
+# prints that greeting.
+expect_every_device() {
+  local device
+  for device in "${devices[@]}"; do
+    until_by "$((SECONDS + step_limit))" shows "$device" "$1" ||
+      fail "IoF did not show the flag $1 on $device"
+    until_by "$((SECONDS + step_limit))" greets "$2" "$device" ||
+      fail "$device did not print '$2'"
+  done
 }
 SH
   scripts/guide-blocks.py docs/quickstart.md
@@ -56,4 +101,5 @@ bash "$work/quickstart.sh" || {
   echo "test-quickstart: a step of the quickstart failed (the last --- line names its block)" >&2
   exit 1
 }
-echo "quickstart: a flag changes the simulated device's greeting, as docs/quickstart.md says"
+echo "quickstart: a flag changes the simulated devices' greeting, reverts on a failed trial and" \
+  "rolls out by a schedule, as docs/quickstart.md says"

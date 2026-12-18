@@ -40,17 +40,25 @@ COPY server/ ./
 # The guides iof-server and iof build in, which server/iof-guides/docs links to.
 COPY docs/*.md /src/docs/
 
-# The programs without the web application, for the quickstart, which signs no one in.
+# The programs without the web application, for the quickstart, which signs no one in, and
+# the rollout schedules plugin, which it runs, built as scripts/release-plugins.sh builds it
+# for the target server/rust-toolchain.toml names.
 FROM sources AS without-web
 # The target cache outlives a build and is shared by every checkout on the machine. Cargo
 # rebuilds a crate only for a source newer than its artifact, and COPY keeps a file's time,
 # so the sources are touched, with the cache locked against a build of other sources.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target,sharing=locked \
-    find . /src/docs -path ./target -prune -o -type f -exec touch {} + \
+    --mount=type=cache,target=/src/server/plugins/target,sharing=locked \
+    find . /src/docs -path ./target -prune -o -path ./plugins/target -prune -o -type f \
+      -exec touch {} + \
     && cargo build --release --locked --bin iof-server --bin iof \
-    && mkdir -p /out/bin \
-    && cp target/release/iof-server target/release/iof /out/bin/
+    && (cd plugins && cargo build --release --locked --target wasm32-wasip2 \
+      -p iof-plugin-rollout-schedules) \
+    && mkdir -p /out/bin /out/plugins \
+    && cp target/release/iof-server target/release/iof /out/bin/ \
+    && cp plugins/target/wasm32-wasip2/release/iof_plugin_rollout_schedules.wasm \
+      /out/plugins/iof-plugin-rollout-schedules.wasm
 
 # The programs as they are released: with the web application, without which the build fails.
 FROM sources AS build
@@ -89,10 +97,12 @@ COPY samples/quickstart/simulated.sh /usr/local/lib/iof/
 COPY --chmod=755 samples/quickstart/iof /usr/local/bin/
 
 # The quickstart (docs/quickstart.md), which samples/quickstart/compose.yaml builds: both
-# programs from the stage without the web application, and one simulated device.
+# programs from the stage without the web application, the rollout schedules plugin, and
+# three simulated devices.
 FROM simulated AS quickstart
 COPY --from=without-web /out/bin/iof-server /usr/local/bin/iof-server
 COPY --from=without-web /out/bin/iof /usr/local/libexec/iof
+COPY --from=without-web /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
 COPY --chmod=755 samples/quickstart/start.sh /usr/local/bin/
 USER iof
 CMD ["start.sh"]

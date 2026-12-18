@@ -1,5 +1,5 @@
-# The quickstart (docs/quickstart.md): IoF and a simulated device in one container, built
-# from this checkout. For trying IoF only. It publishes no port.
+# The quickstart (docs/quickstart.md): IoF, the rollout schedules plugin and three simulated
+# devices in one container, built from this checkout. For trying IoF only. It publishes no port.
 name: iof-quickstart
 services:
   quickstart:
@@ -8,8 +8,11 @@ services:
       target: quickstart
     # Passes the stop signal on to start.sh, and so to the programs it runs.
     init: true
-    # `up --wait` returns once the device has checked in.
+    # `up --wait` returns once the devices have checked in. Before that the server takes up
+    # the plugin, which it compiles, and the devices start one after another, so a check
+    # that fails within the start period does not count.
     healthcheck:
       test: ["CMD", "test", "-f", "/tmp/iof/ready"]
       interval: 1s
+      start_period: 5m
       retries: 60
