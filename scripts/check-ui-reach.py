@@ -26,6 +26,12 @@ shrinks.
   which web/src/schedules/schedule.ts defines. Either call given its action any other way
   fails, naming its file and line. A file that names an action only in words, as the change
   log does, in a type, as schedule.ts does, or in a comparison or a state, does not call it.
+- The web application's generic form reaches every action of every plugin, since each action
+  describes its input, placement and result (IOF-393): it does when a call of the operation that
+  runs them takes both the plugin and the action from a variable, in a file that calls the
+  operation that lists them, GET /v1/plugin-actions, and names no plugin as a string, as
+  web/src/plugin-actions/actions.ts does. Without that list in the same file, such a call fails
+  as any other call given its action that way.
 
 Each line of the list is one entry, `<what>: <reason>`, where <what> is one of
   operation <operationId>   an operation, by its operationId in openapi.json
@@ -58,6 +64,10 @@ OWN_NAME = re.compile(r'^name\s*:\s*"([^"\\]+)"')
 CLOSING = {'(': ')', '[': ']', '{': '}'}
 # The path of the operation that runs a plugin's action.
 ACT = '/v1/plugins/{name}/actions/{action}'
+# The path of the operation that lists every action with what it takes, for the generic form.
+LISTED = '/v1/plugin-actions'
+# The plugin's name in a call's path parameters: a key of its own, given or by shorthand.
+PLUGIN = re.compile(r'[{,]\s*name\b\s*(?::\s*("[^"\\]*"|[A-Za-z_$][\w$.]*))?\s*[,}]')
 ENTRY = re.compile(r'^(operation|action|plugin) (\S+?)(?::\s*(.*))?$')
 
 
@@ -309,11 +319,13 @@ def line(text, offset):
 def given_actions(sources):
     """{file: {action}} of the actions a call of /v1/plugins/{name}/actions/{action} in that
     file is given as a string, in it or through the exported function of that file that makes
-    it, and [problem] of each such call whose action is not a string."""
+    it, [problem] of each such call whose action is not a string, and [(file, problem)] of each
+    call that takes both the plugin and the action from a variable, as a generic form does."""
     importing = {path: imports(path, text, sources) for path, text in sources.items()}
     acting = re.compile(r'\.POST\s*\(\s*"' + re.escape(ACT) + '"')
     found = {}
     problems = []
+    generic = []
     for path, text in sources.items():
         for call in acting.finditer(text):
             given = text[call.end():closing(text, text.index('(', call.start()) + 1)]
@@ -321,6 +333,12 @@ def given_actions(sources):
             name = value and (value[1] or 'action')
             if name and name.startswith('"'):
                 found.setdefault(path, set()).add(name[1:-1])
+                continue
+            plugin = PLUGIN.search(given)
+            if name and plugin and not (plugin[1] or '').startswith('"'):
+                generic.append((path, f'web/src/{path}:{line(text, call.start())}: the plugin and the '
+                                f'action of {ACT} are in variables, and this file does not call '
+                                f'GET {LISTED} to take them from: pass the action as a string'))
                 continue
             # The action is a parameter of the exported function the call is in: its callers give it.
             exports = [export for export in EXPORT.finditer(text) if export.start() < call.start()]
@@ -346,7 +364,7 @@ def given_actions(sources):
                     else:
                         problems.append(f'web/src/{other}:{line(sources[other], offset)}: {local} is called '
                                         'with the action in a variable: pass the action as a string')
-    return found, problems
+    return found, problems, generic
 
 
 def reached(root):
@@ -359,8 +377,16 @@ def reached(root):
         for method, path in CALL.findall(text):
             if (method, path) in known:
                 found.add(f'operation {known[(method, path)]}')
-    given, problems = given_actions(sources)
-    for plugin, actions in plugin_actions(root).items():
+    given, problems, generic = given_actions(sources)
+    every = plugin_actions(root)
+    for path, problem in generic:
+        lists = ('GET', LISTED) in CALL.findall(sources[path])
+        if lists and not set(STRING.findall(sources[path])) & set(every):
+            for plugin, actions in every.items():
+                found.update(f'action {plugin}/{action}' for action in actions)
+        else:
+            problems.append(problem)
+    for plugin, actions in every.items():
         for path, names in given.items():
             if plugin in STRING.findall(sources[path]):
                 found.update(f'action {plugin}/{action}' for action in names & set(actions))

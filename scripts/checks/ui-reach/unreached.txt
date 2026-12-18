@@ -6,4 +6,3 @@ operation createFlags: for scripts that make many flags in one change; the web U
 operation getOpenApi: the API's own document, for tools and scripts that call the API
 operation setGroupDevices: replaces a group's whole list of devices, for scripts that keep it from a file; the web UI adds and removes devices
 operation showFlagTemplate: the web UI reads every template whole from the list of them
-plugin probe: only the server's tests install it

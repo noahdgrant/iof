@@ -1427,15 +1427,33 @@ async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in
     let viewer = key(&install, "eve", "viewer", None).await;
 
     let shown = install.show("watch").await;
+    let described: Vec<_> = shown["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| {
+            json!({"name": action["name"], "needs": action["needs"],
+                   "applies_to": action["applies_to"], "changes": action["changes"]})
+        })
+        .collect();
     assert_eq!(
-        shown["actions"],
-        json!([
-            {"name": "look", "description": "Says who asked and what, for an operator who reads",
-             "needs": "reading"},
-            {"name": "change",
-             "description": "Says who asked and what, for one who may set the flag",
-             "needs": "setting_a_flag"},
-        ])
+        described,
+        [
+            json!({"name": "look", "needs": "reading", "applies_to": "project",
+                   "changes": false}),
+            json!({"name": "change", "needs": "setting_a_flag", "applies_to": "project",
+                   "changes": true}),
+            json!({"name": "tune", "needs": "setting_a_flag", "applies_to": "flag",
+                   "changes": true}),
+        ]
+    );
+    assert_eq!(
+        shown["actions"][2]["input"]["properties"]["speed"],
+        json!({"type": "string", "title": "Speed", "enum": ["slow", "fast"], "default": "slow"})
+    );
+    assert_eq!(
+        shown["actions"][0]["result"]["properties"]["ran"]["items"],
+        json!({"type": "string"})
     );
     let (status, answer) = act(&install, &viewer, "default", "look", json!({"n": 1})).await;
 
@@ -1863,4 +1881,228 @@ async fn keys_of_a_project_the_plugin_is_no_longer_granted_do_not_count() {
     let ran = install.ran("a").await;
     assert_eq!(ran[0], "ok 012345678901234567890123456789");
     assert!(ran[1].contains("40 bytes"), "{ran:?}");
+}
+
+/// Each action of each plugin on in the project, with all it says of itself, for any
+/// operator of the project (IOF-393).
+#[tokio::test]
+async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators() {
+    let install = Install::new().await;
+    watching(&install).await;
+    let viewer = key(&install, "eve", "viewer", None).await;
+
+    let listed = |token: String, project: &'static str| {
+        let install = &install;
+        async move {
+            let (status, answer) = install
+                .call(&token, project, Method::GET, "/v1/plugin-actions", None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|action| {
+                    format!(
+                        "{}/{}",
+                        action["plugin"].as_str().unwrap(),
+                        action["name"].as_str().unwrap()
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        listed(viewer.clone(), "default").await,
+        ["watch/look", "watch/change", "watch/tune"]
+    );
+    let (_, answer) = install
+        .call(&viewer, "default", Method::GET, "/v1/plugin-actions", None)
+        .await;
+    let tune = &answer["actions"][2];
+    assert_eq!(tune["applies_to"], "flag");
+    assert_eq!(tune["input"]["required"], json!(["flag", "count"]));
+    // Not in a project it is not granted, and not to a key with no role in the project.
+    assert!(listed(install.root.clone(), "lab").await.is_empty());
+    let none = key(&install, "nan", "viewer", None).await;
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE name = 'nan'")
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    let (status, answer) = install
+        .call(&none, "default", Method::GET, "/v1/plugin-actions", None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer.get("actions").is_none(), "{answer}");
+    // Not once it is off.
+    install.enable("watch", false).await;
+    assert!(listed(viewer, "default").await.is_empty());
+}
+
+/// The server holds a body to the action's input, so the plugin is not called with one
+/// that does not match (IOF-394).
+#[tokio::test]
+async fn a_body_that_does_not_match_the_actions_input_is_refused_before_the_plugin_is_called() {
+    let install = Install::new().await;
+    install
+        .probe(
+            "watch",
+            granted("operator"),
+            json!({"on_act": "panic called"}),
+        )
+        .await;
+    install.flag("radio").await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+
+    for (body, said) in [
+        (json!({"flag": "radio"}), "\"count\" is required"),
+        (
+            json!({"flag": "radio", "count": "3"}),
+            "\"count\" is an integer",
+        ),
+        (
+            json!({"flag": "radio", "count": 3, "speed": "warp"}),
+            "\"speed\" is one of",
+        ),
+        (
+            json!({"flag": "radio", "count": 3, "steps": [{"wait_seconds": 1}]}),
+            "\"steps[0].percent\" is required",
+        ),
+        (json!({"count": 3}), "\"flag\" is required"),
+    ] {
+        let (status, answer) = act(&install, &operator, "default", "tune", body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.contains(said), "{body}: {error}");
+    }
+    // Had it been called it would have failed.
+    assert_eq!(install.show("watch").await["state"], "running");
+    let (status, answer) = act(
+        &install,
+        &operator,
+        "default",
+        "tune",
+        json!({"flag": "radio", "count": 3, "group": null, "tags": ["a"],
+               "steps": [{"percent": 5}]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(install.show("watch").await["state"], "failed");
+}
+
+/// An action that says it changes nothing is refused each change it tries, and is refused
+/// itself, though the plugin goes on (IOF-395).
+#[tokio::test]
+async fn an_action_that_says_it_changes_nothing_and_tries_to_is_refused_and_changes_nothing() {
+    let install = Install::new().await;
+    install.probe("watch", granted("operator"), json!({})).await;
+    install.flag("radio").await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+    let acting = |commands: &str| {
+        let install = &install;
+        let commands = commands.to_owned();
+        async move {
+            install.settings("watch", json!({"on_act": commands})).await;
+            install.plugins.run_due().await;
+        }
+    };
+
+    for change in [
+        "set kept yes",
+        "delete kept",
+        "pset default kept yes",
+        "pdelete default kept",
+        "emit default noted {}",
+        r#"call default POST /v1/groups {"name":"made"}"#,
+        "timer later 60000",
+        "cancel later",
+    ] {
+        acting(change).await;
+        let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{change}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains("says it changes nothing"),
+            "{change}: {error}"
+        );
+        assert_eq!(install.show("watch").await["state"], "running");
+    }
+    // Nothing was kept or made, and reading is still allowed.
+    acting("get kept\npget default kept\ncall default GET /v1/groups").await;
+    let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["ran"][0], "ok none");
+    assert_eq!(answer["ran"][1], "ok none");
+    let groups = answer["ran"][2].as_str().unwrap();
+    assert!(
+        groups.starts_with("200") && !groups.contains("made"),
+        "{answer}"
+    );
+    // What the plugin says of itself is not kept after such an action.
+    sqlx::query("UPDATE plugins SET status = '[]' WHERE name = 'watch'")
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(install.show("watch").await["status"], json!([]));
+    // An action that says it changes things may, and what the plugin says is kept.
+    acting("set kept yes").await;
+    let (status, answer) = act(&install, &operator, "default", "change", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["ran"], json!(["ok"]));
+    assert_ne!(install.show("watch").await["status"], json!([]));
+}
+
+/// An action that says it changes nothing may read from a granted host, with GET or HEAD,
+/// and is refused any other request there, which never leaves the server (IOF-395).
+#[tokio::test]
+async fn an_action_that_says_it_changes_nothing_only_reads_from_another_host() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("hi"))
+        .mount(&server)
+        .await;
+    Mock::given(matchers::method("HEAD"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let install = Install::new().await;
+    let mut grant = granted("operator");
+    grant["hosts"] = json!([server.address().to_string()]);
+    install.probe("watch", grant, json!({})).await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let commands = format!("fetch {method} {}/hit body", server.uri());
+        install.settings("watch", json!({"on_act": commands})).await;
+        install.plugins.run_due().await;
+        let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains("says it changes nothing"),
+            "{method}: {error}"
+        );
+        assert_eq!(install.show("watch").await["state"], "running");
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    let commands = format!("fetch GET {0}/read\nfetch HEAD {0}/read", server.uri());
+    install.settings("watch", json!({"on_act": commands})).await;
+    install.plugins.run_due().await;
+    let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["ran"], json!(["ok 200 hi", "ok 200 "]));
+    // An action that says it changes things may send anything to the host.
+    let commands = format!("fetch POST {}/hit body", server.uri());
+    install.settings("watch", json!({"on_act": commands})).await;
+    install.plugins.run_due().await;
+    let (status, answer) = act(&install, &operator, "default", "change", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["ran"], json!(["ok 404 "]));
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }

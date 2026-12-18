@@ -27,7 +27,8 @@ export * from "./hooks/routes.ts";
 export * from "./webhooks/routes.ts";
 // Project settings
 export * from "./project-settings/routes.ts";
-// Plugins
+// Plugins, and their actions in a project
+export * from "./plugin-actions/routes.ts";
 export * from "./plugins/routes.ts";
 // Projects
 export * from "./projects/routes.ts";

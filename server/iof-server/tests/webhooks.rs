@@ -805,11 +805,9 @@ async fn an_answer_that_asks_for_later_is_retried() {
 #[tokio::test]
 async fn a_timeout_and_a_refused_connection_are_retried() {
     let silent = Silent::start().await;
-    // A port that was bound and freed, so nothing listens on it.
-    let freed = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // Port 1, which nothing listens on. A port bound and freed could be taken again by
+    // another test's receiver before the delivery, which would then answer.
+    let freed = "127.0.0.1:1";
     for (url, error) in [
         (silent.url.clone(), "no answer within the timeout"),
         (format!("http://{freed}/hook"), "cannot reach the receiver"),

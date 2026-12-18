@@ -2926,6 +2926,103 @@ fn plugin_commands_say_why_they_do_not_run() {
     assert!(stderr(&refused).contains("this needs an install admin"));
 }
 
+/// A plugin's action takes its inputs as options, with help made from what the plugin
+/// describes, and no code for that plugin here (IOF-44, IOF-393).
+#[test]
+fn plugin_act_takes_an_actions_inputs_as_options() {
+    let server = Server::start();
+    let admin = server.install_admin();
+    let root = |args: &[&str]| server.as_key(&admin, None, args);
+    server.ok(&["flag", "new", "radio"]);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("probe.wasm");
+    std::fs::write(&file, component("probe")).unwrap();
+    answer(root(&[
+        "plugin",
+        "install",
+        file.to_str().unwrap(),
+        "--as",
+        "watch",
+    ]));
+    answer(root(&[
+        "plugin",
+        "grant",
+        "watch",
+        "--in-project",
+        "default",
+        "--role",
+        "operator",
+    ]));
+    answer(root(&["plugin", "enable", "watch"]));
+
+    let listed = answer(server.iof(&["plugin", "actions"]));
+    let names: Vec<&str> = listed["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| action["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["look", "change", "tune"]);
+
+    let own = server.iof(&["plugin", "act", "--help"]);
+    assert!(
+        String::from_utf8_lossy(&own.stdout).contains("iof plugin act <name> <action> --help"),
+        "{}",
+        stderr(&own)
+    );
+    let help = server.iof(&["plugin", "act", "watch", "tune", "--help"]);
+    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
+    let help = String::from_utf8_lossy(&help.stdout);
+    for said in [
+        "Takes a field of each kind",
+        "--flag <FLAG>",
+        "--other <FLAG>",
+        "--group <GROUP>",
+        "--count <INTEGER>",
+        "[possible values: slow, fast]",
+        "--steps <JSON>",
+    ] {
+        assert!(help.contains(said), "{said}: {help}");
+    }
+    let tuned = answer(server.iof(&[
+        "plugin",
+        "act",
+        "watch",
+        "tune",
+        "--flag",
+        "radio",
+        "--speed",
+        "fast",
+        "--loud",
+        "--tags",
+        "a",
+        "--tags",
+        "b",
+        "--steps",
+        r#"{"percent":5}"#,
+    ]));
+    assert_eq!(
+        tuned["body"],
+        json!({"flag": "radio", "count": 3, "note": "hello", "speed": "fast", "loud": true,
+               "tags": ["a", "b"], "steps": [{"percent": 5}]})
+    );
+    // Raw JSON is still the body as it is, for scripts, and the server holds it to the input.
+    let refused = server.iof(&["plugin", "act", "watch", "tune", r#"{"flag":"radio"}"#]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        stderr(&refused).contains("\"count\" is required"),
+        "{}",
+        stderr(&refused)
+    );
+    let unknown = server.iof(&["plugin", "act", "watch", "nope", "--flag", "radio"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(
+        stderr(&unknown).contains("iof plugin actions"),
+        "{}",
+        stderr(&unknown)
+    );
+}
+
 // Rollout schedules, the plugin shipped with the server (IOF-210, IOF-213, IOF-236).
 
 #[test]
@@ -3150,7 +3247,7 @@ fn a_schedule_command_says_what_it_is_missing() {
             stderr(&wrong)
         );
     }
-    let not_json = server.iof(&["plugin", "act", "p", "a", "[1]"]);
+    let not_json = server.iof(&["plugin", "act", "p", "a", "{1"]);
     assert_eq!(not_json.status.code(), Some(2));
     assert!(
         stderr(&not_json).contains("JSON object"),

@@ -40,6 +40,10 @@ fn run(cli: &Cli) -> Result<(), Error> {
         print!("{}", iof_cli::docs::run(docs, &reach)?);
         return Ok(());
     }
+    if let Some(help) = iof_cli::own_help(&cli.command) {
+        print!("{help}");
+        return Ok(());
+    }
     let server = cli
         .server
         .as_deref()

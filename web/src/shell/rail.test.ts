@@ -26,3 +26,9 @@ it("shows the project settings to the project's admins and to those who may set 
   expect(shown({ permissions: ["flag-templates.manage"], own_flags: true })).toBe(false);
   expect(shown({ role: "viewer", permissions: ["devices.read"] })).toBe(false);
 });
+
+it("shows the plugin actions to anyone with a role in the project", () => {
+  const actions = RAIL.flatMap(({ pages }) => pages).find(({ to }) => to === "/plugin-actions")!;
+  expect(actions.shown!({ role: "viewer" } as Session)).toBe(true);
+  expect(actions.shown!({ role: null } as Session)).toBe(false);
+});

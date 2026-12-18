@@ -21,7 +21,9 @@ pub mod bindings {
 }
 
 pub use bindings::iof::plugin::host;
-pub use bindings::{Access, Action, Decision, Description, Setting, SettingKind, StatusLine};
+pub use bindings::{
+    Access, Action, Decision, Description, Placement, Setting, SettingKind, StatusLine,
+};
 
 /// An event the server sends a plugin, and a question it asks a decision hook.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
