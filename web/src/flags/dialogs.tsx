@@ -315,7 +315,7 @@ export function CreateFlag(props: Context) {
   const template = picked ?? (required && gone === undefined && offered.length === 1 ? (offered[0]?.name ?? "") : "");
   const chosen = offered.find((each) => each.name === template);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [hardware, setHardware] = useState("");
+  const [hardware, setHardware] = useState<string[]>([]);
   const limits = limitsOf(drafts, hardware);
   const flag = name.trim();
   // The name and limits as they rest, so a preview is not read for each key typed.

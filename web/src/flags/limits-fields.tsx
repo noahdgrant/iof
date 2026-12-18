@@ -1,11 +1,12 @@
-/** The parts of a form that give a flag its limits: rows of firmware, and hardware revisions
- * one a line. */
+/** The parts of a form that give a flag its limits: a row for each firmware version or range,
+ * and one for each hardware revision. */
 import { X } from "lucide-react";
+import { useId } from "react";
 
-import { field, inline, Labelled } from "../components/form.tsx";
+import { inline } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
-import { BLANK, type Draft } from "./limits.ts";
+import { addRow, BLANK, hardwareTwice, removeRow, setRow, type Draft } from "./limits.ts";
 
 /** One row: a version, or a range of them. */
 export function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: () => void }) {
@@ -39,15 +40,50 @@ export function FirmwareRow(props: { draft: Draft; number: number; onChange: (dr
           {box("max", "Highest", "Highest, or any")}
         </>
       )}
-      <button
-        type="button"
-        aria-label={`Remove firmware ${number}`}
-        title="Remove"
-        onClick={onRemove}
-        className="grid size-8 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-crit"
-      >
-        <X aria-hidden="true" className="size-4" />
-      </button>
+      <RemoveRow label={`Remove firmware ${number}`} onRemove={onRemove} />
+    </div>
+  );
+}
+
+const RemoveRow = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
+  <button
+    type="button"
+    aria-label={label}
+    title="Remove"
+    onClick={onRemove}
+    className="grid size-8 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-crit"
+  >
+    <X aria-hidden="true" className="size-4" />
+  </button>
+);
+
+/** A row for each hardware revision, with Add below. A revision given twice is named. With no
+ * rows it says the flag works on any hardware, unless `quiet`, where the form says so itself. */
+export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) => void; quiet?: boolean; className?: string }) {
+  const { rows, onRows, quiet = false, className } = props;
+  const twice = hardwareTwice(rows);
+  const reason = useId();
+  return (
+    <div className={className}>
+      {rows.map((row, at) => (
+        // Rows hold nothing of their own, so their place tells them apart.
+        <div key={at} className="mb-2 flex items-center gap-1.5">
+          <input
+            aria-label={`Hardware revision ${at + 1}`}
+            {...(twice !== undefined && row.trim() === twice && { "aria-invalid": true, "aria-describedby": reason })}
+            placeholder="rev-b"
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(inline, "min-w-0 flex-1 basis-24 font-mono")}
+            value={row}
+            onChange={(event) => onRows(setRow(rows, at, event.target.value))}
+          />
+          <RemoveRow label={`Remove hardware revision ${at + 1}`} onRemove={() => onRows(removeRow(rows, at))} />
+        </div>
+      ))}
+      {rows.length === 0 && !quiet && <p className="mb-2 text-ink-muted">With no hardware revisions, it works on any hardware.</p>}
+      {twice !== undefined && <p id={reason} className="mb-2 text-xs text-crit">{twice} is given twice.</p>}
+      <Button onClick={() => onRows(addRow(rows))}>Add hardware revision</Button>
     </div>
   );
 }
@@ -56,9 +92,9 @@ export function FirmwareRow(props: { draft: Draft; number: number; onChange: (dr
 export function LimitsFields(props: {
   legend: string;
   drafts: Draft[];
-  hardware: string;
+  hardware: string[];
   onDrafts: (drafts: Draft[]) => void;
-  onHardware: (hardware: string) => void;
+  onHardware: (hardware: string[]) => void;
 }) {
   const { legend, drafts, hardware, onDrafts, onHardware } = props;
   return (
@@ -77,15 +113,8 @@ export function LimitsFields(props: {
       <Button className="mb-2" onClick={() => onDrafts([...drafts, BLANK])}>
         Add firmware
       </Button>
-      <Labelled label="Hardware revisions it works on, one a line">
-        <textarea
-          rows={2}
-          spellCheck={false}
-          className={cn(field, "block resize-y font-mono")}
-          value={hardware}
-          onChange={(event) => onHardware(event.target.value)}
-        />
-      </Labelled>
+      <p className="mb-1 text-xs text-ink-muted">Hardware revisions it works on</p>
+      <HardwareRows rows={hardware} onRows={onHardware} />
     </fieldset>
   );
 }

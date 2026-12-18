@@ -3,15 +3,13 @@ import { useState } from "react";
 
 import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
-import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { cn } from "../lib/cn.ts";
 import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 import { ReachLine, useReach } from "./dialogs.tsx";
 import { Editing, type Held } from "./editing.tsx";
-import { FirmwareRow } from "./limits-fields.tsx";
-import { BLANK, draftOf, limited, limitsOf, sameLimits, type Draft, type Limits } from "./limits.ts";
+import { FirmwareRow, HardwareRows } from "./limits-fields.tsx";
+import { BLANK, draftOf, limited, limitsOf, rowsOf, sameLimits, type Draft, type Limits } from "./limits.ts";
 import { does } from "./reach.ts";
 
 export function SetLimits(props: Context & { name: string }) {
@@ -28,7 +26,7 @@ const limitsIn = (flag: Flag) => flag.limits;
 function LimitsForm(props: Context & { name: string; title: string; before: Limits; held: Held<Limits> }) {
   const { name, title, before, held, project, csrf, onClose } = props;
   const [drafts, setDrafts] = useState<Draft[]>(() => (before.firmware ?? []).map(draftOf));
-  const [hardware, setHardware] = useState((before.hardware ?? []).join("\n"));
+  const [hardware, setHardware] = useState(() => rowsOf(before));
   const limits = limitsOf(drafts, hardware);
   const changes = limits !== undefined && !sameLimits(limits, before);
   const typed = JSON.stringify(limits);
@@ -74,15 +72,8 @@ function LimitsForm(props: Context & { name: string; title: string; before: Limi
       <Button className="mb-3" onClick={() => setDrafts([...drafts, BLANK])}>
         Add firmware
       </Button>
-      <Labelled label="Hardware revisions it works on, one a line">
-        <textarea
-          rows={3}
-          spellCheck={false}
-          className={cn(field, "block resize-y font-mono")}
-          value={hardware}
-          onChange={(event) => setHardware(event.target.value)}
-        />
-      </Labelled>
+      <p className="mb-1 text-xs text-ink-muted">Hardware revisions it works on</p>
+      <HardwareRows className="mb-3" rows={hardware} onRows={setHardware} quiet={clears} />
       <ReachLine>{asked && reach.data && does(reach.data)}</ReachLine>
     </ChangeDialog>
   );

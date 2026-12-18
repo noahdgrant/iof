@@ -30,16 +30,29 @@ export function draftOf(limit: FirmwareLimit): Draft {
   return { kind: exact === undefined ? "range" : "exact", exact: exact ?? "", min, max };
 }
 
-/** What the form holds, or nothing while a row of it is empty. */
-export function limitsOf(drafts: Draft[], hardware: string): Limits | undefined {
+/** The hardware revisions of `limits` as the rows of their form. */
+export const rowsOf = ({ hardware = [] }: Limits): string[] => [...hardware];
+export const addRow = (rows: string[]) => [...rows, ""];
+export const setRow = (rows: string[], at: number, revision: string) => rows.map((each, index) => (index === at ? revision : each));
+export const removeRow = (rows: string[], at: number) => rows.filter((_, index) => index !== at);
+
+/** A hardware revision two rows give, if any does. */
+export function hardwareTwice(rows: string[]): string | undefined {
+  const given = rows.map((row) => row.trim());
+  return given.find((revision, at) => revision !== "" && given.indexOf(revision) !== at);
+}
+
+/** What the form holds, or nothing while a firmware row of it is empty or a hardware revision
+ * is given twice. An empty hardware row is dropped. */
+export function limitsOf(drafts: Draft[], hardware: string[]): Limits | undefined {
   const firmware: FirmwareLimit[] = [];
   for (const draft of drafts) {
     const [exact, min, max] = [draft.exact.trim(), draft.min.trim(), draft.max.trim()];
     if (draft.kind === "exact" ? !exact : !min && !max) return undefined;
     firmware.push(draft.kind === "exact" ? { exact } : { ...(min && { min }), ...(max && { max }) });
   }
-  const revisions = hardware.split("\n").map((line) => line.trim()).filter(Boolean);
-  return { firmware, hardware: [...new Set(revisions)] };
+  if (hardwareTwice(hardware) !== undefined) return undefined;
+  return { firmware, hardware: hardware.map((row) => row.trim()).filter(Boolean) };
 }
 
 export const limited = ({ firmware = [], hardware = [] }: Limits) => firmware.length > 0 || hardware.length > 0;

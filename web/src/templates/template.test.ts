@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import { addRow, draftOf, limitsOf, removeRow, rowsOf, sameLimits, setRow } from "../flags/limits.ts";
 import { creates, gives, offOnly, serveOf, turnsOn, valueOf, type Template } from "./template.ts";
 
 const template = (given: Partial<Template>): Template => ({
@@ -72,4 +73,14 @@ it("offers to apply a change that only sets settings off or narrows the limits, 
   expect(offOnly(before, after({ settings: { all_devices: null, groups: {} } }))).toBeUndefined();
   expect(offOnly(before, after({ settings: { ...vip, all_devices: "10%" } }))).toBeUndefined();
   expect(offOnly(before, after({ limits: { firmware: [], hardware: [] } }))).toBeUndefined();
+});
+
+it("gives its hardware revisions to the form as rows, and takes them back the same", () => {
+  const limits = { firmware: [{ min: "2.0.0" }], hardware: ["B", "C"] };
+  const drafts = limits.firmware.map(draftOf);
+  const rows = rowsOf(template({ limits }).limits);
+  expect(rows).toEqual(["B", "C"]);
+  expect(sameLimits(limitsOf(drafts, rows)!, limits)).toBe(true);
+  expect(limitsOf(drafts, removeRow(setRow(addRow(rows), 2, "D"), 0))).toEqual({ ...limits, hardware: ["C", "D"] });
+  expect(rowsOf(template({}).limits)).toEqual([]);
 });

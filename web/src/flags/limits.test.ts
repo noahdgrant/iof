@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BLANK, draftOf, limitsOf, limitWords, sameLimits } from "./limits.ts";
+import { addRow, BLANK, draftOf, hardwareTwice, limitsOf, limitWords, removeRow, rowsOf, sameLimits, setRow } from "./limits.ts";
 
 describe.each([
   [{ exact: "2.0.0-rc.1" }, "2.0.0-rc.1"],
@@ -11,17 +11,41 @@ describe.each([
 ])("a firmware limit", (limit, words) => {
   it(`reads as "${words}"`, () => expect(limitWords(limit)).toBe(words));
   it(`comes out of its form as it went in: ${words}`, () =>
-    expect(limitsOf([draftOf(limit)], "")).toEqual({ firmware: [limit], hardware: [] }));
+    expect(limitsOf([draftOf(limit)], [])).toEqual({ firmware: [limit], hardware: [] }));
 });
 
 it("is no limit while a row is empty", () => {
-  expect(limitsOf([BLANK], "rev-b")).toBeUndefined();
-  expect(limitsOf([{ ...BLANK, kind: "range", exact: "1.0.0" }], "")).toBeUndefined();
+  expect(limitsOf([BLANK], ["rev-b"])).toBeUndefined();
+  expect(limitsOf([{ ...BLANK, kind: "range", exact: "1.0.0" }], [])).toBeUndefined();
 });
 
-it("takes each hardware revision once, and none as no limit", () => {
-  expect(limitsOf([], " rev-b \n\nrev-c\nrev-b")).toEqual({ firmware: [], hardware: ["rev-b", "rev-c"] });
-  expect(limitsOf([], "")).toEqual({ firmware: [], hardware: [] });
+it("takes a row for each hardware revision, and no rows as no limit", () => {
+  expect(limitsOf([], [" rev-b ", "rev-c"])).toEqual({ firmware: [], hardware: ["rev-b", "rev-c"] });
+  expect(limitsOf([], [])).toEqual({ firmware: [], hardware: [] });
+});
+
+it("drops an empty hardware row when saved", () => {
+  expect(limitsOf([], ["rev-b", "", "   "])).toEqual({ firmware: [], hardware: ["rev-b"] });
+});
+
+it("refuses a hardware revision given twice, naming it", () => {
+  expect(hardwareTwice(["rev-b", " rev-c", "rev-c "])).toBe("rev-c");
+  expect(hardwareTwice(["rev-b", "", ""])).toBeUndefined();
+  expect(limitsOf([], ["rev-b", "rev-b"])).toBeUndefined();
+});
+
+it("sets, adds and removes hardware rows, saving the limits as before", () => {
+  const before = { firmware: [{ min: "1.0.0" }], hardware: ["rev-a", "rev-b"] };
+  let rows = rowsOf(before);
+  expect(rows).toEqual(["rev-a", "rev-b"]);
+  expect(sameLimits(limitsOf(before.firmware.map(draftOf), rows)!, before)).toBe(true);
+  rows = addRow(rows);
+  expect(rows).toEqual(["rev-a", "rev-b", ""]);
+  rows = setRow(rows, 2, "rev-c");
+  rows = removeRow(rows, 0);
+  expect(limitsOf([], rows)).toEqual({ firmware: [], hardware: ["rev-b", "rev-c"] });
+  expect(limitsOf([], removeRow(removeRow(rows, 0), 0))).toEqual({ firmware: [], hardware: [] });
+  expect(rowsOf({})).toEqual([]);
 });
 
 it("knows limits that say the same", () => {
