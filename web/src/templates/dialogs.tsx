@@ -8,8 +8,8 @@ import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { FirmwareRow } from "../flags/limits-fields.tsx";
-import { draftOf, BLANK, limitsOf, type Draft } from "../flags/limits.ts";
+import { FirmwareRow, HardwareRows } from "../flags/limits-fields.tsx";
+import { draftOf, BLANK, limitsOf, rowsOf, type Draft } from "../flags/limits.ts";
 import { KINDS, useFound, type Kind } from "../flags/owners.tsx";
 import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
@@ -139,7 +139,7 @@ function start(template: Template | undefined) {
   return {
     description: template?.description ?? "",
     drafts: (template?.limits.firmware ?? []).map(draftOf),
-    hardware: (template?.limits.hardware ?? []).join("\n"),
+    hardware: rowsOf(template?.limits ?? {}),
     owners: template?.owners ?? [],
     fields: template?.fields ?? {},
     all: serveOf(template?.settings.all_devices),
@@ -280,9 +280,10 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
         ))}
         <Button onClick={() => setDrafts([...drafts, BLANK])}>Add firmware</Button>
       </fieldset>
-      <Labelled label="Hardware revisions it works on, one a line">
-        <textarea rows={2} spellCheck={false} className={cn(field, "block resize-y font-mono")} value={hardware} onChange={(event) => setHardware(event.target.value)} />
-      </Labelled>
+      <fieldset className="mb-3">
+        <legend className="mb-1 text-xs text-ink-muted">Hardware revisions the flag works on</legend>
+        <HardwareRows rows={hardware} onRows={setHardware} />
+      </fieldset>
 
       <fieldset className="mb-3">
         <legend className="mb-1 text-xs text-ink-muted">Owners, beside whoever creates the flag</legend>

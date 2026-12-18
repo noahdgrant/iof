@@ -65,7 +65,7 @@ function Outcome({ narrowed }: { narrowed: Narrowed }) {
 export function NarrowLimits(props: Context & { names: string[]; onDone: () => void }) {
   const { names, project, csrf, onClose, onDone } = props;
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [hardware, setHardware] = useState("");
+  const [hardware, setHardware] = useState<string[]>([]);
   const limits = limitsOf(drafts, hardware);
   const given = limits !== undefined && limited(limits);
   const typed = JSON.stringify(given ? limits : null);
