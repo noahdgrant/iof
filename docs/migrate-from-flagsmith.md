@@ -1,5 +1,7 @@
 # Migrate from Flagsmith
 
+<!-- group: Migrate -->
+
 `iof convert flagsmith` reads one Flagsmith environment, from its environment document or from Flagsmith's API, and turns its features into an [import file](import.md). It changes nothing in Flagsmith or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert

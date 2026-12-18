@@ -56,6 +56,124 @@ fn the_platform_and_migration_guides_ship_and_the_release_guide_does_not() {
     }
     assert!(iof_guides::find("release").is_none());
     assert!(iof_guides::find("how-to-run").is_none());
+    assert!(iof_guides::find("hardware-tests").is_none());
+}
+
+#[test]
+fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
+    use iof_guides::Group;
+    let names = |group: Group| -> Vec<&str> {
+        iof_guides::all()
+            .iter()
+            .filter(|guide| guide.group() == group)
+            .map(|guide| guide.name)
+            .collect()
+    };
+    assert_eq!(
+        Group::ALL.map(Group::name),
+        ["Get started", "Firmware", "Run the server", "Migrate"]
+    );
+    assert_eq!(
+        names(Group::GetStarted),
+        ["try-it", "quickstart", "install"]
+    );
+    let migrations = names(Group::Migrate);
+    assert_eq!(migrations.len(), 13, "{migrations:?}");
+    assert!(
+        migrations
+            .iter()
+            .all(|name| name.starts_with("migrate-from-")),
+        "{migrations:?}"
+    );
+    assert_eq!(migrations.last(), Some(&"migrate-from-generic"));
+    let firmware = names(Group::Firmware);
+    for name in [
+        "firmware",
+        "zephyr",
+        "esp-idf",
+        "freertos",
+        "threadx",
+        "nuttx",
+        "linux",
+        "bare-metal",
+        "custom-protocol",
+        "poor-links",
+    ] {
+        assert!(firmware.contains(&name), "{name} is in {firmware:?}");
+    }
+    let groups: Vec<Group> = iof_guides::all()
+        .iter()
+        .map(|guide| guide.group())
+        .collect();
+    assert!(
+        groups.is_sorted(),
+        "the guides are listed group by group: {groups:?}"
+    );
+    for group in Group::ALL {
+        assert!(!group.about().is_empty(), "{group:?}");
+        assert_eq!(Group::named(group.name()), Some(group));
+    }
+}
+
+#[test]
+fn a_guide_with_no_group_an_unknown_one_or_two_is_refused() {
+    use iof_guides::Group;
+    assert_eq!(
+        iof_guides::group("# A guide\n\n<!-- group: Firmware -->\n\nText.\n"),
+        Ok(Group::Firmware)
+    );
+    for (written, why) in [
+        ("# A guide\n\nText.\n", "names no group"),
+        (
+            "# A guide\n\n<!-- group: Elsewhere -->\n\nText.\n",
+            "Elsewhere",
+        ),
+        (
+            "# A guide\n\n<!-- group: Firmware -->\n<!-- group: Migrate -->\n\nText.\n",
+            "more than one",
+        ),
+    ] {
+        let refused = iof_guides::group(written).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
+}
+
+#[test]
+fn only_the_group_line_under_the_title_is_read_and_left_out() {
+    use iof_guides::Group;
+    let source = "# A guide\n\n<!-- group: Firmware -->\n\nText.\n\n```markdown\n# Yours\n\n\
+                  <!-- group: Migrate -->\n```\n";
+    assert_eq!(iof_guides::group(source), Ok(Group::Firmware));
+    let guide = iof_guides::Guide {
+        name: "a-guide",
+        source,
+    };
+    assert_eq!(
+        guide.markdown(),
+        "# A guide\n\nText.\n\n```markdown\n# Yours\n\n<!-- group: Migrate -->\n```\n"
+    );
+    let below = "# A guide\n\nText.\n\n<!-- group: Firmware -->\n";
+    assert!(iof_guides::group(below).is_err());
+    let guide = iof_guides::Guide {
+        name: "a-guide",
+        source: below,
+    };
+    assert_eq!(guide.markdown(), below);
+}
+
+#[test]
+fn the_group_line_is_not_in_what_a_surface_shows() {
+    for guide in iof_guides::all() {
+        let markdown = guide.markdown();
+        assert!(!markdown.contains("<!-- group:"), "{}", guide.name);
+        assert!(markdown.starts_with("# "), "{}", guide.name);
+        let lines: Vec<&str> = markdown.lines().take(3).collect();
+        assert!(
+            lines[1].is_empty() && !lines[2].is_empty(),
+            "{}: {lines:?}",
+            guide.name
+        );
+    }
 }
 
 #[test]

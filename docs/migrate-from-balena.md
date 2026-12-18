@@ -1,5 +1,7 @@
 # Migrate from balena
 
+<!-- group: Migrate -->
+
 If your fleet turns behaviour on and off with balena environment variables, `iof convert balena` reads them from balena's API and turns them into an [import file](import.md). It changes nothing in balena or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert

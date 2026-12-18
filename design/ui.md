@@ -246,6 +246,50 @@ On an install whose configuration sets `not_for_production`, such as the try-it 
 
 The Docs page reads the [guide routes](server.md#guides) (IOF-396, IOF-399). Its pages are in a frame of their own beside the rail's: a person signed in sees the rail, and anyone else a bar with the logo and a way to sign in, and is not sent to sign in, since `/api/v1/guides` and `/api/v1/guides/{name}` answer without a session. A plugin's guide is listed for a person signed in. A guide is shown from its `content` with the application's own elements, so its text is never rendered as HTML; a link to another guide opens it here, in the same project, and one to a part of a guide scrolls to it. Nothing on these pages asks another host (IOF-166).
 
+The Docs page shows IoF's guides by the groups the list gives, in its order ([decision](../requirements/iof/decisions/2026-12-18-guides-in-groups.md)). Get started is three numbered cards, in the order to read them. Firmware and Run the server are each a card of two columns, a guide's title and its line on what it is about. Migrate is one card of links, each named by the tool its guide leaves, ending with your own file or table. The plugins' guides follow under a heading of their own. A search lists its matches across every group, each marked with its group or its plugin, and clearing it brings the groups back.
+
+```
+Docs                                                   [ Search the guides      ]
+IoF's guides, as of the version this server runs.
+
+Get started  Try IoF, then run it for real.
++------------------------+ +------------------------+ +------------------------+
+| 1 · try-it             | | 2 · quickstart         | | 3 · install            |
+| Try the web UI: one    | | Quickstart: change a   | | Install IoF            |
+| command, no hardware   | | device with a flag ... | | This guide takes an    |
+| Run IoF with its ...   | | Run IoF on your ...    | | operator from a ...    |
++------------------------+ +------------------------+ +------------------------+
+
+Firmware  Build the agent into a device's firmware.
++-------------------------------------+-------------------------------------+
+| What every firmware does with IoF   | Add IoF to a Zephyr application     |
+| This page is for the firmware ...   | This guide is for the firmware ...  |
+| ...                                 | ...                                 |
++-------------------------------------+-------------------------------------+
+
+Run the server  Connect, extend and operate an IoF server.
++-------------------------------------+-------------------------------------+
+| Write a connector                   | Plugins                             |
+| ...                                 | ...                                 |
++-------------------------------------+-------------------------------------+
+
+Migrate  Move flags you already have into IoF.
++---------------------------------------------------------------------------+
+| Each converter reads another tool's flags and writes an import file; it   |
+| changes nothing in either. Pick the tool you leave:                       |
+| AWS IoT Device Shadow   Azure IoT Hub device twins   balena   ConfigCat   |
+| ...                     Unleash                      Your own file or table |
+| ------------------------------------------------------------------------- |
+| Each tool's guide says what its converter reads and what it leaves out.   |
++---------------------------------------------------------------------------+
+
+The project's plugins' guides
++---------------------------------------------------------------------------+
+| Count the events  [Plugin example]                                        |
+| The example plugin counts the events the server sends it ...              |
++---------------------------------------------------------------------------+
+```
+
 ### Safety of the pages
 
 Every answer of the UI and of `/api` sets a content security policy: scripts, styles, images, fonts and connections from the server only, forms to the server only, no framing and no base URL, with a nonce made for each page for the components that add a style element. No script is inline and none is built from a string. `nosniff`, `no-referrer` and `DENY` framing headers stay.

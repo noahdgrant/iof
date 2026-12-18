@@ -1,5 +1,7 @@
 # Migrate from ConfigCat
 
+<!-- group: Migrate -->
+
 `iof convert configcat` reads one ConfigCat config in one environment, from its config JSON, and turns it into an [import file](import.md). It changes nothing in ConfigCat or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert

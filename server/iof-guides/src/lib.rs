@@ -3,6 +3,9 @@
 //! manifest is a link to the repository's `docs`, so the guides are not copied, and the
 //! published crate holds them. The guides for working on IoF stay out: [`LEFT_OUT`].
 //!
+//! Each guide names its [`Group`] in a line under its title, `<!-- group: Firmware -->`, and
+//! [`all`] lists the guides group by group.
+//!
 //! A guide's links are written for the repository. [`Guide::markdown`] gives them as every
 //! surface starts from: a link to another guide that ships is `<name>.md`, with its
 //! fragment, and any other link into the repository goes to the file on GitHub at this
@@ -25,14 +28,120 @@ pub struct Guide {
 /// The Markdown in `docs` that is for working on IoF, or no guide, which ships in neither `iof-server` nor
 /// `iof`: a file, or a folder ending in `/`. A test fails on a guide in `docs` that neither
 /// ships nor is here.
-pub const LEFT_OUT: &[&str] = &["agents/", "assets/", "release.md"];
+pub const LEFT_OUT: &[&str] = &["agents/", "assets/", "hardware-tests.md", "release.md"];
+
+/// The groups the guides are listed in, in the order they are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    GetStarted,
+    Firmware,
+    RunTheServer,
+    Migrate,
+}
+
+impl Group {
+    /// Every group, in the order they are shown.
+    pub const ALL: [Group; 4] = [
+        Group::GetStarted,
+        Group::Firmware,
+        Group::RunTheServer,
+        Group::Migrate,
+    ];
+
+    /// The group's name, as a guide's group line and every surface write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::GetStarted => "Get started",
+            Group::Firmware => "Firmware",
+            Group::RunTheServer => "Run the server",
+            Group::Migrate => "Migrate",
+        }
+    }
+
+    /// What the group's guides are for, in one line.
+    pub fn about(self) -> &'static str {
+        match self {
+            Group::GetStarted => "Try IoF, then run it for real.",
+            Group::Firmware => "Build the agent into a device's firmware.",
+            Group::RunTheServer => "Connect, extend and operate an IoF server.",
+            Group::Migrate => "Move flags you already have into IoF.",
+        }
+    }
+
+    /// The group named `name`, as [`Group::name`] has it.
+    pub fn named(name: &str) -> Option<Group> {
+        Group::ALL.into_iter().find(|group| group.name() == name)
+    }
+}
+
+/// The start and end of a guide's group line.
+const GROUP_LINE: (&str, &str) = ("<!-- group:", "-->");
+
+/// Whether `line` is a group line, and the group it names if so.
+fn group_line(line: &str) -> Option<&str> {
+    let (start, end) = GROUP_LINE;
+    Some(line.trim().strip_prefix(start)?.strip_suffix(end)?.trim())
+}
+
+/// A guide's head: the groups its group lines name, which are those among the blank lines
+/// right after its title, and where its text after them starts. A line further down, such
+/// as an example in a code block, is no group line.
+fn head(markdown: &str) -> (Vec<&str>, usize) {
+    let mut lines = markdown.split_inclusive('\n');
+    let mut at = lines.next().map_or(0, str::len);
+    let mut named = Vec::new();
+    for line in lines {
+        if let Some(name) = group_line(line) {
+            named.push(name);
+        } else if !line.trim().is_empty() {
+            break;
+        }
+        at += line.len();
+    }
+    (named, at)
+}
+
+/// The group a guide's Markdown names in its group line, under its title, or why it names
+/// none.
+pub fn group(markdown: &str) -> Result<Group, String> {
+    let (named, _) = head(markdown);
+    let name = match named[..] {
+        [] => {
+            return Err(
+                "the guide names no group: put `<!-- group: <group> -->` under its title"
+                    .to_owned(),
+            );
+        }
+        [name] => name,
+        _ => return Err("the guide names more than one group".to_owned()),
+    };
+    Group::named(name).ok_or_else(|| {
+        let names: Vec<&str> = Group::ALL.map(Group::name).to_vec();
+        format!(
+            "the guide names the group \"{name}\", which is not one of: {}",
+            names.join(", ")
+        )
+    })
+}
+
+/// `markdown` without the group line under its title: its title, a blank line, then its
+/// text. Every other line is kept as it is.
+fn without_group(markdown: &str) -> String {
+    let (named, at) = head(markdown);
+    if named.is_empty() {
+        return markdown.to_owned();
+    }
+    let title = markdown.split_inclusive('\n').next().unwrap_or_default();
+    format!("{title}\n{}", &markdown[at..])
+}
 
 /// Where a guide's link to another file of the repository goes: the repository at this
 /// version's tag.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Every guide that ships, sorted by name.
+/// Every guide that ships, group by group in [`Group::ALL`]'s order, each group's in the order
+/// it shows them.
 pub fn all() -> &'static [Guide] {
     GUIDES
 }
@@ -48,9 +157,16 @@ impl Guide {
         title(self.source).unwrap_or_else(|| self.name.to_owned())
     }
 
-    /// The guide with its links as every surface starts from (see the crate's page).
+    /// The group the guide names. A test holds every guide that ships to naming one.
+    pub fn group(&self) -> Group {
+        group(self.source).unwrap_or_else(|why| panic!("docs/{}.md: {why}", self.name))
+    }
+
+    /// The guide with its links as every surface starts from (see the crate's page), and
+    /// without its group line.
     pub fn markdown(&self) -> String {
-        links(self.source, |destination| {
+        let shown = without_group(self.source);
+        links(&shown, |destination| {
             Some(in_repository(destination)?.unwrap_or_else(|path| {
                 let path = path.to_string_lossy();
                 format!("{REPOSITORY}/blob/v{VERSION}/{path}")
@@ -503,65 +619,98 @@ fn slug(text: &str) -> String {
         .collect()
 }
 
-/// The guides that ship, sorted by name. A guide added to `docs` is added here, or to
+/// The guides that ship, group by group, each group's in the order it shows them: a test
+/// fails on a guide out of its group's place. A guide added to `docs` is added here, or to
 /// [`LEFT_OUT`].
 static GUIDES: &[Guide] = &[
+    // Get started
     Guide {
-        name: "bare-metal",
-        source: include_str!("../docs/bare-metal.md"),
+        name: "try-it",
+        source: include_str!("../docs/try-it.md"),
     },
     Guide {
-        name: "ci",
-        source: include_str!("../docs/ci.md"),
+        name: "quickstart",
+        source: include_str!("../docs/quickstart.md"),
     },
     Guide {
-        name: "connector",
-        source: include_str!("../docs/connector.md"),
+        name: "install",
+        source: include_str!("../docs/install.md"),
+    },
+    // Firmware
+    Guide {
+        name: "firmware",
+        source: include_str!("../docs/firmware.md"),
     },
     Guide {
-        name: "custom-protocol",
-        source: include_str!("../docs/custom-protocol.md"),
-    },
-    Guide {
-        name: "decision-hooks",
-        source: include_str!("../docs/decision-hooks.md"),
+        name: "zephyr",
+        source: include_str!("../docs/zephyr.md"),
     },
     Guide {
         name: "esp-idf",
         source: include_str!("../docs/esp-idf.md"),
     },
     Guide {
-        name: "firmware",
-        source: include_str!("../docs/firmware.md"),
-    },
-    Guide {
         name: "freertos",
         source: include_str!("../docs/freertos.md"),
     },
     Guide {
-        name: "hardware-tests",
-        source: include_str!("../docs/hardware-tests.md"),
+        name: "threadx",
+        source: include_str!("../docs/threadx.md"),
     },
     Guide {
-        name: "import",
-        source: include_str!("../docs/import.md"),
-    },
-    Guide {
-        name: "install",
-        source: include_str!("../docs/install.md"),
+        name: "nuttx",
+        source: include_str!("../docs/nuttx.md"),
     },
     Guide {
         name: "linux",
         source: include_str!("../docs/linux.md"),
     },
     Guide {
-        name: "load",
-        source: include_str!("../docs/load.md"),
+        name: "bare-metal",
+        source: include_str!("../docs/bare-metal.md"),
+    },
+    Guide {
+        name: "custom-protocol",
+        source: include_str!("../docs/custom-protocol.md"),
+    },
+    Guide {
+        name: "poor-links",
+        source: include_str!("../docs/poor-links.md"),
+    },
+    // Run the server
+    Guide {
+        name: "connector",
+        source: include_str!("../docs/connector.md"),
+    },
+    Guide {
+        name: "plugins",
+        source: include_str!("../docs/plugins.md"),
+    },
+    Guide {
+        name: "decision-hooks",
+        source: include_str!("../docs/decision-hooks.md"),
+    },
+    Guide {
+        name: "webhooks",
+        source: include_str!("../docs/webhooks.md"),
+    },
+    Guide {
+        name: "import",
+        source: include_str!("../docs/import.md"),
     },
     Guide {
         name: "mcp",
         source: include_str!("../docs/mcp.md"),
     },
+    Guide {
+        name: "ci",
+        source: include_str!("../docs/ci.md"),
+    },
+    Guide {
+        name: "load",
+        source: include_str!("../docs/load.md"),
+    },
+    // Migrate
     Guide {
         name: "migrate-from-aws-iot-shadow",
         source: include_str!("../docs/migrate-from-aws-iot-shadow.md"),
@@ -591,10 +740,6 @@ static GUIDES: &[Guide] = &[
         source: include_str!("../docs/migrate-from-flagsmith.md"),
     },
     Guide {
-        name: "migrate-from-generic",
-        source: include_str!("../docs/migrate-from-generic.md"),
-    },
-    Guide {
         name: "migrate-from-golioth",
         source: include_str!("../docs/migrate-from-golioth.md"),
     },
@@ -615,35 +760,7 @@ static GUIDES: &[Guide] = &[
         source: include_str!("../docs/migrate-from-unleash.md"),
     },
     Guide {
-        name: "nuttx",
-        source: include_str!("../docs/nuttx.md"),
-    },
-    Guide {
-        name: "plugins",
-        source: include_str!("../docs/plugins.md"),
-    },
-    Guide {
-        name: "poor-links",
-        source: include_str!("../docs/poor-links.md"),
-    },
-    Guide {
-        name: "quickstart",
-        source: include_str!("../docs/quickstart.md"),
-    },
-    Guide {
-        name: "threadx",
-        source: include_str!("../docs/threadx.md"),
-    },
-    Guide {
-        name: "try-it",
-        source: include_str!("../docs/try-it.md"),
-    },
-    Guide {
-        name: "webhooks",
-        source: include_str!("../docs/webhooks.md"),
-    },
-    Guide {
-        name: "zephyr",
-        source: include_str!("../docs/zephyr.md"),
+        name: "migrate-from-generic",
+        source: include_str!("../docs/migrate-from-generic.md"),
     },
 ];

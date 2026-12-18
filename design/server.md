@@ -282,19 +282,21 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 
 ### Guides
 
-IoF's guides, `docs/*.md` but those for working on IoF, are built into the server and `iof` by the `iof-guides` crate, so each reads the guides of its own version (IOF-396 to IOF-399, [decision](../requirements/iof/decisions/2026-12-17-guides-on-every-surface.md)). Its folder `docs` is a link to the repository's, so the guides are not copied, and the published crate holds them as files. Its list names each guide that ships, and its `LEFT_OUT` the files of `docs` that do not, `agents/`, `assets/` and `release.md`; a test fails on a file on neither.
+IoF's guides, `docs/*.md` but those for working on IoF, are built into the server and `iof` by the `iof-guides` crate, so each reads the guides of its own version (IOF-396 to IOF-399, [decision](../requirements/iof/decisions/2026-12-17-guides-on-every-surface.md)). Its folder `docs` is a link to the repository's, so the guides are not copied, and the published crate holds them as files. Its list names each guide that ships, and its `LEFT_OUT` the files of `docs` that do not, `agents/`, `assets/`, `hardware-tests.md` and `release.md`, since only guides for people who use IoF ship; a test fails on a file on neither.
+
+Each guide names its group in a line under its title, `<!-- group: Firmware -->`, which no surface shows; only a line there counts, so one in a code block further down is the guide's text. There are four, in this order: Get started, Firmware, Run the server and Migrate ([decision](../requirements/iof/decisions/2026-12-18-guides-in-groups.md)). The crate lists the guides group by group, and a guide's place in the list sets its order within its group, Get started's being try-it, the quickstart and install, and a test fails on a guide with no group line, a group that is not one of the four, or two group lines, and on a guide out of its group's place in the list.
 
 A guide's link to another guide that ships becomes `<name>.md` and its fragment, and any other link into the repository its file on GitHub at the version's tag. Each surface then makes a link to a guide its own: `/docs/<name>` in the web UI, `iof docs <name>` at a terminal, and `iof://guides/<name>` over MCP.
 
 | Route | What it does | Key |
 |---|---|---|
-| `GET /v1/guides` | Each guide's name, title, line on what it is about and plugin, IoF's and then, with a key, those of the plugins granted the key's project, on or off there, or for an install admin of every installed plugin. With `q`, at most 32 words and 1024 bytes, only those that hold every word, in any case, each with its `matches`: each line with a word and the line before and after | None needed; one given must be valid |
+| `GET /v1/guides` | Each guide's name, title, line on what it is about, `group` and plugin, IoF's group by group and then, with a key, those of the plugins granted the key's project, on or off there, or for an install admin of every installed plugin. With `q`, at most 32 words and 1024 bytes, only those that hold every word, in any case, each with its `matches`: each line with a word and the line before and after. `groups` lists the groups in order, each with its `name` and a `summary` of what its guides are for, so every surface shows the same; a plugin's guide has no `group` | None needed; one given must be valid |
 | `GET /v1/guides/{name}` | One of IoF's: as listed, with its `markdown` and its `content` | None needed |
 | `GET /v1/plugin-guides/{plugin}` | The guide of a plugin as the list finds it | Needed |
 
 `content` is the Markdown as a tree of a fixed set of elements, `{"tag", "children"}` with a heading's `id`, a link's `href` and a numbered list's `start`, and text, so that a page builds its own elements and never renders the guide's text as HTML. HTML in the Markdown is text, a picture is a link to it, and a heading's ID is GitHub's, so a link to a part of a guide finds it. A link is read as a browser reads it, with the controls and spaces at its ends and every tab and line break taken out, and is kept only when it is `http:`, `https:`, `mailto:`, a fragment, or a path with no `:` before its first `/`, `?` or `#` and no host; any other is its text. A plugin's guide is stored with no control character but the line break and the tab, and `iof docs` prints none either, so a guide sends no escape to a terminal.
 
-`iof docs` reads IoF's guides from its own copy, with no server and no key, and the plugins' guides through the routes above when `IOF_SERVER` and `IOF_KEY` are set; it says on stderr why they are missing when it can't read them.
+`iof docs` lists IoF's guides under a heading for each group, in order, then the plugins'. It reads IoF's guides from its own copy, with no server and no key, and the plugins' guides through the routes above when `IOF_SERVER` and `IOF_KEY` are set; it says on stderr why they are missing when it can't read them.
 
 ### MCP server
 

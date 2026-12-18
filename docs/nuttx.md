@@ -1,5 +1,7 @@
 # Add IoF to a NuttX firmware
 
+<!-- group: Firmware -->
+
 This guide is for the firmware developer who adds the IoF agent to a firmware on Apache NuttX. It says how to build the agent in and what your board gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [POSIX design](../design/posix.md) says why the layer is shaped this way.
 
 [`samples/nuttx/serial`](../samples/nuttx/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.

@@ -59,7 +59,7 @@ export function usePlaceReads(project: string | undefined, session: Session | un
     plugin !== undefined || (session !== undefined && actions.data !== undefined && placesOf(actions.data, [], session).length > 0);
   const guides = useGuides(project, "", { enabled: named });
   const settled = !named || guides.isSuccess || guides.isError;
-  return { actions, guides: guides.data ?? [], settled };
+  return { actions, guides: guides.data?.guides ?? [], settled };
 }
 
 /** The rail's entry for each plugin's place, once what names them is read. */

@@ -1,5 +1,7 @@
 # Plugins
 
+<!-- group: Run the server -->
+
 A plugin adds to what an IoF server does. It is a [WebAssembly component](https://component-model.bytecodealliance.org/) the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in [`server/plugins/example`](../server/plugins/example). The [plugins design](../design/plugins.md) has the whole behaviour.
 
 ## What a plugin may do

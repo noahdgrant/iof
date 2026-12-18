@@ -5,6 +5,8 @@
 
 use std::sync::LazyLock;
 
+use iof_guides::Group;
+
 use super::*;
 
 /// The most words and bytes a search holds: a limit on the request, so that a search with
@@ -12,13 +14,31 @@ use super::*;
 const MOST_WORDS: usize = 32;
 const MOST_BYTES: usize = 1024;
 
-/// IoF's guides with their Markdown as every surface reads it, made once.
-static GUIDES: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+/// IoF's guides, group by group, with their Markdown as every surface reads it, made once.
+static GUIDES: LazyLock<Vec<Ours>> = LazyLock::new(|| {
     iof_guides::all()
         .iter()
-        .map(|guide| (guide.name, guide.markdown()))
+        .map(|guide| Ours {
+            name: guide.name,
+            group: guide.group(),
+            markdown: guide.markdown(),
+        })
         .collect()
 });
+
+/// One of IoF's guides as the API gives it.
+struct Ours {
+    name: &'static str,
+    group: Group,
+    markdown: String,
+}
+
+/// Whose a guide is: IoF's, in a group, or a plugin's.
+#[derive(Clone, Copy)]
+enum Whose<'a> {
+    Ours(Group),
+    Plugin(&'a str),
+}
 
 pub(super) fn routes() -> Router<Api> {
     Router::new()
@@ -33,25 +53,38 @@ pub(super) fn open(path: &str) -> bool {
 }
 
 /// One guide as a list shows it.
-fn listed(name: &str, plugin: Option<&str>, markdown: &str) -> Value {
+fn listed(name: &str, whose: Whose, markdown: &str) -> Value {
+    let (group, plugin) = match whose {
+        Whose::Ours(group) => (Some(group.name()), None),
+        Whose::Plugin(plugin) => (None, Some(plugin)),
+    };
     json!({
         "name": name,
         "title": iof_guides::title(markdown).unwrap_or_else(|| name.to_owned()),
         "summary": iof_guides::summary(markdown),
+        "group": group,
         "plugin": plugin,
     })
 }
 
+/// The groups IoF's guides are in, in the order every surface shows them.
+fn groups() -> Value {
+    Group::ALL
+        .into_iter()
+        .map(|group| json!({"name": group.name(), "summary": group.about()}))
+        .collect()
+}
+
 /// One guide to read: as listed, with its Markdown and that as a tree for a page to show, in
 /// which a link to another guide goes to its page in the web UI.
-fn read(name: &str, plugin: Option<&str>, markdown: String) -> Value {
+fn read(name: &str, whose: Whose, markdown: String) -> Value {
     let content = iof_guides::tree(&markdown, |destination| {
         match iof_guides::linked_guide(destination) {
             Some((guide, fragment)) => format!("/docs/{guide}{fragment}"),
             None => destination.to_owned(),
         }
     });
-    let mut guide = listed(name, plugin, &markdown);
+    let mut guide = listed(name, whose, &markdown);
     guide["markdown"] = json!(markdown);
     guide["content"] = json!(content);
     guide
@@ -72,8 +105,9 @@ struct Search {
     q: Option<String>,
 }
 
-/// `GET /v1/guides`: IoF's guides and, with a key, the guides of the project's plugins.
-/// With `q`, only those that hold every word of it, each with the lines it matches on.
+/// `GET /v1/guides`: IoF's guides, group by group, and, with a key, the guides of the
+/// project's plugins, with the groups in order. With `q`, only those that hold every word of
+/// it, each with the lines it matches on.
 async fn list_guides(
     State(api): State<Api>,
     caller: Option<Extension<Caller>>,
@@ -95,8 +129,8 @@ async fn list_guides(
         return too_long();
     }
     let mut found = Vec::new();
-    let mut add = |name: &str, plugin: Option<&str>, markdown: &str| {
-        let mut guide = listed(name, plugin, markdown);
+    let mut add = |name: &str, whose: Whose, markdown: &str| {
+        let mut guide = listed(name, whose, markdown);
         if search.q.is_some() {
             let Some(matches) = iof_guides::search(markdown, &words) else {
                 return;
@@ -108,25 +142,30 @@ async fn list_guides(
         }
         found.push(guide);
     };
-    for (name, markdown) in GUIDES.iter() {
-        add(name, None, markdown);
+    for guide in GUIDES.iter() {
+        add(guide.name, Whose::Ours(guide.group), &guide.markdown);
     }
     if let Some(Extension(caller)) = &caller {
         for (plugin, markdown) in plugin_guides(&api, caller).await? {
-            add(&plugin, Some(&plugin), &markdown);
+            add(&plugin, Whose::Plugin(&plugin), &markdown);
         }
     }
-    Ok(Json(json!({ "guides": found })).into_response())
+    Ok(Json(json!({ "guides": found, "groups": groups() })).into_response())
 }
 
 /// `GET /v1/guides/{name}`: one of IoF's guides.
 async fn read_guide(name: Result<Path<String>, PathRejection>) -> Answer {
     let Path(name) = name?;
-    let (name, markdown) = GUIDES
+    let guide = GUIDES
         .iter()
-        .find(|(guide, _)| *guide == name)
+        .find(|guide| guide.name == name)
         .ok_or_else(|| Error::NotFound(format!("no guide is named \"{name}\"")))?;
-    Ok(Json(read(name, None, markdown.clone())).into_response())
+    Ok(Json(read(
+        guide.name,
+        Whose::Ours(guide.group),
+        guide.markdown.clone(),
+    ))
+    .into_response())
 }
 
 /// `GET /v1/plugin-guides/{plugin}`: the guide of a plugin the caller's project is granted,
@@ -151,5 +190,5 @@ async fn read_plugin_guide(
                 "no plugin granted this project is named \"{plugin}\" and has a guide"
             ))
         })?;
-    Ok(Json(read(&plugin, Some(&plugin), markdown)).into_response())
+    Ok(Json(read(&plugin, Whose::Plugin(&plugin), markdown)).into_response())
 }

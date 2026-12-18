@@ -1,5 +1,7 @@
 # Add IoF to a Linux program
 
+<!-- group: Firmware -->
+
 This guide is for the firmware developer who runs the IoF agent in a program on a Linux device. It says how to build the agent in and what the device gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [POSIX design](../design/posix.md) says why the layer is shaped this way.
 
 [`samples/linux/serial`](../samples/linux/serial/README.md) is a program to copy. It needs no hardware: it checks in with IoF over a pseudo terminal and changes its greeting while a flag is on.

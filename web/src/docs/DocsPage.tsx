@@ -2,13 +2,15 @@
  * granted: listed, searched and read (IOF-396, IOF-399). Anyone may read IoF's; a plugin's is
  * listed for a person signed in (design/ui.md, "Guides"). */
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
 
 import type { components } from "../api/schema";
 import { Breadcrumb, PageHeader, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { field } from "../components/form.tsx";
+import { cn } from "../lib/cn.ts";
 import { useProject } from "../lib/project.ts";
 import { Content } from "./Content.tsx";
+import { Group, type GuideGroup, kind } from "./groups.tsx";
 import { useGuide, useGuides, usePluginGuide } from "./reads.ts";
 
 type Listed = components["schemas"]["GuideListed"];
@@ -18,33 +20,139 @@ type Guide = components["schemas"]["Guide"];
 export const guidePath = ({ name, plugin }: Pick<Listed, "name" | "plugin">) =>
   plugin ? `/docs/plugins/${encodeURIComponent(name)}` : `/docs/${encodeURIComponent(name)}`;
 
-function GuideLink({ guide }: { guide: Listed }) {
+function GuideLink({ guide, className = "font-medium", label }: { guide: Listed; className?: string; label?: string }) {
   const project = useProject();
   return (
-    <Link to={guidePath(guide)} search={{ project }} className="font-medium">
-      {guide.title}
+    <Link to={guidePath(guide)} search={{ project }} className={className} title={label ? guide.title : undefined}>
+      {label ?? guide.title}
     </Link>
   );
 }
 
-function Mark({ guide }: { guide: Listed }) {
-  if (!guide.plugin) return null;
-  return <span className="rounded border border-line px-1.5 text-xs text-ink-muted">Plugin {guide.plugin}</span>;
+function Mark({ children }: { children: ReactNode }) {
+  return <span className="rounded border border-line px-1.5 text-xs whitespace-nowrap text-ink-muted">{children}</span>;
 }
 
-function Listing({ guides }: { guides: Listed[] }) {
+/** Whose a guide is: a plugin's, or one of IoF's groups. */
+function Whose({ guide, group = false }: { guide: Listed; group?: boolean }) {
+  if (guide.plugin) return <Mark>Plugin {guide.plugin}</Mark>;
+  if (group && guide.group) return <Mark>{guide.group}</Mark>;
+  return null;
+}
+
+/** A line of text with its code, written between backticks, as code. */
+function Inline({ text }: { text: string }) {
   return (
-    <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
+    <>
+      {text.split("`").map((part, at) =>
+        at % 2 === 1 ? (
+          <code key={at} className="rounded-sm bg-surface-muted px-[.2em] font-mono text-xs">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+function Listing({ guides, label }: { guides: Listed[]; label: string }) {
+  const one = guides.length === 1 || guides.some((guide) => guide.plugin);
+  return (
+    <ul
+      aria-label={label}
+      className={`grid overflow-hidden rounded-lg border border-line bg-surface ${one ? "grid-cols-1" : "grid-cols-1 min-[900px]:grid-cols-2"}`}
+    >
       {guides.map((guide) => (
-        <li key={guidePath(guide)} className="flex flex-col gap-0.5 px-3 py-2">
+        <li
+          key={guidePath(guide)}
+          className={`-mb-px flex flex-col gap-0.5 border-b border-line px-3 py-2 ${one ? "" : "min-[900px]:odd:border-r"}`}
+        >
           <span className="flex flex-wrap items-baseline gap-2">
             <GuideLink guide={guide} />
-            <Mark guide={guide} />
+            <Whose guide={guide} />
           </span>
-          <span className="text-ink-muted">{guide.summary}</span>
+          <p className="line-clamp-2 text-ink-muted">
+            <Inline text={guide.summary} />
+          </p>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Where a newcomer begins: each guide a numbered card, in the order to read them. */
+function Steps({ guides, label }: { guides: Listed[]; label: string }) {
+  return (
+    <ol aria-label={label} className="grid grid-cols-1 gap-2.5 min-[900px]:grid-cols-3">
+      {guides.map((guide, at) => (
+        <li
+          key={guide.name}
+          className="relative flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-3 hover:border-primary"
+        >
+          <span className="font-mono text-[11px] font-medium text-ink-muted">
+            {at + 1} · {guide.name}
+          </span>
+          <GuideLink guide={guide} className="text-[14.5px] font-semibold no-underline after:absolute after:inset-0" />
+          <p className="line-clamp-2 text-ink-muted">
+            <Inline text={guide.summary} />
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The tool a migration guide leaves, from its title: "Migrate from Unleash" is Unleash. */
+function tool(guide: Listed) {
+  const left = guide.title.replace(/^Migrate from /, "");
+  return left.startsWith("your ") ? left[0]!.toUpperCase() + left.slice(1) : left;
+}
+
+/** The migration guides, one card of links to them by the tool each leaves. */
+function Migrations({ guides, label }: { guides: Listed[]; label: string }) {
+  const project = useProject();
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-3">
+      <p>
+        Each converter reads another tool's flags and writes an{" "}
+        <Link to="/docs/$name" params={{ name: "import" }} search={{ project }}>
+          import file
+        </Link>
+        ; it changes nothing in either. Pick the tool you leave:
+      </p>
+      <ul aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-4 gap-y-1">
+        {guides.map((guide) => (
+          <li key={guide.name}>
+            <GuideLink guide={guide} className="inline-block py-0.5 font-medium" label={tool(guide)} />
+          </li>
+        ))}
+      </ul>
+      <p className="border-t border-line pt-2 text-ink-muted">Each tool's guide says what its converter reads and what it leaves out.</p>
+    </div>
+  );
+}
+
+/** IoF's guides group by group, each shown as the kind of card its name calls for. */
+function Grouped({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] }) {
+  return (
+    <>
+      {groups.map((group) => {
+        const of = guides.filter((guide) => guide.group === group.name);
+        const label = `${group.name} guides`;
+        const shown = {
+          steps: <Steps guides={of} label={label} />,
+          tools: <Migrations guides={of} label={label} />,
+          list: <Listing guides={of} label={label} />,
+        }[kind(group.name)];
+        return (
+          <Group key={group.name} group={group}>
+            {shown}
+          </Group>
+        );
+      })}
+    </>
   );
 }
 
@@ -56,7 +164,7 @@ function Found({ guides }: { guides: Listed[] }) {
         <li key={guidePath(guide)} className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-3 py-2">
           <span className="flex flex-wrap items-baseline gap-2">
             <GuideLink guide={guide} />
-            <Mark guide={guide} />
+            <Whose guide={guide} group />
           </span>
           {(guide.matches ?? []).map((excerpt) => (
             <pre key={excerpt.line} className="overflow-x-auto rounded bg-surface-muted px-2 py-1 font-mono text-xs whitespace-pre-wrap">
@@ -76,9 +184,10 @@ export function DocsPage() {
   const project = useProject();
   const [typed, setTyped] = useState("");
   const search = useDeferredValue(typed.trim());
-  const guides = useGuides(project, search);
-  const ours = guides.data?.filter((guide) => !guide.plugin) ?? [];
-  const theirs = guides.data?.filter((guide) => guide.plugin) ?? [];
+  const listed = useGuides(project, search);
+  const guides = listed.data?.guides;
+  const ours = guides?.filter((guide) => !guide.plugin) ?? [];
+  const theirs = guides?.filter((guide) => guide.plugin) ?? [];
   return (
     <>
       <PageHeader title="Docs">
@@ -86,32 +195,32 @@ export function DocsPage() {
           type="search"
           aria-label="Search the guides"
           placeholder="Search the guides"
-          className={`${field} w-64`}
+          className={cn(field, "mt-0 md:w-64")}
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
       </PageHeader>
-      {guides.isPending && <p>Loading…</p>}
-      {guides.isError && <p role="alert">{guides.error.message}</p>}
-      {guides.data && search !== "" && (
+      {listed.isPending && <p>Loading…</p>}
+      {listed.isError && <p role="alert">{listed.error.message}</p>}
+      {guides && search !== "" && (
         <>
           <p role="status" className="text-ink-muted">
-            {guides.data.length === 0
+            {guides.length === 0
               ? `No guide holds every one of: ${search}`
-              : `${guides.data.length} ${guides.data.length === 1 ? "guide holds" : "guides hold"} every one of: ${search}`}
+              : `${guides.length} ${guides.length === 1 ? "guide holds" : "guides hold"} every one of: ${search}`}
           </p>
-          <Found guides={guides.data} />
+          <Found guides={guides} />
         </>
       )}
-      {guides.data && search === "" && (
+      {listed.data && search === "" && (
         <>
           <p className="text-ink-muted">IoF's guides, as of the version this server runs.</p>
-          <Listing guides={ours} />
+          <Grouped guides={ours} groups={listed.data.groups} />
           {theirs.length > 0 && (
-            <>
+            <section className="mt-2 flex flex-col gap-2">
               <SectionHeading>The project's plugins' guides</SectionHeading>
-              <Listing guides={theirs} />
-            </>
+              <Listing guides={theirs} label="The project's plugins' guides" />
+            </section>
           )}
         </>
       )}

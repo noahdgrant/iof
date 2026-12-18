@@ -67,7 +67,7 @@ A 2xx answer is the tool's result: the route's JSON, or "Done." when there is no
 
 ### Resources
 
-The guides are resources (IOF-398): IoF's as `iof://guides/<name>` and a plugin's as `iof://plugin-guides/<plugin>`, Markdown, each listed with its title and line on what it is about. Listing and reading them are calls of the [guide routes](server.md#guides) through the same backend, so an agent reads the guides of the server's version and the plugins' guides its key's project is granted. A link in a guide to another is that guide's resource. The routes are tools too, so an agent can search the guides with `listGuides`.
+The guides are resources (IOF-398): IoF's as `iof://guides/<name>` and a plugin's as `iof://plugin-guides/<plugin>`, Markdown, each listed with its title and line on what it is about. IoF's come group by group, each with its group at the start of its description and as `group` in its metadata, and then the plugins'. Listing and reading them are calls of the [guide routes](server.md#guides) through the same backend, so an agent reads the guides of the server's version and the plugins' guides its key's project is granted. A link in a guide to another is that guide's resource. The routes are tools too, so an agent can search the guides with `listGuides`.
 
 ### `iof mcp`
 

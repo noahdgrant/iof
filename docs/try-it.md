@@ -1,5 +1,7 @@
 # Try the web UI: one command, no hardware
 
+<!-- group: Get started -->
+
 Run IoF with its web UI, sign in, and look at sample flags and simulated devices that check in. One `docker run` does it, from the published try-it image, `iof-try`. You need Docker and a browser; no checkout of this repository.
 
 **The try-it image is not for production.** It serves plain HTTP, signs you in through a test identity provider with a password written below, and makes its signing key, operator key and the provider's secrets anew at each start, keeping none of them, nor the database. It says so in its log at start and in a banner on every page. To run IoF for real, follow the [install guide](install.md).
