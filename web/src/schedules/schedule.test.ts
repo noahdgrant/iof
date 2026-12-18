@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { barred, duration, ladder, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
+import { barred, draftOf, duration, ladder, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
 
 it("says a wait in the largest unit that keeps it whole", () => {
   expect([0, 1, 90, 3600, 5400, 172800].map(duration)).toEqual(["0 seconds", "1 second", "90 seconds", "1 hour", "90 minutes", "2 days"]);
@@ -66,4 +66,11 @@ it("says a preset's steps in one line, the last with no wait of its own", () => 
     "10% for 1 day, then 50% for 1 hour, then 100%",
   );
   expect(ladder([{ percent: 100, wait_seconds: 60 }])).toBe("100% for 1 minute");
+});
+
+it("shows a preset's step as a form holds it, the wait in its largest whole unit", () => {
+  expect(draftOf({ percent: 10, wait_seconds: 86400 })).toEqual({ percent: "10", wait: "1", unit: "days" });
+  expect(draftOf({ percent: 50, wait_seconds: 5400 })).toEqual({ percent: "50", wait: "90", unit: "minutes" });
+  expect(draftOf({ percent: 100, wait_seconds: 0 })).toEqual({ percent: "100", wait: "0", unit: "seconds" });
+  expect(stepOf(draftOf({ percent: 25, wait_seconds: 7200 }))).toEqual({ percent: 25, wait_seconds: 7200 });
 });

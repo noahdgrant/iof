@@ -7,7 +7,7 @@ import { useState } from "react";
 import { answered, operator } from "../api/client.ts";
 import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
-import { field, inline, Labelled } from "../components/form.tsx";
+import { Checked, field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useReach } from "../flags/dialogs.tsx";
 import { flagQuery } from "../flags/editing.tsx";
@@ -19,6 +19,7 @@ import {
   act,
   barred,
   confirmedBy,
+  draftOf,
   ladder,
   limitOf,
   pausesOn,
@@ -33,6 +34,7 @@ import {
   UNITS,
   type Draft,
   type Preset,
+  type PresetFor,
   type Schedule,
   type Start,
   type Unit,
@@ -80,6 +82,13 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
 }
 
 const BLANK: Draft = { percent: "", wait: "", unit: "hours" };
+
+/** The project's presets, read by whoever may read devices, as the schedules are. */
+export const presetsQuery = (project: string | undefined, csrf: string, reads: boolean) => ({
+  queryKey: ["schedule-presets", project],
+  enabled: reads,
+  queryFn: () => answered(act<{ presets: Preset[] }>(project, csrf, "preset-list", {})),
+});
 
 function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: (() => void) | undefined }) {
   const { draft, number, onChange, onRemove } = props;
@@ -129,6 +138,63 @@ function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft)
   );
 }
 
+/** Steps, the share that must confirm and the revert limit, as a form holds them. */
+export interface Typed {
+  drafts: Draft[];
+  share: string;
+  limit: string;
+}
+
+export const EMPTY: Typed = { drafts: [BLANK, BLANK], share: "", limit: "" };
+
+/** What the typed plan makes, or nothing for a part not yet whole. */
+export function planOf({ drafts, share, limit }: Typed) {
+  const steps = drafts.map(stepOf).filter((step) => step !== undefined);
+  return { steps: steps.length === drafts.length ? steps : undefined, confirmed: shareOf(share), reverts: limitOf(limit) };
+}
+
+/** The boxes of a plan's steps, its share that must confirm and its revert limit. */
+export function PlanFields({ typed, onChange }: { typed: Typed; onChange: (typed: Typed) => void }) {
+  const { drafts, share, limit } = typed;
+  const setDrafts = (changed: Draft[]) => onChange({ ...typed, drafts: changed });
+  return (
+    <>
+      <fieldset className="mb-3">
+        <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
+        {drafts.map((draft, at) => (
+          <StepRow
+            // Rows hold nothing of their own, so their place tells them apart.
+            key={at}
+            draft={draft}
+            number={at + 1}
+            onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
+            onRemove={drafts.length > 1 ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
+          />
+        ))}
+        <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)!.unit }])}>Add step</Button>
+      </fieldset>
+      <div className="flex flex-wrap gap-x-5">
+        <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
+          <input type="number" required min={0} max={100} className={field} value={share} onChange={(event) => onChange({ ...typed, share: event.target.value })} />
+        </Labelled>
+        <Labelled label="Pause when more devices than this revert" className="flex-1 basis-40">
+          <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => onChange({ ...typed, limit: event.target.value })} />
+        </Labelled>
+      </div>
+    </>
+  );
+}
+
+/** What a preset's choice says of the flag's field: that it picked the preset, or why it
+ * picked none. Nothing where the plugin reads no field. */
+function fromField(answer: PresetFor | undefined, chosen: string): string | undefined {
+  if (!answer?.field) return undefined;
+  if (!answer.preset) return `The flag's field ${answer.field} picks no preset: ${answer.reason ?? "it names none"}.`;
+  return answer.preset.name === chosen
+    ? `The flag's field ${answer.field} picks this preset.`
+    : `The flag's field ${answer.field} picks the preset ${answer.preset.name}.`;
+}
+
 /** Starts a schedule. `everywhere` is whether the person may set a flag for all devices, and
  * `groups` are the only ones they may set one for, if they are limited to some. Others are
  * searched for where the person `reads` them. */
@@ -136,23 +202,20 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   const { everywhere, groups, reads, project, csrf, onClose } = props;
   const [typed, setTyped] = useState("");
   const [groupTyped, setGroup] = useState("");
-  const [drafts, setDrafts] = useState<Draft[]>([BLANK, BLANK]);
-  const [share, setShare] = useState("");
-  const [limit, setLimit] = useState("");
+  const [plan, setPlan] = useState<Typed>(EMPTY);
   const [presetName, setPresetName] = useState("");
+  // The flag the field last picked for, and what it picked, so that it picks once for each
+  // flag and a later flag's field takes back only what an earlier one picked.
+  const [fieldPick, setFieldPick] = useState<{ flag: string; name: string | undefined }>();
   const [flag, group] = [typed.trim(), groupTyped.trim()];
   const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
-  // Presets are read by whoever may read devices, as the schedules are.
-  const presets = useQuery({
-    queryKey: ["schedule-presets", project],
-    enabled: reads,
-    refetchInterval: false,
-    queryFn: () => answered(act<{ presets: Preset[] }>(project, csrf, "preset-list", {})),
-  });
+  const presets = useQuery({ ...presetsQuery(project, csrf, reads), refetchInterval: false });
   const preset = presets.data?.presets.find(({ name }) => name === presetName);
-  const steps = preset ? preset.steps : drafts.map(stepOf).filter((step) => step !== undefined);
-  const confirmed = preset ? preset.confirmed_percent : shareOf(share);
-  const reverts = preset ? preset.revert_limit : limitOf(limit);
+  const own = planOf(plan);
+  const steps = preset ? preset.steps : (own.steps ?? []);
+  const confirmed = preset ? preset.confirmed_percent : own.confirmed;
+  const reverts = preset ? preset.revert_limit : own.reverts;
+  const drafts = plan.drafts;
   const targeted = flag !== "" && (everywhere || group !== "");
 
   const found = useQuery({
@@ -165,6 +228,40 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   const suggested = useGroupSearch(project, settledGroup, { enabled: reads && groups === undefined });
   // What is there now is read by name, since the suggestions are only the first few.
   const read = useQuery({ ...flagQuery(settledFlag, project), enabled: settledFlag !== "" });
+  // The plugin says which preset the flag's field picks: only it knows which field it reads.
+  // It is asked once the presets are read, even where there are none yet, so that one the
+  // field names that was made after the form opened is read and picked.
+  const wants = reads && read.data?.name === settledFlag;
+  const asks = wants && presets.isSuccess;
+  const picked = useQuery({
+    queryKey: ["schedule-preset-for", project, settledFlag],
+    enabled: asks,
+    refetchInterval: false,
+    queryFn: async () => {
+      const answer = await answered(act<PresetFor>(project, csrf, "preset-for", { flag: settledFlag }));
+      // A preset made since the form read the list is read again, so that it can be chosen.
+      const name = answer.preset?.name;
+      if (name && !presets.data?.presets.some((each) => each.name === name)) await presets.refetch();
+      return answer;
+    },
+  });
+  // Another flag takes back at once what the field picked for the last, before its own field
+  // is read, so that the form never starts it on the last one's preset.
+  if (fieldPick && fieldPick.flag !== settledFlag) {
+    setFieldPick(undefined);
+    if (fieldPick.name !== undefined && fieldPick.name === presetName) setPresetName("");
+  }
+  if (picked.data && flag === settledFlag && fieldPick?.flag !== settledFlag) {
+    const name = picked.data.preset?.name;
+    const listed = name !== undefined && presets.data?.presets.some((each) => each.name === name);
+    setFieldPick({ flag: settledFlag, name: listed ? name : undefined });
+    if (listed) setPresetName(name);
+  }
+  // Start waits for the field's choice of this flag, wherever the plugin is asked for one.
+  const pickHeard = !wants || presets.isError || picked.isError || fieldPick?.flag === settledFlag;
+  // Until then no preset is chosen by hand, which the field's choice would overwrite.
+  const picking = reads && flag !== "" && (flag !== settledFlag || read.isLoading || !pickHeard);
+  const fieldSays = flag === settledFlag ? fromField(picked.data, presetName) : undefined;
   const settled = flag === settledFlag && group === settledGroup;
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
@@ -187,9 +284,9 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
       label="Start"
       danger={lowers}
       ready={
-        held !== undefined && reach.isSuccess && (preset !== undefined || (steps.length === drafts.length && confirmed !== undefined && reverts !== undefined))
+        held !== undefined && pickHeard && reach.isSuccess && (preset !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
       }
-      refused={(settled ? (read.error?.message ?? bar ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? presets.error?.message}
+      refused={(settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? presets.error?.message}
       change={() => {
         const target = { flag, ...(group ? { group } : {}) };
         const body: Start = preset
@@ -225,7 +322,7 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
       </Labelled>
       {(presets.data?.presets.length ?? 0) > 0 && (
         <Labelled label="Preset">
-          <select className={field} value={presetName} onChange={(event) => setPresetName(event.target.value)}>
+          <select className={field} disabled={picking} value={presetName} onChange={(event) => setPresetName(event.target.value)}>
             <option value="">None: give its steps here</option>
             {presets.data!.presets.map(({ name }) => (
               <option key={name} value={name}>
@@ -233,6 +330,11 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
               </option>
             ))}
           </select>
+          {asks && !pickHeard ? (
+            <span className="mt-1 block text-xs text-ink-muted">Reading the flag's preset</span>
+          ) : (
+            fieldSays && <span className="mt-1 block text-xs text-ink-muted">{fieldSays}</span>
+          )}
         </Labelled>
       )}
       {preset ? (
@@ -241,30 +343,7 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
           <p className="text-xs text-ink-muted">{rule(preset)}. The schedule keeps these if the preset changes later.</p>
         </div>
       ) : (
-        <>
-          <fieldset className="mb-3">
-            <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
-            {drafts.map((draft, at) => (
-              <StepRow
-                // Rows hold nothing of their own, so their place tells them apart.
-                key={at}
-                draft={draft}
-                number={at + 1}
-                onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
-                onRemove={drafts.length > 1 ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
-              />
-            ))}
-            <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)!.unit }])}>Add step</Button>
-          </fieldset>
-          <div className="flex flex-wrap gap-x-5">
-            <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
-              <input type="number" required min={0} max={100} className={field} value={share} onChange={(event) => setShare(event.target.value)} />
-            </Labelled>
-            <Labelled label="Pause when more devices than this revert" className="flex-1 basis-40">
-              <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => setLimit(event.target.value)} />
-            </Labelled>
-          </div>
-        </>
+        <PlanFields typed={plan} onChange={setPlan} />
       )}
       <div className="flex min-h-5 flex-col gap-1" aria-live="polite">
         {held && !bar && <p>{settingNow(held, group)}</p>}
@@ -280,6 +359,75 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
         {(preset ? preset.steps.length : drafts.length) > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
         {reverts !== undefined && pausesOn(reverts)}
       </p>
+    </ChangeDialog>
+  );
+}
+
+const PRESET_NAME = /^[A-Za-z0-9_-]+$/;
+
+/** Makes a preset, or changes `preset`'s steps, share and revert limit. */
+export function SavePreset(props: Context & { preset?: Preset }) {
+  const { preset, project, csrf, onClose } = props;
+  const [typed, setTyped] = useState("");
+  const [plan, setPlan] = useState<Typed>(() =>
+    preset
+      ? { drafts: preset.steps.map(draftOf), share: String(preset.confirmed_percent), limit: preset.revert_limit === null ? "" : String(preset.revert_limit) }
+      : EMPTY,
+  );
+  const name = preset?.name ?? typed.trim();
+  const { steps, confirmed, reverts } = planOf(plan);
+  const wrongName = name !== "" && !PRESET_NAME.test(name) && "A name is ASCII letters, digits, - and _";
+  return (
+    <ChangeDialog
+      title={preset ? `Change the preset ${preset.name}` : "New preset"}
+      project={project}
+      onClose={onClose}
+      className="w-[min(560px,94%)]"
+      label={preset ? "Save" : "Create"}
+      ready={name !== "" && !wrongName && steps !== undefined && confirmed !== undefined && reverts !== undefined}
+      replaces={preset}
+      change={() => {
+        const body = { name, steps, confirmed_percent: confirmed, revert_limit: reverts };
+        return preset ? act(project, csrf, "preset-set", body) : act(project, csrf, "preset-new", body);
+      }}
+    >
+      {!preset && (
+        <Checked label="Name" wrong={wrongName}>
+          {(invalid) => (
+            <input
+              {...invalid}
+              data-start
+              required
+              autoComplete="off"
+              spellCheck={false}
+              className={field}
+              value={typed}
+              placeholder="standard"
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          )}
+        </Checked>
+      )}
+      <PlanFields typed={plan} onChange={setPlan} />
+      <p className="mt-2 text-xs text-ink-muted">
+        {preset ? "A schedule started from it keeps the steps it started with. " : "A start can name it, and copies it. "}
+        {reverts !== undefined && pausesOn(reverts)}
+      </p>
+    </ChangeDialog>
+  );
+}
+
+export function RemovePreset({ preset, project, csrf, onClose }: Context & { preset: Preset }) {
+  return (
+    <ChangeDialog
+      title={`Remove the preset ${preset.name}`}
+      project={project}
+      onClose={onClose}
+      label="Remove"
+      danger
+      change={() => act(project, csrf, "preset-remove", { name: preset.name })}
+    >
+      <p>A start can no longer name it. A schedule started from it goes on with the steps it started with.</p>
     </ChangeDialog>
   );
 }

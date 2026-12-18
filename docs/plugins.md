@@ -200,7 +200,7 @@ iof schedule preset new standard --step 10:86400 --step 50:86400 --step 100:0 --
 iof schedule start new-radio --preset standard
 ```
 
-A schedule keeps what it copied when the preset changes. To give each flag its own preset, name a flag field in the plugin's settings, `iof plugin set rollout-schedules preset_field=rollout_preset`, and set the field on each flag, as a [flag template](../design/templates.md) can. `iof schedule start new-radio`, with neither steps nor a preset, then uses the flag's. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
+A schedule keeps what it copied when the preset changes. To give each flag its own preset, name a flag field in the plugin's settings, `iof plugin set rollout-schedules preset_field=rollout_preset`, and set the field on each flag, as a [flag template](../design/templates.md) can. `iof schedule start new-radio`, with neither steps nor a preset, then uses the flag's. `iof schedule preset for new-radio` says which preset that is, or why there is none, and the web UI's form to start a schedule picks it when you choose the flag. The web UI manages presets on the Presets page of Rollout schedules. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
 
 ## Write your own
 
