@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The flag sync a firmware repository's CI runs (ci/flag-sync, IOF-377): the Action's scripts
-# against a test iof-server and a stand-in for GitHub's comments API. CI's Flag sync job also
+# The flag sync a firmware repository's CI runs (ci/flag-sync, IOF-377): the Action's and the
+# GitLab file's scripts against a test iof-server and stand-ins for GitHub's comments API and
+# GitLab's merge request notes API. CI's Flag sync job also
 # runs the Action itself, in .github/workflows/check-flag-sync.yml.
 set -euo pipefail
 # shellcheck source=scripts/checks/lib.sh

@@ -5,7 +5,7 @@
 # often it runs, on GitHub and on GitLab, and a sync creates
 # the new flags off, with their descriptions and minimum firmware, and changes no other.
 #
-#   test-flag-sync.sh                      the whole test, with the Action's scripts run here
+#   test-flag-sync.sh                      the whole test, with the Action's and the GitLab file's scripts run here
 #
 # The flag-sync CI job runs the Action itself between these, in .github/workflows/
 # check-flag-sync.yml:
