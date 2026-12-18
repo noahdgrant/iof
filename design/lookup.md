@@ -11,7 +11,7 @@
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, and [groups such a field makes](fields.md#groups-a-field-makes). It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes) and [the event of a first check-in](webhooks.md#events). It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 

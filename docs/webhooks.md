@@ -1,6 +1,6 @@
 # Webhooks
 
-IoF can call a URL of yours when a flag changes or is disabled, and when a device confirms, reverts or refuses something. This guide turns webhooks on, registers an endpoint and verifies a delivery. The [webhooks design](../design/webhooks.md) lists every event with its data, and says what is retried.
+IoF can call a URL of yours when a flag changes or is disabled, and when a device checks in for the first time, or confirms, reverts or refuses something. This guide turns webhooks on, registers an endpoint and verifies a delivery. The [webhooks design](../design/webhooks.md) lists every event with its data, and says what is retried.
 
 ## 1. Turn webhooks on
 

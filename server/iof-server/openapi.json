@@ -11464,6 +11464,7 @@
           "device.flag_confirmed",
           "device.flag_reverted",
           "device.set_refused",
+          "device.first_check_in",
           "plugin"
         ],
         "description": "An event a webhook can choose; plugin stands for every plugin.<name>. See design/webhooks.md"

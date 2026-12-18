@@ -9,6 +9,7 @@
 
 use crate::database::{self, Bit};
 use crate::freezes;
+use crate::webhooks;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -88,7 +89,8 @@ pub struct DeviceFlag {
 /// Applies a check-in from `device_id` of `project` at `now` (Unix milliseconds), with the report it
 /// carries, in one transaction.
 ///
-/// A device ID not yet known is created (IOF-12). A report that repeats the one last
+/// A device ID not yet known is created (IOF-12), and its creation queues
+/// `device.first_check_in` (IOF-351). A report that repeats the one last
 /// recorded is ignored. A report is older than the last one when its sequence number is
 /// lower, or the same with a lower take number. A full report replaces the record,
 /// unless it is older than the last report and holds no newer set than the record: it is
@@ -118,15 +120,17 @@ pub async fn apply(
         )));
     }
     let mut transaction = connection.begin().await?;
-    sqlx::query(
-        "INSERT INTO devices (id, first_check_in, last_check_in, project) VALUES ($1, $2, $2, $3)
-         ON CONFLICT (project, id) DO UPDATE SET last_check_in = excluded.last_check_in",
-    )
-    .bind(device_id)
-    .bind(now)
-    .bind(project)
-    .execute(&mut *transaction)
-    .await?;
+    if !record_check_in(&mut transaction, project, device_id, now).await? {
+        let data = json!({"device": device_id});
+        webhooks::emit(
+            &mut transaction,
+            project,
+            "device.first_check_in",
+            data,
+            now,
+        )
+        .await?;
+    }
     let (last, last_held, last_take, last_digest): (
         Option<i64>,
         Option<i64>,
@@ -238,6 +242,37 @@ pub async fn apply(
     };
     transaction.commit().await?;
     Ok(outcome)
+}
+
+/// Records a check-in at `now`, and answers whether the device was known. A known device
+/// costs one statement. Of two first check-ins at once, the one that waits inserts
+/// nothing and is told the device was known, so only one queues its event (IOF-351).
+async fn record_check_in(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let update = "UPDATE devices SET last_check_in = $1 WHERE project = $2 AND id = $3";
+    let touch = || sqlx::query(update).bind(now).bind(project).bind(device_id);
+    if touch().execute(&mut *connection).await?.rows_affected() == 1 {
+        return Ok(true);
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO devices (id, first_check_in, last_check_in, project) VALUES ($1, $2, $2, $3)
+         ON CONFLICT (project, id) DO NOTHING",
+    )
+    .bind(device_id)
+    .bind(now)
+    .bind(project)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    if inserted == 1 {
+        return Ok(false);
+    }
+    touch().execute(connection).await?;
+    Ok(true)
 }
 
 /// Marks the flags a full report declares, however late it arrives, and those the device

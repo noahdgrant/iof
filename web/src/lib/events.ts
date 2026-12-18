@@ -18,6 +18,7 @@ export const EVENTS: Record<EventType, string> = {
   "device.flag_confirmed": "A device confirms a flag",
   "device.flag_reverted": "A device reverts a flag",
   "device.set_refused": "A device refuses its flag set",
+  "device.first_check_in": "A device checks in for the first time",
   plugin: "Any plugin says something of its own",
 };
 

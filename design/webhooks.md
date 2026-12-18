@@ -30,6 +30,7 @@ Another system that wants to know that a flag was disabled or reverted has to po
 - IOF-218: each event has an ID.
 - IOF-219: a failed delivery is retried with backoff.
 - IOF-220: each endpoint's recent deliveries and failures can be read.
+- IOF-351: an event for a device's first check-in.
 - IOF-59, IOF-166, IOF-230: through the API, `iof` and the web UI.
 
 ### Non-goals
@@ -81,9 +82,10 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |
 | `device.set_refused` | A report first refuses the device's set for a reason | `device`, `set`, `reason` |
+| `device.first_check_in` | A check-in first records the device, a removed one included | `device` |
 | `plugin.<name>` | A plugin says so, such as a schedule's step or pause | The plugin's own |
 
-An endpoint chooses types from this list, and `plugin` for every `plugin.<name>`. The events of an operator's change also carry `by` and `by_kind`, as the change log has them. The `flag.` events are made where the change log entry is written, so a change made through the API, `iof`, the web UI or anything later makes its event. A device repeats what it holds in later reports; only the first report of a new state makes an event.
+An endpoint chooses types from this list, and `plugin` for every `plugin.<name>`. The events of an operator's change also carry `by` and `by_kind`, as the change log has them. The `flag.` events are made where the change log entry is written, so a change made through the API, `iof`, the web UI or anything later makes its event. A device repeats what it holds in later reports; only the first report of a new state makes an event. `device.first_check_in` comes before the events of the report that check-in carries, and is for what may follow a new device: what its flag set depends on is a [field source](lookup.md#from-a-plugin)'s.
 
 ### A delivery
 

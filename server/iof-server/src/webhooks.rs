@@ -15,7 +15,7 @@ use sqlx::AnyConnection;
 pub mod delivery;
 
 /// What an endpoint can choose. `plugin` stands for every `plugin.<name>`.
-pub const EVENT_TYPES: [&str; 14] = [
+pub const EVENT_TYPES: [&str; 15] = [
     "flag.created",
     "flag.deleted",
     "flag.limits_set",
@@ -29,6 +29,7 @@ pub const EVENT_TYPES: [&str; 14] = [
     "device.flag_confirmed",
     "device.flag_reverted",
     "device.set_refused",
+    "device.first_check_in",
     "plugin",
 ];
 
