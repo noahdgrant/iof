@@ -13,6 +13,16 @@ export interface Schema {
   description?: string;
   default?: unknown;
   format?: string;
+  "iof-choices"?: Choices;
+}
+
+/** Where a string's choices come from: a reading action of the same plugin, which takes no
+ * input, and in its answer the array `list` of objects, each with its `value` and `label`. */
+export interface Choices {
+  action: string;
+  list: string;
+  value: string;
+  label: string;
 }
 
 /** The kind of input a field takes. */
@@ -20,6 +30,7 @@ export type Field =
   | { kind: "text" | "flag" | "group" | "json" | "boolean" }
   | { kind: "integer" | "number" }
   | { kind: "choice"; options: (string | number)[] }
+  | { kind: "choices"; from: Choices }
   | { kind: "list"; item: Field; itemDefault: Draft }
   | { kind: "object"; fields: Named[] };
 
@@ -46,6 +57,7 @@ export function fieldOf(schema: Schema): Field {
   if (schema.enum && schema.enum.length > 0) return { kind: "choice", options: schema.enum };
   switch (schema.type) {
     case "string":
+      if (schema["iof-choices"]) return { kind: "choices", from: schema["iof-choices"] };
       return { kind: schema.format === "iof-flag" ? "flag" : schema.format === "iof-group" ? "group" : "text" };
     case "integer":
     case "number":

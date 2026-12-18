@@ -27,6 +27,7 @@ mod tools;
 
 use tools::Operation;
 
+pub use actions::{Choice, choices};
 #[cfg(feature = "http")]
 pub use http::HttpService;
 /// What a transport tells the backend of a request, such as its HTTP headers.
@@ -137,12 +138,13 @@ impl<B: Backend> Server<B> {
             .find(|operation| operation.tool.name == name)
     }
 
-    /// The plugins' actions in the connection's project, if the API lists them.
-    async fn actions(&self, request: &Request) -> Vec<actions::Action> {
+    /// The plugins' actions in the connection's project, if the API lists them, with their
+    /// strings' choices read where `choices` asks, as the tools are listed.
+    async fn actions(&self, request: &Request, choices: bool) -> Vec<actions::Action> {
         if !self.lists_actions {
             return Vec::new();
         }
-        actions::listed(&*self.backend, request).await
+        actions::listed(&*self.backend, request, choices).await
     }
 }
 
@@ -163,7 +165,7 @@ impl<B: Backend> ServerHandler for Server<B> {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let mut tools: Vec<_> = self.operations.iter().map(|op| op.tool.clone()).collect();
-        let actions = self.actions(&context.extensions).await;
+        let actions = self.actions(&context.extensions, true).await;
         tools.extend(actions.into_iter().map(|action| action.tool));
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -203,7 +205,7 @@ impl<B: Backend> ServerHandler for Server<B> {
                 Err(why) => return Ok(failed(why).into()),
             }
         } else {
-            let actions = self.actions(&context.extensions).await;
+            let actions = self.actions(&context.extensions, false).await;
             let action = actions
                 .iter()
                 .find(|action| action.tool.name == request.name)

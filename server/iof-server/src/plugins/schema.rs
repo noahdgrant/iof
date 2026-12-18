@@ -1,9 +1,10 @@
 //! The subset of JSON Schema a plugin describes an action's input and result in (IOF-393):
 //! `type` of `object`, `string`, `integer`, `number`, `boolean` or `array`, `enum`,
 //! `properties`, `required` and `items`, with `title`, `description` and `default`, and the
-//! formats `iof-flag` and `iof-group`. `{}` is any JSON. The server refuses to install a
-//! plugin whose schema uses more, and refuses a request whose body does not match its
-//! action's input before the plugin is called. See design/plugins.md, "Actions".
+//! formats `iof-flag` and `iof-group`, and `iof-choices` on a string, which names a reading
+//! action of the same plugin whose answer lists the string's choices. `{}` is any JSON. The
+//! server refuses to install a plugin whose schema uses more, and refuses a request whose
+//! body does not match its action's input before the plugin is called. See design/plugins.md, "Actions".
 
 use serde_json::{Map, Value};
 
@@ -15,7 +16,10 @@ const DEEPEST: usize = 16;
 
 const TYPES: [&str; 6] = ["object", "string", "integer", "number", "boolean", "array"];
 const FORMATS: [&str; 2] = ["iof-flag", "iof-group"];
-const KEYWORDS: [&str; 9] = [
+/// The fields of `iof-choices`: the reading action, the answer's array property, and each
+/// item's value and label properties.
+const CHOICES: [&str; 4] = ["action", "list", "value", "label"];
+const KEYWORDS: [&str; 10] = [
     "type",
     "enum",
     "properties",
@@ -25,6 +29,7 @@ const KEYWORDS: [&str; 9] = [
     "description",
     "default",
     "format",
+    "iof-choices",
 ];
 
 /// The schema `text`, if it is JSON in the subset. `object` asks for an object at the top,
@@ -106,6 +111,32 @@ fn node(schema: &Value, path: &str, depth: usize) -> Result<(), String> {
             ));
         }
     }
+    if let Some(choices) = keys.get("iof-choices") {
+        if kind != Some("string") {
+            return Err(format!("{at} has \"iof-choices\" and is not a string"));
+        }
+        if keys.contains_key("enum") || keys.contains_key("format") {
+            return Err(format!(
+                "{at} has \"iof-choices\" and an \"enum\" or a \"format\", which give its \
+                 choices another way"
+            ));
+        }
+        let fields = choices.as_object().filter(|fields| {
+            fields.len() == CHOICES.len()
+                && CHOICES.iter().all(|field| {
+                    fields
+                        .get(*field)
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| !text.is_empty())
+                })
+        });
+        if fields.is_none() {
+            return Err(format!(
+                "the \"iof-choices\" of {at} is not an object of the text fields {}",
+                CHOICES.join(", ")
+            ));
+        }
+    }
     let empty = Map::new();
     let properties = match keys.get("properties") {
         None => &empty,
@@ -139,6 +170,28 @@ fn node(schema: &Value, path: &str, depth: usize) -> Result<(), String> {
         return Err(format!("the \"default\" of {at} does not match it"));
     }
     Ok(())
+}
+
+/// Where a schema [`checked`] passed names a reading action for a string's choices: the
+/// path of each string with `iof-choices`, from `path`, and the action it names.
+pub fn choices<'a>(schema: &'a Value, path: &str) -> Vec<(String, &'a str)> {
+    let mut found = Vec::new();
+    if let Some(action) = schema
+        .get("iof-choices")
+        .and_then(|choices| choices.get("action"))
+        .and_then(Value::as_str)
+    {
+        found.push((path.to_owned(), action));
+    }
+    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
+        for (name, property) in properties {
+            found.extend(choices(property, &inside(path, name)));
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        found.extend(choices(items, &format!("{path}[]")));
+    }
+    found
 }
 
 /// Whether two values are equal, a number by its value: `2.0` is `2`.
@@ -291,6 +344,75 @@ mod tests {
         let level = checked(r#"{"type":"integer","enum":[1,2]}"#, false).unwrap();
         assert_eq!(matches(&level, &json!(2.0), ""), Ok(()));
         assert!(matches(&level, &json!(3), "").is_err());
+    }
+
+    /// A string can name a reading action whose answer lists its choices (IOF-393), and a
+    /// body is not checked against them: the plugin knows what it holds.
+    #[test]
+    fn a_string_can_name_the_action_that_lists_its_choices() {
+        let named = json!({"action": "preset-list", "list": "presets", "value": "name",
+                           "label": "title"});
+        let schema = checked(
+            &json!({"type": "object", "properties": {
+                "preset": {"type": "string", "iof-choices": named},
+                "steps": {"type": "array", "items": {"type": "object", "properties": {
+                    "kind": {"type": "string", "iof-choices": named}}}},
+            }})
+            .to_string(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(schema["properties"]["preset"]["iof-choices"], named);
+        assert_eq!(
+            choices(&schema, ""),
+            [
+                ("preset".to_owned(), "preset-list"),
+                ("steps[].kind".to_owned(), "preset-list"),
+            ]
+        );
+        let body = json!({"preset": "not one of them"});
+        assert_eq!(matches(&schema, &body, ""), Ok(()));
+        for (named, said) in [
+            (json!("preset-list"), "not an object"),
+            (json!({"action": "preset-list"}), "not an object"),
+            (
+                json!({"action": "preset-list", "list": "presets", "value": "name",
+                       "label": ""}),
+                "not an object",
+            ),
+            (
+                json!({"action": "preset-list", "list": "presets", "value": "name",
+                       "label": 1}),
+                "not an object",
+            ),
+            (
+                json!({"action": "a", "list": "b", "value": "c", "label": "d", "more": "e"}),
+                "not an object",
+            ),
+        ] {
+            let schema = json!({"type": "string", "iof-choices": named}).to_string();
+            let refused = checked(&schema, false).unwrap_err();
+            assert!(refused.contains(said), "{schema}: {refused}");
+        }
+        let fine = json!({"action": "a", "list": "b", "value": "c", "label": "d"});
+        for (schema, said) in [
+            (
+                json!({"type": "integer", "iof-choices": fine}),
+                "not a string",
+            ),
+            (json!({"iof-choices": fine}), "not a string"),
+            (
+                json!({"type": "string", "enum": ["x"], "iof-choices": fine}),
+                "another way",
+            ),
+            (
+                json!({"type": "string", "format": "iof-flag", "iof-choices": fine}),
+                "another way",
+            ),
+        ] {
+            let refused = checked(&schema.to_string(), false).unwrap_err();
+            assert!(refused.contains(said), "{schema}: {refused}");
+        }
     }
 
     #[test]

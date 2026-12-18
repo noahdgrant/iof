@@ -18,7 +18,7 @@ use iof_server_test_support::source;
 mod support;
 use forge::{FakeForge, Published};
 use source::{Publisher, Source, sha256};
-use support::{Install, component, options};
+use support::{Described, Install, Needs, component, options, text_plugin_describing};
 
 /// The probe plugin, which declares the name `probe`.
 fn probe() -> &'static [u8] {
@@ -547,6 +547,48 @@ async fn an_update_that_fails_a_check_leaves_the_installed_plugin() {
         .unwrap();
     said = world.update_refusal("probe", json!({})).await;
     assert!(said.contains("passes this install's maximum"), "{said}");
+}
+
+/// A newer version is checked as an install is, so one whose input names for its choices
+/// an action it no longer describes, or one that now changes something, is refused and the
+/// installed one kept (IOF-393).
+#[tokio::test]
+async fn an_update_whose_choices_name_an_action_it_dropped_or_changed_is_refused() {
+    let world = World::new().await;
+    let picking = || Described {
+        name: "pick",
+        needs: Needs::SettingAFlag,
+        changes: true,
+        input: json!({"type": "object", "properties": {"kind": {"type": "string",
+            "iof-choices": {"action": "kinds", "list": "kinds", "value": "id",
+                            "label": "name"}}}}),
+    };
+    let kinds = |changes| Described {
+        name: "kinds",
+        needs: Needs::Reading,
+        changes,
+        input: json!({"type": "object"}),
+    };
+    world.release(
+        "1.0.0",
+        &text_plugin_describing("probe", &[picking(), kinds(false)]),
+    );
+    world.installed("github:acme/watch@1.0.0").await;
+
+    world.release("2.0.0", &text_plugin_describing("probe", &[picking()]));
+    let said = world.update_refusal("probe", json!({})).await;
+    assert!(
+        said.contains(
+            "whose \"kind\" takes its choices from \"kinds\", which it does not describe"
+        ),
+        "{said}"
+    );
+    world.release(
+        "3.0.0",
+        &text_plugin_describing("probe", &[picking(), kinds(true)]),
+    );
+    let said = world.update_refusal("probe", json!({})).await;
+    assert!(said.contains("which says it changes something"), "{said}");
 }
 
 #[tokio::test]

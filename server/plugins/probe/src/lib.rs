@@ -3,7 +3,8 @@
 //! words split by spaces and the last taking the rest of the line. The results are the status
 //! line `ran`, and are stored under that name to be shown again; an action's are in its answer.
 //! It also fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a
-//! field of each kind and have each placement (IOF-393).
+//! field of each kind and have each placement, and `places` lists the choices of `tune`'s
+//! `place` (IOF-393).
 
 use std::cell::RefCell;
 
@@ -270,6 +271,9 @@ impl Plugin for Probe {
                             "loud": {"type": "boolean", "title": "Loud", "default": false},
                             "speed": {"type": "string", "title": "Speed",
                                       "enum": ["slow", "fast"], "default": "slow"},
+                            "place": {"type": "string", "title": "Place",
+                                      "iof-choices": {"action": "places", "list": "places",
+                                                      "value": "id", "label": "name"}},
                             "other": {"type": "string", "format": "iof-flag",
                                       "title": "Other flag"},
                             "tags": {"type": "array", "title": "Tags",
@@ -291,6 +295,28 @@ impl Plugin for Probe {
                     .to_string(),
                     result: answer(),
                     changes: true,
+                },
+                Action {
+                    name: "places".to_owned(),
+                    description: "Lists the places tune takes: the groups the caller is \
+                                  limited to, or everywhere"
+                        .to_owned(),
+                    needs: Access::Reading,
+                    applies_to: Placement::Project,
+                    input: json!({"type": "object"}).to_string(),
+                    result: json!({
+                        "type": "object",
+                        "required": ["places"],
+                        "properties": {"places": {"type": "array", "title": "Places", "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "title": "ID"},
+                                "name": {"type": "string", "title": "Name"},
+                            },
+                        }}},
+                    })
+                    .to_string(),
+                    changes: false,
                 },
                 Action {
                     name: "regroup".to_owned(),
@@ -318,6 +344,16 @@ impl Plugin for Probe {
         }
         if request.body.get("not_json").is_some() {
             return Ok("this is not JSON".to_owned());
+        }
+        if request.action == "places" {
+            let places = match &request.groups {
+                Some(groups) => groups
+                    .iter()
+                    .map(|group| json!({"id": group, "name": format!("Group {group}")}))
+                    .collect(),
+                None => vec![json!({"id": "everywhere", "name": "Everywhere"})],
+            };
+            return Ok(json!({ "places": places }).to_string());
         }
         // What they said goes in the answer and not storage, which an action that changes
         // nothing may not write.

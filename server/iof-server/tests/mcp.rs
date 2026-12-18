@@ -1156,6 +1156,16 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     let input = Value::Object((*tune.input_schema).clone());
     assert_eq!(input["required"], json!(["flag", "count"]));
     assert_eq!(input["properties"]["other"]["format"], "iof-flag");
+    // `place` takes what `places` lists, as an enum, and no other property changes.
+    assert_eq!(
+        input["properties"]["place"],
+        json!({"type": "string", "title": "Place", "enum": ["everywhere"],
+               "description": "One of: everywhere (Everywhere)"})
+    );
+    assert_eq!(
+        input["properties"]["speed"],
+        json!({"type": "string", "title": "Speed", "enum": ["slow", "fast"], "default": "slow"})
+    );
     let look = tools
         .iter()
         .find(|tool| tool.name == "watch__look")

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Session } from "../api/client.ts";
-import { offered, type PluginAction } from "./actions.ts";
+import { choicesOf, offered, type PluginAction } from "./actions.ts";
 
 const action = (plugin: string, name: string, given: Partial<PluginAction> = {}): PluginAction => ({
   plugin,
@@ -54,4 +54,17 @@ it("offers an action that manages groups only to one who manages groups limited 
   expect(names(offered(regroup, "project", session(["groups.manage"])))).toEqual([["a", ["regroup"]]]);
   expect(names(offered(regroup, "project", session(["groups.manage"], ["beta"])))).toEqual([]);
   expect(names(offered(regroup, "project", session(["devices.read", "flags.set"])))).toEqual([]);
+});
+
+it("reads a string's choices from the list the reading action answers, each by its label", () => {
+  const from = { action: "places", list: "places", value: "id", label: "name" };
+  const answer = {
+    places: [{ id: "beta", name: "Group beta" }, { id: "lab" }, { id: "", name: "Nameless" }, { id: 3, name: "Not text" }, "loose", { id: "gamma", name: "" }, { id: "beta", name: "Again" }],
+  };
+  expect(choicesOf(from, answer)).toEqual([
+    { value: "beta", label: "Group beta" },
+    { value: "lab", label: "lab" },
+    { value: "gamma", label: "gamma" },
+  ]);
+  for (const nothing of [null, "text", [], {}, { places: "not a list" }]) expect(choicesOf(from, nothing)).toEqual([]);
 });

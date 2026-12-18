@@ -1554,6 +1554,52 @@ async fn preset_for_is_described_as_a_flag_action_that_changes_nothing() {
     assert_eq!(answered, ["field", "preset", "reason"]);
 }
 
+/// A name of a preset that is there takes its choices from `preset-list`, so each surface
+/// offers the project's presets, and the plugin still refuses one it does not hold: the
+/// server does not check a value against the choices (IOF-393).
+#[tokio::test]
+async fn a_preset_that_is_there_is_chosen_from_preset_list_and_the_plugin_refuses_others() {
+    let r = rollout().await;
+    let (status, answer) = r
+        .install
+        .call(
+            &r.operator,
+            "default",
+            Method::GET,
+            "/v1/plugin-actions",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let choices = |action: &str, property: &str| {
+        answer["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|described| described["name"] == action)
+            .unwrap_or_else(|| panic!("{answer}"))["input"]["properties"][property]["iof-choices"]
+            .clone()
+    };
+    let listed = json!({"action": "preset-list", "list": "presets", "value": "name",
+                        "label": "name"});
+    assert_eq!(choices("start", "preset"), listed);
+    assert_eq!(choices("preset-set", "name"), listed);
+    assert_eq!(choices("preset-remove", "name"), listed);
+    assert_eq!(choices("preset-new", "name"), Value::Null);
+
+    r.ok("preset-new", standard()).await;
+    assert_eq!(
+        r.ok("preset-list", json!({})).await["presets"][0]["name"],
+        "standard"
+    );
+    let unknown = r
+        .refused("start", json!({"flag": FLAG, "preset": "fast"}))
+        .await;
+    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+    let unknown = r.refused("preset-remove", json!({"name": "fast"})).await;
+    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+}
+
 #[tokio::test]
 async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
     let r = rollout().await;

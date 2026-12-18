@@ -1,5 +1,6 @@
 /** The inputs of a plugin action's form, one for each kind of field its schema makes
- * (schema.ts). A flag's and a group's name are picked from those the person may see. */
+ * (schema.ts). A flag's and a group's name are picked from those the person may see, and a
+ * string whose choices a reading action of the plugin lists from what that action answers. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useId, type ReactNode } from "react";
@@ -12,12 +13,15 @@ import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
 import { useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
-import type { Draft, Field, Named } from "./schema.ts";
+import { useChoices } from "./actions.ts";
+import type { Choices, Draft, Field, Named } from "./schema.ts";
 
 /** Where the form is, for the pickers. */
 export interface Where {
   project: string | undefined;
   session: Session;
+  /** The plugin whose action the form runs, which lists a string's choices. */
+  plugin?: string;
 }
 
 interface Given {
@@ -80,6 +84,31 @@ function GroupPicker({ id, label, required, draft, onChange, where, describedBy 
   );
 }
 
+/** A string picked from what the plugin's reading action lists, by label. Until the list is
+ * read, or where it fails or is empty, the value is typed, so nothing is blocked. */
+function ChoicesPicker(props: Given & { from: Choices }) {
+  const { id, label, required, draft, onChange, where, describedBy, from } = props;
+  const listed = useChoices(where.project, where.session.csrf, where.plugin, from);
+  const typed = text(draft);
+  const shared = { id, "aria-label": label, "aria-describedby": describedBy, required };
+  const choices = listed.data ?? [];
+  if (choices.length === 0) {
+    return <input {...shared} type="text" spellCheck={false} className={box} value={typed} onChange={(event) => onChange(event.target.value)} />;
+  }
+  // A value typed before the list was read stays a choice, so it is not lost.
+  const kept = typed !== "" && !choices.some(({ value }) => value === typed) ? [{ value: typed, label: typed }] : [];
+  return (
+    <select {...shared} className={box} value={typed} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{required ? "Choose one" : "Not set"}</option>
+      {[...choices, ...kept].map((choice) => (
+        <option key={choice.value} value={choice.value}>
+          {choice.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** The input of a field that takes one value. */
 function Single(props: Given & { field: Field }) {
   const { id, label, required, draft, onChange, field, describedBy } = props;
@@ -89,6 +118,8 @@ function Single(props: Given & { field: Field }) {
       return <FlagPicker {...props} />;
     case "group":
       return <GroupPicker {...props} />;
+    case "choices":
+      return <ChoicesPicker {...props} from={field.from} />;
     case "boolean":
       return (
         <input

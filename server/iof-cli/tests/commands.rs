@@ -2980,7 +2980,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
         .iter()
         .map(|action| action["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["look", "change", "tune", "regroup"]);
+    assert_eq!(names, ["look", "change", "tune", "places", "regroup"]);
 
     let own = server.iof(&["plugin", "act", "--help"]);
     assert!(
@@ -2999,6 +2999,8 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
         "--count <INTEGER>",
         "[possible values: slow, fast]",
         "--steps <JSON>",
+        // The choices `places` lists, by label.
+        "everywhere: Everywhere",
     ] {
         assert!(help.contains(said), "{said}: {help}");
     }
@@ -3189,6 +3191,31 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
     assert_eq!(changed["revert_limit"], Value::Null);
     let presets = answer(server.iof(&["schedule", "preset", "list"]));
     assert_eq!(presets["presets"][0]["name"], "standard");
+    // The action's preset is one of those preset-list lists, which its help names, and
+    // another is refused with them before anything is sent (IOF-393).
+    let help = server.iof(&["plugin", "act", "rollout-schedules", "start", "--help"]);
+    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
+    assert!(
+        String::from_utf8_lossy(&help.stdout).contains("[possible values: standard]"),
+        "{}",
+        String::from_utf8_lossy(&help.stdout)
+    );
+    let other = server.iof(&[
+        "plugin",
+        "act",
+        "rollout-schedules",
+        "start",
+        "--flag",
+        "new_ui",
+        "--preset",
+        "fast",
+    ]);
+    assert_eq!(other.status.code(), Some(2), "{}", stderr(&other));
+    assert!(
+        stderr(&other).contains("fast") && stderr(&other).contains("[possible values: standard]"),
+        "{}",
+        stderr(&other)
+    );
     // With no field named in the plugin's settings, a bare start takes no preset, and says why.
     let picked = answer(server.iof(&["schedule", "preset", "for", "new_ui"]));
     assert_eq!(picked["preset"], Value::Null);
@@ -3206,6 +3233,19 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         (&json!("standard"), &json!(10), &json!(90))
     );
     assert_eq!(started["steps"].as_array().unwrap().len(), 3);
+    // A preset that is listed goes through to the plugin.
+    answer(server.iof(&["schedule", "stop", "new_ui"]));
+    let acted = answer(server.iof(&[
+        "plugin",
+        "act",
+        "rollout-schedules",
+        "start",
+        "--flag",
+        "new_ui",
+        "--preset",
+        "standard",
+    ]));
+    assert_eq!(acted["preset"], "standard");
     let removed = answer(server.iof(&["schedule", "preset", "remove", "standard"]));
     assert_eq!(removed["name"], "standard");
     // With neither steps nor a preset, and no field named in the plugin's settings.

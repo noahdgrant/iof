@@ -379,9 +379,23 @@ impl Backend for Plugins {
                  "needs": "setting_a_flag", "applies_to": "flag", "changes": true,
                  "input": {"type": "object", "required": ["flag"], "properties": {
                      "flag": {"type": "string", "format": "iof-flag"},
-                     "count": {"type": "integer", "default": 3}}},
+                     "count": {"type": "integer", "default": 3},
+                     "place": {"type": "string", "description": "Where",
+                               "iof-choices": {"action": "places", "list": "places",
+                                               "value": "id", "label": "name"}},
+                     "kind": {"type": "string", "iof-choices": {"action": "broken",
+                              "list": "kinds", "value": "id", "label": "id"}}}},
                  "result": {}},
             ]}),
+            [_, _, _, listing] if listing == "places" => {
+                json!({"places": [{"id": "beta", "name": "Group beta"}, {"id": "lab"}]})
+            }
+            [_, _, _, listing] if listing == "broken" => {
+                return Ok(Answer {
+                    status: 409,
+                    body: Some(json!({"error": "the plugin has failed"})),
+                });
+            }
             _ => json!({"given": call.body}),
         };
         Ok(Answer {
@@ -428,6 +442,33 @@ async fn each_plugin_action_is_a_tool_with_its_input() {
     assert_eq!(
         tune.annotations.as_ref().unwrap().read_only_hint,
         Some(false)
+    );
+
+    // A string's choices are what the plugin's reading action lists, as an enum, and one
+    // whose action fails stays plain text; neither carries the keyword (IOF-393).
+    let input = Value::Object((*tune.input_schema).clone());
+    assert_eq!(
+        input["properties"]["place"],
+        json!({"type": "string", "enum": ["beta", "lab"],
+               "description": "Where. One of: beta (Group beta), lab"})
+    );
+    assert_eq!(input["properties"]["kind"], json!({"type": "string"}));
+    let look = Value::Object((*look.input_schema).clone());
+    assert_eq!(look, json!({"type": "object"}));
+    let read: Vec<Vec<String>> = backend
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|call| call.method == "POST")
+        .map(|call| call.path.clone())
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ["plugins", "watch", "actions", "broken"],
+            ["plugins", "watch", "actions", "places"]
+        ]
     );
 
     let result = call(&client, "watch__tune", json!({"flag": "radio", "count": 2})).await;

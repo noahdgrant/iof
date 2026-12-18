@@ -8,7 +8,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
 mod support;
-use support::{Install, MEMORY, NOW, TIMEOUT, component, options};
+use support::{
+    Described, Install, MEMORY, NOW, Needs, TIMEOUT, component, options, text_plugin_describing,
+};
 
 fn text_plugin() -> Vec<u8> {
     wat::parse_str(include_str!("support/text.wat")).unwrap()
@@ -1446,6 +1448,8 @@ async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in
                    "changes": true}),
             json!({"name": "tune", "needs": "setting_a_flag", "applies_to": "flag",
                    "changes": true}),
+            json!({"name": "places", "needs": "reading", "applies_to": "project",
+                   "changes": false}),
             json!({"name": "regroup", "needs": "managing_groups", "applies_to": "project",
                    "changes": true}),
         ]
@@ -1917,7 +1921,13 @@ async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators
     };
     assert_eq!(
         listed(viewer.clone(), "default").await,
-        ["watch/look", "watch/change", "watch/tune", "watch/regroup"]
+        [
+            "watch/look",
+            "watch/change",
+            "watch/tune",
+            "watch/places",
+            "watch/regroup"
+        ]
     );
     let (_, answer) = install
         .call(&viewer, "default", Method::GET, "/v1/plugin-actions", None)
@@ -1940,6 +1950,133 @@ async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators
     // Not once it is off.
     install.enable("watch", false).await;
     assert!(listed(viewer, "default").await.is_empty());
+}
+
+/// A string's choices name a reading action of the same plugin, which the server checks
+/// at install and lists as the plugin described it (IOF-393).
+#[tokio::test]
+async fn a_strings_choices_name_a_reading_action_of_the_plugin_checked_at_install() {
+    let install = Install::new().await;
+    let naming = |name: &str| Described {
+        name: "pick",
+        needs: Needs::SettingAFlag,
+        changes: true,
+        input: json!({"type": "object", "properties": {"kind": {"type": "string",
+            "iof-choices": {"action": name, "list": "kinds", "value": "id",
+                            "label": "name"}}}}),
+    };
+    let lister = |needs, changes, input: Value| Described {
+        name: "kinds",
+        needs,
+        changes,
+        input,
+    };
+    let installing = |actions: &[Described]| {
+        let component = text_plugin_describing("text", actions);
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, component);
+        Some(json!({"name": "text", "component": encoded}))
+    };
+    let any = json!({"type": "object"});
+    let needing = json!({"type": "object", "required": ["n"],
+                         "properties": {"n": {"type": "integer"}}});
+    for (actions, why) in [
+        (
+            vec![naming("gone"), lister(Needs::Reading, false, any.clone())],
+            "which it does not describe",
+        ),
+        (
+            vec![
+                naming("kinds"),
+                lister(Needs::SettingAFlag, false, any.clone()),
+            ],
+            "which needs more than reading",
+        ),
+        (
+            vec![naming("kinds"), lister(Needs::Reading, true, any.clone())],
+            "which says it changes something",
+        ),
+        (
+            vec![naming("kinds"), lister(Needs::Reading, false, needing)],
+            "which needs an input property",
+        ),
+    ] {
+        let said = install
+            .refused(
+                StatusCode::BAD_REQUEST,
+                Method::POST,
+                "/v1/plugins",
+                installing(&actions),
+            )
+            .await;
+        assert!(
+            said.contains(&format!(
+                "it describes the action \"pick\", whose \"kind\" takes its choices from \
+                 \"{}\", {why}",
+                actions[0].input["properties"]["kind"]["iof-choices"]["action"]
+                    .as_str()
+                    .unwrap()
+            )),
+            "{said}"
+        );
+    }
+    install
+        .ok(
+            Method::POST,
+            "/v1/plugins",
+            installing(&[naming("kinds"), lister(Needs::Reading, false, any)]),
+        )
+        .await;
+    assert_eq!(
+        install.show("text").await["actions"][0]["input"]["properties"]["kind"]["iof-choices"],
+        json!({"action": "kinds", "list": "kinds", "value": "id", "label": "name"})
+    );
+
+    // Listed for the project as the plugin described it.
+    watching(&install).await;
+    let viewer = key(&install, "eve", "viewer", None).await;
+    let (status, answer) = install
+        .call(&viewer, "default", Method::GET, "/v1/plugin-actions", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer["actions"][2]["input"]["properties"]["place"],
+        json!({"type": "string", "title": "Place", "iof-choices": {"action": "places",
+               "list": "places", "value": "id", "label": "name"}})
+    );
+}
+
+/// The choices are what the reading action answers the caller, so one limited to groups
+/// reads only what those reach (IOF-161), and the server does not hold a value to them:
+/// the plugin decides what it knows (IOF-393).
+#[tokio::test]
+async fn a_choice_list_is_what_the_caller_reads_and_a_value_outside_it_reaches_the_plugin() {
+    let install = Install::new().await;
+    install.probe("watch", granted("operator"), json!({})).await;
+    install.flag("radio").await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    install.plugins.run_due().await;
+    let everyone = key(&install, "oli", "operator", None).await;
+    let limited = key(&install, "lim", "operator", Some(&["beta"])).await;
+
+    let (status, answer) = act(&install, &everyone, "default", "places", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        json!({"places": [{"id": "everywhere", "name": "Everywhere"}]})
+    );
+    let (status, answer) = act(&install, &limited, "default", "places", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        json!({"places": [{"id": "beta", "name": "Group beta"}]})
+    );
+
+    let body = json!({"flag": "radio", "count": 1, "place": "nowhere"});
+    let (status, answer) = act(&install, &everyone, "default", "tune", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["body"], body);
 }
 
 /// The server holds a body to the action's input, so the plugin is not called with one

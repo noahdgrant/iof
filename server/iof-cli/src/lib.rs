@@ -5,7 +5,7 @@
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -1998,7 +1998,7 @@ async fn plugin_action_asked(
     if let [only] = inputs
         && only.trim_start().starts_with('{')
     {
-        return act::asked(&Value::Null, inputs);
+        return act::asked(&Value::Null, inputs, &HashMap::new());
     }
     let listed = client.plugin_actions().await?;
     let described = listed["actions"]
@@ -2012,7 +2012,15 @@ async fn plugin_action_asked(
                  iof plugin actions lists them"
             ))
         })?;
-    act::asked(described, inputs)
+    // Each string's choices, read as the caller reads them. One that can't be read leaves
+    // its value to the plugin.
+    let mut answers = HashMap::new();
+    for listing in act::choice_actions(described) {
+        if let Ok(answer) = client.plugin_action(plugin, &listing, &json!({})).await {
+            answers.insert(listing, answer);
+        }
+    }
+    act::asked(described, inputs, &answers)
 }
 
 /// Prints what the file would change at once, and gives the rest of the same JSON object:
