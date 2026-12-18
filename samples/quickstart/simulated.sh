@@ -64,10 +64,12 @@ start_server() {
 
 # start_device <device ID> <connector key>: the Linux sample as a simulated device, and the
 # serial connector between it and the server over a pseudo terminal. Their output is the
-# caller's. Returns once the device has checked in.
+# caller's. The device fails the trial of its flag while $dir/<device ID>.broken exists.
+# Returns once the device has checked in.
 start_device() {
   local id=$1
-  /opt/sample/iof-linux-sample --pty "$id" "$dir/state-$id" "/dev/shm/iof-$id" "$dir/tty-$id" &
+  /opt/sample/iof-linux-sample --pty --fail-file "$dir/$id.broken" "$id" "$dir/state-$id" \
+    "/dev/shm/iof-$id" "$dir/tty-$id" &
   pids+=($!)
   wait_until test -L "$dir/tty-$id"
   IOF_CONNECTOR_KEY="$2" python3 /src/connectors/serial/serial_connector.py \

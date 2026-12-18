@@ -28,7 +28,7 @@ Open <http://localhost:8080>, choose to sign in, and give Dex `you@example.com` 
 - **Devices**: `linux-1`, `linux-2` and `linux-3` are the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, each reaching the server through the [serial connector](../connectors/serial/README.md). Each has confirmed the flag it runs, or reports it off.
 - **Groups**: `lab` holds `linux-2`.
 
-Turn `new-greeting` on for every device, and within a few seconds `linux-3` confirms it too. The [quickstart](quickstart.md) shows what a device does with a flag, in a terminal.
+Turn `new-greeting` on for every device, and within a few seconds `linux-3` confirms it too. The [quickstart](quickstart.md) shows what a device does with a flag, in a terminal: how it reverts a flag that fails, and how a schedule rolls one out.
 
 ## Stop it
 

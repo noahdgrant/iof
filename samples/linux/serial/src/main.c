@@ -41,7 +41,8 @@ static const uint8_t operator_key[] = {
 static const struct iof_key key = {.id = 1, .point = operator_key};
 
 static const char usage[] =
-    "usage: iof-linux-sample [--pty] <device-id> <state-dir> <retained-file> <port>\n"
+    "usage: iof-linux-sample [--pty] [--fail-file <file>] <device-id> <state-dir>\n"
+    "                        <retained-file> <port>\n"
     "\n"
     "Greets on stdout, the new way while the flag new-greeting is on.\n"
     "\n"
@@ -50,6 +51,8 @@ static const char usage[] =
     "  <retained-file>  a file on a RAM file system, such as one under /dev/shm\n"
     "  <port>           the serial port to the connector, at 115200 baud\n"
     "  --pty            make a pseudo terminal instead, and link <port> to it\n"
+    "  --fail-file <file>  while <file> exists, fail new-greeting's trial in place of\n"
+    "                   confirming it, as a bug would, so the flag reverts\n"
     "\n"
     "Example: iof-linux-sample --pty linux-1 state /dev/shm/iof-linux-1 tty\n"
     "Exits 0 when stopped by SIGINT or SIGTERM, 1 when it could not record that stop,\n"
@@ -170,9 +173,11 @@ int main(int argc, char **argv)
     static const struct option options[] = {
         {"help", no_argument, NULL, 'h'},
         {"pty", no_argument, NULL, 'p'},
+        {"fail-file", required_argument, NULL, 'f'},
         {NULL, 0, NULL, 0},
     };
     bool pty = false, greeted_new = false, linked = false, started;
+    const char *fail_file = NULL;
     uint32_t greeted_ms = 0, reported_ms = 0;
     struct sigaction on_stop = {.sa_handler = stop};
     int option, status = 0;
@@ -181,6 +186,10 @@ int main(int argc, char **argv)
         if (option == 'h') {
             fputs(usage, stdout);
             return 0;
+        }
+        if (option == 'f') {
+            fail_file = optarg;
+            continue;
         }
         if (option != 'p') {
             fputs(usage, stderr);
@@ -247,10 +256,15 @@ int main(int argc, char **argv)
             greeted_ms = now;
             bool written = puts(on ? "greeting: hello, this is the new greeting"
                                    : "greeting: hello") >= 0;
-            /* It worked, so its trial ends. A program confirms once its new behaviour has
-             * proved itself: here, once the new greeting is written out. */
-            if (on && written && fflush(stdout) == 0)
-                iof_flag_confirm(IOF_FLAG_NEW_GREETING);
+            /* Its trial ends. A program confirms once its new behaviour has proved itself:
+             * here, once the new greeting is written out. While the fail file exists it
+             * fails instead, and the agent turns the flag off and reports why. */
+            if (on && written && fflush(stdout) == 0) {
+                if (fail_file != NULL && access(fail_file, F_OK) == 0)
+                    iof_flag_fail(IOF_FLAG_NEW_GREETING);
+                else
+                    iof_flag_confirm(IOF_FLAG_NEW_GREETING);
+            }
         }
     }
 

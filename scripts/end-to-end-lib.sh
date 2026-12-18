@@ -314,9 +314,10 @@ datagram_case() {
   fi
 }
 
-# report_holds <flag> <off|confirmed>: reads `iof device show` on stdin, and succeeds when
-# IoF holds a report of the device that runs the flag in that state, with no set refused
-# and nothing pending.
+# report_holds <flag> <off|confirmed|reverted> [<revert reason>]: reads `iof device show` on
+# stdin, and succeeds when IoF holds a report of the device that runs the flag in that
+# state, with no set refused and nothing pending, and, when one is given, that it reverted
+# the flag for that reason.
 report_holds() {
   python3 -I -c '
 import json, sys
@@ -326,7 +327,8 @@ if not text:
 device = json.loads(text)
 flag = next((f for f in device["flags"] if f["name"] == sys.argv[1]), {})
 ok = (device["held_set"] is not None and device["refusal"] is None
-      and flag.get("state") == sys.argv[2] and not flag.get("pending"))
+      and flag.get("state") == sys.argv[2] and not flag.get("pending")
+      and (len(sys.argv) < 4 or flag.get("revert_reason") == sys.argv[3]))
 sys.exit(0 if ok else 1)
-' "$1" "$2"
+' "$@"
 }

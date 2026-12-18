@@ -121,6 +121,8 @@ In its `flags`, `new-greeting` has `"state": "confirmed"` and `"pending": false`
 
 Turn it off with `iof flag set new-greeting off`, and the old greeting returns.
 
+To see a flag revert, start the program with `--fail-file <file>`. While that file exists, the program fails the flag's trial in place of confirming it, as a bug in the new greeting would. The next time the flag turns on, the program prints the new greeting once, turns the flag off by itself, and reports `"state": "reverted"` with `"revert_reason": "failure"`. Remove the file and run `iof flag retry new-greeting` to try it again. The [quickstart](../../../docs/quickstart.md) goes through it.
+
 When you are done, press Ctrl-C in the second terminal, which ends the connector too, then `kill %1` in the first stops the server. Put the repository's key back with `git checkout samples/linux/serial/src/operator_key.inc`, and remove `~/iof-try`, `/dev/shm/iof-linux-1-$(id -u)` and `build-linux-serial` before you start over.
 
 ## When the greeting does not change
@@ -131,7 +133,7 @@ When you are done, press Ctrl-C in the second terminal, which ends the connector
 | The device shows a refusal for its signature | The program was built with another public key: do steps 2 and 3 again |
 | The device shows a refusal for an old set | `~/iof-try/state` holds a set from an earlier server: remove the folder |
 | The program says every flag reads off | The state folder or the retained file can't be made or read |
-| `new-greeting` has `"state": "reverted"` | The program ended uncleanly while the flag was on trial. `iof flag retry new-greeting --device linux-1` tries it again |
+| `new-greeting` has `"state": "reverted"` | The program ended uncleanly while the flag was on trial, or its `--fail-file` exists. `iof flag retry new-greeting --device linux-1` tries it again |
 
 ## When you copy it
 
