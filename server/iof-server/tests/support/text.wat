@@ -1,7 +1,8 @@
 ;; A plugin written by hand in WebAssembly text, from wit/plugin.wit alone: the second
 ;; language the interface is proven with (IOF-196). It has nothing of the Rust crate. It
 ;; declares its needs in a custom section of its own, imports nothing, shows the status
-;; line `wat: ran`, denies every change, answers every action with `{}` and has a guide.
+;; line `wat: ran`, denies every change, answers every action with `{}`, leaves every
+;; device's values unchanged and has a guide.
 (component
   (core module $plugin
     (memory (export "memory") 2)
@@ -31,6 +32,8 @@
     ;; ok("{}"), the answer to an action, with its text at 256.
     (data (i32.const 256) "{}")
     (data (i32.const 272) "\00\00\00\00\00\01\00\00\02\00\00\00")
+    ;; ok(unchanged), the answer to a field source's question.
+    (data (i32.const 288) "\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00")
     ;; one status line, at 240.
     (data (i32.const 224) "\f0\00\00\00\01\00\00\00")
     (data (i32.const 240) "\40\00\00\00\03\00\00\00\48\00\00\00\03\00\00\00")
@@ -41,6 +44,7 @@
     (func (export "on-timer") (param i32 i32) (result i32) (i32.const 160))
     (func (export "decide") (param i32 i32) (result i32) (i32.const 192))
     (func (export "act") (param i32 i32) (result i32) (i32.const 272))
+    (func (export "supply") (param i32 i32) (result i32) (i32.const 288))
     (func (export "status") (result i32) (i32.const 224)))
 
   (core instance $core (instantiate $plugin))
@@ -52,7 +56,7 @@
   (type $setting-type
     (record (field "name" string) (field "description" string) (field "kind" $setting-kind)))
   (export $setting "setting" (type $setting-type))
-  (type $access-type (enum "reading" "setting-a-flag"))
+  (type $access-type (enum "reading" "setting-a-flag" "managing-groups"))
   (export $access "access" (type $access-type))
   (type $placement-type (enum "project" "flag"))
   (export $placement "placement" (type $placement-type))
@@ -69,6 +73,9 @@
   (export $status-line "status-line" (type $status-line-type))
   (type $decision-type (variant (case "allow") (case "deny" string)))
   (export $decision "decision" (type $decision-type))
+  (type $supplied-type
+    (variant (case "values" (list (tuple string string))) (case "unchanged")))
+  (export $supplied "supplied" (type $supplied-type))
 
   (func (export "describe") (result $description)
     (canon lift (core func $core "describe") (memory $memory)))
@@ -82,6 +89,8 @@
     (canon lift (core func $core "decide") (memory $memory) (realloc $realloc)))
   (func (export "act") (param "request" string) (result (result string (error string)))
     (canon lift (core func $core "act") (memory $memory) (realloc $realloc)))
+  (func (export "supply") (param "question" string) (result (result $supplied (error string)))
+    (canon lift (core func $core "supply") (memory $memory) (realloc $realloc)))
   (func (export "status") (result (list $status-line))
     (canon lift (core func $core "status") (memory $memory)))
   ;; What it needs, as the section "iof:plugin-needs" holds it.

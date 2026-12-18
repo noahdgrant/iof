@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { bars, blank, draftOf, grantOf, settingsOf, signedBy, state, uses, type Grant, type Plugin } from "./describe.ts";
+import { bars, blank, draftOf, grantOf, settingsOf, signedBy, state, supplies, uses, type Grant, type Plugin } from "./describe.ts";
 
 const WHOLE: Grant = {
   projects: ["acme", "default"],
@@ -12,6 +12,7 @@ const WHOLE: Grant = {
   clock: true,
   hosts: ["api.example.net", "tickets.example.net:8443"],
   decision_hook: { on_no_answer: "deny" },
+  field_source: { timeout_ms: 800, max_concurrent: 4 },
 };
 const NOTHING: Grant = {
   projects: [],
@@ -23,6 +24,7 @@ const NOTHING: Grant = {
   clock: false,
   hosts: [],
   decision_hook: null,
+  field_source: null,
 };
 
 it("takes a grant through its form as it was", () => {
@@ -31,6 +33,17 @@ it("takes a grant through its form as it was", () => {
 
 it("drops the limits of a role with the role, which the server refuses without one", () => {
   expect(grantOf({ ...draftOf(WHOLE), role: "" })).toEqual({ ...WHOLE, role: null, groups: null, own_flags: false });
+});
+
+it("is no grant while a field source lacks either number, which have no default", () => {
+  expect(grantOf({ ...draftOf(WHOLE), sourceTimeout: "" })).toBeUndefined();
+  expect(grantOf({ ...draftOf(WHOLE), sourceConcurrent: "0" })).toBeUndefined();
+  expect(grantOf({ ...draftOf(NOTHING), sourceTimeout: "x" })).toEqual(NOTHING);
+});
+
+it("says what a field source does at check-ins", () => {
+  expect(supplies(WHOLE)).toBe("Asked for device field values at check-ins in acme, default, which wait up to 800 ms, with at most 4 at once");
+  expect(supplies(NOTHING)).toBeUndefined();
 });
 
 it("is no grant while its storage is not a size", () => {

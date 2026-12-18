@@ -19,10 +19,10 @@ use iof_client::{
     ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
     ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges, NamedFlag,
     NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
-    PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported, Retried,
-    RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
-    SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    PluginFieldSource, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported,
+    Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts,
+    Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag, Team, TeamLink,
+    Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -2384,6 +2384,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             version: false,
             reported: false,
             connector: false,
+            plugin: false,
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
@@ -2401,6 +2402,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             versions: Vec::new(),
             reported: Vec::new(),
             connector: Vec::new(),
+            plugin: Vec::new(),
             must_be_known: Vec::new(),
             makes_groups: BTreeMap::new(),
         })
@@ -2448,6 +2450,7 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             version: true,
             reported: false,
             connector: false,
+            plugin: false,
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
@@ -2570,6 +2573,10 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
         events: vec!["flag.disabled".to_owned()],
         decision_hook: Some(PluginHook {
             on_no_answer: OnNoAnswer::Allow,
+        }),
+        field_source: Some(PluginFieldSource {
+            timeout_ms: 800,
+            max_concurrent: 4,
         }),
         ..PluginGrant::default()
     };
@@ -2706,6 +2713,7 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
             version: true,
             reported: true,
             connector: false,
+            plugin: false,
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
@@ -2730,6 +2738,7 @@ async fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() 
             version: false,
             reported: false,
             connector: false,
+            plugin: false,
             must_be_known: Some(true),
             makes_groups: false,
             max_groups: None,
@@ -2757,6 +2766,7 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
                 version: false,
                 reported: false,
                 connector: true,
+                plugin: false,
                 must_be_known: Some(must_be_known),
                 makes_groups: false,
                 max_groups: None,
@@ -2782,6 +2792,22 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
     let refused = client.set_device_fields("d1", &fields).await;
     let message = "the device field \"channel\" is set by the connector, so no operator sets it";
     assert_eq!(refused, Err(Error::Conflict(message.to_owned())));
+}
+
+#[tokio::test]
+async fn a_field_a_plugin_sets_is_defined_and_listed_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+
+    let created = client
+        .create_plugin_field("tier", false, true, true, Some(3))
+        .await
+        .unwrap();
+    assert_eq!(
+        (created.plugin, created.must_be_known, created.max_groups),
+        (true, Some(true), Some(3))
+    );
+    assert_eq!(client.fields().await.unwrap().plugin, ["tier"]);
 }
 
 #[tokio::test]

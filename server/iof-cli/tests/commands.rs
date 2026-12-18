@@ -2870,6 +2870,7 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
             "projects": ["default"], "role": "operator", "groups": null, "own_flags": false,
             "events": ["flag.disabled"], "storage_bytes": 65536, "clock": true,
             "hosts": ["example.net:443"], "decision_hook": {"on_no_answer": "deny"},
+            "field_source": null,
         })
     );
     assert_eq!(shown["state"], "running");
@@ -2883,6 +2884,23 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     assert_eq!(answer(run(&["plugin", "list"]))["plugins"][0], shown);
 
     done(&["plugin", "disable", "watch"]);
+    done(&[
+        "plugin",
+        "grant",
+        "watch",
+        "--in-project",
+        "default",
+        "--field-source-timeout",
+        "800",
+        "--field-source-max-concurrent",
+        "4",
+    ]);
+    assert_eq!(
+        answer(run(&["plugin", "show", "watch"]))["grant"]["field_source"],
+        json!({"timeout_ms": 800, "max_concurrent": 4})
+    );
+    let half = run(&["plugin", "grant", "watch", "--field-source-timeout", "800"]);
+    assert_eq!(half.status.code(), Some(2));
     done(&["plugin", "grant", "watch"]);
     let shown = answer(run(&["plugin", "show", "watch"]));
     assert_eq!(
@@ -2962,7 +2980,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
         .iter()
         .map(|action| action["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["look", "change", "tune"]);
+    assert_eq!(names, ["look", "change", "tune", "regroup"]);
 
     let own = server.iof(&["plugin", "act", "--help"]);
     assert!(
@@ -3500,6 +3518,44 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
         stderr(&output),
         "iof: only a device field is set by the connector\n"
     );
+}
+
+#[test]
+fn a_field_a_plugin_sets_is_defined_saying_whether_it_must_be_known() {
+    let server = Server::start();
+
+    assert_eq!(
+        server.ok(&[
+            "field",
+            "new",
+            "device",
+            "tier",
+            "--plugin",
+            "--must-be-known",
+            "--makes-groups",
+        ]),
+        json!({"on": "device", "name": "tier", "plugin": true, "must_be_known": true,
+               "makes_groups": true})
+    );
+    assert_eq!(server.ok(&["field", "list"])["plugin"], json!(["tier"]));
+
+    let output = server.iof(&["field", "new", "device", "site", "--plugin"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: a field a plugin sets must say whether it must be known: give \
+         --must-be-known or --may-be-unknown\n"
+    );
+    let output = server.iof(&[
+        "field",
+        "new",
+        "device",
+        "site",
+        "--plugin",
+        "--connector",
+        "--may-be-unknown",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[test]

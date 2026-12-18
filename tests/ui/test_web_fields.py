@@ -51,6 +51,13 @@ def test_fields_are_made_and_removed(app, seeded):
     expect(row(app, "region")).to_contain_text("regionDevicesTextThe connectorNo")
     assert app.logged("create_field")[1] == {"on": "device", "name": "region", "connector": True, "must_be_known": False}
 
+    create("plan", "The project's field source, a plugin, at each check-in")
+    expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
+    dialog.get_by_label("Also gets off what those groups turn off").check()
+    app.confirm("Create")
+    expect(row(app, "plan")).to_contain_text("planDevicesTextA pluginYes")
+    assert app.logged("create_field")[1] == {"on": "device", "name": "plan", "plugin": True, "must_be_known": True}
+
     create("area", "A version", "Flags")
     # Only a device's field holds a version or is reported.
     expect(dialog.get_by_label("A version")).to_have_count(0)

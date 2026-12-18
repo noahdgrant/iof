@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`plugins.rs`](../server/iof-server/src/plugins.rs), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`plugins/sandbox.rs`](../server/iof-server/src/plugins/sandbox.rs), [`plugins/host.rs`](../server/iof-server/src/plugins/host.rs), [`plugins/needs.rs`](../server/iof-server/src/plugins/needs.rs), [`plugins/schema.rs`](../server/iof-server/src/plugins/schema.rs), [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), [`iof-plugin`](../server/iof-plugin), [the example](../server/plugins/example) |
+| Code | [`plugins.rs`](../server/iof-server/src/plugins.rs), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`plugins/sandbox.rs`](../server/iof-server/src/plugins/sandbox.rs), [`plugins/host.rs`](../server/iof-server/src/plugins/host.rs), [`plugins/needs.rs`](../server/iof-server/src/plugins/needs.rs), [`plugins/schema.rs`](../server/iof-server/src/plugins/schema.rs), [`field_source.rs`](../server/iof-server/src/field_source.rs), [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), [`iof-plugin`](../server/iof-plugin), [the example](../server/plugins/example) |
 | Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [rollout schedules design](rollout-schedules.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [projects design](projects.md); [plugin guide](../docs/plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
@@ -35,6 +35,7 @@ The requirements ask for a small core, with optional features as plugins that op
 - IOF-236: a plugin offers actions that operators of a project call, held to the access the action says it needs.
 - IOF-216: a plugin's events reach webhooks.
 - IOF-351: a plugin that chose it hears of a device's first check-in.
+- IOF-337, IOF-339, IOF-341, IOF-342: a plugin as a project's field source, asked at check-ins ([lookup design](lookup.md#from-a-plugin)).
 - IOF-232: installing and changing plugins is in the install's change log.
 
 ### Non-goals
@@ -52,7 +53,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ### The interface
 
-[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.4.0 since its storage is held by project ([below](#storage), [decision](projects/decisions/2026-12-17-renaming-a-project.md)), its actions describe what they take, where they go and what they answer ([decision](plugins/decisions/2026-12-17-action-descriptions.md)), and a description carries a plugin's guide ([guides](server.md#guides)). The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
+[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.4.0 since its storage is held by project ([below](#storage), [decision](projects/decisions/2026-12-17-renaming-a-project.md)), its actions describe what they take, where they go and what they answer ([decision](plugins/decisions/2026-12-17-action-descriptions.md)), a description carries a plugin's guide ([guides](server.md#guides)), a plugin can be a project's field source ([below](#field-source)), an HTTP request can carry its own `timeout-ms`, and an action can need `managing-groups`. The names of events and of the API's members count as part of it, since a plugin reads them and its build does not check them. A component declares the version it was built for ([below](#memory-time-and-names)), and one that declares another, or none, is refused when it is installed and stopped when it is called. An import of `host` would not tell, since a decision hook need not import it, and one that does not know an event allows it. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `supply`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new version of the package: the second number until 1.0, and the first after.
 
 | Export | Called |
 |---|---|
@@ -61,6 +62,7 @@ The requirements ask for a small core, with optional features as plugins that op
 | `on-event` | For each event it receives, as the JSON a [webhook](webhooks.md) is sent |
 | `on-timer` | When a timer it set is due |
 | `decide` | Before a change that can turn a flag on, if it is a hook. It may only read |
+| `supply` | At a check-in, if it is the project's field source, for the device's values of the fields a plugin sets ([below](#field-source)) |
 | `act` | When an operator calls one of its actions, as [below](#actions) |
 | `status` | After `start`, `on-event`, `on-timer` and `act`, in the same instance, for the lines to show |
 
@@ -81,10 +83,11 @@ An install admin replaces a plugin's whole grant at once. What it leaves out is 
 | `clock` | read the time and set timers |
 | `hosts` | send HTTP requests to these `host` or `host:port` |
 | `decision_hook` | be asked about changes in its projects, with `on_no_answer` of `allow` or `deny` |
+| `field_source` | be asked for device field values at its projects' check-ins, with `timeout_ms` and `max_concurrent` ([below](#field-source)) |
 
 The projects, roles and groups named must exist, in every project named. A role a plugin holds can't be deleted. Only an install admin grants, who holds every permission in every project, so no grant exceeds its giver (IOF-234), and no field of a grant can make a plugin an install admin.
 
-A plugin has no other access to the machine. It is given WASI with no file, directory, environment variable, argument or socket, and clocks that stand still unless it has the clock. A request goes to a granted host only, over `http` or `https`, follows no redirect, may not set its own `Host` header, and its answer is read up to the plugin's memory limit.
+A plugin has no other access to the machine. It is given WASI with no file, directory, environment variable, argument or socket, and clocks that stand still unless it has the clock. A request goes to a granted host only, over `http` or `https`, follows no redirect, may not set its own `Host` header, and its answer is read up to the plugin's memory limit. A request with a `timeout-ms` fails once that has passed without the whole answer, so a plugin can give up on a service and remember that it did, within its own time.
 
 ### Operations
 
@@ -130,6 +133,12 @@ A plugin granted `decision_hook` and turned on is asked beside the project's [HT
 
 While it has failed, its `on_no_answer` rule stands for its answer (IOF-206). Turning it off, removing it or taking the grant away makes it a hook no more. Each project's change log records `add_plugin_hook` and `remove_plugin_hook`. A hook's `call_timeout_ms`, declared or overridden, must be under the server's request timeout, and a plugin over it is refused as a hook at grant and when turned on, with both values.
 
+### Field source
+
+A plugin granted `field_source` is the field source of each project its grant names, and a project has at most one: a grant that would give a project a second is refused, naming the plugin that is. Both members are required, with no default (IOF-341): `timeout_ms`, how long a check-in waits for the answer, the wait for a turn included, above 0 and under the server's request timeout, and `max_concurrent`, how many of these calls one server copy runs at once, above 0. What a check-in asks, and what it does with the answer, is in the [lookup design](lookup.md#from-a-plugin).
+
+`supply` runs beside the plugin's other calls: it takes none of the plugin's turns, so one check-in does not wait for a timer, and calls for different devices run side by side up to `max_concurrent`, each in its own instance. A check-in that waits past `timeout_ms` drops the call, which goes on until it ends and is held to the plugin's limits as any call is: no answer in time does not stop the plugin, and a trap, an error or a passed limit does, though the check-in has gone on (IOF-342). It may call `GET` routes, use its storage, the clock, its settings, `fetch` and the log; it may not set a timer, emit an event or call any other route. `status` is not asked after it.
+
 ### Actions
 
 A plugin's own work for an operator, such as starting a schedule, needs a way in that is not the install admin's settings. `describe` lists the plugin's **actions**, each with a name, a description, what it `needs`, what it takes, where it is offered, what it answers and whether it changes anything (IOF-393):
@@ -137,6 +146,7 @@ A plugin's own work for an operator, such as starting a schedule, needs a way in
 | Needs | The caller must |
 |---|---|
 | `reading` | hold `devices.read` |
+| `managing-groups` | hold `groups.manage`, limited to no groups: for an action whose answer decides which devices a group holds |
 | `setting-a-flag` | be allowed to set the flag the request's `flag` names, for the group its `group` names or for all devices without one, as the routes that set a flag need it: `flags.set` and the group, or `flags.set-all` and no limit to groups, and the flag among those a caller limited to its own flags owns. A request with no `flag` is about every flag, such as a plugin's presets for them, and needs `flags.set-all` with no limit to groups or to owned flags; it names no `group` |
 
 | Field | Holds |
@@ -226,7 +236,7 @@ A plugin's memory limit bounds one call. Calls of one plugin run beside each oth
 
 ## Validation
 
-`server/iof-server/tests/plugin_needs.rs` installs each way with no numbers, with an override, with no declaration, over a maximum and over the request timeout as a hook, and reads what calls used and why a plugin was stopped; `src/plugins/needs.rs` tests the scan. `server/iof-server/tests/plugins.rs` runs the example plugin, a test plugin that does what its settings say, and a plugin written by hand in WebAssembly text against a server: each grant with and without it, each way of failing with check-ins running, hooks under both rules, and the configuration file; and each action's access, its refusals, a plugin that refuses an action and one that crashes on it, a body that does not match an action's input, and an action that says it changes nothing trying each kind of change. `src/plugins/schema.rs` tests the subset. The test plugin's actions take a field of each kind and have each place, and the `iof`, MCP and web UI tests run them with no code for it. The `iof` and web UI tests install and manage a plugin. The [rollout schedules design](rollout-schedules.md) has the tests of the plugin that uses actions.
+`server/iof-server/tests/plugin_needs.rs` installs each way with no numbers, with an override, with no declaration, over a maximum and over the request timeout as a hook, and reads what calls used and why a plugin was stopped; `src/plugins/needs.rs` tests the scan. `server/iof-server/tests/field_source.rs` runs the probe as a field source: values that decide a first check-in's set, unchanged, a value it can't take and a name given twice, no answer in time, a request's own `timeout-ms`, what `supply` may not change, each failure, concurrent check-ins against a service that counts them, the later of two answers, a device removed or a grant changed while its call is held open, and its grant's refusals, two of them made at once among them. `src/sets.rs` tests that an answer dropped for a removed device stays dropped when a freeze has the set decided again. `server/iof-server/tests/plugins.rs` runs the example plugin, a test plugin that does what its settings say, and a plugin written by hand in WebAssembly text against a server: each grant with and without it, each way of failing with check-ins running, hooks under both rules, and the configuration file; and each action's access, its refusals, a plugin that refuses an action and one that crashes on it, a body that does not match an action's input, and an action that says it changes nothing trying each kind of change. `src/plugins/schema.rs` tests the subset. The test plugin's actions take a field of each kind and have each place, and the `iof`, MCP and web UI tests run them with no code for it. The `iof` and web UI tests install and manage a plugin. The [rollout schedules design](rollout-schedules.md) has the tests of the plugin that uses actions.
 
 ## Rollout and back-out
 
@@ -234,7 +244,7 @@ Version 1.2 adds migration 0012: the declared needs and usage columns, and the m
 
 Version 0.3.0 of the interface came with migration 0023 (0008 on PostgreSQL), which renames the events in each grant and stops each plugin that is on, since it was built for 0.2.0, until a version built for 0.3.0 is installed ([decision](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 
-Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event, and adds `guide`, Markdown, to the description `describe` returns (IOF-399), which is kept with the description and needs no migration of its own, and the event `device.first_check_in` (IOF-351), which a plugin hears only when its grant chooses it. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
+Version 0.4.0 of the interface came with migration 0035 (0022 on PostgreSQL), which adds the project of each key and of each waiting event, and adds `guide`, Markdown, to the description `describe` returns (IOF-399), which is kept with the description and needs no migration of its own, and the event `device.first_check_in` (IOF-351), which a plugin hears only when its grant chooses it. The same version adds the `supply` export, a request's `timeout-ms` and the `managing-groups` access, with migration 0036 (0023 on PostgreSQL), which adds the fields a plugin sets and when each device was last supplied. A plugin built for 0.3.0 is stopped when it is next called, until a version built for 0.4.0 is installed. The keys it had become install-wide keys, since there are no users yet and no plugin moves them ([decision](projects/decisions/2026-12-17-renaming-a-project.md)).
 
 The action descriptions of 0.4.0 need no migration of their own: a description stored before it reads as actions that take any object, answer any JSON, go on the plugin's page and change something, and the plugin is stopped as above until a version built for 0.4.0 is installed ([decision](plugins/decisions/2026-12-17-action-descriptions.md)).
 

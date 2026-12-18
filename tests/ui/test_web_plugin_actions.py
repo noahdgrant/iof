@@ -31,7 +31,7 @@ def test_an_action_that_changes_nothing_runs_from_the_plugin_actions_page(app, p
     app.sign_in(path="plugin-actions", heading="Plugin actions")
     probe = app.page.get_by_role("region", name="probe", exact=True)
     # Those of a flag's page are not here.
-    expect(probe.get_by_role("heading", level=3)).to_have_text(["look", "change"])
+    expect(probe.get_by_role("heading", level=3)).to_have_text(["look", "change", "regroup"])
     look = action(app, "look")
     expect(look).to_contain_text("Says who asked and what, for an operator who reads")
     app.check("actions")

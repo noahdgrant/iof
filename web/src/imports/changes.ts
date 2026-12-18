@@ -337,13 +337,13 @@ function fieldSection(changes: Change[]): Section {
   const rows = changes
     .filter(({ action }) => action === "create_field" || action === "set_field_groups")
     .map((change): Row => {
-      const { action, name, line, on, version, reported, connector, must_be_known } = change;
+      const { action, name, line, on, version, reported, connector, plugin, must_be_known } = change;
       const groups = makesGroups(change);
       if (action === "set_field_groups") return { name: name!, line, says: [capital(groups)] };
       return {
         name: name!,
         line,
-        says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${must_be_known ? ", must be known" : ""}${groups ? `, ${groups}` : ""}`],
+        says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${plugin ? ", set by a plugin" : ""}${must_be_known ? ", must be known" : ""}${groups ? `, ${groups}` : ""}`],
       };
     });
   const created = rows.length === changes.filter(({ action }) => action === "create_field").length;

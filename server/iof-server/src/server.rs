@@ -229,6 +229,7 @@ async fn check_in(
     let signer = app.signers.of(&project, default);
     let served = sets::check_in_with_fields(
         &app.database,
+        app.plugins.as_ref(),
         signer,
         &project,
         &device_id,

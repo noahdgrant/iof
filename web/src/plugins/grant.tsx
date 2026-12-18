@@ -8,7 +8,7 @@ import { EventBoxes } from "../components/events.tsx";
 import { Checked, field, Labelled } from "../components/form.tsx";
 import { wrongSize } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
-import { draftOf, grantOf, type Grant, type GrantDraft, type Plugin } from "./describe.ts";
+import { draftOf, grantOf, type Grant, type GrantDraft, type Plugin, wrongAbove0 } from "./describe.ts";
 
 const HOOKS = {
   "": "No",
@@ -134,6 +134,23 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
           ))}
         </select>
       </Labelled>
+      <div className="mb-3">
+        <Check label="Its projects' field source, asked for device field values at each check-in" checked={draft.source} onChange={(source) => set({ source })} />
+      </div>
+      {draft.source && (
+        <div className={cn(box, "-mt-1.5 mb-3 grid gap-x-4 sm:grid-cols-2")}>
+          <Checked label="Most a check-in waits, in ms" className="mb-0" wrong={wrongAbove0(draft.sourceTimeout)}>
+            {(given) => (
+              <input inputMode="numeric" autoComplete="off" className={field} value={draft.sourceTimeout} onChange={(event) => set({ sourceTimeout: event.target.value })} {...given} />
+            )}
+          </Checked>
+          <Checked label="Most calls at once" className="mb-0" wrong={wrongAbove0(draft.sourceConcurrent)}>
+            {(given) => (
+              <input inputMode="numeric" autoComplete="off" className={field} value={draft.sourceConcurrent} onChange={(event) => set({ sourceConcurrent: event.target.value })} {...given} />
+            )}
+          </Checked>
+        </div>
+      )}
     </ChangeDialog>
   );
 }

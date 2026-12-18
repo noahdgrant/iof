@@ -8,6 +8,7 @@ pub mod config;
 mod connector_fields;
 pub mod database;
 pub mod decision_hooks;
+mod field_source;
 mod freezes;
 pub mod install;
 pub mod keys;

@@ -8,7 +8,7 @@ import { admin, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useFields } from "../lib/reads.ts";
 import { CreateField, MakeGroups, RemoveField } from "./dialogs.tsx";
-import { definitions, type Field, groupsMade } from "./fields.ts";
+import { definitions, type Field, groupsMade, setBy } from "./fields.ts";
 
 /** What a project's admin can do to a field. */
 interface Changes {
@@ -52,12 +52,12 @@ function FieldTable({ fields, changes }: { fields: Field[]; changes: Changes | u
               </TableCell>
               <TableCell>{field.on === "device" ? "Devices" : "Flags"}</TableCell>
               <TableCell>{field.version ? "A version" : "Text"}</TableCell>
-              <TableCell>{field.reported ? "The device" : field.connector ? "The connector" : "Operators"}</TableCell>
+              <TableCell>{setBy(field)}</TableCell>
               <TableCell>{field.mustBeKnown ? "Yes" : "No"}</TableCell>
               <TableCell>{groupsMade(field)}</TableCell>
               {changes && (
                 <TableCell className="space-x-2 py-1.5 text-right">
-                  {field.connector && (
+                  {(field.connector || field.plugin) && (
                     <ChangeButton offer="Set the groups" of={field.name} aria-label={`Set the groups ${field.name} makes`} onClick={() => changes.makeGroups(field)}>
                       Groups
                     </ChangeButton>

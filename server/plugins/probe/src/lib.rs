@@ -1,15 +1,15 @@
 //! The plugin the server's tests drive. Its setting `on_start`, `on_event`, `on_timer`,
-//! `on_decide` or `on_act` holds the commands run at that call, one a line, with words split
-//! by spaces and the last taking the rest of the line. The results are the status line `ran`,
-//! and are stored under that name to be shown again; an action's are in its answer. It also
-//! fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a field
-//! of each kind and have each placement (IOF-393).
+//! `on_decide`, `on_act` or `on_supply` holds the commands run at that call, one a line, with
+//! words split by spaces and the last taking the rest of the line. The results are the status
+//! line `ran`, and are stored under that name to be shown again; an action's are in its answer.
+//! It also fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a
+//! field of each kind and have each placement (IOF-393).
 
 use std::cell::RefCell;
 
 use iof_plugin::{
-    Access, Action, Decision, Description, Event, Placement, Plugin, Request, Setting, SettingKind,
-    StatusLine, host, line, setting,
+    Access, Action, Decision, Description, Event, Placement, Plugin, Question, Request, Setting,
+    SettingKind, StatusLine, Supplied, host, line, setting,
 };
 use serde_json::json;
 
@@ -122,9 +122,16 @@ fn run(command: &str) -> Result<String, String> {
             shown(host::set_timer(words[0], after).map(|()| String::new()))
         }
         "cancel" => shown(host::cancel_timer(rest).map(|()| String::new())),
-        // fetch <method> <url> [<body>]
-        "fetch" => {
-            let words = split(3);
+        // fetch <method> <url> [<body>], or within <ms> fetch ...
+        "fetch" | "within" => {
+            let (timeout_ms, rest) = match verb {
+                "within" => {
+                    let (ms, rest) = rest.split_once(" fetch ").ok_or("within <ms> fetch")?;
+                    (Some(ms.parse().map_err(|_| "not a number")?), rest)
+                }
+                _ => (None, rest),
+            };
+            let words: Vec<&str> = rest.splitn(3, ' ').collect();
             let request = host::HttpRequest {
                 method: words[0].to_owned(),
                 url: words[1].to_owned(),
@@ -133,6 +140,7 @@ fn run(command: &str) -> Result<String, String> {
                     ("host".to_owned(), "elsewhere.example".to_owned()),
                 ],
                 body: words.get(2).map(|body| body.as_bytes().to_vec()),
+                timeout_ms,
             };
             shown(host::fetch(&request).map(|answer| {
                 format!(
@@ -175,6 +183,14 @@ fn run(command: &str) -> Result<String, String> {
     })
 }
 
+/// The `<name>=<value>` pairs of `text`, split by spaces, in order, repeats kept.
+fn pairs(text: &str) -> Vec<(String, String)> {
+    text.split(' ')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
 /// Runs the commands of the setting `name` and returns each result.
 fn commands(name: &str) -> Result<Vec<String>, String> {
     setting(name).unwrap_or_default().lines().map(run).collect()
@@ -206,6 +222,7 @@ impl Plugin for Probe {
                 text("on_timer", SettingKind::Text),
                 text("on_decide", SettingKind::Text),
                 text("on_act", SettingKind::Text),
+                text("on_supply", SettingKind::Text),
                 text("count", SettingKind::Number),
                 text("flag", SettingKind::Boolean),
             ],
@@ -275,6 +292,15 @@ impl Plugin for Probe {
                     result: answer(),
                     changes: true,
                 },
+                Action {
+                    name: "regroup".to_owned(),
+                    description: "Says who asked and what, for one who manages groups".to_owned(),
+                    needs: Access::ManagingGroups,
+                    applies_to: Placement::Project,
+                    input: json!({"type": "object"}).to_string(),
+                    result: answer(),
+                    changes: true,
+                },
             ],
             guide: Some(GUIDE.to_owned()),
         }
@@ -341,6 +367,40 @@ impl Plugin for Probe {
             ran.push(run(command)?);
         }
         Ok(Decision::Allow)
+    }
+
+    /// Runs the commands of `on_supply`, keeping their results and the question in its
+    /// install-wide keys `supplied` and `question` when it has storage. A command `values
+    /// <name>=<value> ...` answers those values, `values from <command>` the pairs the body
+    /// of that command's answer holds, such as a fetch's, `none` answers no values, and
+    /// without any of them it answers `unchanged`.
+    fn supply(question: Question) -> Result<Supplied, String> {
+        let asked = serde_json::json!({
+            "project": question.project,
+            "device": question.device,
+            "firmware_version": question.firmware_version,
+            "hardware_revision": question.hardware_revision,
+            "fields": question.fields,
+            "supplied_at": question.supplied_at,
+        });
+        let _ = host::storage_set(None, "question", asked.to_string().as_bytes());
+        let mut ran = Vec::new();
+        let mut answer = Supplied::Unchanged;
+        for command in setting("on_supply").unwrap_or_default().lines() {
+            if let Some(asked) = command.strip_prefix("values from ") {
+                // A fetch says `ok <status> <body>`.
+                let said = run(asked)?;
+                answer = Supplied::Values(pairs(said.splitn(3, ' ').nth(2).unwrap_or_default()));
+            } else if let Some(values) = command.strip_prefix("values ") {
+                answer = Supplied::Values(pairs(values));
+            } else if command == "none" {
+                answer = Supplied::Values(Vec::new());
+            } else {
+                ran.push(run(command)?);
+            }
+        }
+        let _ = host::storage_set(None, "supplied", ran.join("\n").as_bytes());
+        Ok(answer)
     }
 
     fn status() -> Vec<StatusLine> {

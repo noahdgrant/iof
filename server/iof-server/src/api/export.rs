@@ -88,9 +88,9 @@ impl State {
     pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
         let mut state = Self::default();
 
-        type Defined = (String, String, Bit, Bit, Bit, Bit, Bit, Option<i64>);
+        type Defined = (String, String, Bit, Bit, Bit, Bit, Bit, Bit, Option<i64>);
         let defined: Vec<Defined> = sqlx::query_as(
-            "SELECT target, name, version, reported, connector, must_be_known, makes_groups, \
+            "SELECT target, name, version, reported, connector, plugin, must_be_known, makes_groups, \
                     max_groups \
              FROM field_definitions \
              WHERE project = $1",
@@ -104,6 +104,7 @@ impl State {
             Bit(version),
             Bit(reported),
             Bit(connector),
+            Bit(plugin),
             Bit(must_be_known),
             Bit(makes_groups),
             max_groups,
@@ -120,6 +121,7 @@ impl State {
                 version,
                 reported,
                 connector,
+                plugin,
                 must_be_known,
             )
             .marked(makes_groups, max_groups);
@@ -156,7 +158,7 @@ impl State {
             "SELECT f.device_id, f.name, f.value FROM device_fields f
              JOIN field_definitions d
                  ON d.project = f.project AND d.target = f.target AND d.name = f.name
-             WHERE f.project = $1 AND d.reported = 0 AND d.connector = 0",
+             WHERE f.project = $1 AND d.reported = 0 AND d.connector = 0 AND d.plugin = 0",
         )
         .bind(project)
         .fetch_all(&mut *connection)

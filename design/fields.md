@@ -46,7 +46,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 ### Non-goals
 
 - **Signed reports** (IOF-115): a reported value is as true as the connector and device that send it.
-- **A field with two sources.** Each device field is set by operators, reported by devices or set by the connector, and by nothing else.
+- **A field with two sources.** Each device field is set by operators, reported by devices, set by the connector or set by a plugin, and by nothing else.
 - **Patterns beyond a prefix, and conditions nested in conditions.** A group is one list, all of which hold or any.
 - **Typed values.** A value is text, which a version comparison reads as a version.
 - **Groups of flags**, or searching by a flag's fields.
@@ -147,11 +147,15 @@ POST /connector/v1/devices/SN-004211/check-ins
 - The values apply in the check-in's transaction, after its report and whether or not the report is applied as new, so a repeated report still carries them, and before the set is decided, so that check-in's set follows them.
 - A value the connector gives again keeps its time.
 
-An operator's value for such a field is refused, as is one from a file or a device's report, and an export leaves them out. A connector's values are not in the change log, and no decision hook is asked about them, as for reported ones. The [connector guide](../docs/connector.md) says when to send what. The [lookup design](lookup.md) has why, and the field plugin that will be the other source a device does not know.
+An operator's value for such a field is refused, as is one from a file or a device's report, and an export leaves them out. A connector's values are not in the change log, and no decision hook is asked about them, as for reported ones. The [connector guide](../docs/connector.md) says when to send what. The [lookup design](lookup.md) has why.
+
+### Fields a plugin sets
+
+A device field defined with `"plugin": true` takes its values from the project's [field source](lookup.md#from-a-plugin) alone (IOF-338), a plugin asked at each check-in, and must say whether it must be known, as a connector's field must. At most one of `reported`, `connector` and `plugin` is true. Its values replace those the plugin set before, as a connector's do, a name that is not such a field is ignored, and a value that is not text a field holds, or a name given twice, takes none of them. An operator's value for it is refused, as is one from a file, a device's report or the connector, and an export leaves them out. A device's page shows `plugin` as the source of each, with its time. They are not in the change log, and no decision hook is asked about them.
 
 ### Groups a field makes
 
-A group for each value a connector reports, such as one for each `site`, would otherwise be made by hand as each new site's devices appear. A project's admin can mark a device field as one that **makes groups**, when it is defined or later, and take the mark off (IOF-363). Only a field the [connector sets](#fields-the-connector-sets) carries it, and, when they are built, one a [field plugin](lookup.md#from-a-plugin) sets: a device can't make groups by reporting values, and an operator makes their own.
+A group for each value a connector reports, such as one for each `site`, would otherwise be made by hand as each new site's devices appear. A project's admin can mark a device field as one that **makes groups**, when it is defined or later, and take the mark off (IOF-363). Only a field the [connector sets](#fields-the-connector-sets) or [a plugin sets](#fields-a-plugin-sets) carries it: a device can't make groups by reporting values, and an operator makes their own.
 
 - **One group for each value.** When a check-in brings a value of a marked field that no group is named for, IoF makes the group `field=value`, such as `site=oslo`, defined by the one condition that the field equals the value, in the check-in's transaction and before the set is decided, so the device is in it at that check-in (IOF-364). A check-in that brings no `fields` still makes the group of a value the device holds, so a group someone removed comes back.
 - **What makes none.** A value with a space at either end can't be a group's name, since a list of groups would not show it. A group IoF did not make that has the name already is left as it is. Neither refuses the check-in: the server writes why to its log.

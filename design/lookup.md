@@ -11,7 +11,7 @@
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes) and [the event of a first check-in](webhooks.md#events). It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes), [the event of a first check-in](webhooks.md#events), and the [fields a plugin sets](fields.md#fields-a-plugin-sets) with the field source that sets them at a check-in, interface 0.4.0's `supply`, `timeout-ms` and `managing-groups`, and the [decisions that build left open](lookup/decisions/2026-12-18-field-source-at-check-ins.md). It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
@@ -131,7 +131,7 @@ export supply: func(question: string) -> result<supplied, string>;
  "fields":["channel","tier"],"supplied_at":null}
 ```
 
-`fields` names the project's `plugin` fields, and a project with none asks nothing. `supplied_at` is when the plugin last answered `values` for this device, or null when it never has, a removed device included. `firmware_version` and `hardware_revision` are left out when IoF does not know them. A name in the answer that is not a `plugin` field is ignored, and a value that is not text a field holds takes none of them.
+`fields` names the project's `plugin` fields, and a project with none asks nothing. `supplied_at` is when the plugin last answered `values` for this device, or null when it never has, a removed device included. `firmware_version` and `hardware_revision` are left out when IoF does not know them. A name in the answer that is not a `plugin` field is ignored, and a value that is not text a field holds, or a name given twice, takes none of them.
 
 **The grant** gains `field_source` with two members, both required with no default:
 
@@ -142,7 +142,7 @@ export supply: func(question: string) -> result<supplied, string>;
 
 A project has at most one field source. A second grant naming it is refused.
 
-**At a check-in** the server applies the report, lets the database go, calls `supply`, stores the answer, makes the groups a `plugin` field that [makes groups](fields.md#groups-a-field-makes) needs, as for a `connector` field, and resolves the device. So the set of that check-in follows the answer. If the device was removed meanwhile, the answer is dropped. Of two answers for one device, the one whose call started later is kept. Calls for different devices run side by side, up to `max_concurrent`, each in its own instance.
+**At a check-in** the server applies the report, lets the database go, calls `supply`, stores the answer, makes the groups a `plugin` field that [makes groups](fields.md#groups-a-field-makes) needs, as for a `connector` field, and resolves the device. So the set of that check-in follows the answer. If the device was removed meanwhile, or the plugin is no longer the project's field source under the grant it was asked under, the answer is dropped. Of two answers for one device, the one whose call started later is kept. Calls for different devices run side by side, up to `max_concurrent`, each in its own instance.
 
 **No answer is not a failure.** When `timeout_ms` passes, the server drops the call and the check-in goes on with the values the device has. The plugin is not stopped. A plugin that traps, returns an error, or passes its own `call_timeout_ms` or memory limit is stopped, as ever (IOF-202), and check-ins go on. While it is off or failed, nothing is asked and devices keep their values.
 

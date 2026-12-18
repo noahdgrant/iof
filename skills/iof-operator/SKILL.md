@@ -132,6 +132,7 @@ iof field new flag ticket
 iof field new device channel --reported
 iof field new device tier --must-be-known
 iof field new device region --connector --may-be-unknown
+iof field new device plan --plugin --must-be-known
 iof device fields sensor-17 site=oslo
 iof flag fields dark-mode ticket=UI-12
 iof group new oslo
@@ -148,6 +149,8 @@ A field made with `--must-be-known` is one no device may lack: a device with no 
 A field made with `--reported` is set by the devices themselves, through their connector, and `iof device fields` refuses it. `iof device show` gives each value's source and time under `field_sources`. A device reports a value for a field defined after its last report only when its firmware changes the value or IoF asks for a full report (`iof device report <id>`).
 
 A field made with `--connector` is set by the connector with each check-in, from what the device server knows, and `iof device fields` and an import refuse it. It takes `--must-be-known` or `--may-be-unknown`, as no answer is right for every field. Its values show the source `connector`.
+
+A field made with `--plugin` is set by the project's field source, a plugin an install admin grants `field_source` (`iof plugin grant <name> --field-source-timeout 800 --field-source-max-concurrent 8`), which IoF asks at each check-in; `iof device fields` and an import refuse it, and it takes `--must-be-known` or `--may-be-unknown`. Its values show the source `plugin`. When the plugin is off, has failed or gives no answer in time, devices keep the values they have.
 
 Such a field made with `--makes-groups`, or marked later with `iof field make-groups <name>`, makes the group `name=value` at the check-in that brings a value no group is named for, defined by the field equal to it. `--max-groups N` limits how many it makes. A made group shows `made_by` and takes settings like any other; its condition can't change, and it keeps its settings when no device has its value. `iof field make-groups <name> --stop` leaves its groups as ordinary ones. `iof group delete <group> --yes` deletes a group nothing names; a made one comes back at the next check-in with its value.
 

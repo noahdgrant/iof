@@ -22,6 +22,7 @@ To start from nothing, write what you need of this. `version` is the only part t
     {"on": "device", "name": "modem", "version": true, "must_be_known": true},
     {"on": "device", "name": "battery", "reported": true},
     {"on": "device", "name": "tier", "connector": true, "must_be_known": false, "makes_groups": true, "max_groups": 10},
+    {"on": "device", "name": "channel", "plugin": true, "must_be_known": true},
     {"on": "flag", "name": "ticket"}
   ],
   "groups": [
@@ -74,17 +75,17 @@ This changes nothing. It prints how much of the file is new, changed or already 
 ```json
 {
   "summary": {
-    "fields": {"created": 0, "changed": 0, "unchanged": 5},
+    "fields": {"created": 0, "changed": 0, "unchanged": 6},
     "groups": {"created": 0, "changed": 0, "unchanged": 6},
     "templates": {"created": 0, "changed": 0, "unchanged": 1},
     "flags": {"created": 0, "changed": 1, "unchanged": 3},
     "devices": {"created": 0, "changed": 0, "unchanged": 2}
   },
   "changes": [
-    {"line": 28, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
+    {"line": 29, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "4ee9262ff5696302d052f901dfa4fc277da77a0576a8ef256b5254be9b35ddbd",
+  "digest": "d14007c19f7eb38809f1641f012f6e2501046b5c1a6e0e146b50d728682db74b",
   "counts": [
     {
       "flag": "dark-mode",
@@ -126,7 +127,7 @@ iof import fleet.json
 All of the file is applied or none of it. If something in it is wrong, nothing changes and `iof` names the first line at fault:
 
 ```text
-iof: the server refused the request (400): line 29: no group is named "olso", in the project or in the file
+iof: the server refused the request (400): line 30: no group is named "olso", in the project or in the file
 ```
 
 To import only what a dry run showed, and nothing if the project or the file has changed since, give the import the dry run's `digest` [over the API](#over-the-api).
@@ -210,7 +211,7 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 `POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. `POST /v1/import/preview/counts` takes the file too, and answers the counts as `flags`. With `?expected=<digest>` it is refused with 409 when the import would no longer do what the dry run showed. A refusal names the line as `line` beside `error`:
 
 ```json
-{"error": "line 29: no group is named \"olso\", in the project or in the file", "line": 29}
+{"error": "line 30: no group is named \"olso\", in the project or in the file", "line": 30}
 ```
 
 Over [MCP](mcp.md) the tools are `importProject`, `previewImport`, `countImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.

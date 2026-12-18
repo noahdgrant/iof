@@ -49,6 +49,13 @@ export function bars({ decision_hook: hook, projects }: Grant): string | undefin
   return `Asked before changes in ${where}, which are ${hook.on_no_answer === "deny" ? "refused" : "made"} while it has failed`;
 }
 
+/** The part a plugin has in check-ins, where it is its projects' field source. */
+export function supplies({ field_source: source, projects }: Grant): string | undefined {
+  if (!source) return undefined;
+  const where = projects.length === 0 ? "no project" : projects.join(", ");
+  return `Asked for device field values at check-ins in ${where}, which wait up to ${count(source.timeout_ms)} ms, with at most ${count(source.max_concurrent)} at once`;
+}
+
 /** The role a plugin calls the API with and what that is limited to, where it has one. */
 export function acts({ role, groups, own_flags }: Grant): { role: string; limits: string } | undefined {
   if (role === null) return undefined;
@@ -75,6 +82,11 @@ export interface GrantDraft {
   clock: boolean;
   hosts: string;
   hook: "" | "allow" | "deny";
+  /** Whether it is its projects' field source, and how long a check-in waits and how many
+   * calls run at once, as typed: neither has a default. */
+  source: boolean;
+  sourceTimeout: string;
+  sourceConcurrent: string;
 }
 
 export const draftOf = (grant: Grant): GrantDraft => ({
@@ -88,7 +100,16 @@ export const draftOf = (grant: Grant): GrantDraft => ({
   clock: grant.clock,
   hosts: grant.hosts.join("\n"),
   hook: grant.decision_hook?.on_no_answer ?? "",
+  source: grant.field_source !== null,
+  sourceTimeout: grant.field_source?.timeout_ms.toString() ?? "",
+  sourceConcurrent: grant.field_source?.max_concurrent.toString() ?? "",
 });
+
+/** A whole number from 1 as typed, or nothing. */
+const above0 = (typed: string): number | undefined => (/^[1-9][0-9]*$/.test(typed.trim()) ? Number(typed.trim()) : undefined);
+
+/** Why a typed number of a field source can't be one, or false. */
+export const wrongAbove0 = (typed: string): string | false => above0(typed) === undefined && "Give a whole number from 1: IoF sets no default";
 
 const linesIn = (typed: string) => [...new Set(typed.split("\n").map((line) => line.trim()).filter(Boolean))];
 
@@ -99,6 +120,9 @@ export function grantOf(draft: GrantDraft): Grant | undefined {
   const limited = draft.role !== "" && draft.limited;
   const groups = limited ? linesIn(draft.groups) : null;
   if (storage === undefined || groups?.length === 0) return undefined;
+  const timeout = above0(draft.sourceTimeout);
+  const concurrent = above0(draft.sourceConcurrent);
+  if (draft.source && (timeout === undefined || concurrent === undefined)) return undefined;
   return {
     projects: draft.projects,
     role: draft.role || null,
@@ -110,6 +134,7 @@ export function grantOf(draft: GrantDraft): Grant | undefined {
     clock: draft.clock,
     hosts: linesIn(draft.hosts),
     decision_hook: draft.hook ? { on_no_answer: draft.hook } : null,
+    field_source: draft.source && timeout !== undefined && concurrent !== undefined ? { timeout_ms: timeout, max_concurrent: concurrent } : null,
   };
 }
 

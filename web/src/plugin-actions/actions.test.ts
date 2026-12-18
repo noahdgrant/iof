@@ -48,3 +48,10 @@ it("offers only what the person's role allows", () => {
   // Setting a flag for all devices is no one's who is limited to groups.
   expect(names(offered(ACTIONS, "flag", session(["flags.set-all"], ["lab"])))).toEqual([]);
 });
+
+it("offers an action that manages groups only to one who manages groups limited to none", () => {
+  const regroup = [action("a", "regroup", { needs: "managing_groups", changes: true })];
+  expect(names(offered(regroup, "project", session(["groups.manage"])))).toEqual([["a", ["regroup"]]]);
+  expect(names(offered(regroup, "project", session(["groups.manage"], ["beta"])))).toEqual([]);
+  expect(names(offered(regroup, "project", session(["devices.read", "flags.set"])))).toEqual([]);
+});

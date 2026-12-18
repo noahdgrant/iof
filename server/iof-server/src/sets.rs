@@ -23,8 +23,10 @@ use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
 use crate::database::Bit;
+use crate::field_source::{self, Answer};
 use crate::made_groups::{self, Through};
 use crate::must_know;
+use crate::plugins::{FieldSource, Plugins};
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, closed, group_setting_for, resolve, setting_for};
 use crate::signer::Signer;
@@ -143,7 +145,7 @@ pub async fn check_in(
 ) -> Result<Option<Vec<u8>>, CheckInError> {
     let through = Through::UNNAMED;
     check_in_with_fields(
-        database, signer, project, device_id, report, None, through, now,
+        database, None, signer, project, device_id, report, None, through, now,
     )
     .await
 }
@@ -153,9 +155,16 @@ pub async fn check_in(
 /// whether or not it is applied as new, and before the set is decided, so the set follows
 /// them. `None` keeps the device's values. The groups the device's values of a field that
 /// makes groups need are made then too, and the change log names `through` for them.
+///
+/// With `plugins`, a project whose field source is on and that has fields a plugin sets
+/// has the source asked for them (IOF-339): the report and the connector's values are
+/// applied, the database is let go while the plugin answers, and the answer is stored in
+/// the transaction that decides the set, so the set follows it. A device removed meanwhile
+/// drops the answer. No answer keeps the device's values (IOF-342).
 #[allow(clippy::too_many_arguments)]
 pub async fn check_in_with_fields(
     database: &AnyPool,
+    plugins: Option<&Plugins>,
     signer: Option<&Signer>,
     project: &str,
     device_id: &str,
@@ -164,16 +173,37 @@ pub async fn check_in_with_fields(
     through: Through<'_>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
+    let mut supplying = match plugins {
+        Some(_) => Supplying::Ask,
+        None => Supplying::Done,
+    };
     let mut attempt = 1;
     loop {
-        let (stored, device, pending) = {
+        let decided = {
             let mut connection = acquire(database).await?;
             let given = Given {
                 report,
                 fields,
                 through,
             };
-            decide(&mut connection, project, device_id, given, now).await?
+            decide(
+                &mut connection,
+                project,
+                device_id,
+                given,
+                &mut supplying,
+                now,
+            )
+            .await?
+        };
+        let Some((stored, device, pending)) = decided else {
+            // The database is let go while the field source answers.
+            let asking = std::mem::replace(&mut supplying, Supplying::Done);
+            if let (Supplying::Asking(source, question), Some(plugins)) = (asking, plugins) {
+                let answer = field_source::ask(plugins, source, project, question, now).await;
+                supplying = Supplying::Answered(answer);
+            }
+            continue;
         };
         let Some(pending) = pending else {
             return Ok(offered(stored, &device));
@@ -222,6 +252,36 @@ struct Given<'a> {
     through: Through<'a>,
 }
 
+/// Where a check-in is with its project's field source.
+enum Supplying {
+    /// To be asked, if the project has one, once the report and the connector's values are
+    /// applied.
+    Ask,
+    /// To be asked now, with this question, the report and the connector's values applied
+    /// and the database let go.
+    Asking(FieldSource, (String, i64)),
+    /// It answered, about the device as it was then.
+    Answered(Answer),
+    /// Nothing to ask, or the answer was dropped: each later attempt applies the report as
+    /// a check-in with no field source does.
+    Done,
+}
+
+/// Applies the report and the connector's values of a check-in.
+async fn apply(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    given: Given<'_>,
+    now: i64,
+) -> Result<(), CheckInError> {
+    reports::apply(connection, project, device_id, given.report, now).await?;
+    if let Some(fields) = given.fields {
+        connector_fields::apply(connection, project, device_id, fields, now).await?;
+    }
+    Ok(())
+}
+
 /// How many times a check-in decides a set while flags are being frozen. After that the
 /// device gets the set stored for it before, and a new one at a later check-in.
 const ATTEMPTS: u32 = 5;
@@ -239,19 +299,57 @@ async fn acquire(
 /// set. Returns the stored set, the device's record, and the set to sign if one is
 /// needed, numbered. A stored set signed with a key the device does not hold is built
 /// again, so it is signed with one the device holds.
+///
+/// While `supplying` is to ask, a project whose field source is on and that has fields a
+/// plugin sets ends the transaction once the report is applied, leaves `supplying` asking
+/// that source and returns `None` (IOF-339), in the same transaction that finds it has none. Once it answered, the answer
+/// is stored in place of applying the report again, unless the device was removed since,
+/// which drops it for this attempt and every later one.
 async fn decide(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
     given: Given<'_>,
+    supplying: &mut Supplying,
     now: i64,
-) -> Result<(Option<Stored>, Device, Option<Pending>), CheckInError> {
+) -> Result<Option<(Option<Stored>, Device, Option<Pending>)>, CheckInError> {
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
     let mut transaction = crate::database::begin_write(connection).await?;
-    reports::apply(&mut transaction, project, device_id, given.report, now).await?;
-    if let Some(fields) = given.fields {
-        connector_fields::apply(&mut transaction, project, device_id, fields, now).await?;
+    match supplying {
+        Supplying::Ask => {
+            apply(&mut transaction, project, device_id, given, now).await?;
+            *supplying = Supplying::Done;
+            if let Some((source, fields)) =
+                field_source::of_project(&mut transaction, project).await?
+            {
+                let question =
+                    field_source::question(&mut transaction, project, device_id, &fields).await?;
+                transaction.commit().await?;
+                *supplying = Supplying::Asking(source, question);
+                return Ok(None);
+            }
+        }
+        // The report and the connector's values were applied before the field source was
+        // asked. A device removed since starts again, and the answer about it is dropped.
+        Supplying::Answered(answer) => {
+            let since: Option<i64> = sqlx::query_scalar(
+                "SELECT first_check_in FROM devices WHERE project = $1 AND id = $2",
+            )
+            .bind(project)
+            .bind(device_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if since == Some(answer.since) {
+                field_source::store(&mut transaction, project, device_id, answer, now).await?;
+            } else {
+                *supplying = Supplying::Done;
+                apply(&mut transaction, project, device_id, given, now).await?;
+            }
+        }
+        Supplying::Asking(..) | Supplying::Done => {
+            apply(&mut transaction, project, device_id, given, now).await?;
+        }
     }
     made_groups::make(&mut transaction, project, device_id, given.through, now).await?;
     let device = reports::device(&mut transaction, project, device_id)
@@ -320,7 +418,7 @@ async fn decide(
         })
     };
     transaction.commit().await?;
-    Ok((stored, device, pending))
+    Ok(Some((stored, device, pending)))
 }
 
 /// Picks the key and signs `pending`, giving the COSE_Sign1 message and the key ID.
@@ -524,4 +622,82 @@ fn end(flag: &str, text: Option<String>) -> Result<Option<Version>, CheckInError
         })
     })
     .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::{FieldSourceGrant, Supply};
+
+    const NOW: i64 = 1_764_633_600_000;
+
+    /// A device first checked in by this very check-in, removed while its call was held
+    /// open and recorded again by the same check-in, has the same first check-in as the
+    /// device asked about. A freeze has the check-in decide again, and the answer must stay
+    /// dropped then too.
+    #[tokio::test]
+    async fn an_answer_dropped_for_a_removed_device_stays_dropped_when_the_set_is_decided_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        crate::database::migrate(path.as_path()).await.unwrap();
+        let pool = crate::database::pool(path.as_path()).await.unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        let grant = FieldSourceGrant {
+            timeout_ms: 1000,
+            max_concurrent: 1,
+        };
+        let grants = serde_json::json!({"projects": ["default"], "field_source": grant});
+        sqlx::query(
+            "INSERT INTO field_definitions (project, target, name, plugin, must_be_known,
+                 created_at) VALUES ('default', 'device', 'channel', 1, 0, 1)",
+        )
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
+                 call_timeout_ms, enabled, grants, installed_at)
+                 VALUES ('source', x'', '', '{}', 1, 1, 1, $1, 1)",
+        )
+        .bind(grants.to_string())
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+        let given = Given {
+            report: None,
+            fields: None,
+            through: Through::UNNAMED,
+        };
+        let mut supplying = Supplying::Done;
+        decide(&mut connection, "default", "d1", given, &mut supplying, NOW)
+            .await
+            .unwrap();
+        let source = crate::plugins::field_source(&mut connection, "default")
+            .await
+            .unwrap()
+            .unwrap();
+        let answer = Answer {
+            supply: Supply::Values(vec![("channel".to_owned(), "beta".to_owned())]),
+            source,
+            started: NOW,
+            since: NOW,
+        };
+        sqlx::query("DELETE FROM devices WHERE id = 'd1'")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+
+        let mut supplying = Supplying::Answered(answer);
+        for attempt in 1..=2 {
+            decide(&mut connection, "default", "d1", given, &mut supplying, NOW)
+                .await
+                .unwrap();
+            let values: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM device_fields WHERE device_id = 'd1'")
+                    .fetch_one(&mut *connection)
+                    .await
+                    .unwrap();
+            assert_eq!(values, 0, "attempt {attempt}");
+        }
+    }
 }

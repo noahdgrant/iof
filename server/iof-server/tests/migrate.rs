@@ -311,3 +311,53 @@ async fn a_match_of_before_becomes_conditions_that_each_equal_a_value() {
         .unwrap();
     assert_eq!(members, ["d1"]);
 }
+
+/// A field that made groups before a plugin's fields could keeps its mark and its cap, and
+/// its values stay.
+#[tokio::test]
+async fn a_field_that_made_groups_before_a_plugins_fields_still_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    let mut connection = iof_server::database::open(&path).await.unwrap();
+    let mut before = sqlx::migrate!();
+    before.migrations = before
+        .iter()
+        .filter(|migration| migration.version <= 35)
+        .cloned()
+        .collect();
+    before.run(&mut connection).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d1', 1, 1);
+         INSERT INTO field_definitions
+             (project, target, name, created_at, connector, must_be_known, makes_groups, max_groups)
+             VALUES ('default', 'device', 'site', 1, 1, 0, 1, 5),
+                    ('default', 'device', 'tier', 1, 1, 1, 1, NULL),
+                    ('default', 'device', 'room', 1, 0, 0, 0, NULL);
+         INSERT INTO device_fields (device_id, name, value) VALUES ('d1', 'site', 'oslo');",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+
+    iof_server::database::migrate(&path).await.unwrap();
+
+    let marked: Vec<(String, i64, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT name, makes_groups, max_groups, plugin FROM field_definitions ORDER BY name",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(
+        marked,
+        [
+            ("room".to_owned(), 0, None, 0),
+            ("site".to_owned(), 1, Some(5), 0),
+            ("tier".to_owned(), 1, None, 0)
+        ]
+    );
+    let values: i64 = sqlx::query_scalar("SELECT count(*) FROM device_fields")
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(values, 1);
+}

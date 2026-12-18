@@ -6,6 +6,22 @@ use sqlx::AnyConnection;
 
 use crate::conditions;
 
+/// The names of `project`'s device fields that `source` sets.
+pub(crate) async fn defined(
+    connection: &mut AnyConnection,
+    project: &str,
+    source: Source,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT name FROM field_definitions \
+         WHERE project = $1 AND target = 'device' AND {} = 1 ORDER BY name",
+        source.column()
+    )))
+    .bind(project)
+    .fetch_all(connection)
+    .await
+}
+
 /// Replaces the values of `device_id`'s fields that the connector sets with those of
 /// `given`, the check-in's `fields`, at `now`. A name that is not such a field is left out,
 /// so one connector can serve projects that use different fields. A `given` that is not an
@@ -26,13 +42,7 @@ pub(crate) async fn apply(
         );
         return Ok(());
     };
-    let defined: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM field_definitions \
-         WHERE project = $1 AND target = 'device' AND connector = 1",
-    )
-    .bind(project)
-    .fetch_all(&mut *connection)
-    .await?;
+    let defined = defined(connection, project, Source::Connector).await?;
     let mut values = Vec::new();
     for name in defined {
         let Some(value) = given.get(&name) else {
@@ -50,14 +60,53 @@ pub(crate) async fn apply(
             }
         }
     }
+    replace(
+        connection,
+        project,
+        device_id,
+        Source::Connector,
+        values,
+        now,
+    )
+    .await
+}
+
+/// Who sets a device field's values, where a source other than an operator or the device does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    Connector,
+    Plugin,
+}
+
+impl Source {
+    /// The column of `field_definitions` that marks its fields.
+    fn column(self) -> &'static str {
+        match self {
+            Source::Connector => "connector",
+            Source::Plugin => "plugin",
+        }
+    }
+}
+
+/// Replaces the values of `device_id`'s fields that `source` sets with `values`, each
+/// `{"name", "value"}` of such a field and checked. A value already held keeps its time.
+pub(crate) async fn replace(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    source: Source,
+    values: Vec<Value>,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let column = source.column();
     let values = Value::Array(values).to_string();
-    sqlx::query(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM device_fields
          WHERE project = $1 AND device_id = $2
            AND name NOT IN (SELECT json_extract(value, '$.name') FROM json_each($3))
            AND name IN (SELECT name FROM field_definitions
-                        WHERE project = $1 AND target = 'device' AND connector = 1)",
-    )
+                        WHERE project = $1 AND target = 'device' AND {column} = 1)",
+    )))
     .bind(project)
     .bind(device_id)
     .bind(&values)
