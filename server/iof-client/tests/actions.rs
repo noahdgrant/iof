@@ -13,17 +13,18 @@ use sqlx::AnyPool;
 use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
-    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, FlagsSet,
-    Group, GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange,
-    ImportCounts, ImportReach, ImportSummary, Imported, Kept, KeptOff, Key, KeyKind, KeyQuery,
-    Keys, Limits, ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges,
-    NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People,
-    Person, PluginFieldSource, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal,
-    Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout,
-    Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag,
-    StandingChange, StandingExclusion, StandingExclusions, StandingPreview, Team, TeamLink, Teams,
-    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    FieldChoices, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail,
+    FlagEffect, FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags,
+    FlagsSet, Group, GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health,
+    ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept, KeptOff, Key, KeyKind,
+    KeyQuery, Keys, Limits, ListedLimits, ListedTemplateSettings, ManySetting, Member,
+    MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party,
+    PartyKind, People, Person, PluginFieldSource, PluginGrant, PluginHook, Preview, Project,
+    ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role,
+    RoleDetail, Roles, Rollout, Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag,
+    StaleCriteria, StaleFlag, StandingChange, StandingExclusion, StandingExclusions,
+    StandingPreview, Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings,
+    Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -2589,6 +2590,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
+            choices: None,
         })
     );
     client
@@ -2606,6 +2608,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             plugin: Vec::new(),
             must_be_known: Vec::new(),
             makes_groups: BTreeMap::new(),
+            choices: FieldChoices::default(),
         })
     );
     assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
@@ -2637,6 +2640,79 @@ async fn fields_are_defined_set_matched_and_removed() {
     );
 }
 
+/// IOF-401: a field's choices are given at its definition and later, listed, and refuse a
+/// value outside them, and a list over values outside it is refused naming them.
+#[tokio::test]
+async fn a_fields_choices_are_given_listed_changed_and_taken_off_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+    server.device("pump-3").await;
+    let tiers = ["standard".to_owned(), "vip".to_owned()];
+
+    let created = client
+        .create_field_with_choices(FieldTarget::Device, "tier", false, false, &tiers)
+        .await
+        .unwrap();
+    assert_eq!(created.choices, Some(tiers.to_vec()));
+    client
+        .create_field(FieldTarget::Flag, "state")
+        .await
+        .unwrap();
+    let states = ["open".to_owned(), "done".to_owned()];
+    assert_eq!(
+        client
+            .set_field_choices(FieldTarget::Flag, "state", &states)
+            .await,
+        Ok(())
+    );
+    assert_eq!(
+        client.fields().await.unwrap().choices,
+        FieldChoices {
+            device: BTreeMap::from([("tier".to_owned(), tiers.to_vec())]),
+            flag: BTreeMap::from([("state".to_owned(), states.to_vec())]),
+        }
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_field_choices",
+            json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+        )
+    );
+
+    let gold = BTreeMap::from([("tier".to_owned(), "gold".to_owned())]);
+    assert_eq!(
+        client.set_device_fields("pump-3", &gold).await,
+        Err(Error::BadRequest(
+            "\"gold\" is not one of the choices of the field \"tier\": \"standard\", \"vip\""
+                .to_owned()
+        ))
+    );
+    let vip = BTreeMap::from([("tier".to_owned(), "vip".to_owned())]);
+    client.set_device_fields("pump-3", &vip).await.unwrap();
+    assert_eq!(
+        client
+            .set_field_choices(FieldTarget::Device, "tier", &["standard".to_owned()])
+            .await,
+        Err(Error::Conflict(
+            "the device field \"tier\" has values outside these choices: \"vip\"; change them \
+             first"
+                .to_owned()
+        ))
+    );
+    assert_eq!(
+        client
+            .set_field_choices(FieldTarget::Device, "tier", &[])
+            .await,
+        Ok(())
+    );
+    assert_eq!(client.set_device_fields("pump-3", &gold).await, Ok(()));
+    assert_eq!(
+        client.fields().await.unwrap().choices.device,
+        BTreeMap::new()
+    );
+}
+
 #[tokio::test]
 async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
     let server = Server::start().await;
@@ -2655,6 +2731,7 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
+            choices: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
@@ -2918,6 +2995,7 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
             must_be_known: None,
             makes_groups: false,
             max_groups: None,
+            choices: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
@@ -2943,6 +3021,7 @@ async fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() 
             must_be_known: Some(true),
             makes_groups: false,
             max_groups: None,
+            choices: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().must_be_known, ["tier"]);
@@ -2971,6 +3050,7 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
                 must_be_known: Some(must_be_known),
                 makes_groups: false,
                 max_groups: None,
+                choices: None,
             })
         );
     }

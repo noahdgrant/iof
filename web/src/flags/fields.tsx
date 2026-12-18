@@ -4,8 +4,10 @@ import { useState } from "react";
 import { operator } from "../api/client.ts";
 import { ChangeButton } from "../components/change-button.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
-import { field, Labelled } from "../components/form.tsx";
+import { Labelled } from "../components/form.tsx";
 import { SectionHeading } from "../components/page-heading.tsx";
+import { choicesOn } from "../fields/fields.ts";
+import { FieldValue } from "../fields/value.tsx";
 import { useFields } from "../lib/reads.ts";
 import type { Flag } from "./describe.ts";
 import { Editing, type Held } from "./editing.tsx";
@@ -62,6 +64,7 @@ function FieldsForm(props: Context & { name: string; title: string; before: Valu
   const defined = useFields(project);
   // One the flag has a value of is there too, though it was defined since the list was read.
   const names = defined.data && [...new Set([...defined.data.flag, ...Object.keys(before)])];
+  const choices = choicesOn(defined.data, "flag");
   const fields = Object.fromEntries(Object.entries(given).filter(([, value]) => value));
   const changes = names?.some((name) => (given[name] ?? "") !== (before[name] ?? "")) ?? false;
   return (
@@ -88,12 +91,7 @@ function FieldsForm(props: Context & { name: string; title: string; before: Valu
       )}
       {names?.map((name) => (
         <Labelled key={name} label={name}>
-          <input
-            className={field}
-            autoComplete="off"
-            value={given[name] ?? ""}
-            onChange={(event) => setGiven({ ...given, [name]: event.target.value })}
-          />
+          <FieldValue value={given[name] ?? ""} choices={choices[name]} onChange={(value) => setGiven({ ...given, [name]: value })} />
         </Labelled>
       ))}
     </ChangeDialog>

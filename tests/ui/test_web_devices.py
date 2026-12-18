@@ -436,3 +436,21 @@ def test_a_person_who_may_change_devices_they_cannot_see_names_them(app, seeded)
     assert app.logged("set_device_fields") == ("Vic Viewer", {"device": "sensor-1", "fields": {"site": "oslo"}})
     assert app.logged("request_full_report") == ("Vic Viewer", {"device": "sensor-1"})
     assert app.logged("remove_device") == ("Vic Viewer", {"device": "sensor-1"})
+
+
+@pytest.mark.changes("PUT /v1/devices/{id}/fields")
+def test_a_device_field_with_choices_is_set_from_a_list_of_them(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    sign_in(app)
+    open_device(app, "sensor-1")
+
+    app.button("Edit").click()
+    tier = app.dialog().get_by_label("tier")
+    expect(tier.locator("option")).to_have_text(["No value", "standard", "vip"])
+    expect(app.dialog().get_by_role("textbox")).to_have_count(1)
+    tier.select_option("vip")
+    app.check("fields-edit-choices")
+    app.confirm("Save")
+    expect(app.row("tier")).to_contain_text("vipAn operator")
+    assert app.logged("set_device_fields") == ("Ada Admin", {"device": "sensor-1", "fields": {"tier": "vip"}})

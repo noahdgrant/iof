@@ -157,3 +157,88 @@ def test_a_field_the_connector_sets_is_made_to_make_groups(app, seeded):
         "must_be_known": False,
         "makes_groups": True,
     }
+
+
+def add_choices(dialog, *choices):
+    """Adds each of `choices` to the open dialog's list, one at a time."""
+    for choice in choices:
+        dialog.get_by_label("New choice").fill(choice)
+        dialog.get_by_role("button", name="Add choice").click()
+
+
+def listed_choices(dialog):
+    return dialog.get_by_role("list", name="Choices").get_by_role("listitem")
+
+
+@pytest.mark.changes("PUT /v1/fields/{on}/{name}/choices")
+def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier"})
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "channel", "reported": True})
+    seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"tier": "gold"}})
+    sign_in(app)
+    dialog = app.dialog()
+    expect(row(app, "tier")).to_contain_text("Any text")
+    # IoF does not choose what a device reports.
+    expect(row(app, "channel")).to_contain_text("None: devices report its values")
+    expect(app.button("Set the choices of channel")).to_have_count(0)
+
+    # Each choice is an entry of its own, added once, and one can be taken out again.
+    app.button("Set the choices of tier").click()
+    add_choices(dialog, "standard", "vip", "basic")
+    dialog.get_by_label("New choice").fill("vip")
+    expect(dialog.get_by_role("button", name="Add choice")).to_be_disabled()
+    dialog.get_by_label("New choice").fill("")
+    dialog.get_by_role("button", name="Remove basic").click()
+    expect(listed_choices(dialog)).to_have_text(["standard", "vip"])
+    app.check("choices")
+
+    # A list that leaves out a value a device has is refused, naming it.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/tier/choices", 409)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_contain_text('"gold"')
+    app.check("choices-refused")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"tier": "vip"}})
+    app.button("Set the choices of tier").click()
+    add_choices(dialog, "standard", "vip")
+    app.confirm("Save")
+    expect(row(app, "tier").locator("code")).to_have_text(["standard", "vip"])
+    assert app.logged("set_field_choices") == ("Ada Admin", {"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    app.check("fields-with-choices")
+
+    app.button("Set the choices of tier").click()
+    expect(listed_choices(dialog)).to_have_text(["standard", "vip"])
+    dialog.get_by_role("button", name="Remove standard").click()
+    dialog.get_by_role("button", name="Remove vip").click()
+    expect(dialog).to_contain_text("The field takes any text.")
+    app.check("choices-off")
+    app.confirm("Save")
+    expect(row(app, "tier")).to_contain_text("Any text")
+    assert app.logged("set_field_choices")[1] == {"on": "device", "name": "tier", "choices": []}
+
+
+@pytest.mark.changes("POST /v1/fields")
+def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app, seeded):
+    sign_in(app)
+    dialog = app.dialog()
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("state")
+    dialog.get_by_label("Flags").check()
+    # Enter adds the typed choice too.
+    dialog.get_by_label("New choice").fill("open")
+    dialog.get_by_label("New choice").press("Enter")
+    add_choices(dialog, "done")
+    expect(listed_choices(dialog)).to_have_text(["open", "done"])
+    app.check("create-with-choices")
+    app.confirm("Create")
+    expect(row(app, "state").locator("code")).to_have_text(["open", "done"])
+    assert app.logged("create_field")[1] == {"on": "flag", "name": "state", "choices": ["open", "done"]}
+
+    # IoF does not choose what a device reports, so such a field is offered no choices.
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("channel")
+    dialog.get_by_label("The device").check()
+    expect(dialog.get_by_label("New choice")).to_have_count(0)
+    expect(dialog).to_contain_text("A field the device reports takes no choices")
+    dialog.get_by_role("button", name="Cancel").click()

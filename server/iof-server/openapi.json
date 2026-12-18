@@ -148,7 +148,7 @@
             }
           },
           "400": {
-            "description": "The body is malformed, or a limit or a setting does not fit",
+            "description": "The body is malformed, a limit or a setting does not fit, or a value is not one of its field's choices",
             "content": {
               "application/json": {
                 "schema": {
@@ -297,7 +297,7 @@
             }
           },
           "400": {
-            "description": "The body or a path parameter is malformed, or a limit or a setting does not fit",
+            "description": "The body or a path parameter is malformed, a limit or a setting does not fit, or a value is not one of its field's choices",
             "content": {
               "application/json": {
                 "schema": {
@@ -6198,6 +6198,15 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "How many groups the field may make; left out for no limit. Only with makes_groups"
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true,
+                    "description": "The values the field may take, in this order; left out or empty for any value. Not for a field devices report, the connector sets or a plugin sets"
                   }
                 },
                 "additionalProperties": false
@@ -6405,7 +6414,7 @@
             }
           },
           "400": {
-            "description": "The body or a path parameter is malformed",
+            "description": "The body or a path parameter is malformed, or a value is not one of its field's choices",
             "content": {
               "application/json": {
                 "schema": {
@@ -6490,7 +6499,7 @@
             "description": "Done"
           },
           "400": {
-            "description": "The body or a path parameter is malformed",
+            "description": "The body or a path parameter is malformed, or a value is not one of its field's choices",
             "content": {
               "application/json": {
                 "schema": {
@@ -8534,6 +8543,116 @@
         }
       }
     },
+    "/v1/fields/{on}/{name}/choices": {
+      "put": {
+        "operationId": "setFieldChoices",
+        "summary": "Give a field the list of values it may take, change it, or take it off with an empty list, as a project's admin",
+        "description": "A device's or a flag's value, and a flag template's, outside the list is then refused. Giving a list that leaves out a value a device, a flag or a flag template has is refused, naming each such value, so no device leaves a group unasked. A field devices report, the connector sets or a plugin sets takes no choices.",
+        "parameters": [
+          {
+            "name": "on",
+            "in": "path",
+            "required": true,
+            "description": "What carries the field",
+            "schema": {
+              "$ref": "#/components/schemas/FieldTarget"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "choices"
+                ],
+                "properties": {
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true,
+                    "description": "The values, in the order they are offered; empty to take the list off"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, a choice is empty, repeated or holds a control character, or the field is one devices report, the connector sets or a plugin sets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such field is defined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A value of the field is outside the list; the error names each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/groups/{group}": {
       "delete": {
         "operationId": "removeGroup",
@@ -10005,6 +10124,7 @@
             "enum": [
               "create_field",
               "set_field_groups",
+              "set_field_choices",
               "create_group",
               "set_group_match",
               "set_group_devices",
@@ -10166,6 +10286,13 @@
           },
           "max_groups": {
             "type": "integer"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The values the field takes, of create_field and set_field_choices"
           },
           "made_by": {
             "type": "string",
@@ -11097,6 +11224,7 @@
               "create_field",
               "delete_field",
               "set_field_groups",
+              "set_field_choices",
               "set_device_fields",
               "set_flag_fields",
               "set_group_match",
@@ -11878,6 +12006,30 @@
               }
             },
             "description": "The device fields that make groups, by name; left out when there are none"
+          },
+          "choices": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "flag": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "The choices of each field that has them, by what carries it and then by name; left out when there are none, and so is each of device and flag"
           }
         }
       },
@@ -11921,6 +12073,15 @@
           "max_groups": {
             "type": "integer",
             "description": "How many groups the field may make; left out for no limit"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "The values the field may take; left out for any value"
           }
         }
       },

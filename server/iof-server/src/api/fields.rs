@@ -34,6 +34,7 @@ pub(super) fn routes() -> Router<Api> {
             axum::routing::delete(delete_field),
         )
         .route("/v1/fields/{on}/{name}/makes-groups", put(set_makes_groups))
+        .route("/v1/fields/{on}/{name}/choices", put(set_field_choices))
         .route("/v1/devices/{id}/fields", put(set_device_fields))
         .route("/v1/flags/{name}/fields", put(set_flag_fields))
         .route("/v1/groups/{group}/match", put(set_group_match))
@@ -222,7 +223,82 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
             .collect();
         listed.insert("makes_groups".to_owned(), Value::Object(making));
     }
+    let mut choosing = serde_json::Map::new();
+    for ((target, name), choices) in choices(&mut connection, &caller.project).await? {
+        let of_target = choosing.entry(target.as_str()).or_insert_with(|| json!({}));
+        of_target[name] = json!(choices);
+    }
+    if !choosing.is_empty() {
+        listed.insert("choices".to_owned(), Value::Object(choosing));
+    }
     Ok(Json(listed).into_response())
+}
+
+/// The choices of each field of `project` that lists them (IOF-401), by what carries it and
+/// its name.
+pub(super) async fn choices(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<BTreeMap<(Target, String), Vec<String>>, Error> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT target, name, choices FROM field_definitions \
+         WHERE project = $1 AND choices IS NOT NULL",
+    )
+    .bind(project)
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|(target, name, choices)| {
+            let target = match target.as_str() {
+                "device" => Target::Device,
+                _ => Target::Flag,
+            };
+            Ok(((target, name), stored_choices(&choices)?))
+        })
+        .collect()
+}
+
+/// A definition's stored choices. A list that does not read would let any value in, so it
+/// fails the read.
+pub(super) fn stored_choices(stored: &str) -> Result<Vec<String>, Error> {
+    serde_json::from_str(stored).map_err(|_| {
+        Error::Internal(format!(
+            "a field's choices are not a list of text: {stored}"
+        ))
+    })
+}
+
+/// Why `choices` can't be given to a field with these marks, if they can't: each is text a
+/// value can be, once (IOF-401). Only a field whose values operators set takes them.
+fn refused_choices(field: &NewField, choices: &[String]) -> Option<String> {
+    if field.reported || field.connector || field.plugin {
+        return Some(
+            "only a field whose values operators set takes choices: IoF does not choose \
+             what devices report, the connector sends or a plugin supplies"
+                .to_owned(),
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for choice in choices {
+        if !conditions::is_value(choice) {
+            return Some(
+                "a choice is text that is not empty and has no control characters".to_owned(),
+            );
+        }
+        if !seen.insert(choice) {
+            return Some(format!("the choice \"{choice}\" is given twice"));
+        }
+    }
+    None
+}
+
+/// Each value, quoted, joined by commas.
+pub(super) fn quoted<'a>(values: impl IntoIterator<Item = &'a String>) -> String {
+    let quoted: Vec<String> = values
+        .into_iter()
+        .map(|value| format!("\"{value}\""))
+        .collect();
+    quoted.join(", ")
 }
 
 /// The device fields of `project` that devices report, by name.
@@ -295,6 +371,10 @@ pub(super) struct NewField {
     /// How many groups it may make, with `makes_groups`: `None` for no cap (IOF-365).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) max_groups: Option<i64>,
+    /// The values the field may take, in the order given, or `None` for any (IOF-401). Only
+    /// a field whose values operators set takes them; an empty list is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) choices: Option<Vec<String>>,
 }
 
 impl NewField {
@@ -329,7 +409,16 @@ impl NewField {
             "a field a plugin sets must say whether it must be known"
         } else if let Err(refused) = GroupMark::asked(&self, self.makes_groups, self.max_groups) {
             return Err(refused);
+        } else if let Some(refused) = self
+            .choices
+            .as_deref()
+            .and_then(|choices| refused_choices(&self, choices))
+        {
+            return Err(refused);
         } else {
+            if self.choices.as_ref().is_some_and(Vec::is_empty) {
+                self.choices = None;
+            }
             if !self.connector && !self.plugin && self.must_be_known == Some(false) {
                 self.must_be_known = None;
             }
@@ -363,7 +452,14 @@ impl NewField {
             must_be_known: (connector || plugin || must_be_known).then_some(must_be_known),
             makes_groups: false,
             max_groups: None,
+            choices: None,
         }
+    }
+
+    /// The definition with these choices, or none.
+    pub(super) fn choosing(mut self, choices: Option<Vec<String>>) -> Self {
+        self.choices = choices.filter(|choices| !choices.is_empty());
+        self
     }
 
     /// The definition with a group mark, or none when `makes_groups` is false.
@@ -373,9 +469,9 @@ impl NewField {
         self
     }
 
-    /// The definition without its group mark: the marks that never change.
+    /// The definition without its group mark and its choices: the marks that never change.
     pub(super) fn unmarked(&self) -> Self {
-        self.clone().marked(false, None)
+        self.clone().marked(false, None).choosing(None)
     }
 
     /// Defines the field.
@@ -389,8 +485,8 @@ impl NewField {
         sqlx::query(
             "INSERT INTO field_definitions \
              (project, target, name, created_at, version, reported, connector, plugin, \
-              must_be_known, makes_groups, max_groups) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+              must_be_known, makes_groups, max_groups, choices) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(project)
         .bind(on)
@@ -403,6 +499,11 @@ impl NewField {
         .bind(i64::from(self.must_be_known()))
         .bind(i64::from(self.makes_groups))
         .bind(self.max_groups)
+        .bind(
+            self.choices
+                .as_ref()
+                .map(|choices| json!(choices).to_string()),
+        )
         .execute(&mut **transaction)
         .await
         .map_err(|error| {
@@ -568,6 +669,151 @@ async fn set_makes_groups(
     no_content()
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewChoices {
+    choices: Vec<String>,
+}
+
+/// Gives a field the list of values it may take, changes it, or takes it off with an empty
+/// list, as a project's admin (IOF-401). A list that leaves out a value a device, a flag or a
+/// flag template has is refused, naming each such value, so none leaves a group unasked.
+async fn set_field_choices(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(Target, String)>, PathRejection>,
+    Body(new): Body<NewChoices>,
+) -> Answer {
+    let Path((target, name)) = path?;
+    defines(&caller)?;
+    let mut transaction = api.begin().await?;
+    defined(&mut transaction, &caller.project, target, &name).await?;
+    let (Bit(reported), Bit(connector), Bit(plugin), stored): (Bit, Bit, Bit, Option<String>) =
+        sqlx::query_as(
+            "SELECT reported, connector, plugin, choices FROM field_definitions \
+         WHERE project = $1 AND target = $2 AND name = $3",
+        )
+        .bind(&caller.project)
+        .bind(target.as_str())
+        .bind(&name)
+        .fetch_one(&mut *transaction)
+        .await?;
+    let field = NewField::stored(
+        target,
+        name.clone(),
+        false,
+        reported,
+        connector,
+        plugin,
+        false,
+    );
+    if let Some(refused) = refused_choices(&field, &new.choices) {
+        return Err(Error::BadRequest(refused));
+    }
+    // The list the field has already changes nothing, and is not logged.
+    let before = stored.as_deref().map(stored_choices).transpose()?;
+    if before.unwrap_or_default() == new.choices {
+        return no_content();
+    }
+    if !new.choices.is_empty() {
+        let outside = outside(
+            &mut transaction,
+            &caller.project,
+            target,
+            &name,
+            &new.choices,
+        )
+        .await?;
+        if !outside.is_empty() {
+            return Err(Error::Conflict(values_outside(target, &name, &outside)));
+        }
+    }
+    write_choices(
+        &mut transaction,
+        &caller.project,
+        target,
+        &name,
+        &new.choices,
+    )
+    .await?;
+    let detail = json!({"on": target.as_str(), "name": name, "choices": new.choices});
+    api.log(&mut transaction, &caller, "set_field_choices", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+/// Stores `choices` as the field's, already checked; an empty list takes them off.
+pub(super) async fn write_choices(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    target: Target,
+    name: &str,
+    choices: &[String],
+) -> Result<(), Error> {
+    let stored = (!choices.is_empty()).then(|| json!(choices).to_string());
+    sqlx::query(
+        "UPDATE field_definitions SET choices = $1 \
+         WHERE project = $2 AND target = $3 AND name = $4",
+    )
+    .bind(stored)
+    .bind(project)
+    .bind(target.as_str())
+    .bind(name)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+/// Why the field may not take only `choices` while these of its values are outside them.
+pub(super) fn values_outside(target: Target, name: &str, outside: &[String]) -> String {
+    format!(
+        "the {} field \"{name}\" has values outside these choices: {}; change them first",
+        target.as_str(),
+        quoted(outside)
+    )
+}
+
+/// The values of the field `name` that are not among `choices`, each once and sorted: those
+/// of devices, or of flags and of flag templates.
+async fn outside(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    target: Target,
+    name: &str,
+    choices: &[String],
+) -> Result<Vec<String>, Error> {
+    let stored = match target {
+        Target::Device => "SELECT value FROM device_fields WHERE project = $1 AND name = $2",
+        Target::Flag => "SELECT value FROM flag_fields WHERE project = $1 AND name = $2",
+    };
+    let mut values: std::collections::BTreeSet<String> = sqlx::query_scalar(stored)
+        .bind(project)
+        .bind(name)
+        .fetch_all(&mut **transaction)
+        .await?
+        .into_iter()
+        .collect();
+    if target == Target::Flag {
+        let bodies: Vec<String> =
+            sqlx::query_scalar("SELECT body FROM flag_templates WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut **transaction)
+                .await?;
+        for body in bodies {
+            // A body that does not read could hold any value, so it fails the read.
+            let body: Value = serde_json::from_str(&body).map_err(|_| {
+                Error::Internal(format!("a flag template's body is not JSON: {body}"))
+            })?;
+            if let Some(value) = body["fields"][name].as_str() {
+                values.insert(value.to_owned());
+            }
+        }
+    }
+    values.retain(|value| !choices.contains(value));
+    Ok(values.into_iter().collect())
+}
+
 /// Refuses a name with no definition for `target`.
 async fn defined(
     transaction: &mut Transaction<'static, Any>,
@@ -642,8 +888,8 @@ async fn delete_field(
     no_content()
 }
 
-/// Refuses a value that is empty or holds a control character, and a name with no
-/// definition for `target`.
+/// Refuses a value that is empty or holds a control character, a name with no definition
+/// for `target`, and a value that is not one of its field's choices (IOF-401).
 pub(super) async fn fitting(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
@@ -657,8 +903,33 @@ pub(super) async fn fitting(
             )));
         }
         defined(transaction, project, target, name).await?;
+        let stored: Option<String> = sqlx::query_scalar(
+            "SELECT choices FROM field_definitions \
+             WHERE project = $1 AND target = $2 AND name = $3",
+        )
+        .bind(project)
+        .bind(target.as_str())
+        .bind(name)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if let Some(stored) = stored {
+            let choices = stored_choices(&stored)?;
+            if let Some(refused) = not_a_choice(name, value, &choices) {
+                return Err(Error::BadRequest(refused));
+            }
+        }
     }
     Ok(())
+}
+
+/// Why `value` can't be a value of the field `name`, which takes only `choices`, if it can't.
+pub(super) fn not_a_choice(name: &str, value: &str, choices: &[String]) -> Option<String> {
+    (!choices.iter().any(|choice| choice == value)).then(|| {
+        format!(
+            "\"{value}\" is not one of the choices of the field \"{name}\": {}",
+            quoted(choices)
+        )
+    })
 }
 
 /// Stores these values of `flag` and leaves its others.

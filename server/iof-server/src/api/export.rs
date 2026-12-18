@@ -90,10 +90,21 @@ impl State {
     pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
         let mut state = Self::default();
 
-        type Defined = (String, String, Bit, Bit, Bit, Bit, Bit, Bit, Option<i64>);
+        type Defined = (
+            String,
+            String,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Option<i64>,
+            Option<String>,
+        );
         let defined: Vec<Defined> = sqlx::query_as(
             "SELECT target, name, version, reported, connector, plugin, must_be_known, makes_groups, \
-                    max_groups \
+                    max_groups, choices \
              FROM field_definitions \
              WHERE project = $1",
         )
@@ -110,6 +121,7 @@ impl State {
             Bit(must_be_known),
             Bit(makes_groups),
             max_groups,
+            choices,
         ) in defined
         {
             let on = if target == "flag" {
@@ -126,7 +138,8 @@ impl State {
                 plugin,
                 must_be_known,
             )
-            .marked(makes_groups, max_groups);
+            .marked(makes_groups, max_groups)
+            .choosing(choices.as_deref().map(fields::stored_choices).transpose()?);
             state.fields.insert((on, name), field);
         }
 

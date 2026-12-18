@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`made_groups.rs`](../server/iof-server/src/made_groups.rs), [`0031_groups_from_fields.sql`](../server/iof-server/migrations/0031_groups_from_fields.sql), [`web/src/fields`](../web/src/fields) |
+| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`0038_field_choices.sql`](../server/iof-server/migrations/0038_field_choices.sql), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`made_groups.rs`](../server/iof-server/src/made_groups.rs), [`0031_groups_from_fields.sql`](../server/iof-server/migrations/0031_groups_from_fields.sql), [`web/src/fields`](../web/src/fields) |
 | Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 to 2026-12-10.
@@ -38,6 +38,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 - IOF-363 to IOF-366: a field that makes a group of each of its values, with a limit or none, and what an operator may do to such a group.
 - IOF-367: removing a group.
 - IOF-295: each of these through the API, `iof`, the web UI and the MCP server.
+- IOF-401, IOF-402: a field whose values operators set can take only the values its choices list, and a list is refused over values outside it.
 - IOF-237, IOF-240: a project's admins manage its field definitions, and nobody limited to groups does.
 - IOF-238: a caller limited to groups can't set a device's values.
 - IOF-42, IOF-187: each change is logged, and fields belong to one project.
@@ -48,7 +49,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 - **Signed reports** (IOF-115): a reported value is as true as the connector and device that send it.
 - **A field with two sources.** Each device field is set by operators, reported by devices, set by the connector or set by a plugin, and by nothing else.
 - **Patterns beyond a prefix, and conditions nested in conditions.** A group is one list, all of which hold or any.
-- **Typed values.** A value is text, which a version comparison reads as a version.
+- **Typed values.** A value is text, which a version comparison reads as a version. [Choices](#choices) say which text a field may take, and make it no type.
 - **Groups of flags**, or searching by a flag's fields.
 
 ## Constraints
@@ -71,6 +72,16 @@ Setting a device's or a flag's fields **replaces all of them**, as setting limit
 Removing a definition removes its values from every device or flag that has one. A device field that a group's condition uses can't be removed: with one condition fewer the group would hold devices nobody chose.
 
 Removing a device removes its values (IOF-95), and deleting a flag removes its values.
+
+### Choices
+
+A flag field, or a device field whose values operators set, can list its **choices**, the values it may take, when it is defined or later (IOF-401; [decision](fields/decisions/2026-12-18-choices-for-a-fields-values.md)). A mistyped value of a field without them leaves a device out of every group built on the field, with nothing to show why.
+
+- **What takes them.** A field devices report, the connector sets or a plugin sets takes none, since IoF does not choose its values: a report or a check-in is not refused for a value, so one outside the list could only be dropped.
+- **What a list is.** Each choice is text a value can be, given once, kept in the order given, which is the order they are offered in. An empty list takes the list off, and the field then takes any value.
+- **Where it holds.** A value outside the list is refused, naming the choices, wherever an operator sets one: a device's or a flag's values, a flag template's, and an import's.
+- **Values outside a new list.** Giving or changing the list is refused while a value of the field that a device, a flag or a flag template has lies outside it, naming each such value (IOF-402). The operator changes those first, so no device leaves a group unasked.
+- **Who may.** As any change to a definition: a project's admin not limited to groups or to its own flags. The change log records `set_field_choices` with the list, empty when it was taken off, and `create_field` carries the list it was given.
 
 ### Groups defined by fields
 
@@ -184,15 +195,16 @@ No role gains or loses a permission. Values are shown wherever the device or fla
 
 | Route | Does |
 |---|---|
-| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported`, `connector` and `must_be_known` with the device fields so marked, when there are any, and `makes_groups`, `{name: {"max_groups"}}`, with `max_groups` left out for no limit |
-| `POST /v1/fields` `{"on", "name", "version", "reported", "connector", "must_be_known", "makes_groups", "max_groups"}` | Define a field on `device` or `flag`; `version`, `reported`, `connector`, `must_be_known` and `makes_groups`, false when left out, mark a device field. At most one of `reported` and `connector`, `must_be_known` is required with `connector`, and `makes_groups` takes `connector`; `max_groups`, 1 or more, takes `makes_groups`. 409 when it is defined. The answer gives `must_be_known` for a field the connector sets, and otherwise only when true |
+| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported`, `connector` and `must_be_known` with the device fields so marked, when there are any, `makes_groups`, `{name: {"max_groups"}}`, with `max_groups` left out for no limit, and `choices`, `{"device": {name: [value]}, "flag": {name: [value]}}`, with each part left out when no field of it has choices |
+| `POST /v1/fields` `{"on", "name", "version", "reported", "connector", "must_be_known", "makes_groups", "max_groups", "choices"}` | Define a field on `device` or `flag`; `version`, `reported`, `connector`, `must_be_known` and `makes_groups`, false when left out, mark a device field. At most one of `reported` and `connector`, `must_be_known` is required with `connector`, and `makes_groups` takes `connector`; `max_groups`, 1 or more, takes `makes_groups`. `choices`, a list, takes a field operators set. 409 when it is defined. The answer gives `must_be_known` for a field the connector sets, and otherwise only when true |
 | `DELETE /v1/fields/{on}/{name}` | Remove it and its values. 409 while a group's condition uses it |
+| `PUT /v1/fields/{on}/{name}/choices` `{"choices": [value]}` | Give a field operators set its [choices](#choices), change them, or take them off with `[]`. 400 for a field of another source or a choice that is empty, given twice or not text a value can be, 409 naming each value a device, a flag or a template has outside the list |
 | `PUT /v1/fields/{on}/{name}/makes-groups` `{"makes_groups", "max_groups"}` | Mark the field as one that [makes groups](#groups-a-field-makes), with a limit or none, or take the mark off. 400 for a field the connector does not set |
 | `DELETE /v1/groups/{group}` | Remove a group. 409 while a flag's setting, or a key's or person's limit, names it |
-| `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` `{"fields": {name: value}}` | Replace the values; of a device, those operators set. 404 for a name with no definition, 409 for one devices report or the connector sets. Values that let the device out of a [standing exclusion](server.md#standing-exclusions)'s group also need `standing-exclusions.manage` and are put to the decision hooks; those a device reports or the connector sets move it unasked (IOF-400) |
+| `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` `{"fields": {name: value}}` | Replace the values; of a device, those operators set. 400 for a value outside its field's choices, 404 for a name with no definition, 409 for one devices report or the connector sets. Values that let the device out of a [standing exclusion](server.md#standing-exclusions)'s group also need `standing-exclusions.manage` and are put to the decision hooks; those a device reports or the connector sets move it unasked (IOF-400) |
 | `PUT /v1/groups/{group}/match` `{"match": {name: value}}` or `{"conditions": [line or object], "any"}` | Replace the conditions; `match` is one `equals` for each value, and either one empty removes them. 400 for a condition that does not fit, 404 for a field with no definition, 409 for a group a field made |
 
-A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator`, `device` or `connector`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. A group a field made carries `made_by`. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields`, `set_group_match`, `set_field_groups`, `make_group` and `remove_group`.
+A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator`, `device` or `connector`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. A group a field made carries `made_by`. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields`, `set_group_match`, `set_field_groups`, `set_field_choices`, `make_group` and `remove_group`.
 
 ### In `iof-client`, `iof` and the web UI
 
@@ -203,14 +215,15 @@ A device and a flag carry `fields`, left out when empty, and a device carries `f
 | `iof field list`, `iof field new <device\|flag> <name> [--as-version] [--reported \| --connector] [--must-be-known \| --may-be-unknown]`, where `--connector` takes one of the last two, `iof field remove <device\|flag> <name> --yes` | Definitions |
 | `iof device fields <id> [name=value]...`, `iof flag fields <name> [name=value]...` | Replace the values; with none and `--yes`, remove them all |
 | `iof group match <group> [--any] [condition]...` | Replace the conditions, each a line as above; with none and `--yes`, remove them |
+| `iof field new <device\|flag> <name> --choice <value>...`, `iof field choices <device\|flag> <name> [value]...`, which with none and `--yes` takes the list off | Give a field its [choices](#choices), change them or take them off; `iof field list` shows them |
 | `iof field new device <name> --connector ... --makes-groups [--max-groups N]`, `iof field make-groups <name> [--max-groups N]`, `iof field make-groups <name> --stop` | Mark a field as one that makes groups, or take the mark off |
 | `iof group delete <group> --yes` | Remove a group |
 
-The web UI has `/fields` for the definitions, shows values on the Flags, Devices and device pages and a group's conditions on the Groups page, and changes each, one `name=value` or condition a line, with a choice of all or any, after a confirmation, as the [web UI design](ui.md) says. A device's page shows each value's source and time, and its form holds only the values operators set. The fields page says which fields make groups and how many, and sets it for a field the connector sets. A group's page says which field made it, offers no change to its conditions, and removes a group, naming the flags whose settings hold it.
+The web UI has `/fields` for the definitions, shows values on the Flags, Devices and device pages and a group's conditions on the Groups page, and changes each, one `name=value` or condition a line, with a choice of all or any, after a confirmation, as the [web UI design](ui.md) says. A device's page shows each value's source and time, and its form holds only the values operators set. The fields page says which fields make groups and how many, and sets it for a field the connector sets. It shows each field's choices and gives, changes and takes them off for a field operators set, naming in a refusal the values outside a list. Wherever a device's or a flag's values are set, a field with choices is a list of them, with no value among them, and one without is a box of text. A group's page says which field made it, offers no change to its conditions, and removes a group, naming the flags whose settings hold it.
 
 ### Storage
 
-Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition, `0029` the `connector` mark, and `0031` the `makes_groups` mark and `max_groups` to a definition and `made_by` to a group, the name of the field, cleared when the mark is taken off. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
+Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition, `0029` the `connector` mark, and `0031` the `makes_groups` mark and `max_groups` to a definition and `made_by` to a group, the name of the field, cleared when the mark is taken off. Migration `0038` adds `choices` to a definition, a JSON array of text or `NULL` for any value, which the database refuses on a field of another source. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
 
 ## Alternatives considered
 
@@ -239,7 +252,7 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 | A device is moved into a caller's limit by what it reports | That caller reads and changes it | Limit callers by groups that list devices, or match fields operators set |
 | A field marked as one that must be known is given to only some devices | Every other device is off for the flags its groups turn off for some | Give every device a value; a device's page names what it lacks |
 | A caller limited to groups sets a flag off for its group of such a field | Devices with no value, outside its groups, go off too, toward the safe state; removing the setting releases them | Mark only fields whose values every device gets |
-| A value is mistyped | The device is not in the group, and its flags follow the levels below | The group's page lists its members |
+| A value is mistyped | The device is not in the group, and its flags follow the levels below | Give the field [choices](#choices); the group's page lists its members |
 | A device reports a version in no form IoF compares | It meets no comparison | The device's page shows what it reported |
 | A field was defined without the mark | Comparisons on it are refused | Remove it and define it again, which removes its values |
 | A replace leaves out a field | The device leaves the groups that match it | The confirmation names the whole new value; the change log has it |

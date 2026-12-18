@@ -225,6 +225,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
 | `PUT /v1/fields/{on}/{name}/makes-groups` | Mark a field as one that [makes groups](fields.md#groups-a-field-makes), or take the mark off | IOF-363, IOF-365 |
+| `PUT /v1/fields/{on}/{name}/choices` | Give a field its [choices](fields.md#choices), change them, or take them off | IOF-401, IOF-402 |
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` | Replace a device's or a flag's values | IOF-225, IOF-238 |
 | `PUT /v1/groups/{group}/match` | Define a group by fields | IOF-226 |
 | `POST /v1/import`, `POST /v1/import/preview` | Make the project match a [file](import.md), whole or not at all, or say what that would change | IOF-276, IOF-277 |

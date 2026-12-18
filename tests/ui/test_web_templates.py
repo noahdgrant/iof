@@ -313,3 +313,18 @@ def test_only_those_who_manage_templates_are_offered_changes(app, seeded):
     app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
     expect(rail.get_by_text("Flag templates")).to_have_count(1)
     expect(app.button("bare")).to_have_count(1)
+
+
+@pytest.mark.changes("POST /v1/flag-templates")
+def test_a_templates_flag_field_with_choices_is_given_one_from_a_list(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "flag", "name": "state", "choices": ["open", "done"]})
+    sign_in(app)
+    dialog = app.dialog()
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("radio-change")
+    state = dialog.get_by_label("state")
+    expect(state.locator("option")).to_have_text(["No value", "open", "done"])
+    state.select_option("open")
+    app.check("create-with-choices")
+    app.confirm("Create")
+    assert detail(app, "create_flag_template")["fields"] == {"state": "open"}

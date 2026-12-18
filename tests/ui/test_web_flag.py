@@ -1161,3 +1161,18 @@ def test_a_visible_page_reads_again_every_10_seconds_and_when_it_is_shown(app, s
     assert reads() == 0
     app.page.evaluate("show(true)")
     assert reads() == 1
+
+
+@pytest.mark.changes("PUT /v1/flags/{name}/fields")
+def test_a_flag_field_with_choices_is_set_from_a_list_of_them(app, seeded):
+    app.server.api("POST", "/v1/fields", {"on": "flag", "name": "state", "choices": ["open", "done"]})
+    app.open_flag("new-ui")
+    fields, dialog = app.region("Fields"), app.dialog()
+    fields.get_by_role("button", name="Edit").click()
+    state = dialog.get_by_label("state")
+    expect(state.locator("option")).to_have_text(["No value", "open", "done"])
+    state.select_option("done")
+    app.check("fields-choices")
+    app.confirm("Save")
+    app.made("set_flag_fields", {"fields": {"state": "done"}})
+    expect(fields).to_contain_text("done")

@@ -56,6 +56,8 @@ interface Detail {
   field?: string;
   makes_groups?: boolean;
   max_groups?: number;
+  /** The values a field may take; none for any. */
+  choices?: string[];
   url?: string;
   plugin?: string;
   action?: string;
@@ -263,7 +265,16 @@ export const ACTIONS: Record<Action, Words> = {
   remove_device: fleet("Device removed", (given) => say`removed the device ${{ ...device(given.device ?? ""), gone: true }}`),
   request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),
   set_device_fields: fleet("Device's fields set", (given) => fields(say`the device ${device(given.device ?? "")}`, given)),
-  create_field: fleet("Field created", ({ on = "", name = "" }) => say`created the ${on} field ${other(name)}`),
+  create_field: fleet("Field created", ({ on = "", name = "", choices }) =>
+    choices?.length
+      ? say`created the ${on} field ${other(name)}, which takes ${choices.join(", ")}`
+      : say`created the ${on} field ${other(name)}`,
+  ),
+  set_field_choices: fleet("Field's choices set", ({ on = "", name = "", choices }) =>
+    choices?.length
+      ? say`set the ${on} field ${other(name)} to take only ${choices.join(", ")}`
+      : say`let the ${on} field ${other(name)} take any value`,
+  ),
   set_field_groups: fleet("Field's groups set", ({ name = "", makes_groups: makes, max_groups: max }) =>
     !makes
       ? say`stopped the field ${other(name)} making groups`

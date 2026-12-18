@@ -599,6 +599,25 @@ pub struct FieldDefinitions {
     /// The device fields that make a group of each of their values, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub makes_groups: BTreeMap<String, GroupLimit>,
+    /// The values each field that lists them may take.
+    #[serde(default, skip_serializing_if = "FieldChoices::is_empty")]
+    pub choices: FieldChoices,
+}
+
+/// The values each field that lists them may take, by what carries it and its name, in the
+/// order they are offered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldChoices {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub device: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flag: BTreeMap<String, Vec<String>>,
+}
+
+impl FieldChoices {
+    pub fn is_empty(&self) -> bool {
+        self.device.is_empty() && self.flag.is_empty()
+    }
 }
 
 /// How many groups a field that makes groups may make.
@@ -640,6 +659,9 @@ pub struct Field {
     /// How many groups it may make; None for no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_groups: Option<u64>,
+    /// The values it may take; None for any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
 }
 
 /// Where a device's value of a field came from, and when.
@@ -2524,6 +2546,37 @@ impl Client {
     pub async fn create_field(&self, on: FieldTarget, name: &str) -> Result<Field, Error> {
         let body = json!({"on": on, "name": name});
         self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a custom field whose values operators set and that takes only `choices`, as a
+    /// project's admin. With `version`, a device field's conditions may compare it, and with
+    /// `must_be_known`, a device with no value for it is held off. With no choices, it takes
+    /// any value.
+    pub async fn create_field_with_choices(
+        &self,
+        on: FieldTarget,
+        name: &str,
+        version: bool,
+        must_be_known: bool,
+        choices: &[String],
+    ) -> Result<Field, Error> {
+        let body = json!({"on": on, "name": name, "version": version,
+                          "must_be_known": must_be_known, "choices": choices});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Gives a field the values it may take, in the order they are offered, or takes the list
+    /// off with none, as a project's admin. A list that leaves out a value a device, a flag or
+    /// a flag template has is refused, naming each.
+    pub async fn set_field_choices(
+        &self,
+        on: FieldTarget,
+        name: &str,
+        choices: &[String],
+    ) -> Result<(), Error> {
+        let body = json!({"choices": choices});
+        let path = ["fields", on.as_str(), name, "choices"];
+        self.done(Method::PUT, &path, Some(body)).await
     }
 
     /// Defines a device field that holds a version, so conditions may compare it, as a

@@ -430,6 +430,8 @@ enum Write {
     Field(NewField),
     /// A device field comes to make groups, with a cap or none.
     FieldGroups(Option<i64>),
+    /// A field comes to take only these values (IOF-401).
+    FieldChoices(Target, Vec<String>),
     /// A group, and the field that made it.
     Group(Option<String>),
     /// The group is made a standing exclusion with this note of why, and whether it is one
@@ -520,6 +522,7 @@ impl Plan {
             },
         };
         planner.fields();
+        planner.choices_hold();
         planner.groups();
         planner.standing();
         planner.templates();
@@ -616,7 +619,10 @@ impl Plan {
         type Section = fn(&Write) -> bool;
         let sections: [(&str, usize, Section); 6] = [
             ("fields", file.fields.len(), |write| {
-                matches!(write, Write::Field(_) | Write::FieldGroups(_))
+                matches!(
+                    write,
+                    Write::Field(_) | Write::FieldGroups(_) | Write::FieldChoices(..)
+                )
             }),
             ("groups", file.groups.len(), |write| {
                 matches!(
@@ -1019,6 +1025,10 @@ impl Change {
                 let mark = Some(fields::GroupMark::new(*max));
                 fields::GroupMark::write(mark, transaction, project, name).await
             }
+            Write::FieldChoices(on, choices) => {
+                let name = subject.split_once(' ').map_or(subject, |(_, name)| name);
+                fields::write_choices(transaction, project, *on, name, choices).await
+            }
             Write::Group(made_by) => {
                 write_group(transaction, project, subject, now).await?;
                 if let Some(field) = made_by {
@@ -1196,7 +1206,78 @@ impl<'a> Planner<'a> {
                         let write = Write::FieldGroups(field.max_groups);
                         self.change(*line, &subject, Needed::Admin, does, write);
                     }
+                    // Nor does it take a list of choices off.
+                    if let Some(choices) = &field.choices
+                        && field.choices != defined.choices
+                    {
+                        let on = field.on.as_str();
+                        let subject = format!("{on} {}", field.name);
+                        let detail = json!({"on": on, "name": field.name, "choices": choices});
+                        let from = json!({"choices": defined.choices.clone().unwrap_or_default()});
+                        let does = ("set_field_choices", detail, Some(from));
+                        let write = Write::FieldChoices(field.on, choices.clone());
+                        self.change(*line, &subject, Needed::Admin, does, write);
+                    }
                 }
+            }
+        }
+    }
+
+    /// The values the field may take, as the file gives them or else as the project has
+    /// them, or `None` for any (IOF-401).
+    fn choices(&self, on: Target, name: &str) -> Option<&'a [String]> {
+        let file = self.file;
+        let state = self.state;
+        file.fields
+            .iter()
+            .map(|field| &field.value)
+            .find(|field| field.on == on && field.name == name && field.choices.is_some())
+            .or_else(|| state.fields.get(&(on, name.to_owned())))
+            .and_then(|field| field.choices.as_deref())
+    }
+
+    /// Refuses a list of choices the file gives while a value the file leaves as it is lies
+    /// outside it: of a device, a flag or a flag template it does not replace.
+    fn choices_hold(&mut self) {
+        let file = self.file;
+        let state = self.state;
+        for Lined { line, value: field } in &file.fields {
+            let Some(choices) = &field.choices else {
+                continue;
+            };
+            let name = &field.name;
+            let given = |fields: &[FieldValue]| fields.iter().any(|given| given.name == *name);
+            let mut outside = BTreeSet::new();
+            let mut kept = |value: Option<&String>| {
+                outside.extend(value.filter(|value| !choices.contains(value)).cloned());
+            };
+            match field.on {
+                Target::Device => {
+                    for (id, values) in &state.devices {
+                        let in_file = file.devices.iter().find(|device| device.id.value == *id);
+                        if !in_file.is_some_and(|device| given(&device.fields)) {
+                            kept(values.get(name));
+                        }
+                    }
+                }
+                Target::Flag => {
+                    for (flag, stored) in &state.flags {
+                        let in_file = file.flags.iter().find(|given| given.name.value == *flag);
+                        if !in_file.is_some_and(|flag| given(&flag.fields)) {
+                            kept(stored.fields.get(name));
+                        }
+                    }
+                    for (template, stored) in &state.templates {
+                        let in_file = file.templates.iter().any(|t| t.name.value == *template);
+                        if !in_file {
+                            kept(stored.fields.get(name));
+                        }
+                    }
+                }
+            }
+            if !outside.is_empty() {
+                let outside: Vec<String> = outside.into_iter().collect();
+                self.refuse(*line, fields::values_outside(field.on, name, &outside));
             }
         }
     }
@@ -1421,6 +1502,16 @@ impl<'a> Planner<'a> {
                          there: {}",
                         undefined(Target::Flag, field)
                     );
+                    self.refuse(name.line, message);
+                    fits = false;
+                }
+            }
+            for (field, given) in &value.fields {
+                let chosen = self.choices(Target::Flag, field);
+                if let Some(refused) =
+                    chosen.and_then(|choices| fields::not_a_choice(field, given, choices))
+                {
+                    let message = format!("the flag template \"{template}\" gives {refused}");
                     self.refuse(name.line, message);
                     fits = false;
                 }
@@ -1891,6 +1982,13 @@ impl<'a> Planner<'a> {
                     continue;
                 }
                 Some(_) => {}
+            }
+            let chosen = self.choices(on, name);
+            if let Some(refused) =
+                chosen.and_then(|choices| fields::not_a_choice(name, value, choices))
+            {
+                self.refuse(*line, refused);
+                continue;
             }
             let was = stored.and_then(|stored| stored.get(name));
             if was == Some(value) {

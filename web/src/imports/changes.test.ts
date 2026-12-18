@@ -282,6 +282,16 @@ it("says what a file does to fields, groups and templates beside flags", () => {
   const shown = sections({ changes, warnings: [] } as unknown as Imported, NONE);
   const of = (kind: string) => shown.find((section) => section.kind === kind)!.rows.map(({ name, says }) => [name, ...says]);
   expect(of("fields")).toEqual([["region", "Of devices, set by the connector, makes a group of each value, at most 5"]]);
+  const fields = [
+    { action: "create_field", line: 2, on: "flag", name: "state", choices: ["open", "done"] },
+    { action: "set_field_choices", line: 3, on: "device", name: "tier", choices: ["standard", "vip"] },
+  ];
+  const choosing = sections({ changes: fields, warnings: [] } as unknown as Imported, NONE).find((section) => section.kind === "fields")!;
+  expect(choosing.rows.map(({ name, says }) => [name, ...says])).toEqual([
+    ["state", "Of flags, takes open, done"],
+    ["tier", "Takes standard, vip"],
+  ]);
+  expect(choosing.brief).toBe("2 fields");
   expect(of("groups")).toEqual([["region=north", "New, made by the field region"]]);
   expect(of("templates")).toEqual([
     ["radio", "New: Behind a ticket"],

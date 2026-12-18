@@ -742,6 +742,16 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"on": "device", "name": "region", "body": {"makes_groups": false}}),
     )
     .await;
+    run(
+        "createField",
+        json!({"body": {"on": "device", "name": "tier", "choices": ["vip"]}}),
+    )
+    .await;
+    run(
+        "setFieldChoices",
+        json!({"on": "device", "name": "tier", "body": {"choices": ["standard", "vip"]}}),
+    )
+    .await;
     run("createGroup", json!({"body": {"name": "spare"}})).await;
     run("removeGroup", json!({"group": "spare"})).await;
     run(
@@ -1233,5 +1243,34 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
             .as_str()
             .unwrap()
             .contains("\"count\" is required")
+    );
+}
+
+/// IOF-401: the tool sets a field's choices, and a value outside them is refused through the
+/// tool as the API refuses it.
+#[tokio::test]
+async fn a_tool_sets_a_fields_choices_and_a_value_outside_them_is_refused() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    done(
+        &client,
+        "createField",
+        json!({"body": {"on": "flag", "name": "state"}}),
+    )
+    .await;
+    let choices = json!({"on": "flag", "name": "state", "body": {"choices": ["open", "done"]}});
+    done(&client, "setFieldChoices", choices).await;
+    assert_eq!(
+        done(&client, "listFields", json!({})).await["choices"],
+        json!({"flag": {"state": ["open", "done"]}})
+    );
+    done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
+
+    let value = json!({"name": "radio", "body": {"fields": {"state": "later"}}});
+    let refusal = refused(&client, "setFlagFields", value).await;
+    assert_eq!(refusal["status"], 400);
+    assert_eq!(
+        refusal["error"],
+        "\"later\" is not one of the choices of the field \"state\": \"open\", \"done\""
     );
 }

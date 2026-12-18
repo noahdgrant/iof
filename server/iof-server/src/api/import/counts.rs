@@ -171,6 +171,7 @@ impl Plan {
                 // the flags made from them, which are changes of their own.
                 Write::Field(_)
                 | Write::FieldGroups(_)
+                | Write::FieldChoices(..)
                 | Write::Template(..)
                 | Write::RequireTemplates
                 | Write::Flag { .. }
