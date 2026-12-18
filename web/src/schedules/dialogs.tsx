@@ -53,6 +53,13 @@ const WORDS = {
 
 export type Move = keyof typeof WORDS;
 
+/** Each move's call of the plugin, the action given as a string so the ui-reach check sees it. */
+const MOVES: Record<Move, (project: string | undefined, csrf: string, body: object) => ReturnType<typeof act>> = {
+  pause: (project, csrf, body) => act(project, csrf, "pause", body),
+  resume: (project, csrf, body) => act(project, csrf, "resume", body),
+  stop: (project, csrf, body) => act(project, csrf, "stop", body),
+};
+
 export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }) {
   const { schedule, move, project, csrf, onClose } = props;
   const { label, says } = WORDS[move];
@@ -64,7 +71,7 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
       onClose={onClose}
       label={label}
       danger={move === "stop"}
-      change={() => act(project, csrf, move, { flag, ...(group === null ? {} : { group }) })}
+      change={() => MOVES[move](project, csrf, { flag, ...(group === null ? {} : { group }) })}
     >
       <p className="mb-1 font-medium">For {targetOf(group)}, at {placeOf(schedule)}</p>
       <p>{says(schedule)}</p>
