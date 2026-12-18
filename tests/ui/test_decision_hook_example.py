@@ -75,11 +75,11 @@ def test_only_the_rollout_schedules_plugin_sets_a_flag_for_all_devices(hooked):
     # A group's setting goes through.
     server.api("PUT", "/v1/flags/new-ui/settings/groups/lab", {"value": "on"})
 
-    # The plugin's steps go through, a preset's too.
-    preset = {"name": "standard", "steps": [{"percent": 25, "wait_seconds": 3600}], "confirmed_percent": 90}
-    server.api("POST", "/v1/plugins/rollout-schedules/actions/preset-new", preset)
-    started = server.api("POST", "/v1/plugins/rollout-schedules/actions/start", {"flag": "new-ui", "preset": "standard"})
-    assert (started["state"], started["percent"]) == ("running", 25)
+    # The plugin's steps go through, a schedule template's too.
+    schedule_template = {"name": "standard", "steps": [{"percent": 25, "wait_seconds": 3600}], "confirmed_percent": 90}
+    server.api("POST", "/v1/plugins/rollout-schedules/actions/schedule-template-create", schedule_template)
+    created = server.api("POST", "/v1/plugins/rollout-schedules/actions/create", {"flag": "new-ui", "schedule_template": "standard"})
+    assert (created["state"], created["percent"]) == ("running", 25)
     flag = next(each for each in server.api("GET", "/v1/flags")["flags"] if each["name"] == "new-ui")
     assert flag["settings"]["all_devices"] == "25%"
 

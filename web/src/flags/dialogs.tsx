@@ -423,19 +423,19 @@ export const percentOf = (value: string | null | undefined) =>
 
 const valueOf = (percent: number) => (percent >= 100 ? "on" : percent <= 0 ? "off" : `${percent}%`);
 
-const PRESETS = [0, 1, 5, 10, 25, 50, 100];
+const CHIPS = [0, 1, 5, 10, 25, 50, 100];
 
 const PercentChips = ({ percent, onPick }: { percent: number | undefined; onPick: (percent: number) => void }) => (
   <div role="group" aria-label="Common shares" className="mb-2 flex flex-wrap gap-1">
-    {PRESETS.map((preset) => (
+    {CHIPS.map((chip) => (
       <button
-        key={preset}
+        key={chip}
         type="button"
-        aria-pressed={percent === preset}
-        onClick={() => onPick(preset)}
+        aria-pressed={percent === chip}
+        onClick={() => onPick(chip)}
         className="min-h-7 cursor-pointer rounded-md border border-line px-2.5 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-on-primary"
       >
-        {preset}%
+        {chip}%
       </button>
     ))}
   </div>
@@ -479,7 +479,7 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
         On for {now}% of {of} now.{" "}
         {group === undefined ? "Group and device settings still override this." : "Device settings still override this."}
       </p>
-      <PercentChips percent={percent} onPick={(preset) => setTyped(String(preset))} />
+      <PercentChips percent={percent} onPick={(chip) => setTyped(String(chip))} />
       <Labelled label={`Share of ${of}, in percent`}>
         <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </Labelled>

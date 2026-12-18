@@ -476,7 +476,7 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
         .await
         .unwrap();
     let started = tokio::spawn({
-        let url = format!("{}{plugin}/actions/start", urls[2]);
+        let url = format!("{}{plugin}/actions/create", urls[2]);
         let admin = admin.clone();
         async move {
             let deadline = Instant::now() + PATIENCE;
@@ -628,7 +628,7 @@ async fn a_copy_that_stops_part_way_through_a_schedule_step_loses_none_of_it() {
         "flag": "a", "confirmed_percent": 0,
         "steps": [{"percent": 20, "wait_seconds": 1}, {"percent": 40, "wait_seconds": 3600}],
     });
-    let path = format!("{plugin}/actions/start");
+    let path = format!("{plugin}/actions/create");
     call(&owner, &admin, Method::POST, &path, Some(schedule)).await;
     let writing: i32 = until("the step to be written down", async || {
         sqlx::query_scalar(

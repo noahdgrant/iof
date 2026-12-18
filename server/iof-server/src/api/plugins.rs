@@ -459,7 +459,7 @@ async fn act(
             None
         }
         // With no flag named, the action is about every flag at all devices, such as a
-        // plugin's presets for them: it needs setting any flag at all devices.
+        // plugin's schedule templates for them: it needs setting any flag at all devices.
         Access::SettingAFlag if matches!(body.get("flag"), None | Some(Value::Null)) => {
             if body.get("group").is_some_and(|group| !group.is_null()) {
                 return Err(Error::BadRequest(

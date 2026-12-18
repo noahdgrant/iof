@@ -33,10 +33,10 @@ import {
   targetOf,
   UNITS,
   type Draft,
-  type Preset,
-  type PresetFor,
+  type Create,
   type Schedule,
-  type Start,
+  type ScheduleTemplate,
+  type ScheduleTemplateFor,
   type Unit,
 } from "./schedule.ts";
 
@@ -83,11 +83,11 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
 
 const BLANK: Draft = { percent: "", wait: "", unit: "hours" };
 
-/** The project's presets, read by whoever may read devices, as the schedules are. */
-export const presetsQuery = (project: string | undefined, csrf: string, reads: boolean) => ({
-  queryKey: ["schedule-presets", project],
+/** The project's schedule templates, read by whoever may read devices, as the schedules are. */
+export const scheduleTemplatesQuery = (project: string | undefined, csrf: string, reads: boolean) => ({
+  queryKey: ["schedule-templates", project],
   enabled: reads,
-  queryFn: () => answered(act<{ presets: Preset[] }>(project, csrf, "preset-list", {})),
+  queryFn: () => answered(act<{ schedule_templates: ScheduleTemplate[] }>(project, csrf, "schedule-template-list", {})),
 });
 
 function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: (() => void) | undefined }) {
@@ -185,36 +185,36 @@ export function PlanFields({ typed, onChange }: { typed: Typed; onChange: (typed
   );
 }
 
-/** What a preset's choice says of the flag's field: that it picked the preset, or why it
- * picked none. Nothing where the plugin reads no field. */
-function fromField(answer: PresetFor | undefined, chosen: string): string | undefined {
+/** What a schedule template's choice says of the flag's field: that it picked the schedule
+ * template, or why it picked none. Nothing where the plugin reads no field. */
+function fromField(answer: ScheduleTemplateFor | undefined, chosen: string): string | undefined {
   if (!answer?.field) return undefined;
-  if (!answer.preset) return `The flag's field ${answer.field} picks no preset: ${answer.reason ?? "it names none"}.`;
-  return answer.preset.name === chosen
-    ? `The flag's field ${answer.field} picks this preset.`
-    : `The flag's field ${answer.field} picks the preset ${answer.preset.name}.`;
+  if (!answer.schedule_template) return `The flag's field ${answer.field} picks no schedule template: ${answer.reason ?? "it names none"}.`;
+  return answer.schedule_template.name === chosen
+    ? `The flag's field ${answer.field} picks this schedule template.`
+    : `The flag's field ${answer.field} picks the schedule template ${answer.schedule_template.name}.`;
 }
 
-/** Starts a schedule. `everywhere` is whether the person may set a flag for all devices, and
+/** Creates a schedule. `everywhere` is whether the person may set a flag for all devices, and
  * `groups` are the only ones they may set one for, if they are limited to some. Others are
  * searched for where the person `reads` them. */
-export function StartSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean }) {
+export function CreateSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean }) {
   const { everywhere, groups, reads, project, csrf, onClose } = props;
   const [typed, setTyped] = useState("");
   const [groupTyped, setGroup] = useState("");
   const [plan, setPlan] = useState<Typed>(EMPTY);
-  const [presetName, setPresetName] = useState("");
+  const [templateName, setTemplateName] = useState("");
   // The flag the field last picked for, and what it picked, so that it picks once for each
   // flag and a later flag's field takes back only what an earlier one picked.
   const [fieldPick, setFieldPick] = useState<{ flag: string; name: string | undefined }>();
   const [flag, group] = [typed.trim(), groupTyped.trim()];
   const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
-  const presets = useQuery({ ...presetsQuery(project, csrf, reads), refetchInterval: false });
-  const preset = presets.data?.presets.find(({ name }) => name === presetName);
+  const scheduleTemplates = useQuery({ ...scheduleTemplatesQuery(project, csrf, reads), refetchInterval: false });
+  const scheduleTemplate = scheduleTemplates.data?.schedule_templates.find(({ name }) => name === templateName);
   const own = planOf(plan);
-  const steps = preset ? preset.steps : (own.steps ?? []);
-  const confirmed = preset ? preset.confirmed_percent : own.confirmed;
-  const reverts = preset ? preset.revert_limit : own.reverts;
+  const steps = scheduleTemplate ? scheduleTemplate.steps : (own.steps ?? []);
+  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : own.confirmed;
+  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : own.reverts;
   const drafts = plan.drafts;
   const targeted = flag !== "" && (everywhere || group !== "");
 
@@ -228,45 +228,45 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   const suggested = useGroupSearch(project, settledGroup, { enabled: reads && groups === undefined });
   // What is there now is read by name, since the suggestions are only the first few.
   const read = useQuery({ ...flagQuery(settledFlag, project), enabled: settledFlag !== "" });
-  // The plugin says which preset the flag's field picks: only it knows which field it reads.
-  // It is asked once the presets are read, even where there are none yet, so that one the
+  // The plugin says which schedule template the flag's field picks: only it knows which field it reads.
+  // It is asked once the schedule templates are read, even where there are none yet, so that one the
   // field names that was made after the form opened is read and picked.
   const wants = reads && read.data?.name === settledFlag;
-  const asks = wants && presets.isSuccess;
+  const asks = wants && scheduleTemplates.isSuccess;
   const picked = useQuery({
-    queryKey: ["schedule-preset-for", project, settledFlag],
+    queryKey: ["schedule-template-for", project, settledFlag],
     enabled: asks,
     refetchInterval: false,
     queryFn: async () => {
-      const answer = await answered(act<PresetFor>(project, csrf, "preset-for", { flag: settledFlag }));
-      // A preset made since the form read the list is read again, so that it can be chosen.
-      const name = answer.preset?.name;
-      if (name && !presets.data?.presets.some((each) => each.name === name)) await presets.refetch();
+      const answer = await answered(act<ScheduleTemplateFor>(project, csrf, "schedule-template-for", { flag: settledFlag }));
+      // A schedule template made since the form read the list is read again, so that it can be chosen.
+      const name = answer.schedule_template?.name;
+      if (name && !scheduleTemplates.data?.schedule_templates.some((each) => each.name === name)) await scheduleTemplates.refetch();
       return answer;
     },
   });
   // Another flag takes back at once what the field picked for the last, before its own field
-  // is read, so that the form never starts it on the last one's preset.
+  // is read, so that the form never creates it on the last one's schedule template.
   if (fieldPick && fieldPick.flag !== settledFlag) {
     setFieldPick(undefined);
-    if (fieldPick.name !== undefined && fieldPick.name === presetName) setPresetName("");
+    if (fieldPick.name !== undefined && fieldPick.name === templateName) setTemplateName("");
   }
   if (picked.data && flag === settledFlag && fieldPick?.flag !== settledFlag) {
-    const name = picked.data.preset?.name;
-    const listed = name !== undefined && presets.data?.presets.some((each) => each.name === name);
+    const name = picked.data.schedule_template?.name;
+    const listed = name !== undefined && scheduleTemplates.data?.schedule_templates.some((each) => each.name === name);
     setFieldPick({ flag: settledFlag, name: listed ? name : undefined });
-    if (listed) setPresetName(name);
+    if (listed) setTemplateName(name);
   }
-  // Start waits for the field's choice of this flag, wherever the plugin is asked for one.
-  const pickHeard = !wants || presets.isError || picked.isError || fieldPick?.flag === settledFlag;
-  // Until then no preset is chosen by hand, which the field's choice would overwrite.
+  // Create waits for the field's choice of this flag, wherever the plugin is asked for one.
+  const pickHeard = !wants || scheduleTemplates.isError || picked.isError || fieldPick?.flag === settledFlag;
+  // Until then no schedule template is chosen by hand, which the field's choice would overwrite.
   const picking = reads && flag !== "" && (flag !== settledFlag || read.isLoading || !pickHeard);
-  const fieldSays = flag === settledFlag ? fromField(picked.data, presetName) : undefined;
+  const fieldSays = flag === settledFlag ? fromField(picked.data, templateName) : undefined;
   const settled = flag === settledFlag && group === settledGroup;
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
   const bar = held && barred(held);
-  const first = preset ? preset.steps[0] : stepOf(drafts[0]!);
+  const first = scheduleTemplate ? scheduleTemplate.steps[0] : stepOf(drafts[0]!);
   const reach = useReach(
     flag,
     held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined,
@@ -277,22 +277,22 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
 
   return (
     <ChangeDialog
-      title="Start a schedule"
+      title="Create a schedule"
       project={project}
       onClose={onClose}
       className="w-[min(560px,94%)]"
-      label="Start"
+      label="Create"
       danger={lowers}
       ready={
-        held !== undefined && pickHeard && reach.isSuccess && (preset !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
+        held !== undefined && pickHeard && reach.isSuccess && (scheduleTemplate !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
       }
-      refused={(settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? presets.error?.message}
+      refused={(settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? scheduleTemplates.error?.message}
       change={() => {
         const target = { flag, ...(group ? { group } : {}) };
-        const body: Start = preset
-          ? { ...target, preset: preset.name }
+        const body: Create = scheduleTemplate
+          ? { ...target, schedule_template: scheduleTemplate.name }
           : { ...target, steps, confirmed_percent: confirmed!, ...(reverts === null || reverts === undefined ? {} : { revert_limit: reverts }) };
-        return act(project, csrf, "start", body);
+        return act(project, csrf, "create", body);
       }}
     >
       <Labelled label="Flag">
@@ -320,27 +320,27 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
           />
         )}
       </Labelled>
-      {(presets.data?.presets.length ?? 0) > 0 && (
-        <Labelled label="Preset">
-          <select className={field} disabled={picking} value={presetName} onChange={(event) => setPresetName(event.target.value)}>
+      {(scheduleTemplates.data?.schedule_templates.length ?? 0) > 0 && (
+        <Labelled label="Schedule template">
+          <select className={field} disabled={picking} value={templateName} onChange={(event) => setTemplateName(event.target.value)}>
             <option value="">None: give its steps here</option>
-            {presets.data!.presets.map(({ name }) => (
+            {scheduleTemplates.data!.schedule_templates.map(({ name }) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
           </select>
           {asks && !pickHeard ? (
-            <span className="mt-1 block text-xs text-ink-muted">Reading the flag's preset</span>
+            <span className="mt-1 block text-xs text-ink-muted">Reading the flag's schedule template</span>
           ) : (
             fieldSays && <span className="mt-1 block text-xs text-ink-muted">{fieldSays}</span>
           )}
         </Labelled>
       )}
-      {preset ? (
+      {scheduleTemplate ? (
         <div className="mb-3">
-          <p>Steps: {ladder(preset.steps)}.</p>
-          <p className="text-xs text-ink-muted">{rule(preset)}. The schedule keeps these if the preset changes later.</p>
+          <p>Steps: {ladder(scheduleTemplate.steps)}.</p>
+          <p className="text-xs text-ink-muted">{rule(scheduleTemplate)}. The schedule keeps these if the schedule template is edited later.</p>
         </div>
       ) : (
         <PlanFields typed={plan} onChange={setPlan} />
@@ -356,42 +356,42 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
         {lowers && <p className="text-warn">This lowers the share from {now}%, so devices that have the flag on lose it.</p>}
       </div>
       <p className="mt-2 text-xs text-ink-muted">
-        {(preset ? preset.steps.length : drafts.length) > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
+        {(scheduleTemplate ? scheduleTemplate.steps.length : drafts.length) > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
         {reverts !== undefined && pausesOn(reverts)}
       </p>
     </ChangeDialog>
   );
 }
 
-const PRESET_NAME = /^[A-Za-z0-9_-]+$/;
+const TEMPLATE_NAME = /^[A-Za-z0-9_-]+$/;
 
-/** Makes a preset, or changes `preset`'s steps, share and revert limit. */
-export function SavePreset(props: Context & { preset?: Preset }) {
-  const { preset, project, csrf, onClose } = props;
+/** Creates a schedule template, or edits `scheduleTemplate`'s steps, share and revert limit. */
+export function SaveScheduleTemplate(props: Context & { scheduleTemplate?: ScheduleTemplate }) {
+  const { scheduleTemplate, project, csrf, onClose } = props;
   const [typed, setTyped] = useState("");
   const [plan, setPlan] = useState<Typed>(() =>
-    preset
-      ? { drafts: preset.steps.map(draftOf), share: String(preset.confirmed_percent), limit: preset.revert_limit === null ? "" : String(preset.revert_limit) }
+    scheduleTemplate
+      ? { drafts: scheduleTemplate.steps.map(draftOf), share: String(scheduleTemplate.confirmed_percent), limit: scheduleTemplate.revert_limit === null ? "" : String(scheduleTemplate.revert_limit) }
       : EMPTY,
   );
-  const name = preset?.name ?? typed.trim();
+  const name = scheduleTemplate?.name ?? typed.trim();
   const { steps, confirmed, reverts } = planOf(plan);
-  const wrongName = name !== "" && !PRESET_NAME.test(name) && "A name is ASCII letters, digits, - and _";
+  const wrongName = name !== "" && !TEMPLATE_NAME.test(name) && "A name is ASCII letters, digits, - and _";
   return (
     <ChangeDialog
-      title={preset ? `Change the preset ${preset.name}` : "New preset"}
+      title={scheduleTemplate ? `Edit the schedule template ${scheduleTemplate.name}` : "Create a schedule template"}
       project={project}
       onClose={onClose}
       className="w-[min(560px,94%)]"
-      label={preset ? "Save" : "Create"}
+      label={scheduleTemplate ? "Save" : "Create"}
       ready={name !== "" && !wrongName && steps !== undefined && confirmed !== undefined && reverts !== undefined}
-      replaces={preset}
+      replaces={scheduleTemplate}
       change={() => {
         const body = { name, steps, confirmed_percent: confirmed, revert_limit: reverts };
-        return preset ? act(project, csrf, "preset-set", body) : act(project, csrf, "preset-new", body);
+        return scheduleTemplate ? act(project, csrf, "schedule-template-edit", body) : act(project, csrf, "schedule-template-create", body);
       }}
     >
-      {!preset && (
+      {!scheduleTemplate && (
         <Checked label="Name" wrong={wrongName}>
           {(invalid) => (
             <input
@@ -410,24 +410,24 @@ export function SavePreset(props: Context & { preset?: Preset }) {
       )}
       <PlanFields typed={plan} onChange={setPlan} />
       <p className="mt-2 text-xs text-ink-muted">
-        {preset ? "A schedule started from it keeps the steps it started with. " : "A start can name it, and copies it. "}
+        {scheduleTemplate ? "A schedule created from it keeps the steps it was created with. " : "A new schedule can name it, and copies it. "}
         {reverts !== undefined && pausesOn(reverts)}
       </p>
     </ChangeDialog>
   );
 }
 
-export function RemovePreset({ preset, project, csrf, onClose }: Context & { preset: Preset }) {
+export function RemoveScheduleTemplate({ scheduleTemplate, project, csrf, onClose }: Context & { scheduleTemplate: ScheduleTemplate }) {
   return (
     <ChangeDialog
-      title={`Remove the preset ${preset.name}`}
+      title={`Remove the schedule template ${scheduleTemplate.name}`}
       project={project}
       onClose={onClose}
       label="Remove"
       danger
-      change={() => act(project, csrf, "preset-remove", { name: preset.name })}
+      change={() => act(project, csrf, "schedule-template-remove", { name: scheduleTemplate.name })}
     >
-      <p>A start can no longer name it. A schedule started from it goes on with the steps it started with.</p>
+      <p>A new schedule can no longer name it. A schedule created from it goes on with the steps it was created with.</p>
     </ChangeDialog>
   );
 }

@@ -46,7 +46,7 @@ file server/plugins/schedules/src/lib.rs '    fn describe() -> Description {
         let action = |name: &str| Action { name: name.to_owned() };
         Description {
             settings: vec![Setting { name: "a-setting".to_owned() }],
-            actions: vec![action("start"), action("preset-new")],
+            actions: vec![action("create"), action("schedule-template-create")],
         }
     }'
 file server/plugins/probe/src/lib.rs 'fn describe() -> Description { Description { actions: vec![
@@ -60,27 +60,27 @@ file server/plugins/probe/src/lib.rs 'fn describe() -> Description { Description
 file server/plugins/example/src/lib.rs 'fn describe() -> Description { Description { settings: vec![], actions: Vec::new() } }'
 file web/src/flags/page.tsx 'operator(project).GET("/v1/flags", { params: {} });'
 file web/src/schedules/schedule.ts 'export const STATES = { running: "pause" };
-export const act = <Answer = unknown>(action: "start" | "preset-new" | "pause") =>
+export const act = <Answer = unknown>(action: "create" | "schedule-template-create" | "pause") =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: "schedules", action } } });'
 file web/src/schedules/dialogs.tsx 'import { STATES, act as run } from "./schedule.ts";
-run<{ ok: boolean }>("start");
+run<{ ok: boolean }>("create");
 const asked = "pause";'
-file web/src/change-log/words.ts 'const PRESET = { "schedules": 1, "preset-new": "made" };'
+file web/src/change-log/words.ts 'const SCHEDULE_TEMPLATE = { "schedules": 1, "schedule-template-create": "created" };'
 file web/src/schedules/dialogs.test.tsx 'import { act } from "./schedule.ts";
-act("preset-new");'
+act("schedule-template-create");'
 file "$list" '# The exceptions.
-action schedules/preset-new: not yet
+action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "all reached or listed" 0 "but the 3 $list names"
 file "$list" '# The exceptions.
-action schedules/preset-new: not yet
+action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin example: it has no actions
 plugin probe: only the tests install it'
 check "an entry for a plugin with no actions" 1 "$list:4: plugin example has no actions: the entry excuses nothing"
 file "$list" '# The exceptions.
-action schedules/preset-new: not yet
+action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 
@@ -93,10 +93,10 @@ check "the new operation called" 0 ""
 api 'GET /v1/flags listFlags' 'POST /v1/plugins/{name}/actions/{action} actPlugin' 'GET /v1/openapi.json getOpenApi'
 rm "$work/web/src/flags/remove.tsx"
 
-sed -i 's/action("preset-new")/action("preset-new"), action("pause")/' "$work/server/plugins/schedules/src/lib.rs"
+sed -i 's/action("schedule-template-create")/action("schedule-template-create"), action("pause")/' "$work/server/plugins/schedules/src/lib.rs"
 check "a new plugin action named only in the type and other strings" 1 "the web UI does not call action schedules/pause"
 file web/src/schedules/move.tsx 'import { act } from "./schedule";
-export const Move = ({ move }: { move: string }) => (move === "pause" ? setAsked("pause") : act("start"));'
+export const Move = ({ move }: { move: string }) => (move === "pause" ? setAsked("pause") : act("create"));'
 check "a new plugin action compared and set as state" 1 "the web UI does not call action schedules/pause"
 file web/src/schedules/move.tsx 'import { act } from "./schedule";
 const asked = "pause";
@@ -125,7 +125,7 @@ reads() {
   check "$1" 0 "but the 3 $list names"
   rm "$work/server/plugins/schedules/src/other.rs"
 }
-reads "actions in a doc comment" '/// Every one of its actions: start, stop
+reads "actions in a doc comment" '/// Every one of its actions: create, stop
 //! Its actions: all of them'
 reads "actions as a field and a parameter" 'struct Asked { actions: Vec<String> }
 fn count(actions: &[Action]) -> usize { actions.len() }'
@@ -149,52 +149,52 @@ unreadable "actions from an iterator" 'fn describe() -> Description { Descriptio
 unreadable "actions by shorthand" 'fn describe() -> Description { let actions = all(); Description { actions } }'
 unreadable "an action with no name of its own" 'fn describe() -> Description { Description { actions: vec![Action { needs: Access::Reading, inputs: vec![Input { name: "flag" }] }] } }'
 
-file "$list" 'action schedules/preset-new:
+file "$list" 'action schedules/schedule-template-create:
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
-check "an entry with no reason" 1 "$list:1: action schedules/preset-new gives no reason"
-file "$list" 'action schedules/preset-new
+check "an entry with no reason" 1 "$list:1: action schedules/schedule-template-create gives no reason"
+file "$list" 'action schedules/schedule-template-create
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
-check "an entry with no colon" 1 "$list:1: action schedules/preset-new gives no reason"
-file "$list" 'action schedules/preset-new: not yet
-action schedules/start: not yet
+check "an entry with no colon" 1 "$list:1: action schedules/schedule-template-create gives no reason"
+file "$list" 'action schedules/create: not yet
+action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
-check "an entry for an action the web UI calls" 1 "$list:2: the web UI calls action schedules/start: take it off the list"
-file "$list" 'action schedules/preset-new: not yet
+check "an entry for an action the web UI calls" 1 "$list:1: the web UI calls action schedules/create: take it off the list"
+file "$list" 'action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 operation listFlags: not yet
 plugin probe: only the tests install it'
 check "an entry for an operation the web UI calls" 1 "$list:3: the web UI calls operation listFlags: take it off the list"
-file "$list" 'action schedules/preset-new: not yet
-action schedules/preset-old: gone
+file "$list" 'action schedules/schedule-template-create: not yet
+action schedules/schedule-template-old: gone
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
-check "an entry for nothing" 1 "$list:2: there is no action schedules/preset-old"
-file "$list" 'action schedules/preset-new: not yet
+check "an entry for nothing" 1 "$list:2: there is no action schedules/schedule-template-old"
+file "$list" 'action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin gone: only the tests install it'
 check "a plugin that is not there" 1 "$list:3: there is no plugin gone under server/plugins/"
 file web/src/probe.ts 'operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: "probe", action: "look" } } });'
-file "$list" 'action schedules/preset-new: not yet
+file "$list" 'action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "a plugin whose every action the web UI calls" 1 "$list:3: the web UI calls every action of probe"
 rm "$work/web/src/probe.ts"
 file "$list" 'operation getOpenApi: the document itself
-action schedules/preset-new: not yet
+action schedules/schedule-template-create: not yet
 plugin probe: only the tests install it'
-check "a list out of order" 1 "$list:2: \"action schedules/preset-new\" comes before \"operation getOpenApi\""
+check "a list out of order" 1 "$list:2: \"action schedules/schedule-template-create\" comes before \"operation getOpenApi\""
 file "$list" 'what is this
-action schedules/preset-new: not yet
+action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "a line that is no entry" 1 "$list:1: \"what is this\" is not"
 api 'GET /v1/flags listFlags' 'POST /v1/plugins/{name}/actions/{action} actPlugin' 'GET /v1/openapi.json getOpenApi' \
   'GET /v1/plugin-actions listPluginActions'
 file web/src/actions/list.ts 'export const listed = () => operator(project).GET("/v1/plugin-actions", {});'
-file "$list" 'action schedules/preset-new: not yet
+file "$list" 'action schedules/schedule-template-create: not yet
 operation getOpenApi: the document itself
 plugin probe: only the tests install it'
 check "a list of actions with nothing to run them reaches none" 0 "but the 3 $list names"
@@ -215,7 +215,7 @@ export const run = (action: Listed) =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", { params: { path: { name: action.plugin, action: action.name } } }, "probe");'
 check "a generic form in a file that names a plugin" 1 "actions/named.ts:3: the plugin and the action"
 rm "$work/web/src/actions/named.ts"
-check "a form for one plugin is not generic" 1 "the web UI does not call action schedules/preset-new"
+check "a form for one plugin is not generic" 1 "the web UI does not call action schedules/schedule-template-create"
 rm -r "$work/web/src/actions"
 
 rm "$work/$list"

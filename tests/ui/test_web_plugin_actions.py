@@ -182,17 +182,17 @@ def test_a_viewer_is_offered_only_what_reads(app, probe_on):
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
-def test_the_start_form_offers_the_projects_presets_from_the_description_alone(app, schedules_on):
-    preset = {"name": "standard", "steps": [{"percent": 50, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}], "confirmed_percent": 90}
-    schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/preset-new", preset)
+def test_the_create_form_offers_the_projects_schedule_templates_from_the_description_alone(app, schedules_on):
+    schedule_template = {"name": "standard", "steps": [{"percent": 50, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}], "confirmed_percent": 90}
+    schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/schedule-template-create", schedule_template)
     app.sign_in(path="flags/new-ui", heading="new-ui")
-    start = action(app, "start")
-    picked = start.get_by_label("Preset", exact=True)
+    create = action(app, "create")
+    picked = create.get_by_label("Schedule template", exact=True)
     expect(picked.locator("option")).to_have_text(["Not set", "standard"])
     picked.select_option("standard")
-    app.check("preset")
+    app.check("schedule-template")
 
-    start.get_by_role("button", name="Run").click()
+    create.get_by_role("button", name="Run").click()
     expect(app.dialog()).to_contain_text("standard")
     app.confirm("Run")
-    expect(result(app, "start")).to_contain_text("standard")
+    expect(result(app, "create")).to_contain_text("standard")

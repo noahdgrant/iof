@@ -37,7 +37,7 @@ it("says what is left of a step's wait, then what the plugin says", () => {
   expect(at(1, { state: "paused", reason: "paused by Ada" })).toBe("Paused by Ada");
 });
 
-it("says what is set now where a schedule starts, and measures its first step against that", () => {
+it("says what is set now where a schedule is created, and measures its first step against that", () => {
   const set = (all_devices: string | null, groups = {}) => ({ settings: { all_devices, groups, devices: {} } });
   expect(settingNow(set("25%"), "")).toBe("It is set to 25% for all devices now.");
   expect(settingNow(set(null), "lab")).toBe("It has no setting for the group lab now.");
@@ -45,10 +45,10 @@ it("says what is set now where a schedule starts, and measures its first step ag
   expect([shareNow(set("on"), "lab"), shareNow(set("on", { lab: "10%" }), "lab"), shareNow(set(null), "")]).toEqual([100, 10, 0]);
 });
 
-it("starts no schedule for a flag that is closed or disabled", () => {
+it("creates no schedule for a flag that is closed, disabled or frozen", () => {
   const flag = { name: "new-ui", state: "active", disabled: null, frozen: null } as Parameters<typeof barred>[0];
   expect(barred(flag)).toBeUndefined();
-  expect(barred({ ...flag, state: "kept" })).toContain("closed");
+  expect(barred({ ...flag, state: "kept" })).toBe("new-ui is closed, so no schedule can be created.");
   expect(barred({ ...flag, disabled: {} as never })).toContain("disabled");
   expect(barred({ ...flag, frozen: {} as never })).toContain("Unfreeze it first");
 });
@@ -61,14 +61,14 @@ it("says what a resumed schedule sets next, and when reverts pause one", () => {
   expect(pausesOn(null)).toContain("never pauses itself");
 });
 
-it("says a preset's steps in one line, the last with no wait of its own", () => {
+it("says a schedule template's steps in one line, the last with no wait of its own", () => {
   expect(ladder([{ percent: 10, wait_seconds: 86400 }, { percent: 50, wait_seconds: 3600 }, { percent: 100, wait_seconds: 0 }])).toBe(
     "10% for 1 day, then 50% for 1 hour, then 100%",
   );
   expect(ladder([{ percent: 100, wait_seconds: 60 }])).toBe("100% for 1 minute");
 });
 
-it("shows a preset's step as a form holds it, the wait in its largest whole unit", () => {
+it("shows a schedule template's step as a form holds it, the wait in its largest whole unit", () => {
   expect(draftOf({ percent: 10, wait_seconds: 86400 })).toEqual({ percent: "10", wait: "1", unit: "days" });
   expect(draftOf({ percent: 50, wait_seconds: 5400 })).toEqual({ percent: "50", wait: "90", unit: "minutes" });
   expect(draftOf({ percent: 100, wait_seconds: 0 })).toEqual({ percent: "100", wait: "0", unit: "seconds" });

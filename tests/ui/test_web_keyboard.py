@@ -411,15 +411,15 @@ def test_fields_are_created_and_removed(app, seeded):
 
 def test_a_schedule_is_paused_resumed_and_stopped(app, schedules_on):
     step = {"percent": 50, "wait_seconds": 3600}
-    start = "/v1/plugins/rollout-schedules/actions/start"
-    schedules_on.api("POST", start, {"flag": "new-ui", "group": "lab", "steps": [step], "confirmed_percent": 0})
+    create = "/v1/plugins/rollout-schedules/actions/create"
+    schedules_on.api("POST", create, {"flag": "new-ui", "group": "lab", "steps": [step], "confirmed_percent": 0})
     app.sign_in()
     app.choose("sched", "Rollout schedules")
     app.heading("Rollout schedules")
     expect(app.row("new-ui")).to_be_visible()
     app.settle()
     app.find("")
-    expect(app.choices("On this page")).to_have_text(["Start schedule"])
+    expect(app.choices("On this page")).to_have_text(["Create schedule"])
     app.press("Escape")
     expect(app.page.locator("dialog")).to_have_count(0)
     for change, action in [("Pause", "pause"), ("Resume", "resume"), ("Stop", "stop")]:

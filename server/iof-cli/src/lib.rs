@@ -1527,19 +1527,21 @@ pub enum ScheduleVerb {
     /// List the project's schedules with each one's step and why it waits
     #[command(after_help = "Example:\n  iof schedule list")]
     List,
-    /// Give a flag's percentage rollout steps: it takes the first now, and each next one
-    /// after its wait, once enough of the step's devices have confirmed the flag
+    /// Create a schedule for a flag's percentage rollout: it takes the first step now, and
+    /// each next one after its wait, once enough of the step's devices have confirmed the flag
     #[command(
-        after_help = "Example:\n  iof schedule start dark-mode --step 5:3600 --step 25:3600 \
+        after_help = "Example:\n  iof schedule create dark-mode --step 5:3600 --step 25:3600 \
                       --step 100:0 --confirmed 90 --revert-limit 2\n\nA step is PERCENT:WAIT_SECONDS. \
                       The schedule pauses when more devices than the revert limit reverted the flag, \
                       and with no limit it never pauses on reverts. `--group` makes it the group's.\n\n  \
-                      iof schedule start dark-mode --preset standard\n  iof schedule start dark-mode\n\n\
-                      `--preset` copies a preset's steps, share and revert limit. With neither steps \
-                      nor a preset, the preset is the one the flag's field names, where the plugin's \
-                      setting preset_field names that field."
+                      iof schedule create dark-mode --schedule-template standard\n  \
+                      iof schedule create dark-mode\n\n\
+                      `--schedule-template` copies a schedule template's steps, share and revert \
+                      limit. With neither steps nor a schedule template, the schedule template is the \
+                      one the flag's field names, where the plugin's setting schedule_template_field \
+                      names that field."
     )]
-    Start {
+    Create {
         flag: String,
         /// A step as PERCENT:WAIT_SECONDS; give once for each, in order
         #[arg(long = "step", value_name = "PERCENT:WAIT_SECONDS", value_parser = step)]
@@ -1553,9 +1555,9 @@ pub enum ScheduleVerb {
         /// The group the rollout is for; without it, all devices
         #[arg(long)]
         group: Option<String>,
-        /// The preset whose steps, share and revert limit to copy
+        /// The schedule template whose steps, share and revert limit to copy
         #[arg(long, conflicts_with_all = ["steps", "confirmed", "revert_limit"])]
-        preset: Option<String>,
+        schedule_template: Option<String>,
     },
     /// Pause a schedule, which then takes no step until it is resumed
     #[command(after_help = "Example:\n  iof schedule pause dark-mode")]
@@ -1578,39 +1580,39 @@ pub enum ScheduleVerb {
         #[arg(long)]
         group: Option<String>,
     },
-    /// Make, change, list and remove presets, which a start can name
+    /// Create, edit, list and remove schedule templates, which a new schedule can name
     #[command(subcommand)]
-    Preset(PresetVerb),
+    Template(ScheduleTemplateVerb),
 }
 
 #[derive(Subcommand)]
-pub enum PresetVerb {
-    /// List the project's presets
-    #[command(after_help = "Example:\n  iof schedule preset list")]
+pub enum ScheduleTemplateVerb {
+    /// List the project's schedule templates
+    #[command(after_help = "Example:\n  iof schedule template list")]
     List,
-    /// Make a preset: the steps, share and revert limit a start can name
+    /// Create a schedule template: the steps, share and revert limit a new schedule can name
     #[command(
-        after_help = "Example:\n  iof schedule preset new standard --step 10:86400 --step 50:86400 \
-                      --step 100:0 --confirmed 90 --revert-limit 20"
+        after_help = "Example:\n  iof schedule template create standard --step 10:86400 \
+                      --step 50:86400 --step 100:0 --confirmed 90 --revert-limit 20"
     )]
-    New(PresetOptions),
-    /// Replace a preset. A schedule started from it keeps what it copied
+    Create(ScheduleTemplateOptions),
+    /// Edit a schedule template. A schedule created from it keeps what it copied
     #[command(
-        after_help = "Example:\n  iof schedule preset set standard --step 10:86400 --step 100:0 \
+        after_help = "Example:\n  iof schedule template edit standard --step 10:86400 --step 100:0 \
                       --confirmed 95"
     )]
-    Set(PresetOptions),
-    /// Remove a preset. A schedule started from it goes on
-    #[command(after_help = "Example:\n  iof schedule preset remove standard")]
+    Edit(ScheduleTemplateOptions),
+    /// Remove a schedule template. A schedule created from it goes on
+    #[command(after_help = "Example:\n  iof schedule template remove standard")]
     Remove { name: String },
-    /// Say which preset `iof schedule start <flag>` would take from the flag's field, or why
-    /// none
-    #[command(after_help = "Example:\n  iof schedule preset for dark-mode")]
+    /// Say which schedule template `iof schedule create <flag>` would take from the flag's
+    /// field, or why none
+    #[command(after_help = "Example:\n  iof schedule template for dark-mode")]
     For { flag: String },
 }
 
 #[derive(Args)]
-pub struct PresetOptions {
+pub struct ScheduleTemplateOptions {
     name: String,
     /// A step as PERCENT:WAIT_SECONDS; give once for each, in order
     #[arg(long = "step", value_name = "PERCENT:WAIT_SECONDS", value_parser = step)]
@@ -1630,10 +1632,10 @@ fn steps_body(steps: &[(u8, u64)]) -> Vec<Value> {
         .collect()
 }
 
-fn preset_body(options: &PresetOptions) -> Result<Value, Error> {
+fn schedule_template_body(options: &ScheduleTemplateOptions) -> Result<Value, Error> {
     if options.steps.is_empty() {
         return Err(Error::CannotRun(
-            "a preset needs --step PERCENT:WAIT_SECONDS, once for each step".to_owned(),
+            "a schedule template needs --step PERCENT:WAIT_SECONDS, once for each step".to_owned(),
         ));
     }
     Ok(json!({
@@ -1890,17 +1892,17 @@ fn range(text: &str) -> Result<FirmwareLimit, Error> {
 async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>, Error> {
     let (action, body) = match verb {
         ScheduleVerb::List => ("list", json!({})),
-        ScheduleVerb::Start {
+        ScheduleVerb::Create {
             flag,
             steps,
             confirmed,
             revert_limit,
             group,
-            preset,
+            schedule_template,
         } => {
             let mut body = json!({"flag": flag});
-            if let Some(preset) = preset {
-                body["preset"] = json!(preset);
+            if let Some(schedule_template) = schedule_template {
+                body["schedule_template"] = json!(schedule_template);
             } else if !steps.is_empty() || confirmed.is_some() || revert_limit.is_some() {
                 body["steps"] = json!(steps_body(steps));
                 body["confirmed_percent"] = json!(confirmed_share(*confirmed)?);
@@ -1911,15 +1913,21 @@ async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>,
             if let Some(group) = group {
                 body["group"] = json!(group);
             }
-            ("start", body)
+            ("create", body)
         }
-        ScheduleVerb::Preset(PresetVerb::List) => ("preset-list", json!({})),
-        ScheduleVerb::Preset(PresetVerb::New(options)) => ("preset-new", preset_body(options)?),
-        ScheduleVerb::Preset(PresetVerb::Set(options)) => ("preset-set", preset_body(options)?),
-        ScheduleVerb::Preset(PresetVerb::Remove { name }) => {
-            ("preset-remove", json!({"name": name}))
+        ScheduleVerb::Template(ScheduleTemplateVerb::List) => ("schedule-template-list", json!({})),
+        ScheduleVerb::Template(ScheduleTemplateVerb::Create(options)) => {
+            ("schedule-template-create", schedule_template_body(options)?)
         }
-        ScheduleVerb::Preset(PresetVerb::For { flag }) => ("preset-for", json!({"flag": flag})),
+        ScheduleVerb::Template(ScheduleTemplateVerb::Edit(options)) => {
+            ("schedule-template-edit", schedule_template_body(options)?)
+        }
+        ScheduleVerb::Template(ScheduleTemplateVerb::Remove { name }) => {
+            ("schedule-template-remove", json!({"name": name}))
+        }
+        ScheduleVerb::Template(ScheduleTemplateVerb::For { flag }) => {
+            ("schedule-template-for", json!({"flag": flag}))
+        }
         ScheduleVerb::Pause { flag, group } => ("pause", of_flag(flag, group)),
         ScheduleVerb::Resume { flag, group } => ("resume", of_flag(flag, group)),
         ScheduleVerb::Stop { flag, group } => ("stop", of_flag(flag, group)),

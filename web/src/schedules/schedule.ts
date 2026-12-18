@@ -29,31 +29,32 @@ export interface Schedule {
   reason: string;
   /** Why a running one waits. */
   waiting: string;
-  started_by: string;
-  /** The preset its steps were copied from when it started, if any. */
-  preset: string | null;
+  created_by: string;
+  /** The schedule template its steps were copied from when it was created, if any. */
+  schedule_template: string | null;
 }
 
-/** A named set of steps, share and revert limit that a start copies. */
-export interface Preset {
+/** A named set of steps, share and revert limit that a new schedule copies. */
+export interface ScheduleTemplate {
   name: string;
   steps: Step[];
   confirmed_percent: number;
   revert_limit: number | null;
 }
 
-/** The preset a start of a flag with neither steps nor a preset copies, as `preset-for`
- * answers it: the field the plugin reads, and the preset or why there is none. */
-export interface PresetFor {
+/** The schedule template a create of a flag with neither steps nor a schedule template
+ * copies, as `schedule-template-for` answers it: the field the plugin reads, and the schedule
+ * template or why there is none. */
+export interface ScheduleTemplateFor {
   field: string | null;
-  preset: Preset | null;
+  schedule_template: ScheduleTemplate | null;
   reason: string | null;
 }
 
-/** What `start` takes: steps of its own, or a preset's. */
-export type Start = { flag: string; group?: string } & (
+/** What `create` takes: steps of its own, or a schedule template's. */
+export type Create = { flag: string; group?: string } & (
   | { steps: Step[]; confirmed_percent: number; revert_limit?: number }
-  | { preset: string }
+  | { schedule_template: string }
 );
 
 /** Calls an action of the plugin. The API's document leaves what each takes and answers to
@@ -61,7 +62,17 @@ export type Start = { flag: string; group?: string } & (
 export const act = <Answer = unknown>(
   project: string | undefined,
   csrf: string,
-  action: "start" | "pause" | "resume" | "stop" | "list" | "preset-list" | "preset-new" | "preset-set" | "preset-remove" | "preset-for",
+  action:
+    | "create"
+    | "pause"
+    | "resume"
+    | "stop"
+    | "list"
+    | "schedule-template-list"
+    | "schedule-template-create"
+    | "schedule-template-edit"
+    | "schedule-template-remove"
+    | "schedule-template-for",
   body: object,
 ) =>
   operator(project).POST("/v1/plugins/{name}/actions/{action}", {
@@ -119,7 +130,7 @@ export function why({ state, reason, waiting, since, step, steps }: Schedule, no
 export const rule = ({ confirmed_percent: share, revert_limit: limit }: Pick<Schedule, "confirmed_percent" | "revert_limit">) =>
   `${share}% must confirm · ${limit === null ? "no revert limit" : `pauses past ${count(limit)} ${limit === 1 ? "revert" : "reverts"}`}`;
 
-/** A preset's steps in one line: `10% for 1 day, then 50% for 1 day, then 100%`. */
+/** A schedule template's steps in one line: `10% for 1 day, then 50% for 1 day, then 100%`. */
 export const ladder = (steps: Step[]) =>
   steps.map(({ percent, wait_seconds: wait }, at) => (at === steps.length - 1 && wait === 0 ? `${percent}%` : `${percent}% for ${duration(wait)}`)).join(", then ");
 
@@ -170,11 +181,11 @@ export function settingNow({ settings }: Set, group: string | undefined): string
 export const shareNow = ({ settings }: Set, group: string | undefined) =>
   percentOf((group ? settings.groups[group] : undefined) ?? settings.all_devices);
 
-/** Why no schedule can start for the flag, if none can. */
+/** Why no schedule can be created for the flag, if none can. */
 export function barred({ name, state, disabled, frozen }: Pick<Flag, "name" | "state" | "disabled" | "frozen">): string | undefined {
-  if (state !== "active") return `${name} is closed, so no schedule can start.`;
-  if (disabled) return `${name} is disabled, so no schedule can start. Enable it first.`;
-  return frozen ? `${name} is frozen, so no schedule can start. Unfreeze it first.` : undefined;
+  if (state !== "active") return `${name} is closed, so no schedule can be created.`;
+  if (disabled) return `${name} is disabled, so no schedule can be created. Enable it first.`;
+  return frozen ? `${name} is frozen, so no schedule can be created. Unfreeze it first.` : undefined;
 }
 
 /** What lets a schedule take its next step, where `share` percent of the devices must confirm. */

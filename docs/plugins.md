@@ -182,10 +182,10 @@ iof plugin grant rollout-schedules --in-project default --role operator \
 iof plugin enable rollout-schedules
 ```
 
-Anyone who may set the flag can then run a schedule, with the role and limits they have:
+Anyone who may set the flag can then create a schedule, with the role and limits they have:
 
 ```sh
-iof schedule start new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
+iof schedule create new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
 iof schedule list
 iof schedule pause new-radio
 iof schedule resume new-radio
@@ -194,14 +194,14 @@ iof schedule stop new-radio
 
 A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
 
-A preset keeps a project's standard steps, share and revert limit under a name. Anyone who may set any flag for all devices, limited neither to groups nor to owned flags, manages them, and a start copies one:
+A schedule template keeps a project's standard steps, share and revert limit under a name. Anyone who may set any flag for all devices, limited neither to groups nor to owned flags, manages them, and a new schedule copies one:
 
 ```sh
-iof schedule preset new standard --step 10:86400 --step 50:86400 --step 100:0 --confirmed 90 --revert-limit 20
-iof schedule start new-radio --preset standard
+iof schedule template create standard --step 10:86400 --step 50:86400 --step 100:0 --confirmed 90 --revert-limit 20
+iof schedule create new-radio --schedule-template standard
 ```
 
-A schedule keeps what it copied when the preset changes. To give each flag its own preset, name a flag field in the plugin's settings, `iof plugin set rollout-schedules preset_field=rollout_preset`, and set the field on each flag, as a [flag template](../design/templates.md) can. `iof schedule start new-radio`, with neither steps nor a preset, then uses the flag's. `iof schedule preset for new-radio` says which preset that is, or why there is none, and the web UI's form to start a schedule picks it when you choose the flag. The web UI manages presets on the Presets page of Rollout schedules. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
+A schedule keeps what it copied when the schedule template is edited (`iof schedule template edit`). To give each flag its own schedule template, name a flag field in the plugin's settings, `iof plugin set rollout-schedules schedule_template_field=rollout_schedule_template`, and set the field on each flag, as a [flag template](../design/templates.md) can. `iof schedule create new-radio`, with neither steps nor a schedule template, then uses the flag's. `iof schedule template for new-radio` says which schedule template that is, or why there is none, and the web UI's form to create a schedule picks it when you choose the flag. The web UI manages schedule templates on the Schedule templates page of Rollout schedules. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
 
 ## Write your own
 
@@ -264,7 +264,7 @@ A plugin may also offer **actions**: things operators of a project ask of it, su
 
 - `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
 - `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller holds `groups.manage` and is limited to no groups, for an action whose result decides which devices a group holds).
-- `input`: a JSON Schema of the body it takes, as a string, with `"type": "object"` at the top. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "preset-list", "list": "presets", "value": "name", "label": "name"}`: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
+- `input`: a JSON Schema of the body it takes, as a string, with `"type": "object"` at the top. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name", "label": "name"}`: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
 - `result`: a JSON Schema of what it answers, in the same subset, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
 - `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
 - `changes`: `false` for an action that only reads. The web UI runs it with no confirmation and the MCP server marks it read-only. While it runs, the server refuses `host::call` with any method but GET, `host::fetch` with any method but GET or HEAD, writes to storage, `host::emit` and timers, and then refuses the action itself, so don't write in it, not even a cache, and don't send anything another service would act on.
