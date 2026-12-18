@@ -1135,6 +1135,7 @@ impl Plugin for Schedules {
                     Access::Reading,
                 ),
             ],
+            guide: None,
         }
     }
 

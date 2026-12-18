@@ -1,0 +1,259 @@
+//! The guides that ship, their links and how they are searched and shown (IOF-396 to
+//! IOF-398).
+
+use std::path::Path;
+
+/// Each Markdown file under `docs`, by its path from there.
+fn written(folder: &Path, prefix: &str, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let entry = entry.unwrap();
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        if entry.file_type().unwrap().is_dir() {
+            written(&entry.path(), &format!("{name}/"), found);
+        } else if name.ends_with(".md") {
+            found.push(name);
+        }
+    }
+}
+
+#[test]
+fn every_guide_in_docs_ships_or_is_left_out() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let mut found = Vec::new();
+    written(&docs, "", &mut found);
+    let shipped: Vec<String> = iof_guides::all()
+        .iter()
+        .map(|guide| format!("{}.md", guide.name))
+        .collect();
+    for file in &found {
+        let left_out = iof_guides::LEFT_OUT
+            .iter()
+            .any(|left| file == left || (left.ends_with('/') && file.starts_with(left)));
+        assert!(
+            shipped.contains(file) != left_out,
+            "docs/{file} must either ship, in iof-guides' list, or be on its LEFT_OUT, and not both"
+        );
+    }
+    for file in &shipped {
+        assert!(found.contains(file), "{file} ships and is not in docs");
+    }
+    assert!(
+        found.len() > shipped.len(),
+        "the guides for working on IoF stay out"
+    );
+}
+
+#[test]
+fn the_platform_and_migration_guides_ship_and_the_release_guide_does_not() {
+    for name in [
+        "zephyr",
+        "esp-idf",
+        "freertos",
+        "migrate-from-flagd",
+        "install",
+    ] {
+        assert!(iof_guides::find(name).is_some(), "{name}");
+    }
+    assert!(iof_guides::find("release").is_none());
+    assert!(iof_guides::find("how-to-run").is_none());
+}
+
+#[test]
+fn a_link_to_a_guide_names_it_and_any_other_goes_to_the_file_at_this_version() {
+    let guide = iof_guides::find("esp-idf").unwrap();
+    let markdown = guide.markdown();
+    assert!(markdown.contains("](firmware.md)"), "{markdown}");
+    let version = env!("CARGO_PKG_VERSION");
+    let repository = format!("https://github.com/noahdgrant/iof/blob/v{version}/");
+    assert!(
+        markdown.contains(&format!("]({repository}samples/")),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("](../"), "{markdown}");
+
+    let written = "See [the design](../design/ui.md#import-and-export), [import](import.md#the-file), \
+                   [this](#below), [MQTT](https://mqtt.org) and `[code](../x.md)`.\n";
+    let rewritten = iof_guides::links(written, |destination| Some(format!("<{destination}>")));
+    assert_eq!(
+        rewritten,
+        "See [the design](<../design/ui.md#import-and-export>), [import](<import.md#the-file>), \
+         [this](<#below>), [MQTT](<https://mqtt.org>) and `[code](../x.md)`.\n"
+    );
+    assert_eq!(
+        iof_guides::linked_guide("import.md#the-file"),
+        Some(("import", "#the-file"))
+    );
+    assert_eq!(iof_guides::linked_guide("release.md"), None);
+    assert_eq!(
+        iof_guides::linked_guide("https://example.com/import.md"),
+        None
+    );
+}
+
+#[test]
+fn a_search_finds_a_guide_by_words_in_its_body_with_the_lines_around() {
+    let words = iof_guides::words("NVS_FLASH  sdkconfig");
+    let found: Vec<&str> = iof_guides::all()
+        .iter()
+        .filter(|guide| iof_guides::search(guide.source, &words).is_some())
+        .map(|guide| guide.name)
+        .collect();
+    assert_eq!(found, ["esp-idf"]);
+
+    let text = "# T\n\none\nthe flag set\nthree\nfour\nfive\nsix flag\n";
+    let excerpts = iof_guides::search(text, &iof_guides::words("FLAG")).unwrap();
+    assert_eq!(
+        excerpts,
+        [
+            iof_guides::Excerpt {
+                line: 3,
+                text: "one\nthe flag set\nthree".to_owned()
+            },
+            iof_guides::Excerpt {
+                line: 7,
+                text: "five\nsix flag".to_owned()
+            },
+        ]
+    );
+    assert_eq!(
+        iof_guides::search(text, &iof_guides::words("flag zebra")),
+        None
+    );
+    assert_eq!(iof_guides::search(text, &[]), None);
+}
+
+#[test]
+fn a_guide_has_a_title_and_a_line_on_what_it_is() {
+    let guide = iof_guides::find("connector").unwrap();
+    assert_eq!(guide.title(), "Write a connector");
+    let summary = iof_guides::summary(guide.source);
+    assert!(summary.starts_with("A connector carries"), "{summary}");
+    assert!(
+        summary.ends_with('.') && !summary.contains(". "),
+        "{summary}"
+    );
+    for guide in iof_guides::all() {
+        assert!(
+            !iof_guides::summary(guide.source).is_empty(),
+            "{}",
+            guide.name
+        );
+        assert!(iof_guides::title(guide.source).is_some(), "{}", guide.name);
+    }
+}
+
+#[test]
+fn a_guide_is_shown_as_a_tree_that_loads_nothing_and_runs_nothing() {
+    let markdown = "# A guide\n\n## 1. Set it up\n\n<script>alert(1)</script>\n\n\
+                    ![a picture](https://example.com/p.png) [run](javascript:alert(1)) \
+                    [other](other.md#x) [web](https://example.com) <b>bold</b> `code`\n\n\
+                    ## 1. Set it up\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+    let tree = iof_guides::tree(markdown, |destination| format!("/docs/{destination}"));
+    let text = serde_json::to_string(&tree).unwrap();
+    assert_eq!(
+        tree[0],
+        serde_json::json!({"tag": "h1", "id": "a-guide", "children": ["A guide"]})
+    );
+    assert_eq!(tree[1]["id"], "1-set-it-up");
+    assert_eq!(
+        tree[2],
+        serde_json::json!({"tag": "pre", "children": ["<script>alert(1)</script>\n"]})
+    );
+    let paragraph = &tree[3]["children"];
+    assert_eq!(
+        paragraph[0],
+        serde_json::json!({"tag": "a", "href": "https://example.com/p.png", "children": ["a picture"]})
+    );
+    assert_eq!(
+        paragraph[2],
+        serde_json::json!({"tag": "span", "children": ["run"]})
+    );
+    assert!(!text.contains("javascript"), "{text}");
+    assert!(
+        text.contains(r#"{"children":["other"],"href":"/docs/other.md#x","tag":"a"}"#),
+        "{text}"
+    );
+    assert!(text.contains("<b>bold</b>"), "{text}");
+    assert!(
+        text.contains(r#"{"children":["code"],"tag":"code"}"#),
+        "{text}"
+    );
+    assert_eq!(tree[4]["id"], "1-set-it-up-1");
+    assert_eq!(tree[5]["children"][0]["tag"], "thead");
+    assert_eq!(
+        tree[5]["children"][0]["children"][0]["children"][0]["tag"],
+        "th"
+    );
+    assert_eq!(tree[5]["children"][1]["tag"], "tbody");
+    assert_eq!(
+        tree[5]["children"][1]["children"][0]["children"][1]["tag"],
+        "td"
+    );
+    let mut tags = Vec::new();
+    collect(&serde_json::Value::Array(tree), &mut tags);
+    for tag in tags {
+        assert!(iof_guides::TAGS.contains(&tag.as_str()), "{tag}");
+    }
+}
+
+#[test]
+fn a_link_a_browser_would_run_after_its_own_clean_up_is_its_text_alone() {
+    for written in [
+        "[a](java&#9;script:alert(1))",
+        "[a](&#32;javascript:alert(1))",
+        "[a](&#32;data:text/html,<b>x</b>)",
+        "[a](JaVa&#10;Script:alert(1))",
+        "[a](&#1;javascript:alert(1))",
+        "[a](vbscript:x)",
+        "[a](//example.com/p)",
+        "[a](/&#92;example.com/p)",
+        "[a](x:y/z)",
+    ] {
+        let tree = iof_guides::tree(written, |destination| destination.to_owned());
+        assert_eq!(
+            tree[0]["children"][0],
+            serde_json::json!({"tag": "span", "children": ["a"]}),
+            "{written}"
+        );
+    }
+    for (written, href) in [
+        ("[a](HTTPS://example.com)", "HTTPS://example.com"),
+        ("[a](&#32;https://exa&#9;mple.com)", "https://example.com"),
+        ("[a](mailto:x@example.com)", "mailto:x@example.com"),
+        ("[a](#below)", "#below"),
+        ("[a](other.md#x)", "other.md#x"),
+        ("[a](../a/b.md?x=y:z)", "../a/b.md?x=y:z"),
+        ("[a](a/b:c)", "a/b:c"),
+    ] {
+        let tree = iof_guides::tree(written, |destination| destination.to_owned());
+        assert_eq!(
+            tree[0]["children"][0],
+            serde_json::json!({"tag": "a", "href": href, "children": ["a"]}),
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn printable_text_has_no_control_character_but_the_line_break_and_the_tab() {
+    assert_eq!(
+        iof_guides::printable("a\x1b]52;c;eA==\x07\tb\r\n\u{9b}c"),
+        "a]52;c;eA==\tb\nc"
+    );
+}
+
+#[test]
+fn a_search_looks_for_each_word_once() {
+    assert_eq!(iof_guides::words("the The  flag the"), ["the", "flag"]);
+}
+
+fn collect(value: &serde_json::Value, tags: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, tags)),
+        serde_json::Value::Object(node) => {
+            tags.push(node["tag"].as_str().unwrap().to_owned());
+            collect(&node["children"], tags);
+        }
+        _ => {}
+    }
+}

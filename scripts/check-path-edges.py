@@ -8,7 +8,8 @@ derives from the code the edges it can tell for certain, each a file or a direct
 reads another, and fails when a part that reads the one has no pattern for the other, so a
 change to it would not run that part. It also fails on a pattern that matches no file, such as one
 left behind by a file that was removed or moved, in a part's reads file too. A part reads a file when one of its patterns matches
-it, and a directory as a whole when one matches a file added to it: a part that names only
+it, and a directory as a whole when one matches a file added to it; a pattern of its reads
+file, which CI leaves to another part, also covers an edge to a file. A part that names only
 some files of a directory is not held to what the rest of the directory reads. The docs
 part, which reads files only as text, is held to none. scripts/changed-parts.sh --readers
 says which parts match.
@@ -365,6 +366,21 @@ def owners(root, paths):
     return matched
 
 
+def read_by_reads(tree, paths):
+    """For each path, the parts a pattern of whose reads file (scripts/checks/<part>/reads)
+    matches it. A part reads such a file though CI leaves it to another part, so it covers an
+    edge to it; it does not make the part read what the file reads."""
+    patterns = []
+    for path in tree.files:
+        found = re.fullmatch(r'scripts/checks/([^/]+)/reads', path)
+        if not found:
+            continue
+        for line in tree.read(path).splitlines():
+            if line and not line.startswith('#'):
+                patterns.append((found.group(1), re.compile(line)))
+    return {path: {part for part, pattern in patterns if pattern.search(path)} for path in paths}
+
+
 def where(tree, part, target, is_dir):
     """Where a pattern for the part's reading of target belongs, and the pattern."""
     parts = target.split('/')
@@ -400,9 +416,10 @@ def main(root):
     paths = sorted({probe(e.reader, e.reader_dir) for e in edges}
                    | {probe(e.target, e.target_dir) for e in edges})
     matched = owners(root, paths)
+    in_reads = read_by_reads(tree, paths)
     missing = {}
     for edge in edges:
-        target = matched[probe(edge.target, edge.target_dir)]
+        target = matched[probe(edge.target, edge.target_dir)] | in_reads[probe(edge.target, edge.target_dir)]
         if 'all' in target:
             continue
         for part in sorted(matched[probe(edge.reader, edge.reader_dir)] - {'all', 'none'} - TEXT_READERS):

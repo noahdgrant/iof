@@ -1684,3 +1684,28 @@ async fn a_change_by_a_person_in_the_web_ui_pauses_a_schedule() {
         "{after}"
     );
 }
+
+// Guides: IOF-396.
+
+#[tokio::test]
+async fn a_person_who_is_not_signed_in_reads_iofs_guides_and_nothing_else() {
+    let ui = Ui::new().await;
+    let list = ui.get("/api/v1/guides", &[]).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    let listed: Value = serde_json::from_str(&list.body).unwrap();
+    assert_eq!(
+        listed["guides"].as_array().unwrap().len(),
+        iof_guides::all().len()
+    );
+    let read = ui.get("/api/v1/guides/zephyr?project=lab", &[]).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.headers[header::CACHE_CONTROL], "no-store");
+
+    for path in ["/api/v1/plugin-guides/probe", "/api/v1/flags"] {
+        assert_eq!(
+            ui.get(path, &[]).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+    }
+}

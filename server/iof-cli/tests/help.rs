@@ -134,6 +134,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof change-log show",
             "iof import",
             "iof export",
+            "iof docs search",
             "iof project list",
             "iof project new",
             "iof project rename",

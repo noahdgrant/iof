@@ -30,6 +30,16 @@ fn run(cli: &Cli) -> Result<(), Error> {
     if let Noun::Convert(invocation) = &cli.command {
         return iof_cli::convert::run(invocation);
     }
+    // IoF's guides need neither; the plugins' are read when both are given.
+    if let Noun::Docs(docs) = &cli.command {
+        let reach = iof_cli::docs::Reach {
+            server: cli.server.as_deref().filter(|server| !server.is_empty()),
+            key: std::env::var("IOF_KEY").ok().filter(|key| !key.is_empty()),
+            project: cli.project.as_deref().filter(|project| !project.is_empty()),
+        };
+        print!("{}", iof_cli::docs::run(docs, &reach)?);
+        return Ok(());
+    }
     let server = cli
         .server
         .as_deref()

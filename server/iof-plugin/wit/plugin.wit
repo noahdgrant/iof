@@ -113,6 +113,11 @@ world plugin {
         summary: string,
         settings: list<setting>,
         actions: list<action>,
+        /// A guide to the plugin, in Markdown, starting with a `#` title. It is listed beside
+        /// IoF's own guides in each project the plugin is granted, and shown as text: raw
+        /// HTML in it is shown as written, and a picture as a link. A link to `<name>.md` is
+        /// a link to IoF's guide of that name.
+        guide: option<string>,
     }
 
     /// One line of what the plugin says about itself, such as `last event`.

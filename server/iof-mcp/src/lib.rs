@@ -1,8 +1,9 @@
 //! IoF's MCP server (IOF-227): a tool for each operation of the operator API, made from
 //! its OpenAPI document, so a new route is a new tool with no change here. A tool call
 //! becomes one call of that route through a [`Backend`], which carries the key: the API
-//! alone decides what the key may do (IOF-228) and writes the change log (IOF-229). See
-//! `design/mcp.md`.
+//! alone decides what the key may do (IOF-228) and writes the change log (IOF-229). IoF's
+//! guides and the project's plugins' guides are resources, read through the API too
+//! (IOF-398). See `design/mcp.md`.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -11,11 +12,13 @@ use rmcp::ErrorData;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use serde_json::{Value, json};
 
+mod guides;
 #[cfg(feature = "http")]
 mod http;
 mod tools;
@@ -32,7 +35,9 @@ const INSTRUCTIONS: &str = "\
 The operator API of an IoF server, which turns new firmware behaviour on and off on IoT \
 devices. Each tool is one route of the API and runs with the role and limits of the API key \
 this server was given; a refusal says what the call needed. Every change is real, reaches \
-devices at their next check-in and is recorded in the change log under that key.";
+devices at their next check-in and is recorded in the change log under that key. IoF's \
+guides, as of the server's version, and the guides of the project's plugins are resources: \
+read the one that covers a task before you start it.";
 
 /// One call of the operator API.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,7 +130,11 @@ impl<B: Backend> Server<B> {
 
 impl<B: Backend> ServerHandler for Server<B> {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("iof", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
     }
@@ -137,6 +146,29 @@ impl<B: Backend> ServerHandler for Server<B> {
     ) -> Result<ListToolsResult, ErrorData> {
         let tools = self.operations.iter().map(|op| op.tool.clone()).collect();
         Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn list_resources(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let answer = self.backend.call(guides::list(), &context.extensions).await;
+        Ok(ListResourcesResult::with_all_items(guides::resources(
+            answer,
+        )?))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        let call = guides::read(&request.uri).ok_or_else(|| {
+            ErrorData::resource_not_found(format!("no resource is {}", request.uri), None)
+        })?;
+        let answer = self.backend.call(call, &context.extensions).await;
+        Ok(ReadResourceResult::new(vec![guides::contents(answer)?]).into())
     }
 
     async fn call_tool(

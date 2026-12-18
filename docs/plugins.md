@@ -225,7 +225,12 @@ struct Mine;
 
 impl Plugin for Mine {
     fn describe() -> Description {
-        Description { summary: "Remembers the last flag disabled".into(), settings: Vec::new() }
+        Description {
+            summary: "Remembers the last flag disabled".into(),
+            settings: Vec::new(),
+            actions: Vec::new(),
+            guide: Some(include_str!("../GUIDE.md").into()),
+        }
     }
 
     fn on_event(event: Event) -> Result<(), String> {
@@ -255,6 +260,8 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 ```
 
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+
+A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 
 A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.4.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 

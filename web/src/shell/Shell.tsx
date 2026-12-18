@@ -2,7 +2,7 @@
  * signed in (design/ui.md, "The look"). */
 import { Link, Navigate, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import logoDark from "../../../docs/assets/logo-dark.svg";
 import { ApiError } from "../api/client.ts";
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
 import { useSession } from "../lib/person.ts";
+import { signInPage } from "../signin/back.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
 import { RAIL, standing } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
@@ -21,6 +22,24 @@ import { SettingsMenu } from "./SettingsMenu.tsx";
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
 
 export function Shell() {
+  return (
+    <Frame>
+      <Outlet />
+    </Frame>
+  );
+}
+
+/** The frame of the pages anyone may read, the guides (IOF-396): the rail for a person signed
+ * in, and for anyone else a bar of its own, with a way to sign in. */
+export function OpenShell() {
+  return (
+    <Frame openToAnyone>
+      <Outlet />
+    </Frame>
+  );
+}
+
+function Frame({ children, openToAnyone = false }: { children: ReactNode; openToAnyone?: boolean }) {
   const project = useRouterState({ select: (state) => (state.location.search as { project?: string }).project });
   const session = useSession(project);
   const built = useRouter().routesByPath;
@@ -28,6 +47,7 @@ export function Shell() {
 
   // A session that has ended sends the person to sign in (main.tsx), which is no failure to show.
   const leaving = session.error instanceof ApiError && session.error.status === 401;
+  if (leaving && openToAnyone) return <SignedOut>{children}</SignedOut>;
   if (session.isPending || leaving) return <p className="p-4">Loading…</p>;
   // One read again and not answered leaves what the page shows, and what is typed in it.
   if (!session.data) {
@@ -41,7 +61,7 @@ export function Shell() {
   const { data } = session;
   // A person with no role in the default project, who asked for no other, goes to their first.
   const first = data.projects[0];
-  if (project === undefined && data.role === null && first !== undefined && first !== data.default_project) {
+  if (!openToAnyone && project === undefined && data.role === null && first !== undefined && first !== data.default_project) {
     return <Navigate to="/flags" search={{ project: first }} replace />;
   }
   const sections = RAIL.map(({ heading, pages }) => ({ heading, pages: pages.filter((page) => page.shown?.(data) ?? true) }));
@@ -133,10 +153,30 @@ export function Shell() {
           </div>
         </div>
         <main id="content" className="flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
-          <Outlet />
+          {children}
         </main>
       </div>
       <Keyboard session={data} open={open} setOpen={setOpen} />
     </>
+  );
+}
+
+/** A page anyone may read, for a person who is not signed in. */
+function SignedOut({ children }: { children: ReactNode }) {
+  const here = useRouterState({ select: (state) => state.location.href });
+  return (
+    <div className="flex min-h-screen flex-col">
+      <header className="rail flex items-center gap-4 bg-nav px-4 py-2.5 text-nav-ink">
+        <Link to="/docs">
+          <img src={logoDark} alt="IoF" width={66} height={30} />
+        </Link>
+        <a href={signInPage(here)} className="ml-auto text-nav-ink">
+          Sign in
+        </a>
+      </header>
+      <main id="content" className="flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
+        {children}
+      </main>
+    </div>
   );
 }

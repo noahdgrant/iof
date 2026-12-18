@@ -533,6 +533,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
             || tool.starts_with("preview")
             || tool.starts_with("count")
             || tool.starts_with("get")
+            || tool.starts_with("read")
             || tool.starts_with("show")
             || tool.starts_with("export")
             || tool.ends_with("hangeLog");
@@ -905,6 +906,10 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "q", "action": "change", "body": {"flag": "g2"}}),
     )
     .await;
+    let found = run("listGuides", json!({"q": "quasarbloom"})).await;
+    assert_eq!(found["guides"][0]["plugin"], "q", "{found}");
+    run("readGuide", json!({"name": "zephyr"})).await;
+    run("readPluginGuide", json!({"plugin": "q"})).await;
     let template = json!({"name": "radio", "description": "A radio change"});
     run("createFlagTemplate", json!({"body": template})).await;
     run("listFlagTemplates", json!({})).await;
@@ -1020,4 +1025,88 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
             .contains("root changed the flag"),
         "{paused}"
     );
+}
+
+/// IoF's guides and the project's plugins' guides are resources, read through the API, with
+/// each link to another guide as its URI (IOF-398).
+#[tokio::test]
+async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
+    use rmcp::model::{ReadResourceRequestParams, ResourceContents};
+
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let installer = server.connect(&root, None).await;
+    let probe = json!({
+        "name": "probe",
+        "memory_bytes": 33_554_432,
+        "call_timeout_ms": 60_000,
+        "component": base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            support::component("probe"),
+        ),
+    });
+    done(&installer, "installPlugin", json!({"body": probe})).await;
+    let grant = json!({"name": "probe", "body": {"projects": ["default"]}});
+    done(&installer, "setPluginGrant", grant).await;
+
+    let client = server.connect(&server.admin, None).await;
+    let uris = async || -> Vec<String> {
+        let listed = client.list_resources(None).await.unwrap();
+        listed
+            .resources
+            .into_iter()
+            .map(|resource| resource.uri)
+            .collect()
+    };
+    let listed = uris().await;
+    assert_eq!(listed.len(), iof_guides::all().len() + 1, "{listed:?}");
+    assert!(listed.contains(&"iof://guides/zephyr".to_owned()));
+    assert!(listed.contains(&"iof://plugin-guides/probe".to_owned()));
+
+    let read = async |uri: &str| -> String {
+        let read = client
+            .read_resource(ReadResourceRequestParams::new(uri))
+            .await
+            .unwrap();
+        match &read.contents[0] {
+            ResourceContents::TextResourceContents { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    for guide in iof_guides::all() {
+        let text = read(&format!("iof://guides/{}", guide.name)).await;
+        assert!(
+            text.starts_with(guide.source.lines().next().unwrap()),
+            "{}",
+            guide.name
+        );
+    }
+    assert!(
+        read("iof://guides/esp-idf")
+            .await
+            .contains("](iof://guides/firmware)")
+    );
+    let guide = read("iof://plugin-guides/probe").await;
+    assert!(guide.contains("quasarbloom"), "{guide}");
+    assert!(
+        guide.contains("](iof://guides/plugins#write-your-own)"),
+        "{guide}"
+    );
+    let found = done(&client, "listGuides", json!({"q": "quasarbloom"})).await;
+    assert_eq!(found["guides"][0]["name"], "probe", "{found}");
+
+    done(&installer, "removePlugin", json!({"name": "probe"})).await;
+    assert!(
+        !uris()
+            .await
+            .contains(&"iof://plugin-guides/probe".to_owned())
+    );
+    let gone = client
+        .read_resource(ReadResourceRequestParams::new("iof://plugin-guides/probe"))
+        .await;
+    assert!(gone.is_err());
 }

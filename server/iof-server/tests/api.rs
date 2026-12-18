@@ -1563,7 +1563,8 @@ fn documented() -> Vec<(Method, String)> {
             .replace("{id}", "1")
             .replace("{kind}", "key")
             .replace("{on}", "device")
-            .replace("{action}", "start");
+            .replace("{action}", "start")
+            .replace("{plugin}", "new-radio");
         for method in item.as_object().unwrap().keys() {
             operations.push((
                 method.to_uppercase().parse::<Method>().unwrap(),
@@ -1640,6 +1641,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "PATCH /v1/groups/lab/devices",
             "PUT /v1/groups/lab/devices",
             "PUT /v1/groups/lab/match",
+            "GET /v1/guides",
+            "GET /v1/guides/new-radio",
             "POST /v1/import",
             "POST /v1/import/preview",
             "POST /v1/import/preview/counts",
@@ -1652,6 +1655,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/people",
             "PUT /v1/people/1/access",
             "PUT /v1/people/1/install-admin",
+            "GET /v1/plugin-guides/new-radio",
             "GET /v1/plugins",
             "POST /v1/plugins",
             "DELETE /v1/plugins/new-radio",
@@ -1710,6 +1714,10 @@ async fn every_documented_route_refuses_a_connector_key_and_no_key() {
             StatusCode::FORBIDDEN,
             "{operation} with a connector key"
         );
+        // IoF's own guides are read with no key: tests/guides.rs.
+        if operation.starts_with("GET /v1/guides") {
+            continue;
+        }
         assert_eq!(none, StatusCode::UNAUTHORIZED, "{operation} with no key");
     }
 }
@@ -1969,6 +1977,21 @@ fn role_table() -> Vec<(
             "VOAvoa",
         ),
         (Method::GET, "/v1/change-log", "/v1/change-log", None, "VOA"),
+        (Method::GET, "/v1/guides", "/v1/guides", None, "VOAvoa"),
+        (
+            Method::GET,
+            "/v1/guides/{name}",
+            "/v1/guides/firmware",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/plugin-guides/{plugin}",
+            "/v1/plugin-guides/p",
+            None,
+            "VOAvoa",
+        ),
         (Method::GET, "/v1/export", "/v1/export", None, "VOA"),
         (
             Method::POST,
@@ -2780,8 +2803,9 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
     let (fixture, tokens, target) = roles_fixture().await;
     let mut outcomes = Vec::new();
     for (method, route, path, body, allows) in role_table() {
-        // What an action needs is what the plugin says it needs: tests/plugins.rs.
-        if route.contains("/actions/") {
+        // What an action needs is what the plugin says it needs: tests/plugins.rs. Whose
+        // plugins' guides a caller reads: tests/guides.rs.
+        if route.contains("/actions/") || route.starts_with("/v1/plugin-guides/") {
             continue;
         }
         for (letter, caller) in CALLERS {
@@ -3664,8 +3688,9 @@ async fn each_read_answers_as_the_document_describes() {
 
     let mut errors = Vec::new();
     for (method, route, path, _, allows) in role_table() {
-        // A route no project role reaches is read by the project tests.
-        if method != Method::GET || allows.is_empty() {
+        // A route no project role reaches is read by the project tests, and a plugin's guide,
+        // of the schema IoF's guides have, by tests/guides.rs.
+        if method != Method::GET || allows.is_empty() || route.starts_with("/v1/plugin-guides/") {
             continue;
         }
         // With all it can answer.
@@ -4565,7 +4590,9 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         });
     }
     Some(match route {
-        "/v1/openapi.json" => return None,
+        "/v1/openapi.json" | "/v1/guides" | "/v1/guides/{name}" | "/v1/plugin-guides/{plugin}" => {
+            return None;
+        }
         "/v1/project" | "/v1/projects" if get => return None,
         // No permission reaches these: they are for install admins (IOF-239).
         "/v1/projects"
@@ -4738,7 +4765,8 @@ async fn a_custom_role_gets_exactly_its_permissions() {
         base.role("one", &[permission]).await;
         let (_, token) = base.key("one", json!({"role": "one"})).await;
         for (method, route, path, mut body, _) in role_table() {
-            if route.contains("/actions/") {
+            // The fixture has no plugin, so no plugin's guide: tests/guides.rs.
+            if route.contains("/actions/") || route.starts_with("/v1/plugin-guides/") {
                 continue;
             }
             // The keys and people the table hands out get the empty role, so that only

@@ -233,7 +233,10 @@ only threadx-mqtt-transport $'docs\nthreadx\nthreadx-sample' agent/ports/threadx
 only threadx-mqtt-sample $'docs\nthreadx-sample' samples/threadx/mqtt/src/main.c
 only esp-idf-alone $'docs\nesp-idf\nesp-idf-host\nesp-idf-sample' agent/ports/esp-idf/iof/src/esp_idf_port.c
 only esp-idf-tests-alone 'esp-idf-host' agent/ports/esp-idf/test/esp_idf_port_test.c
-only linux-guide $'docs\nsite\nlinux' docs/linux.md
+# A guide IoF ships is built into the server, iof and the MCP server, so it runs the server
+# part; the other parts that build them have it in their reads files. A document under
+# docs/agents/ is no guide.
+only linux-guide $'docs\nsite\nlinux\nserver' docs/linux.md
 # The publish test, in docs, packs the component with the real script.
 case_ pack-esp-idf-component $'docs\nesp-idf' scripts/pack-esp-idf-component.sh
 case_ nuttx-sample $'docs\nnuttx' samples/nuttx/serial/src/main.c
@@ -349,7 +352,7 @@ only firmware-skill $'docs\nskills' skills/iof-firmware/SKILL.md \
   skills/iof-firmware/references/zephyr.md
 only firmware-reference 'docs' skills/iof-firmware/references/zephyr.md skills/README.md
 only integrator-skill $'docs\nskills\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
-only mcp-guide $'docs\nsite\nskills' docs/mcp.md
+only mcp-guide $'docs\nsite\nserver\nskills' docs/mcp.md
 only import-guide $'docs\nsite\nserver\npostgres' docs/import.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
@@ -375,7 +378,7 @@ for name in é.c 'a"b.c' 'a\b.c' $'a\tb.c' $'a\nb.c' $'a\xe9.c' $'a\nsite/blog/b
   # Beside a file whose name git does not quote, and before it in git's order.
   case_ "odd-name-with-part-$odd" $'protocol\nfuzz' "tests/fuzz/$name" scripts/test-check-schema.sh
 done
-worktree odd-names-worktree $'docs\nlwm2m-leshan\nend-to-end\nfuzz' 'docs/"a".md' $'tests/fuzz/\né.c' \
+worktree odd-names-worktree $'docs\nlwm2m-leshan\nend-to-end\nfuzz' 'docs/agents/"a".md' $'tests/fuzz/\né.c' \
   $'connectors/lwm2m-leshan/src/main/java/dev/iof/connector/leshan/\n"é".java'
 # A file no pattern matches runs docs, which fails naming it, and not every part.
 only unlisted-file 'docs' some/new/file
@@ -548,7 +551,7 @@ expect unfetched "$all_outputs" "$(outputs_of unfetched "$head")"
 # have it either.
 git -C "$work/origin" config uploadpack.allowAnySHA1InWant true
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m next
-mkdir -p "$work/origin/docs" && echo changed >"$work/origin/docs/x.md"
+mkdir -p "$work/origin/docs/agents" && echo changed >"$work/origin/docs/agents/x.md"
 git -C "$work/origin" add -A
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q -m change
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"

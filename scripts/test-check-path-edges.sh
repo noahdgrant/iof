@@ -84,6 +84,12 @@ check "a Cargo path dependency with its pattern" cargo 0 ""
 # A part that names one file of the package reads only that file.
 paths cargo app '^app/Cargo\.toml$'
 check "a part that reads one file of a package" cargo 0 ""
+# A pattern of the part's reads file covers an edge too, so that CI can leave the file to
+# another part while a pass on this machine is still kept only while it is unchanged.
+paths cargo app '^app/'
+echo '^lib/' >"$work/cargo/scripts/checks/app/reads"
+check "a Cargo path dependency in the part's reads file" cargo 0 ""
+rm "$work/cargo/scripts/checks/app/reads"
 
 # A dev-dependency is read by the package's tests, which a part may leave out.
 repo dev

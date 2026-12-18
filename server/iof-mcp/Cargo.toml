@@ -10,6 +10,7 @@ readme = "../../README.md"
 [dependencies]
 # The official MCP SDK. The server takes its HTTP transport and the `iof` command stdio.
 rmcp = { version = "3.12.1", default-features = false, features = ["server"] }
+iof-guides = { version = "0.3.1", path = "../iof-guides" }
 serde_json = "1"
 
 [features]

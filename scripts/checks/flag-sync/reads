@@ -1,0 +1,3 @@
+# The server these build holds IoF's guides, docs/*.md. CI leaves them to the server part,
+# which checks them.
+^docs/[^/]+\.md$

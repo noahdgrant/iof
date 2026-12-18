@@ -214,7 +214,7 @@ def test_the_rail_groups_the_pages_and_marks_those_not_built(app, seeded):
     app.sign_in()
 
     pages = app.page.get_by_role("navigation", name="Pages")
-    expect(pages.get_by_role("heading")).to_have_text(["Release", "Fleet", "Govern"])
+    expect(pages.get_by_role("heading")).to_have_text(["Release", "Fleet", "Govern", "Help"])
     expect(pages.locator("[aria-current=page]")).to_have_text(["Flags"])
     # A page is a link or marked, so one not built is never a link that leads nowhere.
     entries, links = pages.get_by_role("listitem"), pages.get_by_role("link")
