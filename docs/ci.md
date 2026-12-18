@@ -133,8 +133,8 @@ variables:
 ```
 <!-- x-release-please-end -->
 
-Add the CI's key as the masked variable `IOF_KEY`, and a project access token with the `api` scope as `IOF_NOTE_TOKEN`, which comments on merge requests. `IOF_PROJECT`, `IOF_TEMPLATE` and `IOF_MIN_FIRMWARE` are optional, as the Action's inputs are. The job `iof flag sync dry run` runs on a merge request and adds a comment on each run; `iof flag sync` runs on the default branch.
+Add the CI's key as the masked variable `IOF_KEY`, and a project access token with the `api` scope as `IOF_NOTE_TOKEN`, which comments on merge requests. `IOF_PROJECT`, `IOF_TEMPLATE` and `IOF_MIN_FIRMWARE` are optional, as the Action's inputs are. The job `iof flag sync dry run` runs on a merge request and comments what merging would create in one note, which it changes on each later run (`ci/flag-sync/post-gitlab.sh`); `iof flag sync` runs on the default branch.
 
 ## How IoF tests them
 
-IoF's CI runs the Action against a test server on every change to it, to `iof` or to the server: as on a change request, checking the comment against a stand-in for GitHub's API and that no flag was created, and as on the default branch, checking the flags created (`scripts/test-flag-sync.sh`, the `flag-sync` part of the checks).
+IoF's CI runs the Action against a test server on every change to it, to `iof` or to the server: as on a change request, checking the comment against a stand-in for GitHub's API and the note `post-gitlab.sh` leaves against one for GitLab's and that no flag was created, and as on the default branch, checking the flags created (`scripts/test-flag-sync.sh`, the `flag-sync` part of the checks).

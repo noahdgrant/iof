@@ -2,7 +2,7 @@
 
 Run it alone: `scripts/check.sh flag-sync`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
 
-It builds `iof-server` and `iof` from this checkout, starts the server on a free port of 127.0.0.1 with a stand-in for GitHub's comments API, and runs `ci/flag-sync/sync.sh` and `post-github.sh` as the Action runs them (`scripts/test-flag-sync.sh`). CI's Flag sync job runs the Action itself against the same server first (`.github/workflows/check-flag-sync.yml`).
+It builds `iof-server` and `iof` from this checkout, starts the server on a free port of 127.0.0.1 with a stand-in for GitHub's comments API and GitLab's merge request notes API, and runs `ci/flag-sync/sync.sh` and `post-github.sh` as the Action runs them, and `post-gitlab.sh` as the GitLab CI file does (`scripts/test-flag-sync.sh`). CI's Flag sync job runs the Action itself against the same server first (`.github/workflows/check-flag-sync.yml`).
 
 ## Needs
 
