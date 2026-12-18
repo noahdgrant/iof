@@ -301,7 +301,7 @@ figure.diagram figcaption { margin-top:6px; font-size:12px; color:var(--ink-mute
 <script>
 // The rail of web/src/shell/rail.ts, as an install admin sees it.
 const RAIL = [
-  ["Release", ["Flags", "Flag templates", "Rollout schedules", "Stale flags", "Plugin actions"]],
+  ["Release", ["Flags", "Flag templates", "Rollout schedules", "Stale flags"]],
   ["Fleet", ["Devices", "Groups", "Fields"]],
   ["Govern", ["Change log", "Access", "Teams", "Roles", "Webhooks", "Decision hooks", "Project settings"]],
   ["Help", ["Docs"]],
@@ -328,7 +328,6 @@ const GUIDES = [
   G("bare-metal", "Firmware", "Run the agent with no operating system", "This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do."),
   G("custom-protocol", "Firmware", "Carry IoF over a protocol of your own", "IoF's server, its agent core and its connector interface do not depend on how a device talks to its device server (IOF-82, IOF-83). If your devices speak a protocol IoF has no transport for, such as a serial link or a radio of your own, you write two small pieces against it: an agent transport on the device and a connector at the device server."),
   G("poor-links", "Firmware", "Over a poor link", "A device may sleep for long spans, on a link that delays, reorders, repeats and loses messages. This is what IoF guarantees there and what it does not."),
-  G("hardware-tests", "Firmware", "Run the hardware tests", "The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller."),
 
   G("connector", "Run the server", "Write a connector", "A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF."),
   G("plugins", "Run the server", "Plugins", "A plugin adds to what an IoF server does. It is a WebAssembly component the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in `server/plugins/example`."),
@@ -337,7 +336,6 @@ const GUIDES = [
   G("import", "Run the server", "Import and export a project", "IoF reads and writes a project's current state as one JSON file: its flags, groups, flag templates, settings and custom field values. Use it to set up a fleet from a list you already have, to copy one project into another, or to keep a project's state under version control."),
   G("mcp", "Run the server", "Let an AI agent operate IoF over MCP", "IoF is an MCP server. Each action of the operator API is a tool, so an AI agent can read your flags and devices and change them."),
   G("ci", "Run the server", "Create a firmware's flags from its CI", "A firmware declares its flags as files in a folder. `iof flag sync` reads that folder and creates, in the IoF project, each flag it declares that the project does not have."),
-  G("release", "Run the server", "Make a release", "IoF has one version for the whole repository, and a release tag `vX.Y.Z` names it. release-please writes the version and the changelog. A person decides when to release by merging a change request."),
   G("load", "Run the server", "Measure your servers under load", "The load harness, `iof-load`, tells an operator how many devices their IoF servers can serve and how fast a check-in is at that load (IOF-248, IOF-249)."),
 
   // The migrations, by the tool each leaves.
