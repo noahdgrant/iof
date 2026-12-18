@@ -5,9 +5,10 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { answered, operator } from "../api/client.ts";
 
 /** The guides, or with `search` those that hold each of its words. */
-export const useGuides = (project: string | undefined, search: string) =>
+export const useGuides = (project: string | undefined, search: string, { enabled = true }: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: ["guides", project, search],
+    enabled,
     queryFn: async () => {
       const query = search === "" ? {} : { q: search };
       return (await answered(operator(project).GET("/v1/guides", { params: { query } }))).guides;

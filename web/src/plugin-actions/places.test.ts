@@ -38,7 +38,7 @@ it("gives a place to each plugin with project-wide actions the person may run, n
 });
 
 it("gives no place to a plugin whose own pages offer its actions", () => {
-  expect(WITH_PAGES_OF_ITS_OWN).toEqual(["rollout-schedules"]);
+  expect(WITH_PAGES_OF_ITS_OWN).toEqual({ "rollout-schedules": "/schedules" });
   expect(placesOf(ACTIONS, GUIDES, reader).map(({ plugin }) => plugin)).not.toContain("rollout-schedules");
 });
 
@@ -46,6 +46,7 @@ it("says why a plugin has no place: off, its own pages, or nothing the person ma
   expect(placeOf(ACTIONS, GUIDES, reader, "tickets")).toMatchObject({ is: "here", actions: [{ name: "find" }] });
   expect(placeOf(ACTIONS, GUIDES, reader, "writer")).toEqual({ is: "nothing", title: "writer" });
   expect(placeOf(ACTIONS, GUIDES, reader, "only-flags")).toEqual({ is: "nothing", title: "only-flags" });
-  expect(placeOf(ACTIONS, GUIDES, reader, "rollout-schedules")).toEqual({ is: "own-pages", title: "rollout-schedules" });
+  // Named as the rail names its own pages, as it has no guide.
+  expect(placeOf(ACTIONS, GUIDES, reader, "rollout-schedules")).toEqual({ is: "own-pages", title: "Rollout schedules" });
   expect(placeOf([], GUIDES, reader, "tickets")).toEqual({ is: "off", title: "Ticket sync" });
 });

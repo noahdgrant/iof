@@ -14,9 +14,9 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
 import { useSession } from "../lib/person.ts";
+import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { signInPage } from "../signin/back.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
-import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { railFor, standing } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
@@ -159,7 +159,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
           {children}
         </main>
       </div>
-      <Keyboard session={data} open={open} setOpen={setOpen} />
+      <Keyboard session={data} places={places} open={open} setOpen={setOpen} />
     </>
   );
 }

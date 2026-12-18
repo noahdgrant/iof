@@ -94,9 +94,10 @@ def test_rollout_schedules_offers_its_actions_on_its_own_pages_alone(app, schedu
     release = rail(app).get_by_role("list").first
     expect(release.get_by_role("listitem")).to_have_text(["Flags", "Flag templates", "Stale flags", "Rollout schedules"])
     app.open("p/rollout-schedules")
-    app.heading("rollout-schedules")
+    app.heading("Rollout schedules")
     expect(app.page.get_by_role("main")).to_contain_text("offers its actions on pages of its own")
     expect(app.page.get_by_role("main").get_by_role("button", name="Run")).to_have_count(0)
+    app.check("own-pages")
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")

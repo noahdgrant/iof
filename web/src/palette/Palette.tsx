@@ -16,8 +16,7 @@ import { FINDS } from "../finds.ts";
 import { count } from "../lib/count.ts";
 import { useProject } from "../lib/project.ts";
 import { useSettled } from "../lib/settled.ts";
-import { usePlaceEntries } from "../plugin-actions/places.ts";
-import { pagesFor } from "../shell/rail.ts";
+import { pagesFor, type RailPage } from "../shell/rail.ts";
 import type { Find, Found, Place } from "./find.ts";
 import { fits, holds } from "./match.ts";
 import { useOffered } from "./offers.ts";
@@ -97,7 +96,8 @@ function Choice({ value, detail, onChoose, children }: { value: string; detail?:
   );
 }
 
-export function Palette({ session, onClose }: { session: Session; onClose: () => void }) {
+/** `places` are the plugins' places the rail shows, which the palette offers with the pages. */
+export function Palette({ session, places, onClose }: { session: Session; places: RailPage[]; onClose: () => void }) {
   const project = useProject();
   const navigate = useNavigate();
   const built = useRouter().routesByPath;
@@ -108,7 +108,6 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
   const matching = useOffered().filter((offer) => fits(typed, offer));
   // With nothing typed they are the page's own few, all of which a person may want to see.
   const changes = typed === "" ? matching : matching.slice(0, CHANGES);
-  const places = usePlaceEntries(project, session);
   const pages = pagesFor(session, built, places).filter(({ label }) => holds(typed, label));
   const projects = session.projects.length < 2 ? [] : session.projects.filter((name) => name !== session.project && typed !== "" && holds(typed, `project ${name}`));
 
@@ -158,7 +157,7 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
           {pages.length > 0 && (
             <Group heading="Pages">
               {pages.map(({ to, params, label }) => (
-                <Choice key={`${to} ${label}`} value={`page ${to} ${label}`} onChoose={() => go({ to, params }, project)}>
+                <Choice key={`${to} ${params?.plugin ?? ""}`} value={`page ${to} ${params?.plugin ?? ""}`} onChoose={() => go({ to, params }, project)}>
                   {label}
                 </Choice>
               ))}

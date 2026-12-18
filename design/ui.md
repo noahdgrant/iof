@@ -228,7 +228,7 @@ Each plugin that is on and granted the project, and has actions offered on the p
 
 A place is named by the title of the plugin's guide, its `#` heading, and by the plugin's name where it has none; it links to the guide on the Docs page. The plugin API has no title of its own, and the guide is what the Docs page already lists under that title.
 
-A plugin whose own pages offer its actions has no place and no generic form for them. The list of such plugins is one named list in `web/src/plugin-actions/own-pages.ts`; rollout schedules is the first. The forms for its actions offered on a flag stay on the flag's page.
+A plugin whose own pages offer its actions has no place and no generic form for them. The list of such plugins is one named list in `web/src/plugin-actions/own-pages.ts`, each with the rail page whose label names it; rollout schedules is the first. The forms for its actions offered on a flag stay on the flag's page.
 
 The entry shows only while its plugin is on in the project. A link to a place after the plugin is turned off, when it is not granted the project, or when it offers the person nothing there, shows a note that says so, not an error ([decision](ui/decisions/2026-12-18-plugin-actions-where-the-plugin-is.md)).
 

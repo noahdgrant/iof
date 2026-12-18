@@ -15,7 +15,7 @@ export function PluginPlacePage() {
   const { plugin = "" } = useParams({ strict: false });
   const project = useProject();
   const { data: session } = useSession(project);
-  const { actions, guides, settled } = usePlaceReads(project, session);
+  const { actions, guides, settled } = usePlaceReads(project, session, plugin);
   if (!session) return <PageHeader title={plugin} />;
   if (session.role === null) {
     return (
@@ -46,7 +46,7 @@ export function PluginPlacePage() {
     const why = {
       off: `${here.title} is not on in this project, so it offers nothing here. An install admin turns its plugin on.`,
       "own-pages": `${here.title} offers its actions on pages of its own, in the rail under Release.`,
-      nothing: `${here.title} offers nothing here that your role may run.`,
+      nothing: `${here.title} offers nothing you can run here.`,
     }[here.is];
     return (
       <>

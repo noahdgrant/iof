@@ -238,7 +238,7 @@ export function PluginPage() {
         {plugin.summary && <p className="text-ink-muted">{plugin.summary}</p>}
         {plugin.actions.length > 0 && (
           <p className="text-xs text-ink-muted">
-            Operators run its actions from its own page, under Release in the rail of each project it is on in,
+            Operators run its actions from its own page, under Release in the rail, in each project it is granted,
             and from a flag's page.
           </p>
         )}

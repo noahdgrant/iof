@@ -8,6 +8,7 @@ import { Kbd } from "../components/kbd.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Palette } from "../palette/Palette.tsx";
 import { goBack, leaveSearch, toRow, toSearch } from "../lib/moving.ts";
+import type { RailPage } from "./rail.ts";
 import { actionOf, isMac, SHORTCUTS, singleKeys, type Action } from "./shortcuts.ts";
 
 /** What is open over the page. */
@@ -18,8 +19,8 @@ const TAKES_KEYS = "input, textarea, select, [contenteditable], [role=menu]";
 
 export const paletteKeys = () => (isMac() ? "⌘ K" : "Ctrl K");
 
-export function Keyboard(props: { session: Session; open: Open | undefined; setOpen: (open: Open | undefined) => void }) {
-  const { session, open, setOpen } = props;
+export function Keyboard(props: { session: Session; places: RailPage[]; open: Open | undefined; setOpen: (open: Open | undefined) => void }) {
+  const { session, places, open, setOpen } = props;
   const { history } = useRouter();
   useEffect(() => {
     const does: Record<Action, () => boolean> = {
@@ -61,7 +62,7 @@ export function Keyboard(props: { session: Session; open: Open | undefined; setO
   const onClose = () => setOpen(undefined);
   return (
     <>
-      {open === "palette" && <Palette session={session} onClose={onClose} />}
+      {open === "palette" && <Palette session={session} places={places} onClose={onClose} />}
       {open === "shortcuts" && <Shortcuts onClose={onClose} />}
     </>
   );

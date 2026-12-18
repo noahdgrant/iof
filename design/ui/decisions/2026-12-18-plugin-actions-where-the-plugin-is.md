@@ -16,7 +16,7 @@ Under Release the built-in pages come first: Flags, Flag templates and Stale fla
 
 A place is named by the title of the plugin's guide, its `#` heading, as the Docs page lists it, and by the plugin's name where it has no guide. Its page shows the guide's one-line summary and links to the guide on the Docs page.
 
-A plugin whose own pages offer its actions keeps them and has no place: no rail entry and no generic form for its actions offered on the plugin's page. Which plugins those are is one named list in the web UI, `web/src/plugin-actions/own-pages.ts`, which holds rollout schedules. The generic forms of its actions offered on a flag stay on the flag's page.
+A plugin whose own pages offer its actions keeps them and has no place: no rail entry and no generic form for its actions offered on the plugin's page. Which plugins those are is one named list in the web UI, `web/src/plugin-actions/own-pages.ts`, which holds rollout schedules; such a plugin is named as the rail names its pages. The generic forms of its actions offered on a flag stay on the flag's page.
 
 An entry shows only while its plugin is on. A link to a place after the plugin is turned off, when it is not granted the project, or when it offers the person nothing there, shows a note that says so, not an error.
 
