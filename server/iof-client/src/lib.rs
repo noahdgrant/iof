@@ -589,6 +589,10 @@ pub struct FieldDefinitions {
     /// sets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connector: Vec<String>,
+    /// The device fields the project's field source, a plugin, sets at a device's check-in,
+    /// which no operator sets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin: Vec<String>,
     /// The device fields that must be known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub must_be_known: Vec<String>,
@@ -620,8 +624,13 @@ pub struct Field {
     /// The connector sets its values with a device's check-in, and no operator does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub connector: bool,
+    /// The project's field source, a plugin, sets its values at a device's check-in, and no
+    /// operator does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plugin: bool,
     /// Whether a device with no value for it gets off a flag that a group using it sets
-    /// off, or to a percentage under 100%. Always given for a field the connector sets,
+    /// off, or to a percentage under 100%. Always given for a field the connector or a
+    /// plugin sets,
     /// and otherwise only when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub must_be_known: Option<bool>,
@@ -636,7 +645,7 @@ pub struct Field {
 /// Where a device's value of a field came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldSource {
-    /// `operator`, `device` or `connector`.
+    /// `operator`, `device`, `connector` or `plugin`.
     pub source: String,
     /// Unix milliseconds. None for a value set before IoF kept the time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1531,6 +1540,19 @@ pub struct PluginGrant {
     pub hosts: Vec<String>,
     /// Present when it is asked before a change that can turn a flag on.
     pub decision_hook: Option<PluginHook>,
+    /// Present when it is its projects' field source, asked for the values of the device
+    /// fields a plugin sets at each check-in.
+    #[serde(default)]
+    pub field_source: Option<PluginFieldSource>,
+}
+
+/// How a check-in waits for a field source. IoF sets no default for either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFieldSource {
+    /// How long a check-in waits for its answer, the wait for a turn included.
+    pub timeout_ms: u64,
+    /// How many of its calls one server copy runs at once.
+    pub max_concurrent: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1667,8 +1689,8 @@ pub const ROLLOUT_SCHEDULES: &str = "rollout-schedules";
 pub struct PluginAction {
     pub name: String,
     pub description: String,
-    /// `reading`, or `setting_a_flag` for an action whose body names a `flag` and perhaps a
-    /// `group`.
+    /// `reading`, `setting_a_flag` for an action whose body names a `flag` and perhaps a
+    /// `group`, or `managing_groups`.
     pub needs: String,
 }
 
@@ -2447,7 +2469,29 @@ impl Client {
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 
-    /// Marks a device field the connector sets as one that makes a group of each of its
+    /// Defines a device field that the project's field source, a plugin, sets at a device's
+    /// check-in, and no operator does, as a project's admin. `must_be_known` has no default.
+    /// With `makes_groups`, it makes a group of each of its values, at most `max_groups`.
+    pub async fn create_plugin_field(
+        &self,
+        name: &str,
+        version: bool,
+        must_be_known: bool,
+        makes_groups: bool,
+        max_groups: Option<u64>,
+    ) -> Result<Field, Error> {
+        let mut body = json!({"on": FieldTarget::Device, "name": name, "version": version,
+                              "plugin": true, "must_be_known": must_be_known});
+        if makes_groups {
+            body["makes_groups"] = json!(true);
+        }
+        if let Some(max) = max_groups {
+            body["max_groups"] = json!(max);
+        }
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Marks a device field the connector or a plugin sets as one that makes a group of each of its
     /// values, at most `max_groups` of them, as a project's admin. Groups are made at
     /// check-ins.
     pub async fn make_groups_from(&self, name: &str, max_groups: Option<u64>) -> Result<(), Error> {

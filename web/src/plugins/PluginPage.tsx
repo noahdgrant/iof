@@ -13,7 +13,7 @@ import { bytes } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import { useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { acts, bars, released, signedBy, state, type Grant, type Plugin } from "./describe.ts";
+import { acts, bars, released, signedBy, state, supplies, type Grant, type Plugin } from "./describe.ts";
 import { LimitPlugin, RemovePlugin, SetPlugin, TurnOff, TurnOn, UpdatePlugin } from "./dialogs.tsx";
 import { GrantPlugin } from "./grant.tsx";
 import { usePlugin } from "./reads.ts";
@@ -74,6 +74,9 @@ function GrantFacts({ grant }: { grant: Grant }) {
       </Fact>
       <Fact name="Decisions" className="col-span-2">
         {bars(grant) ?? <None />}
+      </Fact>
+      <Fact name="Field source" className="col-span-2">
+        {supplies(grant) ?? <None />}
       </Fact>
       <Fact name="Events it hears" className="col-span-full">
         {grant.events.length === 0 ? (

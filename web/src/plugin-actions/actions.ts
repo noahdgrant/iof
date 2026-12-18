@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { answered, operator, type Session } from "../api/client.ts";
 import type { components } from "../api/schema";
 import type { Call } from "../components/dialog.tsx";
-import { may, mayEverywhere } from "../lib/person.ts";
+import { may, mayEverywhere, mayUnlimited } from "../lib/person.ts";
 import type { Placement, Schema } from "./schema.ts";
 
 export type PluginAction = Omit<components["schemas"]["ProjectPluginAction"], "input" | "result"> & { input: Schema; result: Schema };
@@ -29,8 +29,16 @@ export const run = (project: string | undefined, csrf: string, { plugin, name }:
 
 /** Whether the person's role allows what the action needs. The server checks the flag and
  * group of each call again. */
-export const allowed = (session: Session, { needs }: Pick<PluginAction, "needs">) =>
-  needs === "reading" ? may(session, "devices.read") : may(session, "flags.set") || mayEverywhere(session, "flags.set-all");
+export function allowed(session: Session, { needs }: Pick<PluginAction, "needs">) {
+  switch (needs) {
+    case "reading":
+      return may(session, "devices.read");
+    case "setting_a_flag":
+      return may(session, "flags.set") || mayEverywhere(session, "flags.set-all");
+    case "managing_groups":
+      return mayUnlimited(session, "groups.manage");
+  }
+}
 
 /** The actions offered at `placement` that the person may run, by plugin in the server's order. */
 export function offered(actions: PluginAction[], placement: Placement, session: Session): [string, PluginAction[]][] {

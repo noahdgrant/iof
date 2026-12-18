@@ -114,6 +114,17 @@ pub struct HookGrant {
     pub on_no_answer: Rule,
 }
 
+/// A plugin granted as the field source of its projects (IOF-337, IOF-341). Both are
+/// required: IoF sets no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldSourceGrant {
+    /// How long a check-in waits for the plugin's answer, the wait for a turn included.
+    pub timeout_ms: u64,
+    /// How many of these calls one server copy runs at once.
+    pub max_concurrent: u64,
+}
+
 /// Everything a plugin may do (IOF-200). A new plugin is granted nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -133,6 +144,8 @@ pub struct Grant {
     /// The hosts it may send HTTP requests to, as `host` or `host:port`.
     pub hosts: Vec<String>,
     pub decision_hook: Option<HookGrant>,
+    /// Its projects' field source: asked for device field values at their check-ins.
+    pub field_source: Option<FieldSourceGrant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +170,8 @@ pub struct SettingField {
 pub enum Access {
     Reading,
     SettingAFlag,
+    /// `groups.manage`, limited to no groups.
+    ManagingGroups,
 }
 
 /// Where an action is offered.
@@ -254,6 +269,7 @@ fn described_action(action: sandbox::Action) -> Result<ActionField, Error> {
         needs: match action.needs {
             sandbox::Access::Reading => Access::Reading,
             sandbox::Access::SettingAFlag => Access::SettingAFlag,
+            sandbox::Access::ManagingGroups => Access::ManagingGroups,
         },
         applies_to,
         input,
@@ -399,6 +415,8 @@ pub enum Error {
     },
     /// A decision hook's time limit is not under the server's request timeout.
     TooLong(Duration, u64),
+    /// A field source's wait is not under the server's request timeout.
+    WaitTooLong(Duration, u64),
     Grant(String),
     Setting(String),
     /// A component or a publisher the rules for sources and signatures turn away.
@@ -440,6 +458,12 @@ impl std::fmt::Display for Error {
                 f,
                 "a decision hook's call time limit is under the server's request timeout of {} \
                  ms, and this plugin's is {wanted} ms",
+                limit.as_millis()
+            ),
+            Error::WaitTooLong(limit, wanted) => write!(
+                f,
+                "a field source's timeout_ms is under the server's request timeout of {} ms, \
+                 and this grant's is {wanted} ms",
                 limit.as_millis()
             ),
             Error::Grant(why)
@@ -927,8 +951,14 @@ fn checked_limits(limits: Limits) -> Result<(i64, i64), Error> {
     Ok((stored(limits.memory_bytes), stored(limits.call_timeout_ms)))
 }
 
-/// A decision hook's time limit must be under the request that waits for it.
+/// A decision hook's time limit, and a field source's wait, must be under the request that
+/// waits for it.
 fn fits(grant: &Grant, limits: Limits, request_timeout: Option<Duration>) -> Result<(), Error> {
+    if let (Some(most), Some(source)) = (request_timeout, grant.field_source)
+        && Duration::from_millis(source.timeout_ms) >= most
+    {
+        return Err(Error::WaitTooLong(most, source.timeout_ms));
+    }
     match request_timeout {
         Some(most)
             if grant.decision_hook.is_some()
@@ -1056,7 +1086,48 @@ async fn checked_grant(connection: &mut AnyConnection, mut grant: Grant) -> Resu
     }
     grant.hosts.sort();
     grant.hosts.dedup();
+    if let Some(source) = grant.field_source
+        && (source.timeout_ms == 0 || source.max_concurrent == 0)
+    {
+        return refused(
+            "a field source's timeout_ms and max_concurrent are above 0; IoF sets no default"
+                .to_owned(),
+        );
+    }
     Ok(grant)
+}
+
+/// Refuses a grant that makes the plugin `id` the field source of a project another plugin
+/// is already the field source of: a project has one (IOF-337). The serving connection
+/// holds the data lock, on PostgreSQL across every copy, so no other grant is written
+/// between this read and the caller's write.
+async fn one_field_source(
+    connection: &mut AnyConnection,
+    id: i64,
+    grant: &Grant,
+) -> Result<(), Error> {
+    if grant.field_source.is_none() {
+        return Ok(());
+    }
+    let others: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, grants FROM plugins WHERE id <> $1 ORDER BY name")
+            .bind(id)
+            .fetch_all(connection)
+            .await
+            .map_err(database)?;
+    for (name, grants) in others {
+        let other: Grant = serde_json::from_str(&grants).unwrap_or_default();
+        if other.field_source.is_none() {
+            continue;
+        }
+        if let Some(project) = grant.projects.iter().find(|p| other.projects.contains(p)) {
+            return Err(Error::Grant(format!(
+                "the plugin \"{name}\" is already the field source of the project \
+                 \"{project}\", and a project has one"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// A component that compiles and says what it is.
@@ -1341,6 +1412,7 @@ pub(crate) async fn set_grant(
     let before = row(connection, name).await?;
     let grant = checked_grant(connection, grant).await?;
     fits(&grant, before.limits(), request_timeout)?;
+    one_field_source(connection, before.id, &grant).await?;
     sqlx::query("UPDATE plugins SET grants = $1 WHERE id = $2")
         .bind(json!(grant).to_string())
         .bind(before.id)
@@ -1674,6 +1746,58 @@ struct Inner {
     turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
     /// A permit for each question to a decision hook the server has out.
     questions: Arc<tokio::sync::Semaphore>,
+    /// For each field source, its permits for the calls it may have under way at once, and
+    /// how many it was granted.
+    supplies: Mutex<HashMap<i64, (u64, Arc<tokio::sync::Semaphore>)>>,
+}
+
+/// What a field source answered at a check-in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Supply {
+    /// Every value of the project's fields a plugin sets, by name.
+    Values(Vec<(String, String)>),
+    Unchanged,
+    /// None in time, or none at all: the device keeps its values (IOF-342).
+    NoAnswer,
+}
+
+/// A project's field source as it is granted now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FieldSource {
+    pub id: i64,
+    /// The plugin's generation, which every change by an install admin moves on, so an
+    /// answer given under another grant is told apart.
+    pub generation: i64,
+    pub grant: FieldSourceGrant,
+}
+
+/// The field source of `project`: a plugin that is on, has not failed and is granted the
+/// project and `field_source`.
+pub(crate) async fn field_source(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<Option<FieldSource>, sqlx::Error> {
+    // A grant with none stores `"field_source":null`, so most plugins are not read.
+    let sources: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT id, generation, grants FROM plugins
+         WHERE enabled = 1 AND failure IS NULL AND grants LIKE '%\"field_source\":{%'
+         ORDER BY id",
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(sources.into_iter().find_map(|(id, generation, grants)| {
+        let grant: Grant = serde_json::from_str(&grants).ok()?;
+        let source = grant.field_source?;
+        grant
+            .projects
+            .iter()
+            .any(|granted| granted == project)
+            .then_some(FieldSource {
+                id,
+                generation,
+                grant: source,
+            })
+    }))
 }
 
 /// Why a plugin's component could not be made ready to run.
@@ -1700,6 +1824,7 @@ impl Plugins {
             compiled: Mutex::default(),
             turns: Mutex::default(),
             questions: Arc::new(tokio::sync::Semaphore::new(decision_hooks::AT_ONCE)),
+            supplies: Mutex::default(),
         }))
     }
 
@@ -2421,6 +2546,7 @@ impl Plugins {
         reading_only: Option<host::OnlyReads>,
         tried_to_change: Arc<AtomicBool>,
     ) -> Result<sandbox::Output, String> {
+        let supplying = matches!(export, sandbox::Export::Supply(_));
         let limits = row.limits();
         let context = host::Context::running(host::Running {
             plugins: self.clone(),
@@ -2431,6 +2557,7 @@ impl Plugins {
             settings: row.settings().into_iter().collect(),
             reading_only,
             tried_to_change,
+            supplying,
             memory_bytes: limits.memory_bytes,
         });
         let compiled = self.ready(row).await.map_err(|error| match error {
@@ -2783,6 +2910,105 @@ impl Plugins {
                     busy.remove(&task);
                 }
                 () = tokio::time::sleep(TICK) => {}
+            }
+        }
+    }
+
+    /// The permits for the calls the field source `id` may have under way at once, as many
+    /// as `most`: made again when the grant gives another number.
+    fn supplies(&self, id: i64, most: u64) -> Arc<tokio::sync::Semaphore> {
+        // Each use is one call on the map, so a panic leaves it whole.
+        let mut supplies = self
+            .0
+            .supplies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let permits = usize::try_from(most)
+            .unwrap_or(usize::MAX)
+            .min(tokio::sync::Semaphore::MAX_PERMITS);
+        let entry = supplies
+            .entry(id)
+            .or_insert_with(|| (most, Arc::new(tokio::sync::Semaphore::new(permits))));
+        if entry.0 != most {
+            *entry = (most, Arc::new(tokio::sync::Semaphore::new(permits)));
+        }
+        entry.1.clone()
+    }
+
+    /// What the field source `id` answers `question` (IOF-339), waiting at most the grant's
+    /// `timeout_ms`, the wait for one of its `max_concurrent` turns included (IOF-341). A call
+    /// still running then goes on without the check-in, and does not stop the plugin, which
+    /// still fails if the call traps, errs or passes its own limits (IOF-342). Calls for
+    /// different devices run side by side, each in an instance of its own, and beside the
+    /// plugin's other work.
+    pub(crate) async fn supply(
+        &self,
+        source: FieldSource,
+        project: String,
+        question: String,
+    ) -> Supply {
+        let FieldSource { id, grant, .. } = source;
+        let permits = self.supplies(id, grant.max_concurrent);
+        let plugins = self.clone();
+        let asked = async move {
+            let permit = permits.acquire_owned().await.ok()?;
+            let call = tokio::spawn(async move {
+                let answer = plugins.supplied(source, &project, question).await;
+                drop(permit);
+                answer
+            });
+            call.await.ok()
+        };
+        let wait = Duration::from_millis(grant.timeout_ms);
+        match tokio::time::timeout(wait, asked).await {
+            Ok(Some(supply)) => supply,
+            Ok(None) => Supply::NoAnswer,
+            Err(_) => {
+                eprintln!(
+                    "iof-server: plugin {id}: the field source gave no answer within {} ms",
+                    grant.timeout_ms
+                );
+                Supply::NoAnswer
+            }
+        }
+    }
+
+    /// Calls `supply` of the field source, if it is on, has not failed and is still the
+    /// field source of `project` under the same grant, and stops it if the call fails.
+    async fn supplied(&self, source: FieldSource, project: &str, question: String) -> Supply {
+        let row = match self.pool().acquire().await {
+            Ok(mut connection) => by_id(&mut connection, source.id).await,
+            Err(error) => Err(error),
+        };
+        let row = match row {
+            Ok(Some(row))
+                if row.enabled
+                    && row.failure.is_none()
+                    && row.generation == source.generation
+                    && row.grant().field_source.is_some()
+                    && row
+                        .grant()
+                        .projects
+                        .iter()
+                        .any(|granted| granted == project) =>
+            {
+                row
+            }
+            Ok(_) => return Supply::NoAnswer,
+            Err(error) => {
+                eprintln!("iof-server: cannot read a field source: {error}");
+                return Supply::NoAnswer;
+            }
+        };
+        match self.call(&row, sandbox::Export::Supply(question)).await {
+            Ok(sandbox::Output::Supplied(sandbox::Supplied::Values(values))) => {
+                Supply::Values(values)
+            }
+            Ok(sandbox::Output::Supplied(sandbox::Supplied::Unchanged)) => Supply::Unchanged,
+            Ok(_) => Supply::NoAnswer,
+            Err(why) => {
+                self.fail(&row, &why).await;
+                Supply::NoAnswer
             }
         }
     }

@@ -20,6 +20,9 @@ interface host {
         url: string,
         headers: list<tuple<string, string>>,
         body: option<list<u8>>,
+        /// How long to wait for the whole answer, in milliseconds, after which the request
+        /// fails. None waits as long as the call may run.
+        timeout-ms: option<u32>,
     }
 
     record http-response {
@@ -99,6 +102,9 @@ world plugin {
         /// with no `flag` is about every flag, and needs setting any flag for every device,
         /// limited neither to groups nor to owned flags.
         setting-a-flag,
+        /// Manage the project's device groups, limited to no groups: what decides which
+        /// devices a group holds.
+        managing-groups,
     }
 
     /// Where an action is offered.
@@ -149,6 +155,15 @@ world plugin {
         guide: option<string>,
     }
 
+    /// What a field source answers about a device.
+    variant supplied {
+        /// Every value the plugin sets for the device, as field name and value: the server
+        /// replaces them with these.
+        values(list<tuple<string, string>>),
+        /// The device keeps what it has.
+        unchanged,
+    }
+
     /// One line of what the plugin says about itself, such as `last event`.
     record status-line {
         label: string,
@@ -177,6 +192,17 @@ world plugin {
     /// Asked of a plugin granted as a decision hook, before a change that can turn a flag
     /// on takes effect. `question` is the JSON a decision hook is sent. It may only read.
     export decide: func(question: string) -> result<decision, string>;
+
+    /// Asked of a plugin granted as a project's field source, at a device's check-in, for
+    /// the values of the project's fields that a plugin sets. `question` is the JSON
+    /// `{"project", "device", "firmware_version", "hardware_revision", "fields",
+    /// "supplied_at"}`: `fields` names those fields, `supplied_at` is when the plugin last
+    /// answered `values` for the device, in Unix milliseconds, or null, and the versions are
+    /// left out when IoF does not know them. It may read the operator API, use its storage,
+    /// the clock, its settings and `fetch`, and change nothing else. An answer that comes
+    /// after the grant's `timeout_ms` is dropped and does not stop the plugin; an error stops
+    /// it, and the device keeps its values.
+    export supply: func(question: string) -> result<supplied, string>;
 
     /// An operator asks for one of the plugin's actions. `request` is the JSON
     /// `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the list of

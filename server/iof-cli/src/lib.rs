@@ -13,8 +13,8 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
     FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, ManySetting, NewFlag,
-    OnNoAnswer, Page, Party, PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria,
-    TeamLink, TemplateParts, TemplateSettings, publisher_fingerprint,
+    OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook, Reported, Scope, Setting,
+    StaleCriteria, TeamLink, TemplateParts, TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -528,7 +528,7 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown"
+        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown\n  iof field new device tier --plugin --must-be-known"
     )]
     New {
         on: FieldOn,
@@ -541,25 +541,30 @@ pub enum FieldVerb {
         reported: bool,
         /// The connector sets the device field with a device's check-in, and no operator
         /// does. Give --must-be-known or --may-be-unknown with it
-        #[arg(long, conflicts_with = "reported")]
+        #[arg(long, conflicts_with = "reported", group = "set_by")]
         connector: bool,
+        /// The project's field source, a plugin, sets the device field at a device's
+        /// check-in, and no operator does. Give --must-be-known or --may-be-unknown with it
+        #[arg(long, conflicts_with = "reported", group = "set_by")]
+        plugin: bool,
         /// A device with no value for the device field gets off a flag that a group using
         /// it sets off, or to a percentage under 100%
         #[arg(long)]
         must_be_known: bool,
         /// A device with no value for the device field is in no group that uses it, and
-        /// nothing more: the answer --connector needs when the field need not be known
+        /// nothing more: the answer --connector and --plugin need when the field need not be
+        /// known
         #[arg(long, conflicts_with = "must_be_known")]
         may_be_unknown: bool,
         /// A check-in that brings a value of the device field with no group makes the group
-        /// NAME=VALUE, defined by the field equal to it. Only with --connector
-        #[arg(long, requires = "connector")]
+        /// NAME=VALUE, defined by the field equal to it. Only with --connector or --plugin
+        #[arg(long, requires = "set_by")]
         makes_groups: bool,
         /// How many groups the field may make; with none, no limit
         #[arg(long, requires = "makes_groups", value_parser = clap::value_parser!(u64).range(1..))]
         max_groups: Option<u64>,
     },
-    /// Mark a device field the connector sets as one that makes a group of each of its
+    /// Mark a device field the connector or a plugin sets as one that makes a group of each of its
     /// values at check-ins, as a project's admin, or take the mark off with --stop, which
     /// leaves its groups as ordinary groups defined by fields
     #[command(
@@ -1643,6 +1648,16 @@ pub struct GrantOptions {
     /// Ask it before a change that can turn a flag on, with this for when it has failed
     #[arg(long)]
     pub hook: Option<NoAnswer>,
+    /// Make it the field source of its projects, asked for the values of the device fields
+    /// a plugin sets at each check-in, which waits at most this many milliseconds. Give
+    /// --field-source-max-concurrent with it
+    #[arg(long, value_name = "MS", requires = "field_source_max_concurrent",
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub field_source_timeout: Option<u64>,
+    /// How many of its field source calls one server copy runs at once
+    #[arg(long, value_name = "COUNT", requires = "field_source_timeout",
+          value_parser = clap::value_parser!(u64).range(1..))]
+    pub field_source_max_concurrent: Option<u64>,
 }
 
 impl From<&GrantOptions> for PluginGrant {
@@ -1659,6 +1674,13 @@ impl From<&GrantOptions> for PluginGrant {
             decision_hook: options.hook.map(|rule| PluginHook {
                 on_no_answer: rule.into(),
             }),
+            field_source: options
+                .field_source_timeout
+                .zip(options.field_source_max_concurrent)
+                .map(|(timeout_ms, max_concurrent)| PluginFieldSource {
+                    timeout_ms,
+                    max_concurrent,
+                }),
         }
     }
 }
@@ -2404,6 +2426,37 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Field(verb) => match verb {
             FieldVerb::List => printed(client.fields().await?),
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
+                plugin: true,
+                must_be_known,
+                may_be_unknown,
+                makes_groups,
+                max_groups,
+                ..
+            } => match on {
+                FieldOn::Device if *must_be_known || *may_be_unknown => printed(
+                    client
+                        .create_plugin_field(
+                            name,
+                            *as_version,
+                            *must_be_known,
+                            *makes_groups,
+                            *max_groups,
+                        )
+                        .await?,
+                ),
+                FieldOn::Device => Err(Error::CannotRun(
+                    "a field a plugin sets must say whether it must be known: give \
+                     --must-be-known or --may-be-unknown"
+                        .to_owned(),
+                )),
+                FieldOn::Flag => Err(Error::CannotRun(
+                    "only a device field is set by a plugin".to_owned(),
+                )),
+            },
             FieldVerb::New {
                 on,
                 name,

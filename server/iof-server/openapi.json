@@ -6178,10 +6178,15 @@
                     "default": false,
                     "description": "The connector's check-in sets the device field's values, and nothing else does; not with reported, and must_be_known must then be given"
                   },
+                  "plugin": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The project's field source, a plugin, sets at check-ins the device field's values, and nothing else does; not with reported or connector, and must_be_known must then be given"
+                  },
                   "must_be_known": {
                     "type": "boolean",
                     "default": false,
-                    "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%. Required for a field the connector sets"
+                    "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%. Required for a field the connector or a plugin sets"
                   },
                   "makes_groups": {
                     "type": "boolean",
@@ -9430,13 +9435,17 @@
             "type": "boolean",
             "description": "The connector sets the device field's values, so the file gives none, and must_be_known is given"
           },
+          "plugin": {
+            "type": "boolean",
+            "description": "A plugin sets the device field's values, so the file gives none, and must_be_known is given"
+          },
           "must_be_known": {
             "type": "boolean",
             "description": "A device with no value for the device field is kept off what a group of it turns off for some"
           },
           "makes_groups": {
             "type": "boolean",
-            "description": "The device field, which the connector sets, makes a group of each of its values. An import takes no mark off"
+            "description": "The device field, which the connector or a plugin sets, makes a group of each of its values. An import takes no mark off"
           },
           "max_groups": {
             "type": "integer",
@@ -9656,6 +9665,9 @@
             "type": "boolean"
           },
           "connector": {
+            "type": "boolean"
+          },
+          "plugin": {
             "type": "boolean"
           },
           "must_be_known": {
@@ -11324,7 +11336,8 @@
             "enum": [
               "operator",
               "device",
-              "connector"
+              "connector",
+              "plugin"
             ]
           },
           "at": {
@@ -11442,6 +11455,13 @@
             },
             "description": "The device fields the connector sets; left out when there are none"
           },
+          "plugin": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The device fields a plugin sets; left out when there are none"
+          },
           "must_be_known": {
             "type": "array",
             "items": {
@@ -11490,9 +11510,13 @@
             "type": "boolean",
             "description": "True for a device field the connector sets; left out otherwise"
           },
+          "plugin": {
+            "type": "boolean",
+            "description": "True for a device field a plugin sets; left out otherwise"
+          },
           "must_be_known": {
             "type": "boolean",
-            "description": "Whether a device field must be known: always given for a field the connector sets, and otherwise only when true"
+            "description": "Whether a device field must be known: always given for a field the connector or a plugin sets, and otherwise only when true"
           },
           "makes_groups": {
             "type": "boolean",
@@ -11853,6 +11877,34 @@
               }
             ],
             "description": "Asked before a change in its projects that can turn a flag on"
+          },
+          "field_source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "timeout_ms",
+                  "max_concurrent"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How long a check-in waits for the plugin's answer, the wait for a turn included; under the server's request timeout. No default."
+                  },
+                  "max_concurrent": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many of these calls one server copy runs at once. No default."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field source of its projects: asked for the values of the device fields a plugin sets at each check-in. A project has at most one"
           }
         }
       },
@@ -12685,9 +12737,10 @@
           "needs": {
             "enum": [
               "reading",
-              "setting_a_flag"
+              "setting_a_flag",
+              "managing_groups"
             ],
-            "description": "What the operator must be allowed to do: read devices, or set the flag the body's `flag` names, for the group its `group` names or for all devices"
+            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups, limited to none"
           },
           "applies_to": {
             "enum": [
@@ -12737,9 +12790,10 @@
           "needs": {
             "enum": [
               "reading",
-              "setting_a_flag"
+              "setting_a_flag",
+              "managing_groups"
             ],
-            "description": "What the operator must be allowed to do: read devices, or set the flag the body's `flag` names, for the group its `group` names or for all devices"
+            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups, limited to none"
           },
           "applies_to": {
             "enum": [

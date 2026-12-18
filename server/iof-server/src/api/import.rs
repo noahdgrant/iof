@@ -1766,11 +1766,13 @@ impl<'a> Planner<'a> {
                     self.refuse(*line, undefined(on, name));
                     continue;
                 }
-                Some(field) if field.reported || field.connector => {
+                Some(field) if field.reported || field.connector || field.plugin => {
                     let by = if field.reported {
                         "is reported by devices"
-                    } else {
+                    } else if field.connector {
                         "is set by the connector"
+                    } else {
+                        "is set by a plugin"
                     };
                     let message =
                         format!("the device field \"{name}\" {by}, so no operator sets it");

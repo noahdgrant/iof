@@ -22,7 +22,7 @@ pub mod bindings {
 
 pub use bindings::iof::plugin::host;
 pub use bindings::{
-    Access, Action, Decision, Description, Placement, Setting, SettingKind, StatusLine,
+    Access, Action, Decision, Description, Placement, Setting, SettingKind, StatusLine, Supplied,
 };
 
 /// An event the server sends a plugin, and a question it asks a decision hook.
@@ -56,6 +56,23 @@ pub struct Request {
     pub body: Value,
 }
 
+/// What the server asks a project's field source about a device at its check-in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Question {
+    pub project: String,
+    pub device: String,
+    /// What the device reported, or `None` when IoF does not know it.
+    #[serde(default)]
+    pub firmware_version: Option<String>,
+    #[serde(default)]
+    pub hardware_revision: Option<String>,
+    /// The project's fields that a plugin sets: the names an answer's values may have.
+    pub fields: Vec<String>,
+    /// When the plugin last answered values for the device, in Unix milliseconds, or `None`
+    /// when it never has.
+    pub supplied_at: Option<i64>,
+}
+
 /// What a plugin does. Only `describe` has to be written. An error from `start`,
 /// `on_event`, `on_timer` or `decide` stops the plugin, which is then shown as failed.
 pub trait Plugin {
@@ -82,6 +99,15 @@ pub trait Plugin {
     fn decide(question: Event) -> Result<Decision, String> {
         let _ = question;
         Err("this plugin does not decide".to_owned())
+    }
+
+    /// Asked at a device's check-in when the plugin is granted as its project's field
+    /// source. [`Supplied::Values`] replaces every value of the project's fields that a
+    /// plugin sets; [`Supplied::Unchanged`] keeps them. An error stops the plugin. One that
+    /// does not write this keeps every device's values.
+    fn supply(question: Question) -> Result<Supplied, String> {
+        let _ = question;
+        Ok(Supplied::Unchanged)
     }
 
     /// An operator asks for one of the actions the plugin described, and the server has
@@ -120,6 +146,12 @@ impl<T: Plugin> bindings::Guest for T {
 
     fn decide(question: String) -> Result<Decision, String> {
         <T as Plugin>::decide(event(&question)?)
+    }
+
+    fn supply(question: String) -> Result<Supplied, String> {
+        let question = serde_json::from_str(&question)
+            .map_err(|error| format!("the server sent no question: {error}"))?;
+        <T as Plugin>::supply(question)
     }
 
     fn act(request: String) -> Result<String, String> {

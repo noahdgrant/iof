@@ -154,6 +154,8 @@ async fn every_table_has_the_columns_in_the_design() {
                 "project",
                 "report_take",
                 "report_digest",
+                "supplied_at",
+                "supply_started_at",
             ],
         ),
         (
@@ -772,6 +774,28 @@ async fn only_a_field_the_connector_sets_makes_groups_and_has_a_cap() {
     let marked = "INSERT INTO field_definitions (project, target, name, created_at, connector, \
                   makes_groups, max_groups) VALUES ('default', 'device', 'site', 1, 1, 1, 3)";
     run(&mut connection, marked).await.unwrap();
+}
+
+/// Only a device field is set by a plugin, and never one devices report or the connector
+/// sets; such a field makes groups too (design/lookup.md).
+#[tokio::test]
+async fn only_a_device_field_of_no_other_source_is_set_by_a_plugin_and_it_makes_groups() {
+    let (_dir, mut connection) = migrated().await;
+    for refused in [
+        "INSERT INTO field_definitions (project, target, name, created_at, plugin) \
+         VALUES ('default', 'flag', 'owner', 1, 1)",
+        "INSERT INTO field_definitions (project, target, name, created_at, reported, plugin) \
+         VALUES ('default', 'device', 'tier', 1, 1, 1)",
+        "INSERT INTO field_definitions (project, target, name, created_at, connector, plugin) \
+         VALUES ('default', 'device', 'tier', 1, 1, 1)",
+    ] {
+        let failed = run(&mut connection, refused).await.unwrap_err();
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &failed, refusal), "{failed}");
+    }
+    let taken = "INSERT INTO field_definitions (project, target, name, created_at, plugin, \
+                 makes_groups, max_groups) VALUES ('default', 'device', 'tier', 1, 1, 1, 3)";
+    run(&mut connection, taken).await.unwrap();
 }
 
 /// A count of the fleet asks for the groups of a few thousand devices at a time, and a check-in

@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, header};
@@ -42,6 +43,9 @@ pub(super) struct Running {
     pub reading_only: Option<OnlyReads>,
     /// Set when such a call tries to change something.
     pub tried_to_change: Arc<AtomicBool>,
+    /// The call is a field source's, which may read the operator API and keep its own
+    /// storage, and change nothing else.
+    pub supplying: bool,
     /// The most a response from outside may be: what the plugin could hold of it.
     pub memory_bytes: u64,
 }
@@ -217,6 +221,15 @@ impl Context {
         Ok(running)
     }
 
+    /// As `changing`, for what changes more than the plugin's own storage.
+    async fn changing_more(&self) -> Result<&Running, Error> {
+        let running = self.changing().await?;
+        if running.supplying {
+            return not_granted("a field source changes nothing but its storage");
+        }
+        Ok(running)
+    }
+
     /// The running call and the name `project` has now, read on a connection of its own.
     /// What writes in the project reads the name with [`named_now`] in its own transaction.
     async fn in_project(&self, project: &str) -> Result<(&Running, String), Error> {
@@ -242,7 +255,7 @@ impl Context {
     /// The running call, if the plugin is granted the clock and timers.
     async fn clock(&self, changes: bool) -> Result<&Running, Error> {
         let running = if changes {
-            self.changing().await?
+            self.changing_more().await?
         } else {
             self.live().await?
         };
@@ -263,6 +276,9 @@ impl Context {
         let method = Method::from_bytes(method.as_bytes()).map_err(failed)?;
         if method != Method::GET {
             running.may_change()?;
+        }
+        if running.supplying && method != Method::GET {
+            return not_granted("a field source may only read the operator API");
         }
         if !path.starts_with("/v1/") {
             return Err(failed("an operation's path starts /v1/"));
@@ -334,11 +350,17 @@ impl Context {
         if let Some(body) = request.body {
             sent = sent.body(body);
         }
+        if let Some(most) = request.timeout_ms {
+            sent = sent.timeout(Duration::from_millis(u64::from(most)));
+        }
         // The URL is left out of an error, since it may carry a token.
-        let mut response = sent
-            .send()
-            .await
-            .map_err(|error| failed(error.without_url()))?;
+        let unanswered = |error: reqwest::Error| match request.timeout_ms {
+            Some(most) if error.is_timeout() => {
+                failed(format!("no answer came within its {most} ms"))
+            }
+            _ => failed(error.without_url()),
+        };
+        let mut response = sent.send().await.map_err(unanswered)?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -348,11 +370,7 @@ impl Context {
             })
             .collect();
         let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| failed(error.without_url()))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(unanswered)? {
             body.extend_from_slice(&chunk);
             if u64::try_from(body.len()).unwrap_or(u64::MAX) > running.memory_bytes {
                 return Err(failed(
@@ -412,7 +430,7 @@ impl interface::Host for Context {
     }
 
     async fn emit(&mut self, project: String, event: String, data: String) -> Result<(), Error> {
-        let running = self.changing().await?;
+        let running = self.changing_more().await?;
         if !running.grant.projects.contains(&project) {
             return not_granted(format!(
                 "the plugin is not granted the project \"{project}\""

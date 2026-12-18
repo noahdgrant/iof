@@ -15,6 +15,7 @@ Only what an install admin grants it. A new plugin is off and has nothing.
 | Clock | read the time and set timers |
 | Hosts | send HTTP requests to them |
 | Decision hook, with `allow` or `deny` | be asked before a change turns a flag on, as a [decision hook](decision-hooks.md) is |
+| Field source, with `timeout_ms` and `max_concurrent` | be asked at each check-in of its projects for the values of the device fields a plugin sets ([below](#a-field-source)) |
 
 It has no files, environment variables or sockets of the machine. What it changes goes through the same checks and decision hooks as anyone's change, and the change log names it.
 
@@ -262,7 +263,7 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each an `Action` with:
 
 - `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
-- `needs`: `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices).
+- `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller holds `groups.manage` and is limited to no groups, for an action whose result decides which devices a group holds).
 - `input`: a JSON Schema of the body it takes, as a string, with `"type": "object"` at the top. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
 - `result`: a JSON Schema of what it answers, in the same subset, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
 - `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
@@ -287,6 +288,8 @@ Action {
 
 Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. With nothing more, operators call it from your plugin's page or the flag's in the web UI, with `iof plugin act <name> <action> --flag dark-mode` (`--help` lists its options, and one JSON object is the body as it is), as an MCP tool named `<name>__<action>`, or with `POST /v1/plugins/{name}/actions/{action}`; `iof plugin actions` and `GET /v1/plugin-actions` list them. The server checks the body against `input` and the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
+A plugin may also be a project's **field source**: it is asked at each check-in for a device's values of the fields defined as set by a plugin (`iof field new device tier --plugin --must-be-known`), and that check-in's flag set follows the answer. See [a field source](#a-field-source).
+
 A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 
 A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.4.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
@@ -298,4 +301,30 @@ Things to know:
 - An event may be sent again after the server restarts, with the same `id`.
 - Your plugin is not told of the events it caused. `host::emit` sends events of your own, which webhooks and other plugins receive as `plugin.<your name>.<event>`.
 - `decide` may only read, and a plugin that is a decision hook declares a call time under the server's `request_timeout_seconds`.
+- `host::fetch` takes a `timeout_ms`: give one to give up on a slow service yourself, and remember that you did, before the server stops waiting for you.
 - Neither settings nor status is hidden from install admins. Put no secret in your status.
+
+## A field source
+
+An install admin makes a plugin the field source of the projects it is granted, each of which has one:
+
+```sh
+iof plugin grant lookup --in-project default --role viewer --storage-bytes 1048576 \
+  --clock --host directory.example.net --field-source-timeout 800 --field-source-max-concurrent 8
+```
+
+`--field-source-timeout` is how long a check-in waits for the answer, the wait for a turn included, and is under the server's `request_timeout_seconds`. `--field-source-max-concurrent` is how many of these calls one server copy runs at once. Neither has a default.
+
+At a check-in of a project that has fields a plugin sets, the server applies the device's report, lets its database go and calls `Plugin::supply` with a `Question`: the project, the device, its firmware version and hardware revision when it reported them, the names of those fields and `supplied_at`, when you last answered values for it, or `None`. Answer `Supplied::Values` with every value you set for the device, which replace the ones it had, or `Supplied::Unchanged` to keep them; one that does not write `supply` answers `Unchanged`. A name that is not such a field is ignored, and a value with a control character, or a name given twice, takes none of them. An answer about a device removed meanwhile is dropped, as is one given after an install admin changed the plugin, and of two answers for one device, the one whose call began later is kept.
+
+```rust,ignore
+fn supply(question: Question) -> Result<Supplied, String> {
+    if question.supplied_at.is_some() {
+        return Ok(Supplied::Unchanged);
+    }
+    Ok(Supplied::Values(vec![("tier".into(), "standard".into())]))
+}
+```
+
+No answer in time is not a failure: the check-in goes on with the values the device has, and your plugin is not stopped, though the call goes on until it ends. An error, a crash or a passed limit stops it, as from any call, and check-ins go on; while it is stopped or off nothing is asked and devices keep their values. Calls for different devices run side by side, each in an instance of its own and beside your plugin's other calls, so keep what is about one device under a key of its own. `supply` may read the operator API (`GET` only), use its storage, the clock, its settings, `fetch` and the log; it sets no timer, emits no event and changes nothing else. `status` is not asked after it.
+

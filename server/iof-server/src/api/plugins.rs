@@ -452,6 +452,12 @@ async fn act(
             allowed(roles::permission(&caller, Permission::DevicesRead))?;
             None
         }
+        // What the action says decides which devices a group holds, so it reaches them all.
+        Access::ManagingGroups => {
+            allowed(roles::permission(&caller, Permission::GroupsManage))?;
+            allowed(roles::unlimited(&caller))?;
+            None
+        }
         // With no flag named, the action is about every flag at all devices, such as a
         // plugin's presets for them: it needs setting any flag at all devices.
         Access::SettingAFlag if matches!(body.get("flag"), None | Some(Value::Null)) => {

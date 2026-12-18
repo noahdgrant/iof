@@ -124,8 +124,8 @@ pub(super) async fn sources_of_device(
     project: &str,
     device: &str,
 ) -> Result<serde_json::Map<String, Value>, sqlx::Error> {
-    let rows: Vec<(String, Bit, Bit, Option<i64>)> = sqlx::query_as(
-        "SELECT f.name, d.reported, d.connector, f.set_at FROM device_fields f
+    let rows: Vec<(String, Bit, Bit, Bit, Option<i64>)> = sqlx::query_as(
+        "SELECT f.name, d.reported, d.connector, d.plugin, f.set_at FROM device_fields f
          JOIN field_definitions d
              ON d.project = f.project AND d.target = f.target AND d.name = f.name
          WHERE f.project = $1 AND f.device_id = $2",
@@ -136,10 +136,11 @@ pub(super) async fn sources_of_device(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(name, Bit(reported), Bit(connector), at)| {
-            let source = match (reported, connector) {
-                (true, _) => "device",
-                (_, true) => "connector",
+        .map(|(name, Bit(reported), Bit(connector), Bit(plugin), at)| {
+            let source = match (reported, connector, plugin) {
+                (true, _, _) => "device",
+                (_, true, _) => "connector",
+                (_, _, true) => "plugin",
                 _ => "operator",
             };
             let mut from = json!({"source": source});
@@ -192,6 +193,10 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
     let connector = connector_fields(&mut connection, &caller.project).await?;
     if !connector.is_empty() {
         listed.insert("connector".to_owned(), json!(connector));
+    }
+    let plugin = plugin_fields(&mut connection, &caller.project).await?;
+    if !plugin.is_empty() {
+        listed.insert("plugin".to_owned(), json!(plugin));
     }
     let known: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM field_definitions WHERE project = $1 AND must_be_known = 1 \
@@ -246,6 +251,19 @@ async fn connector_fields(
     .await
 }
 
+/// The device fields of `project` that its field source sets, by name.
+async fn plugin_fields(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT name FROM field_definitions WHERE project = $1 AND plugin = 1 ORDER BY name",
+    )
+    .bind(project)
+    .fetch_all(connection)
+    .await
+}
+
 /// A field's definition, as the API takes it and a file of a project's state has it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -261,12 +279,17 @@ pub(super) struct NewField {
     /// The connector's check-in sets its values, and nothing else does (IOF-348, IOF-349).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) connector: bool,
+    /// The project's field source sets its values at check-ins, and nothing else does
+    /// (IOF-338).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) plugin: bool,
     /// A device with no value for it gets off a flag that a group of it sets off for some
-    /// (IOF-343). A field the connector sets says which; for another, none means false
+    /// (IOF-343). A field the connector or a plugin sets says which; for another, none means false
     /// and is how a false one is held, so two definitions that mean the same are equal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) must_be_known: Option<bool>,
-    /// A device field the connector sets makes a group of each of its values (IOF-363).
+    /// A device field the connector or a plugin sets makes a group of each of its values
+    /// (IOF-363).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) makes_groups: bool,
     /// How many groups it may make, with `makes_groups`: `None` for no cap (IOF-365).
@@ -287,17 +310,27 @@ impl NewField {
             "only a device field is reported by devices"
         } else if self.connector && self.on == Target::Flag {
             "only a device field is set by the connector"
-        } else if self.reported && self.connector {
-            "a field is reported by devices or set by the connector, not both"
+        } else if self.plugin && self.on == Target::Flag {
+            "only a device field is set by a plugin"
+        } else if [self.reported, self.connector, self.plugin]
+            .into_iter()
+            .filter(|source| *source)
+            .count()
+            > 1
+        {
+            "a field has one source: reported by devices, set by the connector or set by a \
+             plugin"
         } else if self.must_be_known() && self.on == Target::Flag {
             "only a device field must be known"
         } else if self.connector && self.must_be_known.is_none() {
             // Either answer is wrong for some fields, and one of them is unsafe.
             "a field the connector sets must say whether it must be known"
+        } else if self.plugin && self.must_be_known.is_none() {
+            "a field a plugin sets must say whether it must be known"
         } else if let Err(refused) = GroupMark::asked(&self, self.makes_groups, self.max_groups) {
             return Err(refused);
         } else {
-            if !self.connector && self.must_be_known == Some(false) {
+            if !self.connector && !self.plugin && self.must_be_known == Some(false) {
                 self.must_be_known = None;
             }
             return Ok(self);
@@ -317,6 +350,7 @@ impl NewField {
         version: bool,
         reported: bool,
         connector: bool,
+        plugin: bool,
         must_be_known: bool,
     ) -> Self {
         Self {
@@ -325,7 +359,8 @@ impl NewField {
             version,
             reported,
             connector,
-            must_be_known: (connector || must_be_known).then_some(must_be_known),
+            plugin,
+            must_be_known: (connector || plugin || must_be_known).then_some(must_be_known),
             makes_groups: false,
             max_groups: None,
         }
@@ -353,9 +388,9 @@ impl NewField {
         let on = self.on.as_str();
         sqlx::query(
             "INSERT INTO field_definitions \
-             (project, target, name, created_at, version, reported, connector, must_be_known, \
-              makes_groups, max_groups) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             (project, target, name, created_at, version, reported, connector, plugin, \
+              must_be_known, makes_groups, max_groups) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(project)
         .bind(on)
@@ -364,6 +399,7 @@ impl NewField {
         .bind(i64::from(self.version))
         .bind(i64::from(self.reported))
         .bind(i64::from(self.connector))
+        .bind(i64::from(self.plugin))
         .bind(i64::from(self.must_be_known()))
         .bind(i64::from(self.makes_groups))
         .bind(self.max_groups)
@@ -404,9 +440,9 @@ impl GroupMark {
             } else {
                 return Ok(None);
             }
-        } else if field.on != Target::Device || !field.connector {
+        } else if field.on != Target::Device || !(field.connector || field.plugin) {
             // A device makes no group by reporting values, and an operator makes their own.
-            "only a field the connector sets makes groups"
+            "only a field the connector or a plugin sets makes groups"
         } else if max.is_some_and(|max| max < 1) {
             "max_groups is 1 or more, or left out for no cap"
         } else {
@@ -503,21 +539,23 @@ async fn set_makes_groups(
     defines(&caller)?;
     let mut transaction = api.begin().await?;
     defined(&mut transaction, &caller.project, target, &name).await?;
-    let (Bit(version), Bit(reported), Bit(connector), Bit(must_be_known)) = sqlx::query_as(
-        "SELECT version, reported, connector, must_be_known FROM field_definitions \
+    let (Bit(version), Bit(reported), Bit(connector), Bit(plugin), Bit(must_be_known)) =
+        sqlx::query_as(
+            "SELECT version, reported, connector, plugin, must_be_known FROM field_definitions \
          WHERE project = $1 AND target = $2 AND name = $3",
-    )
-    .bind(&caller.project)
-    .bind(target.as_str())
-    .bind(&name)
-    .fetch_one(&mut *transaction)
-    .await?;
+        )
+        .bind(&caller.project)
+        .bind(target.as_str())
+        .bind(&name)
+        .fetch_one(&mut *transaction)
+        .await?;
     let field = NewField::stored(
         target,
         name.clone(),
         version,
         reported,
         connector,
+        plugin,
         must_be_known,
     );
     let mark =
@@ -661,7 +699,7 @@ async fn replace_operator_values(
            AND name NOT IN (SELECT value FROM json_each($3))
            AND name NOT IN (SELECT name FROM field_definitions
                             WHERE project = $1 AND target = 'device'
-                              AND (reported = 1 OR connector = 1))",
+                              AND (reported = 1 OR connector = 1 OR plugin = 1))",
     )
     .bind(project)
     .bind(device)
@@ -740,6 +778,12 @@ async fn set_device_fields(
     if let Some(name) = new.fields.keys().find(|name| connector.contains(name)) {
         return Err(Error::Conflict(format!(
             "the device field \"{name}\" is set by the connector, so no operator sets it"
+        )));
+    }
+    let plugin = plugin_fields(&mut transaction, &caller.project).await?;
+    if let Some(name) = new.fields.keys().find(|name| plugin.contains(name)) {
+        return Err(Error::Conflict(format!(
+            "the device field \"{name}\" is set by a plugin, so no operator sets it"
         )));
     }
     replace_operator_values(

@@ -55,16 +55,18 @@ export function CreateField({ project, csrf, onClose }: Context) {
   const [typed, setTyped] = useState("");
   const [on, setOn] = useState<Field["on"]>("device");
   const [holds, setHolds] = useState<"text" | "version">("text");
-  const [setBy, setSetBy] = useState<"operators" | "device" | "connector">("operators");
-  // A field the connector sets has no default: either answer is wrong for some fields.
+  const [setBy, setSetBy] = useState<"operators" | "device" | "connector" | "plugin">("operators");
+  // A field the connector or a plugin sets has no default: either answer is wrong for some fields.
   const [known, setKnown] = useState<"optional" | "required" | undefined>("optional");
   const [groups, setGroups] = useState<Making>({ makes: "none", max: "" });
   const name = typed.trim();
   const device = on === "device";
   const connector = device && setBy === "connector";
+  const plugin = device && setBy === "plugin";
+  const given = connector || plugin;
   const pickSetBy = (picked: typeof setBy) => {
     setSetBy(picked);
-    setKnown(picked === "connector" ? undefined : (known ?? "optional"));
+    setKnown(picked === "connector" || picked === "plugin" ? undefined : (known ?? "optional"));
   };
   return (
     <ChangeDialog
@@ -72,7 +74,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
       project={project}
       onClose={onClose}
       label="Create"
-      ready={name !== "" && (!connector || (known !== undefined && !wrongMax(groups.max)))}
+      ready={name !== "" && (!given || (known !== undefined && !wrongMax(groups.max)))}
       change={() =>
         operator(project).POST("/v1/fields", {
           headers: { "X-IoF-CSRF": csrf },
@@ -82,8 +84,9 @@ export function CreateField({ project, csrf, onClose }: Context) {
             version: device && holds === "version",
             reported: device && setBy === "device",
             connector,
+            plugin,
             must_be_known: device && known === "required",
-            ...(connector ? making(groups) : {}),
+            ...(given ? making(groups) : {}),
           },
         })
       }
@@ -95,16 +98,16 @@ export function CreateField({ project, csrf, onClose }: Context) {
       {device && (
         <>
           <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
-          <Choice label="Set by" value={setBy} onPick={pickSetBy} options={{ operators: "Operators", device: "The device", connector: "The connector, at each check-in" }} />
+          <Choice label="Set by" value={setBy} onPick={pickSetBy} options={{ operators: "Operators", device: "The device", connector: "The connector, at each check-in", plugin: "The project's field source, a plugin, at each check-in" }} />
           <Choice label="A device with no value" value={known} onPick={setKnown} options={{ optional: "Is left out of the field's groups", required: "Also gets off what those groups turn off: the field must be known" }} />
-          {connector && <MakingGroups name={name} given={groups} onChange={setGroups} />}
+          {given && <MakingGroups name={name} given={groups} onChange={setGroups} />}
         </>
       )}
     </ChangeDialog>
   );
 }
 
-/** Marks a field the connector sets as one that makes groups, with a limit or none, or
+/** Marks a field the connector or a plugin sets as one that makes groups, with a limit or none, or
  * takes the mark off (design/fields.md, "Groups a field makes"). */
 export function MakeGroups({ field, project, csrf, onClose }: Context & { field: Field }) {
   const { name } = field;

@@ -70,6 +70,7 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
         json!({
             "projects": [], "role": null, "groups": null, "own_flags": false, "events": [],
             "storage_bytes": null, "clock": false, "hosts": [], "decision_hook": null,
+            "field_source": null,
         })
     );
     let schema: Vec<(&str, &str)> = shown["settings_schema"]
@@ -1445,6 +1446,8 @@ async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in
                    "changes": true}),
             json!({"name": "tune", "needs": "setting_a_flag", "applies_to": "flag",
                    "changes": true}),
+            json!({"name": "regroup", "needs": "managing_groups", "applies_to": "project",
+                   "changes": true}),
         ]
     );
     assert_eq!(
@@ -1914,7 +1917,7 @@ async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators
     };
     assert_eq!(
         listed(viewer.clone(), "default").await,
-        ["watch/look", "watch/change", "watch/tune"]
+        ["watch/look", "watch/change", "watch/tune", "watch/regroup"]
     );
     let (_, answer) = install
         .call(&viewer, "default", Method::GET, "/v1/plugin-actions", None)

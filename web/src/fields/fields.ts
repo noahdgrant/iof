@@ -9,6 +9,8 @@ export interface Field {
   reported: boolean;
   /** Whether the connector sets its value at the device's check-in, and no operator does. */
   connector: boolean;
+  /** Whether the project's field source, a plugin, sets its value at the device's check-in, and no operator does. */
+  plugin: boolean;
   /** Whether a device with no value for it is kept off what a group of it turns off for some. */
   mustBeKnown: boolean;
   /** Whether a check-in that brings a value of it with no group makes the group `name=value`. */
@@ -24,6 +26,7 @@ export const definitions = ({
   versions = [],
   reported = [],
   connector = [],
+  plugin = [],
   must_be_known = [],
   makes_groups = {},
 }: components["schemas"]["FieldDefinitions"]): Field[] => [
@@ -34,13 +37,17 @@ export const definitions = ({
       version: versions.includes(name),
       reported: reported.includes(name),
       connector: connector.includes(name),
+      plugin: plugin.includes(name),
       mustBeKnown: must_be_known.includes(name),
       makesGroups: name in makes_groups,
       maxGroups: makes_groups[name]?.max_groups,
     }),
   ),
-  ...flag.map((name): Field => ({ on: "flag", name, version: false, reported: false, connector: false, mustBeKnown: false, makesGroups: false })),
+  ...flag.map((name): Field => ({ on: "flag", name, version: false, reported: false, connector: false, plugin: false, mustBeKnown: false, makesGroups: false })),
 ];
+
+/** Who sets the field's values, in words. */
+export const setBy = ({ reported, connector, plugin }: Field): string => (reported ? "The device" : connector ? "The connector" : plugin ? "A plugin" : "Operators");
 
 /** What groups the field makes, in words. */
 export const groupsMade = ({ makesGroups, maxGroups }: Field): string =>

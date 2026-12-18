@@ -7,7 +7,7 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { bytes } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
-import { acts, bars, blank, settingsOf, type Grant, type Plugin, unproven } from "./describe.ts";
+import { acts, bars, blank, settingsOf, supplies, type Grant, type Plugin, unproven } from "./describe.ts";
 import { LimitBoxes, limitsOf } from "./limits.tsx";
 import { usePublishers } from "./reads.ts";
 
@@ -22,6 +22,7 @@ const setEnabled = (plugin: Plugin, csrf: string, enabled: boolean) => () =>
 export function TurnOn({ plugin, csrf, onClose }: Props) {
   const grant = plugin.grant as Grant;
   const asked = bars(grant);
+  const source = supplies(grant);
   const as = acts(grant);
   const unsure = unproven(plugin.signed_by);
   const again = plugin.state === "failed";
@@ -34,6 +35,7 @@ export function TurnOn({ plugin, csrf, onClose }: Props) {
       </p>
       {grant.hosts.length > 0 && <p className="mt-2 break-words">It may call {grant.hosts.join(", ")}.</p>}
       {asked && <p className="mt-2 font-medium">{asked}.</p>}
+      {source && <p className="mt-2 font-medium">{source}.</p>}
       {unsure && <p className="mt-2 font-medium">{unsure}</p>}
     </ChangeDialog>
   );

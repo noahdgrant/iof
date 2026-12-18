@@ -407,7 +407,7 @@ async fn a_connector_field_is_a_device_field_of_one_source_that_says_whether_it_
         (
             json!({"on": "device", "name": "tier", "connector": true, "reported": true,
                    "must_be_known": false}),
-            "a field is reported by devices or set by the connector, not both",
+            "a field has one source: reported by devices, set by the connector or set by a plugin",
         ),
     ] {
         let answer = fleet.call(Method::POST, "/v1/fields", Some(body)).await;

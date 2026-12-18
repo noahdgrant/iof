@@ -112,6 +112,12 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     dialog.get_by_label("A clock and timers").check()
     dialog.get_by_label("Hosts").fill("not a host")
     dialog.get_by_label("Asked before").select_option("deny")
+    # A field source's numbers have no default: none is filled in.
+    dialog.get_by_label("Its projects' field source").check()
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    describes(dialog.get_by_label("Most a check-in waits"), "Give a whole number from 1: IoF sets no default")
+    dialog.get_by_label("Most a check-in waits").fill("800")
+    dialog.get_by_label("Most calls at once").fill("4")
     grant = f"{app.server.url}/api/v1/plugins/example/grant"
     app.watch.expect_refusal(grant, 400)
     dialog.get_by_role("button", name="Save").click()
@@ -127,6 +133,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
         "Clock and timersYes",
         "api.example.net, tickets.example.net:8443",
         "Asked before changes in default, which are refused while it has failed",
+        "Asked for device field values at check-ins in default, which wait up to 800 ms, with at most 4 at once",
         "flag.disabled",
     ]:
         expect(granted).to_contain_text(says)

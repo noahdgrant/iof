@@ -305,7 +305,7 @@ async fn the_sample_in_the_guide_is_imported() {
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
     let mut summary = json!({
-        "fields": count(5), "groups": count(6), "templates": count(1), "flags": count(4),
+        "fields": count(6), "groups": count(6), "templates": count(1), "flags": count(4),
     });
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
@@ -324,6 +324,7 @@ async fn the_sample_in_the_guide_is_imported() {
             "version": 1,
             "fields": [
                 {"on": "device", "name": "battery", "reported": true},
+                {"on": "device", "name": "channel", "plugin": true, "must_be_known": true},
                 {"on": "device", "name": "modem", "version": true, "must_be_known": true},
                 {"on": "device", "name": "site"},
                 {"on": "device", "name": "tier", "connector": true, "must_be_known": false,
@@ -748,12 +749,12 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     for (definitions, reason) in [
         (
             r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
-            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`, \
+            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `plugin`, `must_be_known`, \
              `makes_groups`, `max_groups`",
         ),
         (
             r#""fields": [{"on": "device", "nam": "modem"}]"#,
-            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`, \
+            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `plugin`, `must_be_known`, \
              `makes_groups`, `max_groups`",
         ),
         (
@@ -2158,6 +2159,7 @@ async fn connector_gives(install: &Install, device: &str, field: &str, value: &s
     iof_server::sets::check_in_with_fields(
         &install.pool,
         None,
+        None,
         "default",
         device,
         None,
@@ -2276,7 +2278,7 @@ async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
                   that value";
     install.refuses(&file(&[fields, named]), 6, reason).await;
     let marked = r#""fields": [{"on": "device", "name": "site", "makes_groups": true}]"#;
-    let reason = "only a field the connector sets makes groups";
+    let reason = "only a field the connector or a plugin sets makes groups";
     install.refuses(&file(&[marked]), 2, reason).await;
 
     let made = r#""groups": [{"name": "region=north", "match": {"region": "north"}, "made_by": "region"}]"#;

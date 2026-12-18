@@ -235,6 +235,7 @@ pub(super) enum Export {
     Event(String),
     Timer(String),
     Decide(String),
+    Supply(String),
     Act(String),
 }
 
@@ -244,6 +245,7 @@ pub(super) enum Output {
     /// `start`, `on-event` or `on-timer` ran, and this is what `status` then said.
     Ran(Vec<StatusLine>),
     Decided(Decision),
+    Supplied(Supplied),
     /// `act` answered, or refused, and this is what `status` then said.
     Acted(Result<String, String>, Vec<StatusLine>),
 }
@@ -385,6 +387,10 @@ async fn invoke(
         Export::Decide(question) => {
             let decided = plugin.call_decide(&mut *store, &question).await?;
             return Ok(decided.map(Output::Decided));
+        }
+        Export::Supply(question) => {
+            let supplied = plugin.call_supply(&mut *store, &question).await?;
+            return Ok(supplied.map(Output::Supplied));
         }
         Export::Act(request) => {
             let answer = plugin.call_act(&mut *store, &request).await?;
