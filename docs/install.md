@@ -206,7 +206,7 @@ path = "/etc/iof/sensor-signing-key.pem"
 key_id = 1
 ```
 
-An install admin renames a project with `iof project rename sensor heat-pump`, or on the Projects page, and its keys, people's roles, flags and devices go with it. Where the configuration names the project, in its signer table or an `[[oidc.map]]` entry, change the name there and restart the server first: the rename is refused until then. A plugin granted the project is granted it again after. Scripts, `IOF_PROJECT` and saved links that name the old name are refused afterwards. The default project can be renamed too, and stays the default: `iof` and scripts that name no project go on acting in it.
+An install admin renames a project with `iof project rename sensor heat-pump`, or on the Projects page, and its keys, people's roles, flags and devices go with it. Where the configuration names the project, in its signer table or an `[[oidc.map]]` entry, change the name there and restart the server first: the rename is refused until then. A plugin granted the project carries on under the new name, with its schedules and other keys in the project. Scripts, `IOF_PROJECT` and saved links that name the old name are refused afterwards. The default project can be renamed too, and stays the default: `iof` and scripts that name no project go on acting in it.
 
 The [projects design](../design/projects.md) says what belongs to a project and what belongs to the install.
 

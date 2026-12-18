@@ -10,7 +10,7 @@ use iof_plugin::{
 struct Example;
 
 fn stored(key: &str) -> Option<String> {
-    let value = host::storage_get(key).ok().flatten()?;
+    let value = host::storage_get(None, key).ok().flatten()?;
     String::from_utf8(value).ok()
 }
 
@@ -89,8 +89,8 @@ impl Plugin for Example {
 
     fn on_event(event: Event) -> Result<(), String> {
         // Without storage the count stays at nothing, and the rest still works.
-        let _ = host::storage_set("events", (count() + 1).to_string().as_bytes());
-        let _ = host::storage_set("last", event.event_type.as_bytes());
+        let _ = host::storage_set(None, "events", (count() + 1).to_string().as_bytes());
+        let _ = host::storage_set(None, "last", event.event_type.as_bytes());
         if event.event_type == "flag.disabled"
             && let Some(group) = setting("group")
         {

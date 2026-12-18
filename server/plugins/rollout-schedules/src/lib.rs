@@ -60,6 +60,9 @@ impl State {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Schedule {
+    /// The project whose keys hold it, under the name the grant gives it in this call. It is
+    /// not stored, so a rename of the project changes nothing of the schedule.
+    #[serde(skip)]
     project: String,
     flag: String,
     /// The group the percentage is for, or `None` for all devices.
@@ -183,32 +186,40 @@ fn tell(events: Vec<Told>) {
 
 // Storage.
 
-fn key(project: &str, flag: &str, group: Option<&str>) -> String {
-    json!([project, flag, group]).to_string()
+/// A schedule's key, in its project's keys.
+fn key(flag: &str, group: Option<&str>) -> String {
+    json!([flag, group]).to_string()
 }
 
-fn stored(key: &str) -> Result<Option<Schedule>, String> {
-    let Some(bytes) = host::storage_get(key).map_err(|e| format!("cannot read storage: {e:?}"))?
+fn stored(project: &str, key: &str) -> Result<Option<Schedule>, String> {
+    let Some(bytes) =
+        host::storage_get(Some(project), key).map_err(|e| format!("cannot read storage: {e:?}"))?
     else {
         return Ok(None);
     };
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|error| format!("a stored schedule is unreadable: {error}"))
+    let mut schedule: Schedule = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("a stored schedule is unreadable: {error}"))?;
+    project.clone_into(&mut schedule.project);
+    Ok(Some(schedule))
 }
 
 fn save(schedule: &Schedule) -> Result<(), String> {
-    let key = key(&schedule.project, &schedule.flag, schedule.group.as_deref());
+    let key = key(&schedule.flag, schedule.group.as_deref());
     let bytes = serde_json::to_vec(schedule).map_err(|error| error.to_string())?;
-    host::storage_set(&key, &bytes).map_err(|e| format!("cannot keep the schedule: {e:?}"))
+    host::storage_set(Some(&schedule.project), &key, &bytes)
+        .map_err(|e| format!("cannot keep the schedule: {e:?}"))
 }
 
+/// The schedules of every project the plugin is granted.
 fn all() -> Result<Vec<Schedule>, String> {
-    let keys = host::storage_keys().map_err(|e| format!("cannot read storage: {e:?}"))?;
     let mut schedules = Vec::new();
-    // A schedule's key is a JSON array; a preset's starts with its prefix.
-    for name in keys.iter().filter(|name| name.starts_with('[')) {
-        schedules.extend(stored(name)?);
+    for project in host::projects() {
+        let keys = host::storage_keys(Some(&project))
+            .map_err(|e| format!("cannot read storage: {e:?}"))?;
+        // A schedule's key is a JSON array; a preset's starts with its prefix.
+        for name in keys.iter().filter(|name| name.starts_with('[')) {
+            schedules.extend(stored(&project, name)?);
+        }
     }
     schedules.sort_by(|a, b| (&a.project, &a.flag, &a.group).cmp(&(&b.project, &b.flag, &b.group)));
     Ok(schedules)
@@ -597,12 +608,15 @@ struct Named {
     name: String,
 }
 
-fn preset_key(project: &str, name: &str) -> String {
-    format!("preset:{}", json!([project, name]))
+/// What a preset's key starts with, in its project's keys.
+const PRESET: &str = "preset:";
+
+fn preset_key(name: &str) -> String {
+    format!("{PRESET}{name}")
 }
 
 fn preset(project: &str, name: &str) -> Result<Option<Preset>, String> {
-    let Some(bytes) = host::storage_get(&preset_key(project, name))
+    let Some(bytes) = host::storage_get(Some(project), &preset_key(name))
         .map_err(|e| format!("cannot read storage: {e:?}"))?
     else {
         return Ok(None);
@@ -698,11 +712,10 @@ fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
 }
 
 fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
-    let mut schedule = stored(&key(
+    let mut schedule = stored(
         &request.project,
-        &target.flag,
-        target.group.as_deref(),
-    ))?
+        &key(&target.flag, target.group.as_deref()),
+    )?
     .ok_or_else(|| {
         format!(
             "there is no schedule for {}",
@@ -721,7 +734,7 @@ fn start(request: &Request) -> Result<Value, String> {
     if let (Some(steps), Some(confirmed_percent)) = (&asked.steps, asked.confirmed_percent) {
         checked(steps, confirmed_percent)?;
     }
-    if let Some(held) = stored(&key(&request.project, &asked.flag, asked.group.as_deref()))?
+    if let Some(held) = stored(&request.project, &key(&asked.flag, asked.group.as_deref()))?
         && held.state.live()
     {
         return Err(format!(
@@ -902,7 +915,7 @@ fn preset_written(request: &Request, new: bool) -> Result<Value, String> {
         _ => {}
     }
     let bytes = serde_json::to_vec(&asked).map_err(|error| error.to_string())?;
-    host::storage_set(&preset_key(&request.project, &asked.name), &bytes)
+    host::storage_set(Some(&request.project), &preset_key(&asked.name), &bytes)
         .map_err(|e| format!("cannot keep the preset: {e:?}"))?;
     serde_json::to_value(&asked).map_err(|error| error.to_string())
 }
@@ -910,20 +923,18 @@ fn preset_written(request: &Request, new: bool) -> Result<Value, String> {
 fn preset_removed(request: &Request) -> Result<Value, String> {
     let Named { name } = body(request)?;
     known_preset(&request.project, &name)?;
-    host::storage_delete(&preset_key(&request.project, &name))
+    host::storage_delete(Some(&request.project), &preset_key(&name))
         .map_err(|e| format!("cannot remove the preset: {e:?}"))?;
     Ok(json!({"name": name}))
 }
 
 fn presets(request: &Request) -> Result<Value, String> {
-    let prefix = preset_key(&request.project, "");
-    // The project's prefix is the key of the preset with no name, less its closing `"]`.
-    let prefix = &prefix[..prefix.len() - 2];
-    let keys = host::storage_keys().map_err(|e| format!("cannot read storage: {e:?}"))?;
+    let keys = host::storage_keys(Some(&request.project))
+        .map_err(|e| format!("cannot read storage: {e:?}"))?;
     let mut listed = Vec::new();
-    for name in keys.iter().filter(|key| key.starts_with(prefix)) {
-        if let Some(bytes) =
-            host::storage_get(name).map_err(|e| format!("cannot read storage: {e:?}"))?
+    for name in keys.iter().filter(|key| key.starts_with(PRESET)) {
+        if let Some(bytes) = host::storage_get(Some(&request.project), name)
+            .map_err(|e| format!("cannot read storage: {e:?}"))?
         {
             let preset: Preset = serde_json::from_slice(&bytes)
                 .map_err(|error| format!("a stored preset is unreadable: {error}"))?;

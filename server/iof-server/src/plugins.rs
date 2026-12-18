@@ -555,6 +555,59 @@ pub(crate) async fn caller(
     }))
 }
 
+/// Names `to` in place of `from` in each plugin's grant, at the same place, inside a
+/// rename's transaction (IOF-386). What the plugin is granted is the same, so it is not
+/// started again and its waiting events and timers are kept. A call that began before names
+/// the project as it was, and the host finds it at the same place in the grant.
+pub(crate) async fn rename_project(
+    connection: &mut AnyConnection,
+    from: &str,
+    to: &str,
+) -> Result<(), sqlx::Error> {
+    let granted: Vec<(i64, String)> = sqlx::query_as("SELECT id, grants FROM plugins")
+        .fetch_all(&mut *connection)
+        .await?;
+    for (id, grants) in granted {
+        // Only this module writes it. One that can't be read grants nothing.
+        let mut grant: Grant = serde_json::from_str(&grants).unwrap_or_default();
+        let Some(at) = grant.projects.iter().position(|name| name == from) else {
+            continue;
+        };
+        to.clone_into(&mut grant.projects[at]);
+        sqlx::query("UPDATE plugins SET grants = $1 WHERE id = $2")
+            .bind(json!(grant).to_string())
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The event `body` naming its project `project`: the name the project has now, which a
+/// rename since it was queued has changed. Its other members are kept as they are.
+fn naming(body: String, project: &str) -> String {
+    use serde_json::value::RawValue;
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct Queued {
+        id: Box<RawValue>,
+        #[serde(rename = "type")]
+        kind: Box<RawValue>,
+        created_at: Box<RawValue>,
+        project: String,
+        data: Box<RawValue>,
+    }
+
+    match serde_json::from_str::<Queued>(&body) {
+        Ok(mut event) if event.project != project => {
+            project.clone_into(&mut event.project);
+            serde_json::to_string(&event).unwrap_or(body)
+        }
+        _ => body,
+    }
+}
+
 /// Whether the plugin `name` is installed, on, and granted `project`: whether anything of it
 /// is to be shown there. A plugin that has failed is on, and says so when asked.
 pub(crate) async fn is_on_in(
@@ -582,8 +635,8 @@ pub(crate) async fn queue(
     events: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO plugin_events (plugin, body)
-         SELECT p.id, json_extract(e.value, '$.body')
+        "INSERT INTO plugin_events (plugin, body, project)
+         SELECT p.id, json_extract(e.value, '$.body'), $2
          FROM json_each($1) e CROSS JOIN plugins p
          WHERE p.enabled = 1 AND p.failure IS NULL
            AND p.name IS DISTINCT FROM json_extract(e.value, '$.from')
@@ -2375,10 +2428,29 @@ impl Plugins {
     /// Runs `start`, `on-event` or `on-timer` of the plugin, if it is on and has not
     /// failed, and keeps what it then says of itself. Returns whether it ran well.
     async fn step(&self, id: i64, export: sandbox::Export) -> bool {
-        let row = match self.pool().acquire().await {
-            Ok(mut connection) => by_id(&mut connection, id).await,
-            Err(error) => Err(error),
-        };
+        self.step_with(id, export, None).await
+    }
+
+    /// As `step`, for the queued event of the row `event`, whose body names its project by
+    /// the name it has now: read with the grant, so the two agree (IOF-386).
+    async fn step_with(&self, id: i64, mut export: sandbox::Export, event: Option<i64>) -> bool {
+        let row = async {
+            let mut transaction = self.pool().begin().await?;
+            let row = by_id(&mut transaction, id).await?;
+            if let (Some(event), sandbox::Export::Event(body)) = (event, &mut export) {
+                let project: Option<Option<String>> =
+                    sqlx::query_scalar("SELECT project FROM plugin_events WHERE id = $1")
+                        .bind(event)
+                        .fetch_optional(&mut *transaction)
+                        .await?;
+                if let Some(Some(project)) = project {
+                    *body = naming(std::mem::take(body), &project);
+                }
+            }
+            transaction.commit().await?;
+            Ok::<_, sqlx::Error>(row)
+        }
+        .await;
         let row = match row {
             Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
             Ok(_) => return false,
@@ -2468,7 +2540,8 @@ impl Plugins {
                 (done, row, sandbox::Export::Timer(name))
             }));
         for (done, row, export) in work {
-            if !self.step(id, export).await {
+            let event = matches!(export, sandbox::Export::Event(_)).then_some(row);
+            if !self.step_with(id, export, event).await {
                 return;
             }
             if let Err(error) = sqlx::query(done).bind(row).execute(self.pool()).await {

@@ -163,7 +163,7 @@ macro_rules! export {
                 "{\"name\":\"",
                 $name,
                 // The version of wit/plugin.wit, as `the_declared_interface_is_the_wits` holds.
-                "\",\"interface\":\"0.3.0\",\"memory_bytes\":",
+                "\",\"interface\":\"0.4.0\",\"memory_bytes\":",
                 $memory,
                 ",\"call_timeout_ms\":",
                 $timeout,

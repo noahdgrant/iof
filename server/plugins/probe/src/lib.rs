@@ -27,6 +27,14 @@ fn shown(result: Result<String, host::Error>) -> String {
     }
 }
 
+fn got(result: Result<Option<Vec<u8>>, host::Error>) -> String {
+    shown(result.map(|value| {
+        value.map_or("none".to_owned(), |value| {
+            String::from_utf8_lossy(&value).into_owned()
+        })
+    }))
+}
+
 fn run(command: &str) -> Result<String, String> {
     let mut words = command.splitn(2, ' ');
     let verb = words.next().unwrap_or_default();
@@ -48,17 +56,29 @@ fn run(command: &str) -> Result<String, String> {
             shown(host::emit(words[0], words[1], words[2]).map(|()| String::new()))
         }
         "projects" => host::projects().join(","),
+        // The install's keys.
         "set" => {
             let words = split(2);
-            shown(host::storage_set(words[0], words[1].as_bytes()).map(|()| String::new()))
+            shown(host::storage_set(None, words[0], words[1].as_bytes()).map(|()| String::new()))
         }
-        "get" => shown(host::storage_get(rest).map(|value| {
-            value.map_or("none".to_owned(), |value| {
-                String::from_utf8_lossy(&value).into_owned()
-            })
-        })),
-        "delete" => shown(host::storage_delete(rest).map(|()| String::new())),
-        "keys" => shown(host::storage_keys().map(|keys| keys.join(","))),
+        "get" => got(host::storage_get(None, rest)),
+        "delete" => shown(host::storage_delete(None, rest).map(|()| String::new())),
+        "keys" => shown(host::storage_keys(None).map(|keys| keys.join(","))),
+        // A project's keys: pset <project> <key> <value>, pget <project> <key>, and so on.
+        "pset" => {
+            let words = split(3);
+            let value = words[2].as_bytes();
+            shown(host::storage_set(Some(words[0]), words[1], value).map(|()| String::new()))
+        }
+        "pget" => {
+            let words = split(2);
+            got(host::storage_get(Some(words[0]), words[1]))
+        }
+        "pdelete" => {
+            let words = split(2);
+            shown(host::storage_delete(Some(words[0]), words[1]).map(|()| String::new()))
+        }
+        "pkeys" => shown(host::storage_keys(Some(rest)).map(|keys| keys.join(","))),
         "now" => shown(host::now().map(|now| now.to_string())),
         "wall" => format!(
             "{}",
@@ -136,7 +156,7 @@ fn record(name: &str) -> Result<(), String> {
     if !ran.is_empty() {
         let lines = ran.join("\n");
         // Without storage they are shown only until the next call.
-        let _ = host::storage_set("ran", lines.as_bytes());
+        let _ = host::storage_set(None, "ran", lines.as_bytes());
         RAN.set(Some(lines));
     }
     Ok(())
@@ -202,17 +222,17 @@ impl Plugin for Probe {
 
     fn on_event(event: Event) -> Result<(), String> {
         let seen = format!("{} {} {}", event.event_type, event.project, event.data);
-        let before = host::storage_get("events")
+        let before = host::storage_get(None, "events")
             .ok()
             .flatten()
             .unwrap_or_default();
         let all = format!("{}{seen}\n", String::from_utf8_lossy(&before));
-        let _ = host::storage_set("events", all.as_bytes());
+        let _ = host::storage_set(None, "events", all.as_bytes());
         record("on_event")
     }
 
     fn on_timer(name: String) -> Result<(), String> {
-        let _ = host::storage_set("timer", name.as_bytes());
+        let _ = host::storage_set(None, "timer", name.as_bytes());
         record("on_timer")
     }
 
@@ -232,7 +252,7 @@ impl Plugin for Probe {
 
     fn status() -> Vec<StatusLine> {
         let stored = |key: &str| {
-            let value = host::storage_get(key).ok().flatten()?;
+            let value = host::storage_get(None, key).ok().flatten()?;
             Some(String::from_utf8_lossy(&value).into_owned())
         };
         let ran = RAN.take().or_else(|| stored("ran"));

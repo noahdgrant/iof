@@ -93,7 +93,7 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
 #[tokio::test]
 async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
     let install = Install::new().await;
-    let current = "\\\"interface\\\":\\\"0.3.0\\\",";
+    let current = "\\\"interface\\\":\\\"0.4.0\\\",";
     let declaring = |interface: &str| {
         let text = include_str!("support/text.wat");
         assert!(text.contains(current));
@@ -110,6 +110,10 @@ async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
         (
             "\\\"interface\\\":\\\"0.2.0\\\",",
             "built for version 0.2.0 of the plugin interface",
+        ),
+        (
+            "\\\"interface\\\":\\\"0.3.0\\\",",
+            "built for version 0.3.0 of the plugin interface",
         ),
     ] {
         let said = install
@@ -1609,4 +1613,237 @@ async fn an_answer_that_is_not_json_stops_the_plugin() {
     let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(answer["error"].as_str().unwrap().contains("has failed"));
+}
+
+/// Renames a project as the install admin.
+async fn rename(install: &Install, from: &str, to: &str) {
+    let path = format!("/v1/projects/{from}/name");
+    let (status, answer) = install
+        .call(
+            &install.root,
+            from,
+            Method::PUT,
+            &path,
+            Some(json!({"name": to})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// What tells whether the plugin was started again.
+async fn generation(install: &Install) -> (i64, i64) {
+    sqlx::query_as("SELECT generation, started FROM plugins")
+        .fetch_one(&install.pool)
+        .await
+        .unwrap()
+}
+
+/// A rename is no event for a plugin: its grant, its keys in the project and the events
+/// waiting for it follow the new name, and it is not started again (IOF-386).
+#[tokio::test]
+async fn a_renamed_projects_grant_keys_and_waiting_events_go_with_it() {
+    let install = Install::new().await;
+    let grant = json!({"projects": ["lab"], "events": ["flag.created"], "storage_bytes": 65536});
+    let on_event = "projects\npget prod k\npget lab k\nget w";
+    install
+        .probe(
+            "a",
+            grant,
+            json!({"on_start": "pset lab k in-lab\nset w everywhere", "on_event": on_event}),
+        )
+        .await;
+    install.plugins.run_due().await;
+    assert_eq!(install.ran("a").await, ["ok", "ok"]);
+    let (status, _) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "gps"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let before = generation(&install).await;
+
+    rename(&install, "lab", "prod").await;
+
+    let shown = install.show("a").await;
+    assert_eq!(shown["grant"]["projects"], json!(["prod"]));
+    assert_eq!(shown["state"], "running");
+    install.plugins.run_due().await;
+    assert_eq!(generation(&install).await, before);
+    let heard = install.status("a", "events").await.unwrap();
+    assert!(heard.starts_with("flag.created prod {"), "{heard}");
+    assert_eq!(
+        install.ran("a").await,
+        [
+            "prod",
+            "ok in-lab",
+            "not granted: the plugin is not granted the project \"lab\"",
+            "ok everywhere",
+        ]
+    );
+
+    // A new project of the old name holds nothing of the renamed one's.
+    install
+        .ok(Method::POST, "/v1/projects", Some(json!({"name": "lab"})))
+        .await;
+    install
+        .grant(
+            "a",
+            json!({"projects": ["prod", "lab"], "storage_bytes": 65536}),
+        )
+        .await;
+    install
+        .settings(
+            "a",
+            json!({"on_start": "pkeys lab\npget lab k\npkeys prod\nkeys"}),
+        )
+        .await;
+    install.plugins.run_due().await;
+    assert_eq!(
+        install.ran("a").await,
+        ["ok", "ok none", "ok k", "ok events,ran,w"]
+    );
+}
+
+/// A call names a project as it was when the call began, and still acts in it once it is
+/// renamed (IOF-386).
+#[tokio::test]
+async fn a_call_that_began_before_a_rename_acts_in_the_renamed_project() {
+    let install = Install::new().await;
+    let in_lab = |method: Method, path: &'static str, body: Value| {
+        let install = &install;
+        async move {
+            let (status, answer) = install
+                .call(&install.root, "lab", method, path, Some(body))
+                .await;
+            assert!(status.is_success(), "{path}: {status} {answer}");
+        }
+    };
+    in_lab(Method::POST, "/v1/flags", json!({"name": "radio"})).await;
+    in_lab(
+        Method::POST,
+        "/v1/webhooks",
+        json!({"url": "http://127.0.0.1:9/", "events": ["plugin"]}),
+    )
+    .await;
+    let (url, was_asked, answer) = held_hook().await;
+    in_lab(
+        Method::POST,
+        "/v1/decision-hooks",
+        json!({"url": url, "timeout_ms": 60_000, "on_no_answer": "deny"}),
+    )
+    .await;
+    let commands = "\
+call lab PUT /v1/flags/radio/settings/all {\"value\":\"on\"}
+call lab POST /v1/flags {\"name\":\"after\"}
+emit lab done {}
+pset lab k v
+projects";
+    let grant = json!({"projects": ["lab"], "role": "admin", "storage_bytes": 65536});
+    install
+        .probe("a", grant, json!({"on_start": commands}))
+        .await;
+    let running = tokio::spawn({
+        let plugins = install.plugins.clone();
+        async move { plugins.run_due().await }
+    });
+    was_asked.await.unwrap();
+
+    rename(&install, "lab", "prod").await;
+    answer.send(()).unwrap();
+    running.await.unwrap();
+
+    // The PUT was under way when the project was renamed, and is refused, as a person's or
+    // a key's would be. What the call asks after the rename acts in the renamed project.
+    let ran = install.ran("a").await;
+    assert_eq!(
+        ran[0],
+        "401 {\"error\":\"the plugin was turned off or changed, or its project renamed, \
+         while its change was decided\"}"
+    );
+    assert!(ran[1].starts_with("201 "), "{ran:?}");
+    assert_eq!(ran[2..], ["ok", "ok", "lab"]);
+    let delivered: Vec<String> = sqlx::query_scalar("SELECT body FROM webhook_deliveries")
+        .fetch_all(&install.pool)
+        .await
+        .unwrap();
+    assert_eq!(delivered.len(), 1, "{delivered:?}");
+    let delivered: Value = serde_json::from_str(&delivered[0]).unwrap();
+    assert_eq!(delivered["type"], "plugin.a.done");
+    assert_eq!(delivered["project"], "prod");
+    let (status, flags) = install
+        .call(&install.root, "prod", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = flags["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|flag| flag["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"after"), "{flags}");
+    let held: Option<String> =
+        sqlx::query_scalar("SELECT project FROM plugin_storage WHERE key = 'k'")
+            .fetch_one(&install.pool)
+            .await
+            .unwrap();
+    assert_eq!(held.as_deref(), Some("prod"));
+}
+
+/// Only the keys the plugin can reach count against its storage: those of the install and of
+/// the projects it is granted. A project's keys are kept while it isn't granted, and come back
+/// when it is again (IOF-200).
+#[tokio::test]
+async fn keys_of_a_project_the_plugin_is_no_longer_granted_do_not_count() {
+    let install = Install::new().await;
+    // "k" and 30 bytes: 31 of the 40.
+    let full = "pset lab k 012345678901234567890123456789";
+    install
+        .probe(
+            "a",
+            json!({"projects": ["default", "lab"], "storage_bytes": 40}),
+            json!({"on_start": format!("{full}\npset default k 0123456789")}),
+        )
+        .await;
+    install.plugins.run_due().await;
+    let ran = install.ran("a").await;
+    assert_eq!(ran[0], "ok");
+    assert!(ran[1].contains("40 bytes"), "{ran:?}");
+
+    install
+        .grant("a", json!({"projects": ["default"], "storage_bytes": 40}))
+        .await;
+    install
+        .settings(
+            "a",
+            json!({"on_start": "pset default k 0123456789\nset w 0123456789\npget lab k"}),
+        )
+        .await;
+    install.plugins.run_due().await;
+    assert_eq!(
+        install.ran("a").await,
+        [
+            "ok",
+            "ok",
+            "not granted: the plugin is not granted the project \"lab\"",
+        ]
+    );
+
+    // Granted again, the project's key is there, and counts.
+    install
+        .grant(
+            "a",
+            json!({"projects": ["default", "lab"], "storage_bytes": 40}),
+        )
+        .await;
+    install
+        .settings("a", json!({"on_start": "pget lab k\nset x 0"}))
+        .await;
+    install.plugins.run_due().await;
+    let ran = install.ran("a").await;
+    assert_eq!(ran[0], "ok 012345678901234567890123456789");
+    assert!(ran[1].contains("40 bytes"), "{ran:?}");
 }

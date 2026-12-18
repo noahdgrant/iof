@@ -633,7 +633,7 @@ async fn a_copy_that_stops_part_way_through_a_schedule_step_loses_none_of_it() {
     let writing: i32 = until("the step to be written down", async || {
         sqlx::query_scalar(
             "SELECT pid FROM pg_stat_activity WHERE datname = current_database()
-             AND wait_event = 'advisory' AND query LIKE '%INSERT INTO plugin_storage%'",
+             AND wait_event = 'advisory' AND query LIKE '%INTO plugin_storage%'",
         )
         .fetch_optional(&mut database)
         .await
@@ -1300,8 +1300,8 @@ INSERT INTO group_conditions (project, group_name, position, name, op, operands)
 INSERT INTO plugins (id, name, component, sha256, description, memory_bytes, call_timeout_ms,
         installed_at)
     VALUES (3, 'p', x'0061736d', 'h', '{}', 1, 1, 1);
-INSERT INTO plugin_storage VALUES (3, 'key', x'01');
-INSERT INTO plugin_events (id, plugin, body) VALUES (2, 3, '{}');
+INSERT INTO plugin_storage VALUES (3, 'key', x'01', NULL), (3, 'key', x'02', 'lab');
+INSERT INTO plugin_events (id, plugin, body, project) VALUES (2, 3, '{}', 'lab');
 INSERT INTO plugin_timers (id, plugin, name, due_at) VALUES (2, 3, 't', 1);
 UPDATE plugin_maximum SET memory_bytes = 10, require_signatures = 1;
 UPDATE plugins SET source = 'https://p.example/p.wasm', version = '1.0.0', publisher_key = 'k',

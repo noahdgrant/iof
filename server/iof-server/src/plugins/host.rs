@@ -7,10 +7,13 @@ use std::sync::{Arc, LazyLock};
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use reqwest::{Client, Url, redirect};
+use serde_json::json;
+use sqlx::AnyConnection;
 use tower::ServiceExt;
 
 use super::sandbox::{Meter, interface};
 use super::{Grant, Plugins, host_entry, shown};
+use crate::database::{begin_write, in_list};
 use interface::{Error, HttpRequest, HttpResponse, Response};
 
 /// How many characters of a line a plugin logs.
@@ -51,6 +54,69 @@ fn not_granted<T>(why: impl Into<String>) -> Result<T, Error> {
 
 fn failed(why: impl std::fmt::Display) -> Error {
     Error::Failed(why.to_string())
+}
+
+/// The projects the call's grant names now, in the grant's order, read on `connection`: a
+/// rename since the call began changes a name in place (IOF-386).
+async fn granted_now(
+    running: &Running,
+    connection: &mut AnyConnection,
+) -> Result<Vec<String>, Error> {
+    let grants: Option<String> =
+        sqlx::query_scalar("SELECT grants FROM plugins WHERE id = $1 AND generation = $2")
+            .bind(running.id)
+            .bind(running.generation)
+            .fetch_optional(connection)
+            .await
+            .map_err(failed)?;
+    match grants {
+        // Only the plugins module writes it. One that can't be read grants nothing.
+        Some(grants) => Ok(serde_json::from_str::<Grant>(&grants)
+            .unwrap_or_default()
+            .projects),
+        None => not_granted("the plugin was turned off, stopped or changed during the call"),
+    }
+}
+
+/// The name `project` has now, read on `connection`, so that what is written there in the
+/// same transaction lands in the project the plugin is granted. A call names a project as
+/// the grant named it when the call began. A rename since changes only its name, in place
+/// in the grant, and any other change of the grant ends the call, so the project now at the
+/// same place in the grant is the same one (IOF-386).
+async fn named_now(
+    running: &Running,
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<String, Error> {
+    let not_this = || {
+        not_granted(format!(
+            "the plugin is not granted the project \"{project}\""
+        ))
+    };
+    let Some(at) = running
+        .grant
+        .projects
+        .iter()
+        .position(|name| name == project)
+    else {
+        return not_this();
+    };
+    match granted_now(running, connection).await?.into_iter().nth(at) {
+        Some(name) => Ok(name),
+        None => not_this(),
+    }
+}
+
+/// [`named_now`] for a project's keys, or `None` for the install's.
+async fn keys_of(
+    running: &Running,
+    connection: &mut AnyConnection,
+    project: Option<String>,
+) -> Result<Option<String>, Error> {
+    match project {
+        Some(project) => Ok(Some(named_now(running, connection, &project).await?)),
+        None => Ok(None),
+    }
 }
 
 impl Context {
@@ -107,14 +173,13 @@ impl Context {
         Ok(running)
     }
 
-    async fn in_project(&self, project: &str) -> Result<&Running, Error> {
+    /// The running call and the name `project` has now, read on a connection of its own.
+    /// What writes in the project reads the name with [`named_now`] in its own transaction.
+    async fn in_project(&self, project: &str) -> Result<(&Running, String), Error> {
         let running = self.live().await?;
-        if !running.grant.projects.iter().any(|name| name == project) {
-            return not_granted(format!(
-                "the plugin is not granted the project \"{project}\""
-            ));
-        }
-        Ok(running)
+        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+        let name = named_now(running, &mut connection, project).await?;
+        Ok((running, name))
     }
 
     /// The running call, if the plugin is granted storage, with how much.
@@ -150,7 +215,7 @@ impl Context {
         path: String,
         body: Option<String>,
     ) -> Result<Response, Error> {
-        let running = self.in_project(&project).await?;
+        let (running, project) = self.in_project(&project).await?;
         let method = Method::from_bytes(method.as_bytes()).map_err(failed)?;
         if running.deciding && method != Method::GET {
             return not_granted("a decision may only read");
@@ -302,8 +367,12 @@ impl interface::Host for Context {
     }
 
     async fn emit(&mut self, project: String, event: String, data: String) -> Result<(), Error> {
-        self.changing().await?;
-        let running = self.in_project(&project).await?;
+        let running = self.changing().await?;
+        if !running.grant.projects.contains(&project) {
+            return not_granted(format!(
+                "the plugin is not granted the project \"{project}\""
+            ));
+        }
         let named = !event.is_empty()
             && event
                 .bytes()
@@ -317,31 +386,58 @@ impl interface::Host for Context {
             serde_json::from_str(&data).map_err(|error| failed(format!("not JSON: {error}")))?;
         let event_type = format!("plugin.{}.{event}", running.name);
         let now = (running.plugins.clock())();
-        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        let project = named_now(running, &mut transaction, &project).await?;
         crate::webhooks::emit(&mut transaction, &project, &event_type, data, now)
             .await
             .map_err(failed)?;
         transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_get(&mut self, key: String) -> Result<Option<Vec<u8>>, Error> {
+    async fn storage_get(
+        &mut self,
+        project: Option<String>,
+        key: String,
+    ) -> Result<Option<Vec<u8>>, Error> {
         let (running, _) = self.storage(false).await?;
-        sqlx::query_scalar("SELECT value FROM plugin_storage WHERE plugin = $1 AND key = $2")
-            .bind(running.id)
-            .bind(key)
-            .fetch_optional(running.plugins.pool())
-            .await
-            .map_err(failed)
-    }
-
-    async fn storage_set(&mut self, key: String, value: Vec<u8>) -> Result<(), Error> {
-        let (running, most) = self.storage(true).await?;
         let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
-        let others: i64 = sqlx::query_scalar(
-            "SELECT CAST(coalesce(sum(octet_length(key) + octet_length(value)), 0) AS BIGINT)
-             FROM plugin_storage WHERE plugin = $1 AND key != $2",
+        let project = keys_of(running, &mut transaction, project).await?;
+        sqlx::query_scalar(
+            "SELECT value FROM plugin_storage
+             WHERE plugin = $1 AND coalesce(project, '') = coalesce($2, '') AND key = $3",
         )
         .bind(running.id)
+        .bind(project)
+        .bind(key)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(failed)
+    }
+
+    async fn storage_set(
+        &mut self,
+        project: Option<String>,
+        key: String,
+        value: Vec<u8>,
+    ) -> Result<(), Error> {
+        let (running, most) = self.storage(true).await?;
+        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        let project = keys_of(running, &mut transaction, project).await?;
+        // What the plugin can reach counts: the install's keys and those of the projects it
+        // is granted. A project's keys it isn't granted are kept, and count again once it is.
+        let granted = json!(granted_now(running, &mut transaction).await?).to_string();
+        let others: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT CAST(coalesce(sum(octet_length(key) + octet_length(value)), 0) AS BIGINT)
+             FROM plugin_storage
+             WHERE plugin = $1 AND (project IS NULL OR {})
+               AND NOT (coalesce(project, '') = coalesce($3, '') AND key = $4)",
+            in_list(&transaction, "project", "$2"),
+        )))
+        .bind(running.id)
+        .bind(granted)
+        .bind(&project)
         .bind(&key)
         .fetch_one(&mut *transaction)
         .await
@@ -354,11 +450,14 @@ impl interface::Host for Context {
                 "this would pass the plugin's storage of {most} bytes"
             )));
         }
+        // The key is unique by the expression, as no project is named ''.
         sqlx::query(
-            "INSERT INTO plugin_storage (plugin, key, value) VALUES ($1, $2, $3)
-             ON CONFLICT (plugin, key) DO UPDATE SET value = excluded.value",
+            "INSERT INTO plugin_storage (plugin, project, key, value) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (plugin, (coalesce(project, '')), key)
+             DO UPDATE SET value = excluded.value",
         )
         .bind(running.id)
+        .bind(project)
         .bind(key)
         .bind(value)
         .execute(&mut *transaction)
@@ -367,24 +466,37 @@ impl interface::Host for Context {
         transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_delete(&mut self, key: String) -> Result<(), Error> {
+    async fn storage_delete(&mut self, project: Option<String>, key: String) -> Result<(), Error> {
         let (running, _) = self.storage(true).await?;
-        sqlx::query("DELETE FROM plugin_storage WHERE plugin = $1 AND key = $2")
-            .bind(running.id)
-            .bind(key)
-            .execute(running.plugins.pool())
-            .await
-            .map_err(failed)?;
-        Ok(())
+        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        let project = keys_of(running, &mut transaction, project).await?;
+        sqlx::query(
+            "DELETE FROM plugin_storage
+             WHERE plugin = $1 AND coalesce(project, '') = coalesce($2, '') AND key = $3",
+        )
+        .bind(running.id)
+        .bind(project)
+        .bind(key)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
+        transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_keys(&mut self) -> Result<Vec<String>, Error> {
+    async fn storage_keys(&mut self, project: Option<String>) -> Result<Vec<String>, Error> {
         let (running, _) = self.storage(false).await?;
-        sqlx::query_scalar("SELECT key FROM plugin_storage WHERE plugin = $1 ORDER BY key")
-            .bind(running.id)
-            .fetch_all(running.plugins.pool())
-            .await
-            .map_err(failed)
+        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        let project = keys_of(running, &mut transaction, project).await?;
+        sqlx::query_scalar(
+            "SELECT key FROM plugin_storage
+             WHERE plugin = $1 AND coalesce(project, '') = coalesce($2, '') ORDER BY key",
+        )
+        .bind(running.id)
+        .bind(project)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(failed)
     }
 
     async fn now(&mut self) -> Result<u64, Error> {
