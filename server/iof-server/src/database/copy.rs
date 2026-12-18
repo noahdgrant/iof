@@ -22,6 +22,7 @@ const TABLES: &[&str] = &[
     "disabled_flags",
     "groups",
     "group_devices",
+    "standing_exclusions",
     "devices",
     "device_flags",
     "retries",

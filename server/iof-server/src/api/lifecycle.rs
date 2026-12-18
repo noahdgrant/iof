@@ -1,7 +1,7 @@
 //! A flag's lifecycle state and the stale report (IOF-263 to IOF-267). See
 //! `design/lifecycle.md`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Extension, Path, Query, State};
@@ -166,7 +166,76 @@ pub(super) async fn may_move<'a>(
         .await?
         .unwrap_or_default();
     let moved = to.moved(name, &from).map_err(Error::Conflict)?;
+    if to == Lifecycle::Kept && moved != Moved::Nowhere {
+        let held = held_declaring(transaction, &caller.project, &[name]).await?;
+        if let Some((group, devices)) = held.into_values().next() {
+            return Err(Error::Conflict(kept_refused(name, &group, devices)));
+        }
+    }
     Ok((needs, moved))
+}
+
+/// Why the flag can't be closed as kept while the standing exclusion of `group` holds
+/// `devices` devices that declare it (IOF-400).
+pub(super) fn kept_refused(flag: &str, group: &str, devices: u64) -> String {
+    let devices = match devices {
+        1 => "1 device that declares".to_owned(),
+        many => format!("{many} devices that declare"),
+    };
+    format!(
+        "the flag \"{flag}\" can't be closed as kept: the standing exclusion \"{group}\" holds \
+         {devices} it, and firmware without the flag's check would run it there; \
+         close it as dropped, or remove the exclusion first"
+    )
+}
+
+/// Of `flags`, each that a standing exclusion holds a device declaring, with the first such
+/// group by name and how many of its devices declare the flag (IOF-400).
+pub(super) async fn held_declaring(
+    connection: &mut AnyConnection,
+    project: &str,
+    flags: &[&str],
+) -> Result<BTreeMap<String, (String, u64)>, Error> {
+    let groups = crate::standing::groups(connection, project).await?;
+    held_by(connection, project, &groups, Some(flags)).await
+}
+
+/// Of `flags`, or of every flag when `None`, each that one of `groups` holds a device
+/// declaring, with the first such group by name and how many of its devices declare it.
+pub(super) async fn held_by(
+    connection: &mut AnyConnection,
+    project: &str,
+    groups: &BTreeSet<String>,
+    flags: Option<&[&str]>,
+) -> Result<BTreeMap<String, (String, u64)>, Error> {
+    if groups.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let sql = format!(
+        "SELECT m.group_name, d.declared_flags FROM group_members m
+         JOIN devices d ON d.project = m.project AND d.id = m.device_id
+         WHERE m.project = $1 AND {} ORDER BY m.group_name",
+        crate::database::of_groups(connection, "$2")
+    );
+    let names = serde_json::to_string(groups).expect("names are JSON");
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(project)
+        .bind(names)
+        .fetch_all(connection)
+        .await?;
+    let mut held: BTreeMap<String, (String, u64)> = BTreeMap::new();
+    for (group, stored) in rows {
+        for flag in declared(stored.as_deref())? {
+            if flags.is_some_and(|flags| !flags.contains(&flag.as_str())) {
+                continue;
+            }
+            let (first, devices) = held.entry(flag).or_insert_with(|| (group.clone(), 0));
+            if *first == group {
+                *devices += 1;
+            }
+        }
+    }
+    Ok(held)
 }
 
 /// What the change log says of a move.
@@ -228,6 +297,13 @@ async fn set_state(
         }
     };
     let (mut transaction, caller) = api.decided(transaction, &caller, needs, asking).await?;
+    // A standing exclusion may have been added while the hooks decided.
+    if to == Lifecycle::Kept {
+        let held = held_declaring(&mut transaction, &caller.project, &[&name]).await?;
+        if let Some((group, devices)) = held.into_values().next() {
+            return Err(Error::Conflict(kept_refused(&name, &group, devices)));
+        }
+    }
     // Counted again, since devices went on checking in while the hooks decided.
     let detail = detail(&mut transaction, &caller.project, &name, to).await?;
     let now = (api.clock)();

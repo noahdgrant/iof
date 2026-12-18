@@ -30,6 +30,7 @@ use crate::plugins::{FieldSource, Plugins};
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, closed, group_setting_for, resolve, setting_for};
 use crate::signer::Signer;
+use crate::standing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckInError {
@@ -558,6 +559,9 @@ async fn content(
     .fetch_all(&mut *connection)
     .await?;
     let held = must_know::held(connection, project, &device.id).await?;
+    let standing = standing::holding(connection, project, &device.id)
+        .await?
+        .is_some();
     for (flag, scope, value) in rows {
         let inputs = settings.entry(flag.clone()).or_default();
         match scope.as_str() {
@@ -576,6 +580,7 @@ async fn content(
         let firmware_limits = firmware.remove(&name).unwrap_or_default();
         let inputs = Inputs {
             declared: declared.contains(name.as_str()),
+            standing,
             closed: closed(&state),
             disabled: is_disabled,
             missing_field: held.contains(&name),

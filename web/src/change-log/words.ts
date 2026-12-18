@@ -69,6 +69,9 @@ interface Detail {
   flags?: string[];
   changes?: { flag?: string }[];
   hooks?: { url?: string; plugin?: string; reason?: string }[];
+  /** A standing exclusion's note of why; `was` is the one it replaced. */
+  why?: string;
+  was?: string;
 }
 
 function say(text: TemplateStringsArray, ...said: (string | Thing | Phrase)[]): Phrase {
@@ -247,6 +250,15 @@ export const ACTIONS: Record<Action, Words> = {
     from
       ? say`made the group ${group(name ?? "")} from the field ${other(field)} when the device ${device(from)} checked in`
       : say`made the group ${group(name ?? "")} from the field ${other(field)}`,
+  ),
+  add_standing_exclusion: fleet("Standing exclusion added", ({ group: name, why = "", was }) =>
+    was === undefined
+      ? say`made the group ${group(name ?? "")} a standing exclusion: ${why}`
+      : say`changed why the group ${group(name ?? "")} is a standing exclusion to: ${why}`,
+  ),
+  remove_standing_exclusion: fleet(
+    "Standing exclusion removed",
+    ({ group: name, why = "" }) => say`removed the standing exclusion of the group ${group(name ?? "")}, which was: ${why}`,
   ),
   remove_device: fleet("Device removed", (given) => say`removed the device ${{ ...device(given.device ?? ""), gone: true }}`),
   request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),

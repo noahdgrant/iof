@@ -27,6 +27,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 - IOF-276: an import in one transaction, a dry run, and a refusal that names the line.
 - IOF-277: who may import, decision hooks, and one change log entry.
 - IOF-278: an export that round-trips.
+- IOF-400: a file carries a project's [standing exclusions](server.md#standing-exclusions), which it adds after the groups, and refuses closing as kept a flag one holds a device declaring.
 - IOF-361: a new flag in a file starts from a [flag template](templates.md), and a project that requires one refuses a file without. The file carries the templates and the requirement.
 - IOF-295: through the API, `iof` and the MCP server.
 - IOF-320: how many devices each flag turns on and off for, before anyone confirms.
@@ -117,7 +118,7 @@ It needs what the import needs, and `devices.read`, whatever the file holds. Lik
 
 ### Who may
 
-An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, a field definition or its group mark the `admin` role (IOF-237), and a template or the requirement `flag-templates.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
+An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, a field definition or its group mark the `admin` role (IOF-237), a template or the requirement `flag-templates.manage`, and a standing exclusion `standing-exclusions.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
 
 An answer shows what the project holds now, such as the devices that leave a group, and even which lines are changes tells what it holds. So a file that says what a group holds, a value of a device or a device's setting also needs `devices.read`, whether or not the line changes anything. That is checked before the file is compared.
 

@@ -80,8 +80,8 @@ function Fields({ device }: { device: Device }) {
   );
 }
 
-function FlagRow({ flag, project }: { flag: DeviceFlag; project: string | undefined }) {
-  const { on, why } = decided(flag);
+function FlagRow({ flag, standing, project }: { flag: DeviceFlag; standing: string | undefined; project: string | undefined }) {
+  const { on, why } = decided(flag, standing);
   const last = reported(flag);
   const left = pending(flag);
   return (
@@ -144,7 +144,7 @@ function Flags({ device, project }: { device: Device; project: string | undefine
           </thead>
           <tbody>
             {supported.map((flag) => (
-              <FlagRow key={flag.name} flag={flag} project={project} />
+              <FlagRow key={flag.name} flag={flag} standing={device.standing_exclusion} project={project} />
             ))}
           </tbody>
         </Table>
@@ -224,6 +224,15 @@ export function DevicePage() {
         <p className="rounded-lg border border-crit/35 bg-crit-soft px-4 py-2.5 text-crit">
           It refused {device.refusal.set === 0 ? "its latest flag set" : `flag set ${device.refusal.set}`}:{" "}
           {refusalWords(device.refusal)}. It keeps running the flags it has.
+        </p>
+      )}
+      {device.standing_exclusion && (
+        <p className="rounded-lg border border-line bg-surface px-4 py-2.5">
+          The standing exclusion <b className="font-semibold">{device.standing_exclusion}</b> holds it, so every flag is off here, whatever
+          else says.{" "}
+          <Link to="/project-settings" search={{ project }}>
+            See the standing exclusions
+          </Link>
         </p>
       )}
       <DeviceFacts device={device} />

@@ -1,7 +1,10 @@
-//! What closing, reopening, unfreezing or deleting a flag does to devices, told before it is done
-//! (IOF-266).
+//! What closing, reopening, unfreezing or deleting a flag, or adding or removing a standing
+//! exclusion, does to devices, told before it is done (IOF-266, IOF-400).
 
-use iof_client::{Client, FlagChange, FlagDetail, FlagEffect, FlagState, KeptOff, Preview};
+use iof_client::{
+    Client, FlagChange, FlagDetail, FlagEffect, FlagState, KeptOff, Preview, StandingChange,
+    StandingPreview,
+};
 
 use crate::Error;
 
@@ -15,7 +18,23 @@ pub(crate) async fn confirmed(
 ) -> Result<(), Error> {
     let preview = client.preview_flag(name, &change).await?;
     let flag = client.flag(name).await?;
-    let told = told(&flag, &change, &preview).join("\n  ");
+    told_once(told(&flag, &change, &preview).join("\n  "), yes)
+}
+
+/// Tells what adding or removing the standing exclusion of `group` does to each flag, as a
+/// warning once it is confirmed with `--yes`, and otherwise as why it is not made.
+pub(crate) async fn standing(
+    client: &Client,
+    group: &str,
+    change: StandingChange,
+    yes: bool,
+) -> Result<(), Error> {
+    let preview = client.preview_standing_exclusion(group, change).await?;
+    told_once(standing_told(change, &preview).join("\n  "), yes)
+}
+
+/// The warning of a confirmed change, or why one without `--yes` is not made.
+fn told_once(told: String, yes: bool) -> Result<(), Error> {
     if yes {
         eprintln!("iof: this {told}");
         return Ok(());
@@ -23,6 +42,46 @@ pub(crate) async fn confirmed(
     Err(Error::CannotRun(format!(
         "this {told}\nrun it again with --yes to do it"
     )))
+}
+
+/// What the change to the standing exclusions is, then what it does to each flag, a line
+/// each.
+fn standing_told(change: StandingChange, preview: &StandingPreview) -> Vec<String> {
+    let group = &preview.group;
+    let held = devices(preview.devices);
+    let mut lines = vec![match change {
+        StandingChange::Add => format!(
+            "makes group \"{group}\" a standing exclusion, which holds every flag off on its \
+             {held}"
+        ),
+        StandingChange::Remove => format!(
+            "removes standing exclusion \"{group}\", so each flag's settings decide again for \
+             its {held}"
+        ),
+    }];
+    if preview.flags.is_empty() {
+        lines.push("no device changes at its next check-in".to_owned());
+    }
+    for of in &preview.flags {
+        let kept = if of.closed_as_kept {
+            ", closed as kept"
+        } else {
+            ""
+        };
+        let counted = counted(&of.effect).join("; ");
+        lines.push(format!("flag \"{}\"{kept}: {counted}", of.flag));
+    }
+    if let Some(kept) = &preview.closed_as_kept {
+        lines.push(format!(
+            "closed as kept: {}; {}",
+            kept.flags.join(", "),
+            kept.note
+        ));
+    }
+    if change == StandingChange::Remove && !preview.flags.is_empty() {
+        lines.push("each flag it turns on is put to the decision hooks".to_owned());
+    }
+    lines
 }
 
 fn devices(count: u64) -> String {
@@ -133,6 +192,7 @@ fn counted(effect: &FlagEffect) -> Vec<String> {
 fn why(kept_off: &KeptOff) -> Option<String> {
     let what = match (kept_off.by.as_str(), &kept_off.group, &kept_off.setting) {
         ("dropped" | "frozen", ..) => return None,
+        ("standing", Some(group), _) => format!("standing exclusion \"{group}\""),
         ("group", Some(group), Some(setting)) if setting == "off" => {
             format!("group \"{group}\" set off")
         }

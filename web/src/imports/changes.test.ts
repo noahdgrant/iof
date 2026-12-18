@@ -262,6 +262,8 @@ it("takes something away where a flag can turn off", () => {
   expect(takesAway(shown({ action: "set_device_fields", device: "d", fields: { site: "oslo" } }), new Map([["a", effect({ turns_on: 1 })]]))).toBe(false);
   expect(takesAway(shown(set("a", "all", "off", "on")))).toBe(false);
   expect(takesAway(shown({ action: "create_group", group: "g" }))).toBe(false);
+  // A standing exclusion turns every flag off on the devices of its group.
+  expect(takesAway(shown({ action: "add_standing_exclusion", group: "g", why: "Bench rigs" }))).toBe(true);
 });
 
 it("says each section in short", () => {
@@ -288,8 +290,34 @@ it("says what a file does to fields, groups and templates beside flags", () => {
   ]);
 });
 
+it("says which groups a file makes standing exclusions, and why", () => {
+  const changes = [
+    { action: "add_standing_exclusion", line: 7, group: "lab-rigs", why: "Bench rigs run test firmware" },
+    { action: "add_standing_exclusion", line: 8, group: "returns", why: "Sent back", from: { why: "Returned" } },
+  ];
+  const [shown] = sections({ changes, warnings: [] } as unknown as Imported, NONE);
+  expect(shown!.kind).toBe("standing");
+  expect(shown!.brief).toBe("2 standing exclusions");
+  expect(shown!.title).toBe("groups are made standing exclusions or given a new note");
+  expect(shown!.tone).toBe("warn");
+  expect(shown!.note).toBe("Every flag of the project, those made later included, is off for each device a standing exclusion holds.");
+  expect(shown!.rows.map(({ name, line, says }) => [name, line, ...says])).toEqual([
+    ["lab-rigs", 7, "New: Bench rigs run test firmware"],
+    ["returns", 8, "Its note becomes: Sent back, was: Returned"],
+  ]);
+  const one = sections({ changes: changes.slice(0, 1), warnings: [] } as unknown as Imported, NONE)[0]!;
+  expect([one.brief, one.title]).toEqual(["1 standing exclusion", "group is made a standing exclusion"]);
+});
+
 it("says what is so already", () => {
   const counts = (unchanged: number) => ({ created: 0, changed: 0, unchanged });
-  expect(unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2), templates: counts(1) })).toBe("1 flag, 4 groups, 2 fields and 1 template");
-  expect(unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0) })).toBe("");
+  expect(
+    unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2), templates: counts(1), standing_exclusions: counts(0) }),
+  ).toBe("1 flag, 4 groups, 2 fields and 1 template");
+  expect(
+    unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(2) }),
+  ).toBe("2 standing exclusions");
+  expect(
+    unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(0) }),
+  ).toBe("");
 });

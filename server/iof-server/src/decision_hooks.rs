@@ -392,6 +392,10 @@ pub(crate) enum Change {
     /// A setting that an import's other changes, of who its groups hold or of devices'
     /// values, bring to turn the flag on for a device that had it off.
     Regrouped,
+    /// Removing a standing exclusion, or changing who its group holds so that devices leave
+    /// it, which turns the flag on for some of them (IOF-400). Adding one only turns devices
+    /// off, so it is never proposed.
+    RemoveStandingExclusion,
 }
 
 impl Change {
@@ -415,7 +419,8 @@ impl Change {
             | Change::Unfreeze
             | Change::Retry
             | Change::Move
-            | Change::Regrouped => true,
+            | Change::Regrouped
+            | Change::RemoveStandingExclusion => true,
         }
     }
 }

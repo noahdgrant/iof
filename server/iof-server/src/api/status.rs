@@ -105,6 +105,25 @@ struct Counts {
     /// Devices it is off for whose reports have it on trial or confirmed, so that they run
     /// it until they check in.
     turning_off: u64,
+    /// Of the devices that declare it, those each standing exclusion keeps it off for, by
+    /// group (IOF-400). A device several hold counts under each.
+    #[serde(
+        serialize_with = "by_group",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    standing: BTreeMap<String, u64>,
+}
+
+/// What each standing exclusion keeps off, as the API lists it.
+fn by_group<S: serde::Serializer>(
+    held: &BTreeMap<String, u64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let listed: Vec<Value> = held
+        .iter()
+        .map(|(group, devices)| json!({"by": "standing", "group": group, "devices": devices}))
+        .collect();
+    listed.serialize(serializer)
 }
 
 /// Devices that report the flag reverted. A report need not say why, so the reasons can
@@ -401,7 +420,8 @@ struct Count {
 /// version, hardware revision and declared flags, and what a text of reports says.
 #[derive(Default)]
 struct Alike {
-    gates: HashMap<Runs, Vec<Gate>>,
+    /// Of each flag, its gate and whether the device declares it.
+    gates: HashMap<Runs, Vec<(Gate, bool)>>,
     reports: HashMap<String, Vec<Option<Reported>>>,
 }
 
@@ -475,9 +495,15 @@ impl Count {
 
         let mut grouped: HashMap<String, Vec<(usize, GroupSetting)>> = HashMap::new();
         let mut reached: HashSet<String> = HashSet::new();
+        // The standing exclusions that hold each device, which keep it off every flag.
+        let standing = crate::standing::groups(transaction, &self.project).await?;
+        let mut held: HashMap<String, Vec<String>> = HashMap::new();
         let groups = of_groups.keys().chain(self.groups.iter().flatten());
-        let groups = groups.map(String::as_str).collect();
+        let groups = groups.chain(&standing).map(String::as_str).collect();
         for (group, device) in part.members(transaction, &groups).await? {
+            if standing.contains(&group) {
+                held.entry(device.clone()).or_default().push(group.clone());
+            }
             for (flag, value) in of_groups.get(&group).into_iter().flatten() {
                 let setting = group_setting_for(value, &self.flags[*flag], &device);
                 if let Some(share) = self.found[*flag].groups.get_mut(&group)
@@ -528,7 +554,14 @@ impl Count {
             for (flag, name) in self.flags.iter().enumerate() {
                 let found = &mut self.found[flag];
                 let reported = reported[flag];
-                let open = gates[flag].is_open(reported);
+                let (gate, declares) = gates[flag];
+                let holding = held.get(&device.0);
+                if declares {
+                    for group in holding.into_iter().flatten() {
+                        *found.counts.standing.entry(group.clone()).or_default() += 1;
+                    }
+                }
+                let open = holding.is_none() && gate.is_open(reported);
                 // Whether a percentage takes a device in is the one costly step.
                 let mut all_devices = None;
                 if open || found.all_devices.is_some() {
@@ -619,12 +652,19 @@ impl Count {
     }
 }
 
-/// The gate of each flag on a device.
-fn gates(flags: &[String], rules: &[Rules], device: &DeviceRow) -> Result<Vec<Gate>, Error> {
+/// The gate of each flag on a device, and whether it declares the flag.
+fn gates(
+    flags: &[String],
+    rules: &[Rules],
+    device: &DeviceRow,
+) -> Result<Vec<(Gate, bool)>, Error> {
     let declared = fleet::declared(device)?;
     Ok(flags
         .iter()
         .zip(rules)
-        .map(|(name, rules)| rules.gate(declared.contains(name), device))
+        .map(|(name, rules)| {
+            let declares = declared.contains(name);
+            (rules.gate(declares, device), declares)
+        })
         .collect())
 }

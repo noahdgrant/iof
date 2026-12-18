@@ -56,6 +56,8 @@ describe("a flag on a device", () => {
     expect(decided(flag({ resolution: "on", level: "group" }))).toEqual({ on: true, why: "The setting of a group it is in" });
     expect(decided(flag({ resolution: "off", level: "device" }))).toEqual({ on: false, why: "Its own setting" });
     expect(decided(flag({}))).toEqual({ on: false, why: "No rule turns it on" });
+    expect(decided(flag({ level: "standing" }), "lab-rigs")).toEqual({ on: false, why: "The standing exclusion lab-rigs holds it" });
+    expect(decided(flag({ level: "standing" }))).toEqual({ on: false, why: "A standing exclusion holds it" });
     expect(decided(flag({ level: "missing_field" }))).toEqual({ on: false, why: "It has no value for a field that must be known" });
     expect(decided(flag({ resolution: "outside_firmware_limits", level: "all_devices" })).on).toBe(false);
     expect(decided(flag({ resolution: "outside_firmware_limits", level: "all_devices" })).why).toBe(

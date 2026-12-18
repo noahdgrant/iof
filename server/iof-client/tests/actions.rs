@@ -16,13 +16,14 @@ use iof_client::{
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
     FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, FlagsSet,
     Group, GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange,
-    ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
-    ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges, NamedFlag,
-    NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
-    PluginFieldSource, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported,
-    Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts,
-    Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag, Team, TeamLink,
-    Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    ImportCounts, ImportReach, ImportSummary, Imported, Kept, KeptOff, Key, KeyKind, KeyQuery,
+    Keys, Limits, ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges,
+    NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People,
+    Person, PluginFieldSource, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal,
+    Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout,
+    Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag,
+    StandingChange, StandingExclusion, StandingExclusions, StandingPreview, Team, TeamLink, Teams,
+    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -995,6 +996,202 @@ async fn freeze_and_unfreeze() {
     assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
 }
 
+/// IOF-400.
+#[tokio::test]
+async fn standing_exclusions_are_previewed_added_listed_and_removed_through_the_client() {
+    use reqwest::Method;
+
+    let server = Server::start().await;
+    let client = &server.client;
+    for flag in ["dark-mode", "night-mode"] {
+        client.create_flag(flag, "").await.unwrap();
+        client
+            .set_flag(flag, Scope::AllDevices, Setting::On)
+            .await
+            .unwrap();
+    }
+    server.device("pump-3").await;
+    sqlx::query(
+        "UPDATE devices SET declared_flags = '[[\"dark-mode\",false],[\"night-mode\",false]]'",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    client
+        .set_flag_state("night-mode", FlagState::Kept)
+        .await
+        .unwrap();
+    client.create_group("lab").await.unwrap();
+    client
+        .set_group_devices("lab", &["pump-3".to_owned()])
+        .await
+        .unwrap();
+    let standing = KeptOff {
+        by: "standing".to_owned(),
+        group: Some("lab".to_owned()),
+        setting: None,
+        devices: 1,
+    };
+
+    let adding = client
+        .preview_standing_exclusion("lab", StandingChange::Add)
+        .await
+        .unwrap();
+    assert_eq!((adding.group.as_str(), adding.devices), ("lab", 1));
+    let flags: Vec<(&str, u64, bool)> = adding
+        .flags
+        .iter()
+        .map(|of| (of.flag.as_str(), of.effect.turns_off, of.closed_as_kept))
+        .collect();
+    assert_eq!(flags, [("dark-mode", 1, false), ("night-mode", 1, true)]);
+    assert_eq!(
+        adding.flags[0].effect.kept_off_after,
+        std::slice::from_ref(&standing)
+    );
+    let kept = adding.closed_as_kept.unwrap();
+    assert_eq!(kept.flags, ["night-mode"]);
+    assert!(kept.note.contains("firmware"), "{}", kept.note);
+    assert_eq!(
+        client
+            .standing_exclusions()
+            .await
+            .unwrap()
+            .standing_exclusions,
+        []
+    );
+
+    let added = client
+        .add_standing_exclusion("lab", "the lab runs no new behaviour")
+        .await
+        .unwrap();
+    let expected = StandingExclusion {
+        group: "lab".to_owned(),
+        why: "the lab runs no new behaviour".to_owned(),
+        added_by: "alice".to_owned(),
+        added_at: NOW,
+    };
+    assert_eq!(added, expected);
+    assert_eq!(
+        server.last().await,
+        log(
+            "add_standing_exclusion",
+            json!({"group": "lab", "why": "the lab runs no new behaviour"})
+        )
+    );
+    assert_eq!(
+        client.standing_exclusions().await,
+        Ok(StandingExclusions {
+            standing_exclusions: vec![expected]
+        })
+    );
+    let status = client.flag_status("dark-mode").await.unwrap();
+    assert_eq!(status.standing, [standing]);
+    let device = client.device("pump-3").await.unwrap();
+    assert_eq!(device.standing_exclusion.as_deref(), Some("lab"));
+    assert_eq!(device.flags[0].level.as_deref(), Some("standing"));
+    round_trips::<StandingExclusions>(
+        &server
+            .raw(Method::GET, "/v1/standing-exclusions", None)
+            .await,
+    );
+    round_trips::<Device>(&server.raw(Method::GET, "/v1/devices/pump-3", None).await);
+    round_trips::<FlagStatus>(
+        &server
+            .raw(Method::GET, "/v1/flags/dark-mode/status", None)
+            .await,
+    );
+    round_trips::<StandingPreview>(
+        &server
+            .raw(
+                Method::POST,
+                "/v1/standing-exclusions/lab/preview",
+                Some(json!({"change": "remove"})),
+            )
+            .await,
+    );
+
+    let removing = client
+        .preview_standing_exclusion("lab", StandingChange::Remove)
+        .await
+        .unwrap();
+    assert_eq!(removing.flags.len(), 2);
+    assert_eq!(removing.flags[0].effect.turns_on, 1);
+    assert_eq!(removing.closed_as_kept, None);
+    assert_eq!(client.remove_standing_exclusion("lab").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log(
+            "remove_standing_exclusion",
+            json!({"group": "lab", "why": "the lab runs no new behaviour"})
+        )
+    );
+    assert_eq!(
+        client
+            .standing_exclusions()
+            .await
+            .unwrap()
+            .standing_exclusions,
+        []
+    );
+    let again = client.remove_standing_exclusion("lab").await;
+    assert!(matches!(again, Err(Error::NotFound(_))), "{again:?}");
+}
+
+/// IOF-400: only an admin among the built-in roles manages standing exclusions.
+#[tokio::test]
+async fn a_key_that_is_not_an_admins_may_list_standing_exclusions_and_not_change_them() {
+    let server = Server::start().await;
+    server.client.create_group("lab").await.unwrap();
+    let access = Access {
+        role: Role::Operator,
+        groups: None,
+        own_flags: false,
+    };
+    let created = server
+        .client
+        .create_key("bob", KeyKind::Operator, Some(&access))
+        .await
+        .unwrap();
+    let operator = client(&server.url, &created.key);
+
+    let added = operator
+        .add_standing_exclusion("lab", "no new behaviour")
+        .await;
+    let previewed = operator
+        .preview_standing_exclusion("lab", StandingChange::Add)
+        .await;
+    server
+        .client
+        .add_standing_exclusion("lab", "no new behaviour")
+        .await
+        .unwrap();
+    let removed = operator.remove_standing_exclusion("lab").await;
+
+    for refused in [added.map(|_| ()), previewed.map(|_| ()), removed] {
+        let error = refused.unwrap_err();
+        assert_eq!(error.status(), Some(403), "{error:?}");
+        assert!(
+            error.to_string().contains("standing-exclusions.manage"),
+            "{error}"
+        );
+    }
+    assert_eq!(
+        operator
+            .standing_exclusions()
+            .await
+            .unwrap()
+            .standing_exclusions
+            .len(),
+        1
+    );
+}
+
+/// The answer, decoded into `T` and written again, is the server's JSON unchanged.
+fn round_trips<T: serde::de::DeserializeOwned + serde::Serialize>(raw: &Value) {
+    let typed: T = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(&serde_json::to_value(typed).unwrap(), raw);
+}
+
 #[tokio::test]
 async fn retry_flag_on_every_device_or_one() {
     let server = Server::start().await;
@@ -1040,6 +1237,7 @@ async fn import_and_export_a_project() {
         summary: ImportSummary {
             fields: nothing.clone(),
             groups: nothing.clone(),
+            standing_exclusions: nothing.clone(),
             templates: nothing.clone(),
             flags: ImportCounts {
                 created: 1,
@@ -1080,7 +1278,7 @@ async fn import_and_export_a_project() {
             .import("{\"version\": 1,\n\"flag\": []}")
             .await,
         Err(Error::BadRequest(
-            "line 2: the file has no \"flag\": it has version, fields, groups, templates, templates_required, flags, devices"
+            "line 2: the file has no \"flag\": it has version, fields, groups, standing_exclusions, templates, templates_required, flags, devices"
                 .to_owned()
         ))
     );
@@ -1314,6 +1512,7 @@ async fn devices_device_request_report_and_remove_device() {
         fields: BTreeMap::new(),
         field_sources: BTreeMap::new(),
         missing_fields: Vec::new(),
+        standing_exclusion: None,
         id: "sensor-17".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -1369,6 +1568,7 @@ async fn a_device_with_every_optional_field_set_is_read_whole() {
         fields: BTreeMap::new(),
         field_sources: BTreeMap::new(),
         missing_fields: Vec::new(),
+        standing_exclusion: None,
         id: "pump-3".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -1573,6 +1773,7 @@ async fn flag_and_flag_status_read_one_flag_and_its_devices() {
             },
             not_yet_reported: 1,
             turning_off: 0,
+            standing: Vec::new(),
         })
     );
     assert!(matches!(

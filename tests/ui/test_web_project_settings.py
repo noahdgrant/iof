@@ -1,10 +1,11 @@
 """The project settings page of the web application (design/ui.md, "Pages"): what IoF knows
-of the project, and the requirement that every new flag comes from a template
-(design/templates.md, IOF-360)."""
+of the project, the requirement that every new flag comes from a template
+(design/templates.md, IOF-360), and the project's standing exclusions (IOF-400)."""
 import pytest
 from playwright.sync_api import expect
 
 from people import ADMIN, VIEWER
+from server import ON_TRIAL, REVERTED
 
 
 def sign_in(app, **options):
@@ -93,3 +94,114 @@ def test_the_page_is_in_the_rail_for_those_who_may_set_the_project(app, seeded):
     app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
     expect(rail.get_by_text("Project settings")).to_have_count(1)
     expect(app.button("Require")).to_have_count(1)
+
+
+def hold_old_menu(seeded):
+    """A flag closed as kept that the device in lab declares, beside the seeded ones."""
+    seeded.api("POST", "/v1/flags", {"name": "old-menu"})
+    seeded.check_in("sensor-1", ["new-ui", "fast-boot", "old-menu"], {"new-ui": ON_TRIAL, "fast-boot": REVERTED})
+    seeded.api("PUT", "/v1/flags/old-menu/state", {"state": "kept"})
+
+
+@pytest.mark.changes("PUT /v1/standing-exclusions/{group}")
+def test_a_standing_exclusion_is_added_after_what_it_turns_off_is_shown(app, seeded):
+    hold_old_menu(seeded)
+    sign_in(app)
+    exclusions = app.page.get_by_role("region", name="Standing exclusions")
+    expect(app.page.get_by_text("No group is held off every flag.")).to_be_visible()
+
+    app.button("Add").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Group", exact=True).fill("lab")
+    expect(dialog).to_contain_text("The group holds 1 device. Adding it turns 2 flags off for it at its next check-in.")
+    each = dialog.get_by_role("list", name="What it does to each flag")
+    expect(each).to_contain_text("new-ui: Turns it off for 1 device, including 1 that the standing exclusion lab holds.")
+    expect(each).to_contain_text("old-menu (closed as kept): Turns it off for 1 device")
+    expect(dialog).to_contain_text("old-menu is closed as kept: a flag closed as kept stays off on these devices only while their firmware")
+    # It needs a note of why.
+    expect(dialog.get_by_role("button", name="Add")).to_be_disabled()
+    dialog.get_by_label("Why", exact=True).fill("Bench rigs run test firmware")
+    app.check("add-preview")
+    app.confirm("Add")
+
+    expect(exclusions).to_contain_text("lab")
+    expect(exclusions).to_contain_text("Bench rigs run test firmware")
+    expect(exclusions).to_contain_text("Ada Admin")
+    assert detail(app, "add_standing_exclusion") == {"group": "lab", "why": "Bench rigs run test firmware"}
+    app.check("added")
+
+    # A group that is one already is not added again.
+    app.button("Add").click()
+    dialog.get_by_label("Group", exact=True).fill("lab")
+    expect(dialog.get_by_role("alert")).to_contain_text("The group lab is a standing exclusion already.")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # The flag's page and the device's say what holds them off.
+    app.open("flags/new-ui")
+    app.heading("new-ui")
+    expect(app.page.get_by_role("list", name="Targeting rules")).to_contain_text("The project's standing exclusions keep it off for 1 device in lab")
+    app.open("devices/sensor-1")
+    app.heading("sensor-1")
+    expect(app.page.get_by_role("main")).to_contain_text("The standing exclusion lab holds it, so every flag is off here")
+    expect(app.row("new-ui")).to_contain_text("The standing exclusion lab holds it")
+
+
+@pytest.mark.changes("DELETE /v1/standing-exclusions/{group}")
+def test_a_standing_exclusion_is_removed_once_the_decision_hooks_allow_it(app, seeded):
+    seeded.api("PUT", "/v1/standing-exclusions/lab", {"why": "Bench rigs run test firmware"})
+    # Nothing listens on port 1, so the hook gives no answer and its rule decides.
+    hook = seeded.api("POST", "/v1/decision-hooks", {"url": "https://127.0.0.1:1/iof", "timeout_ms": 2000, "on_no_answer": "deny"})
+    sign_in(app)
+    dialog = app.dialog()
+
+    app.change("lab", "Remove")
+    expect(dialog).to_contain_text("The group holds 1 device. Removing it turns 1 flag on for it at its next check-in.")
+    expect(dialog.get_by_role("list", name="What it does to each flag")).to_contain_text(
+        "new-ui: Turns it on for 1 device, including 1 that the standing exclusion lab holds."
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    app.check("remove-preview")
+
+    # The hook's denial is shown with the API's words, and nothing is removed.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/standing-exclusions/lab")
+    dialog.get_by_role("button", name="Remove").click()
+    refused = dialog.get_by_role("alert")
+    expect(refused).to_contain_text("the decision hook 1 (https://127.0.0.1:1) gave no decision (")
+    expect(refused).to_contain_text("and its rule for that is to deny")
+    app.check("remove-refused")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(app.row("lab")).to_be_visible()
+
+    seeded.api("DELETE", f"/v1/decision-hooks/{hook['id']}")
+    app.change("lab", "Remove")
+    app.confirm("Remove")
+    expect(app.page.get_by_text("No group is held off every flag.")).to_be_visible()
+    assert detail(app, "remove_standing_exclusion") == {"group": "lab", "why": "Bench rigs run test firmware"}
+
+    # The change log says both, naming the group with a link to it.
+    app.open("change-log")
+    app.heading("Change log")
+    log = app.page.get_by_role("main")
+    expect(log).to_contain_text("made the group lab a standing exclusion: Bench rigs run test firmware")
+    expect(log).to_contain_text("removed the standing exclusion of the group lab, which was: Bench rigs run test firmware")
+    expect(log.get_by_role("link", name="lab", exact=True).first).to_be_visible()
+
+
+def test_standing_exclusions_are_read_by_anyone_and_changed_only_without_a_limit_to_groups(app, seeded):
+    seeded.api("PUT", "/v1/standing-exclusions/lab", {"why": "Bench rigs run test firmware"})
+    sign_in(app, person=VIEWER)
+    exclusions = app.page.get_by_role("region", name="Standing exclusions")
+    expect(exclusions).to_contain_text("Bench rigs run test firmware")
+    app.settle()
+    expect(app.button("Add")).to_have_count(0)
+    expect(app.button("Change lab")).to_have_count(0)
+
+    app.limit(VIEWER, {"role": "admin", "groups": ["lab"], "own_flags": False})
+    expect(exclusions).to_contain_text("Bench rigs run test firmware")
+    app.settle()
+    expect(app.button("Add")).to_have_count(0)
+    expect(app.button("Change lab")).to_have_count(0)
+
+    app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
+    expect(app.button("Add")).to_have_count(1)
+    expect(app.button("Change lab")).to_have_count(1)

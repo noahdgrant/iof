@@ -30,6 +30,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-74 to IOF-81, IOF-98, IOF-99: version and hardware limits.
 - IOF-368 to IOF-373: limits given when a flag is created, [narrowing](#narrowing-limits) one set of limits by another, and narrowing the limits of many flags in one change.
 - IOF-389 to IOF-391: [setting many flags](#setting-many-flags) in one change, chosen as narrowing chooses them.
+- IOF-400: [standing exclusions](#standing-exclusions), groups every flag of a project is off for.
 - IOF-30, IOF-116, IOF-117: a flag IoF knows was reverted stays out of that device's set until retried.
 - IOF-12, IOF-13, IOF-14, IOF-95, IOF-96: devices appear at first check-in and can be removed.
 - IOF-15, IOF-19, IOF-113, IOF-114, IOF-126: new sets only when the content changed, and a full report on request.
@@ -98,6 +99,7 @@ For one device and one flag, the first matching step decides:
 | Step | Rule | Result |
 |---|---|---|
 | 1 | The flag isn't declared by the device's firmware | Unsupported, left out (IOF-13, IOF-14) |
+| 1a | A [standing exclusion](#standing-exclusions) of the project holds the device | Off, left out (IOF-400) |
 | 2 | The flag is [closed as dropped](lifecycle.md#a-closed-flag) | Off, left out (IOF-265) |
 | 3 | The flag is disabled | Off, listed as disabled |
 | 4 | The device's hardware revision isn't in the flag's limits | Off, left out |
@@ -111,6 +113,8 @@ For one device and one flag, the first matching step decides:
 | 9 | Nothing | Off |
 
 A setting is on, off or unset, or for all devices and a group a percentage, which is worked out for each device before these steps run: on or off for all devices, and for a group on, or not taken in, which step 7 counts as neither on nor off (IOF-57; see the [percentage rollout design](percentage.md#resolution)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus disabled names.
+
+Step 1a comes before every step that can turn the flag on, so only removing the exclusion does (IOF-400). Its level is `standing`, and what keeps a device off, in every count and preview, gains `standing` with the group, first in the order of the steps.
 
 Step 6a looks at the field and not at who the group holds: the device may be one the group turns the flag off for, so it is treated as one. Every count and [preview](#operator-api) of what devices get applies it.
 
@@ -129,6 +133,23 @@ A result with no firmware version or no hardware revision is refused, naming the
 **Narrowing many flags.** `POST /v1/flag-limits/narrowing` takes `{"flags": selector, "limits": limits}` and narrows the limits of every flag the selector chooses by `limits`, in one transaction (IOF-371). The selector is `{"all": true}`, or any of `names` (a list, each of which must exist), `name` (a pattern in which `*` is any text and `?` any one character), `state`, `template` (the template a flag was made from), `owner` (`KIND:ID`) and `field` (`NAME=VALUE` of a flag field), which must all hold. One that chooses no flag is refused with 404, and limits with no firmware version and no hardware revision with 400, since they would narrow nothing. It only narrows, with the function above: no flag is let run where it could not before, and flags created later are not narrowed. When any chosen flag would be left nowhere to run, nothing is narrowed and it answers 409 naming each such flag and what it would lack, with their names in `flags`. So it does when an agent before protocol version [2, 1] could be sent a chosen flag's narrowed limits and not its current ones, which hold a range end of more than three numbers: such an agent gets no such flag and runs it off, so the narrowing would turn it on there, and the refusal says to change the flag's limits instead, which asks the decision hooks ([decision](server/decisions/2026-12-16-limits-older-agents-cannot-be-sent.md), IOF-98).
 
 It needs `flags.limits` and no limit to groups (IOF-161). A caller limited to its own flags is refused the whole change with 403 when it chooses a flag it does not own, naming those flags in the error and in `flags` (IOF-173). It moves devices only toward off, so no decision hook is asked ([decision hooks design](decision-hooks.md#what-is-asked-about)). The change log has one `narrow_limits` entry: `flags` names each flag, as an import's entry does, so that the flag's history and its last change find it, `limits` what it narrowed by, and `changes` each flag with its limits `before` and `after`. Each flag's `flag.limits_set` event is sent as for a change to it alone (IOF-372). `POST /v1/flag-limits/narrowing/preview` takes the same body, refuses what the narrowing would, and answers each flag with its limits before and after and, for a caller with `devices.read`, its `effect` counted as `POST /v1/flags/{name}/preview` counts a change of limits, and the number of `devices` it reaches; it changes and logs nothing (IOF-320, IOF-372). `iof flag limit --narrow`, `iof-client`, the MCP server and the web UI's flag list, which narrows the flags chosen in it, call them (IOF-373).
+
+### Standing exclusions
+
+A project's **standing exclusions** are groups every flag of the project is off for, those made later included, at step 1a of [resolution](#resolving-a-devices-flags) (IOF-400, [decision](server/decisions/2026-12-18-standing-exclusions.md)). Each has a short note of why, and who added it and when. There is nothing to apply flag by flag: a rule of the project, not a setting of each flag.
+
+| Route | Does |
+|---|---|
+| `GET /v1/standing-exclusions` | The exclusions, by group. Every role reads them |
+| `PUT /v1/standing-exclusions/{group}` | Make the group one, with `{"why": "..."}`, which can't be blank; 201, or 200 with the new note for one that is already. It only turns devices off, so no decision hook is asked (IOF-224) |
+| `DELETE /v1/standing-exclusions/{group}` | Remove one, once the [decision hooks](decision-hooks.md#what-is-asked-about) allow each flag it turns on for some device |
+| `POST /v1/standing-exclusions/{group}/preview` | With `{"change": "add"}` or `{"change": "remove"}`, the devices the group holds and, of each flag it turns on or off for some device, the `effect` as `POST /v1/flags/{name}/preview` counts it, without making it. An addition also names, in `closed_as_kept`, the flags closed as kept it reaches, with a note that it keeps them off only while the devices' firmware still has the flag's check. It refuses what the change would, changes and logs nothing, and needs `devices.read` too |
+
+The writes need `standing-exclusions.manage`, which of the built-in roles only admin has, and no limit to groups ([roles design](roles.md)). They are logged as `add_standing_exclusion`, with the group, the note and the note it replaced, and `remove_standing_exclusion`, with the group and its note; neither is a webhook event.
+
+While one holds a device whose last full report declares a flag, closing that flag as kept is refused with 409, naming the group and how many devices; closing as dropped is not ([lifecycle design](lifecycle.md#a-closed-flag)). Removing a group that is one is refused with 409 too, `groups.manage` notwithstanding.
+
+A change that lets a device out of an exclusion's group also needs `standing-exclusions.manage` and no limit to groups, beside what it needs anyway: `PUT` or `PATCH /v1/groups/{group}/devices` that drops a listed device, `PUT /v1/groups/{group}/match` that the device no longer meets, `PUT /v1/devices/{id}/fields` whose values no longer meet it, and an import of any of these. The change is written in a transaction, who the exclusions hold is compared before and after, and for each flag it turns on for some device it lets out it is put to the [decision hooks](decision-hooks.md#what-is-asked-about) as a `standing_exclusion.left` question, with the `groups` it lets devices out of, the `change` by its change-log action and `turns_on`; once they allow it, it is written again in a new transaction. An import asks them about the settings that turn a flag on for the devices it lets out, as it asks about any change of who its groups hold. Adding devices to the group, or values that bring a device into it, needs only `groups.manage`. A value a device reports or the connector or a plugin sets is a fact and moves the device in or out at its check-in, refused by nothing. An import that closes a flag as kept is checked again once its changes are written, so an exclusion it makes or fills is held against it too. `GET /v1/flags/{name}/status` lists, as `standing`, the devices that declare the flag which each exclusion keeps off, and `GET /v1/devices/{id}` names the first exclusion that holds the device as `standing_exclusion`. An export carries the exclusions and an import adds them ([import design](import.md)).
 
 ### Setting many flags
 
@@ -251,6 +272,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | `reverted` | Their last report has it reverted: `devices` in all, and `reset`, `failure` and `lost_contact` by the reason reported |
 | `not_yet_reported` | It is on for them, and their last report has it neither on trial, confirmed nor reverted |
 | `turning_off` | It is off for them, and their last report has it on trial or confirmed, so they run it until they check in. They are in those counts too |
+| `standing` | Of those that declare it, the devices each [standing exclusion](#standing-exclusions) keeps it off for, by group, as `{"by": "standing", "group", "devices"}`; a device several hold counts under each. Left out when there are none |
 
 `GET /v1/flags?counts=true` has the same counts for every flag of the page, as `counts`, and none for a caller without `devices.read`. The whole page is counted in one pass over the devices the caller reaches, a slice of them at a time, so a device is counted once and whole, and a change made during the count may be in it for some devices only. Callers who reach the same devices share a count: it is kept in memory for four times as long as it took, and is not used once the change log has a new entry. So a change is in every count asked for after it, and a device's report soon after ([decision and measurement](server/decisions/2026-12-14-counts-in-the-flag-list.md)).
 
@@ -338,6 +360,7 @@ SQLite tables, created by forward-only migrations:
 | `frozen_flags`, `frozen_devices`, `loose_freezes`, `loose_devices` | [Frozen flags](freezing.md), who and when, the devices each is kept on, the freezes whose devices are being written or cleared, and the devices whose firmware changed meanwhile |
 | `deleted_flags` | The names of [deleted flags](lifecycle.md#deleting-for-mistakes-only) that a device had declared, which stay taken |
 | `groups`, `group_devices` | Group names, the field that made a group, and listed members |
+| `standing_exclusions` | The groups that are [standing exclusions](#standing-exclusions), with the note of why, who added each and when |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
 | `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags, when the field source last answered values for it and when the call whose answer was last kept began |
@@ -415,7 +438,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 
 ## Validation
 
-- **Resolution tests** over every combination of the table, for each of IOF-9, IOF-10, IOF-11, IOF-78, IOF-79 and IOF-343.
+- **Resolution tests** over every combination of the table, for each of IOF-9, IOF-10, IOF-11, IOF-78, IOF-79 and IOF-343, and of a device a standing exclusion holds against each step after it (IOF-400): `tests/resolve.rs`, and through check-ins, previews, counts, closing, hooks and import in `tests/standing_exclusions.rs`.
 - **Protocol tests:** the shared vectors and schema check from the [protocol design](protocol.md).
 - **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).

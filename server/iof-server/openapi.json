@@ -3448,12 +3448,13 @@
               }
             }
           }
-        }
+        },
+        "description": "A device it lets out of a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them."
       },
       "patch": {
         "operationId": "changeGroupDevices",
         "summary": "Add devices to the group's list and remove others",
-        "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one.",
+        "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one. Removing a device from a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for it.",
         "parameters": [
           {
             "name": "group",
@@ -6443,7 +6444,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Values that let the device out of a standing exclusion's group also need standing-exclusions.manage and no limit to groups, and are put to the decision hooks as a standing_exclusion.left question for each flag they turn on for it."
       }
     },
     "/v1/flags/{name}/fields": {
@@ -6534,7 +6536,7 @@
       "put": {
         "operationId": "setGroupMatch",
         "summary": "Define the group by conditions on its devices' fields. Give match, for fields that each equal a value, or conditions; either one empty removes them",
-        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. A version is one or more dot-separated numbers, such as 38.30 or 1.2.3.4, compared number by number as numbers with a missing number counting as 0, then a pre-release and build metadata as in SemVer 2.0.0, so every semantic version keeps its order. A value in any other form meets no comparison.",
+        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. A version is one or more dot-separated numbers, such as 38.30 or 1.2.3.4, compared number by number as numbers with a missing number counting as 0, then a pre-release and build metadata as in SemVer 2.0.0, so every semantic version keeps its order. A value in any other form meets no comparison. A match that lets a device out of a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them.",
         "parameters": [
           {
             "name": "group",
@@ -8816,6 +8818,355 @@
           }
         }
       }
+    },
+    "/v1/standing-exclusions": {
+      "get": {
+        "operationId": "listStandingExclusions",
+        "summary": "The project's standing exclusions, by group",
+        "description": "Every role reads them.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The standing exclusions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "standing_exclusions"
+                  ],
+                  "properties": {
+                    "standing_exclusions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StandingExclusion"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/standing-exclusions/{group}": {
+      "put": {
+        "operationId": "addStandingExclusion",
+        "summary": "Make the group a standing exclusion, or give one a new note",
+        "description": "Every flag of the project, those made later included, is off on each device the group holds, before a freeze, a closing as kept, the device's own setting, group settings and percentages. While it holds a device that declares a flag, that flag can't be closed as kept. It only turns devices off, so no decision hook is asked. Needs standing-exclusions.manage and no limit to groups. previewStandingExclusion counts what it turns off.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "why"
+                ],
+                "properties": {
+                  "why": {
+                    "type": "string",
+                    "description": "Why the project holds the group off every flag; not blank"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Made a standing exclusion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingExclusion"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "It was one already, and has the new note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingExclusion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the note is blank",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks standing-exclusions.manage, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeStandingExclusion",
+        "summary": "Remove a standing exclusion, once the decision hooks allow it",
+        "description": "Each flag it turns on for some device is put to the decision hooks as a standing_exclusion.removed question with the group and the devices it turns on; one denial refuses it. Needs standing-exclusions.manage and no limit to groups.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "404": {
+            "description": "The group is not a standing exclusion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The decision hooks did not decide in time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag changed while the decision hooks decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A decision hook could not be asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks standing-exclusions.manage or is limited to groups, it holds a connector key, or a decision hook denied it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/standing-exclusions/{group}/preview": {
+      "post": {
+        "operationId": "previewStandingExclusion",
+        "x-iof-read-only": true,
+        "summary": "What adding or removing a standing exclusion does, without doing it",
+        "description": "Refuses what the change would but for a hook's denial, changes and logs nothing, and asks no hook. Needs standing-exclusions.manage, devices.read and no limit to groups.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "change"
+                ],
+                "properties": {
+                  "change": {
+                    "enum": [
+                      "add",
+                      "remove"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What it does",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandingExclusionPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has that name, or for a removal it is not a standing exclusion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks standing-exclusions.manage or devices.read, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8895,6 +9246,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "Devices it is off for that report it on trial or confirmed, so they run it until they check in. They are in those counts too"
+          },
+          "standing": {
+            "type": "array",
+            "description": "Of the devices that declare the flag, those each standing exclusion keeps it off for, by group; a device several hold counts under each. Left out when there are none",
+            "items": {
+              "$ref": "#/components/schemas/KeptOff"
+            }
           }
         }
       },
@@ -9317,6 +9675,7 @@
           "by": {
             "type": "string",
             "enum": [
+              "standing",
               "dropped",
               "not_offered",
               "frozen",
@@ -9326,11 +9685,11 @@
               "all_devices",
               "no_setting"
             ],
-            "description": "dropped: the flag is closed as dropped. not_offered: the device can't run it: it is disabled, the device is outside its limits or reverted it, or there is no flag. frozen: it is frozen and the device is not one it keeps. device: the device's own setting. missing_field: the device has no value for a field that must be known. group: a group set off, or to a percentage that leaves the device out. all_devices: the setting for all devices. no_setting: nothing sets it for the device"
+            "description": "standing: a standing exclusion holds the device, with its group. dropped: the flag is closed as dropped. not_offered: the device can't run it: it is disabled, the device is outside its limits or reverted it, or there is no flag. frozen: it is frozen and the device is not one it keeps. device: the device's own setting. missing_field: the device has no value for a field that must be known. group: a group set off, or to a percentage that leaves the device out. all_devices: the setting for all devices. no_setting: nothing sets it for the device"
           },
           "group": {
             "type": "string",
-            "description": "For `group`, the group's name"
+            "description": "For `standing` and `group`, the group's name"
           },
           "setting": {
             "type": "string",
@@ -9378,6 +9737,26 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ImportGroup"
+            }
+          },
+          "standing_exclusions": {
+            "type": "array",
+            "description": "Groups made standing exclusions, each the project's or the file's. The file only adds them: one it leaves out stays",
+            "items": {
+              "type": "object",
+              "required": [
+                "group",
+                "why"
+              ],
+              "properties": {
+                "group": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "templates": {
@@ -9629,6 +10008,7 @@
               "create_group",
               "set_group_match",
               "set_group_devices",
+              "add_standing_exclusion",
               "create_flag_template",
               "set_flag_template",
               "create_flag",
@@ -9800,6 +10180,10 @@
           "required": {
             "type": "boolean",
             "description": "Of set_flag_template_requirement: true"
+          },
+          "why": {
+            "type": "string",
+            "description": "For add_standing_exclusion, the note of why"
           }
         }
       },
@@ -9838,6 +10222,7 @@
             "required": [
               "fields",
               "groups",
+              "standing_exclusions",
               "templates",
               "flags",
               "devices"
@@ -9847,6 +10232,9 @@
                 "$ref": "#/components/schemas/ImportCounts"
               },
               "groups": {
+                "$ref": "#/components/schemas/ImportCounts"
+              },
+              "standing_exclusions": {
                 "$ref": "#/components/schemas/ImportCounts"
               },
               "templates": {
@@ -10474,6 +10862,10 @@
               "$ref": "#/components/schemas/FieldName"
             },
             "description": "The fields that must be known which the device has no value for, by name; left out when there are none"
+          },
+          "standing_exclusion": {
+            "type": "string",
+            "description": "The first standing exclusion by name that holds the device, which keeps it off every flag; left out when none does"
           }
         }
       },
@@ -10510,6 +10902,7 @@
           },
           "level": {
             "enum": [
+              "standing",
               "device",
               "group",
               "all_devices",
@@ -10518,7 +10911,7 @@
               "frozen",
               null
             ],
-            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept. frozen: none did, as the flag is frozen, and is on only for the devices that keep it. missing_field: the device has no value for a field that must be known, and a group that uses the field sets the flag off or to a percentage under 100%"
+            "description": "standing: a standing exclusion holds the device, so it is off whatever else says. The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept. frozen: none did, as the flag is frozen, and is on only for the devices that keep it. missing_field: the device has no value for a field that must be known, and a group that uses the field sets the flag off or to a percentage under 100%"
           },
           "state": {
             "enum": [
@@ -10726,7 +11119,9 @@
               "set_plugin_maximum",
               "set_require_plugin_signatures",
               "add_publisher",
-              "remove_publisher"
+              "remove_publisher",
+              "add_standing_exclusion",
+              "remove_standing_exclusion"
             ]
           },
           "detail": {
@@ -11127,7 +11522,8 @@
           "people.manage",
           "roles.manage",
           "teams.manage",
-          "flag-templates.manage"
+          "flag-templates.manage",
+          "standing-exclusions.manage"
         ]
       },
       "RoleDetail": {
@@ -12815,6 +13211,100 @@
             "description": "Whether it changes anything. One that says it does not is refused anything that would, and is called by the web UI with no confirmation"
           }
         }
+      },
+      "StandingExclusion": {
+        "type": "object",
+        "description": "A group every flag of the project is off for, before a freeze, a closing as kept and every setting",
+        "required": [
+          "group",
+          "why",
+          "added_by",
+          "added_at"
+        ],
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why the project holds the group off every flag"
+          },
+          "added_by": {
+            "type": "string",
+            "description": "Who added it"
+          },
+          "added_at": {
+            "$ref": "#/components/schemas/Time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StandingExclusionPreview": {
+        "type": "object",
+        "description": "What adding or removing a standing exclusion does, flag by flag",
+        "required": [
+          "group",
+          "devices",
+          "flags"
+        ],
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The devices the group holds, whether or not they have checked in"
+          },
+          "flags": {
+            "type": "array",
+            "description": "Each flag it turns on or off for some device, by name",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "effect"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/FlagEffect"
+                },
+                "closed_as_kept": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ],
+                  "description": "The flag is closed as kept; left out otherwise"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "closed_as_kept": {
+            "type": "object",
+            "description": "For an addition, the flags closed as kept it reaches: it keeps them off only while the devices' firmware still has the flag's check. Left out when there are none",
+            "required": [
+              "flags",
+              "note"
+            ],
+            "properties": {
+              "flags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
       }
     },
     "parameters": {

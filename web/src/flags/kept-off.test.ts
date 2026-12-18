@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { keptOff } from "./kept-off.ts";
+import { heldOff, keptOff } from "./kept-off.ts";
 
 const group = (name: string, devices: number, setting = "off") => ({ by: "group" as const, group: name, setting, devices });
 
@@ -25,8 +25,20 @@ it("says what each other kind of setting keeps off", () => {
   );
 });
 
+it("names the standing exclusion that holds the devices", () => {
+  const kept = [{ by: "standing" as const, group: "lab-rigs", devices: 4 }, group("vip-devices", 2)];
+  expect(keptOff("on", 6, kept)).toBe("Turns it on for 6 devices, including 4 that the standing exclusion lab-rigs holds, and 2 in vip-devices, which is set off.");
+});
+
 it("says nothing more of a flag closed as dropped or frozen, which the move names already", () => {
   expect(keptOff("on", 1, [{ by: "dropped", devices: 1 }])).toBeUndefined();
   expect(keptOff("on", 1, [{ by: "frozen", devices: 1 }])).toBeUndefined();
   expect(keptOff("on", 0, [])).toBeUndefined();
+});
+
+it("names the standing exclusions that keep a flag off, the most devices first, as the status counts them", () => {
+  expect(heldOff([{ by: "standing" as const, group: "lab-rigs", devices: 4 }, { by: "standing" as const, group: "returns", devices: 2 }])).toBe("4 devices in lab-rigs and 2 in returns");
+  expect(heldOff([{ by: "standing" as const, group: "lab-rigs", devices: 1 }])).toBe("1 device in lab-rigs");
+  expect(heldOff(undefined)).toBeUndefined();
+  expect(heldOff([])).toBeUndefined();
 });

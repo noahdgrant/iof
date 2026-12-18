@@ -2,8 +2,8 @@
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
 //! roles and teams (`design/roles.md`), webhooks (`design/webhooks.md`), decision
 //! hooks (`design/decision-hooks.md`), custom fields and the groups they define
-//! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), import and export
-//! (`design/import.md`), and the change log.
+//! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), standing exclusions
+//! (IOF-400), import and export (`design/import.md`), and the change log.
 //! Each method is one route of the API, as
 //! "Operator API" in `design/server.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
@@ -841,6 +841,10 @@ pub struct FlagStatus {
     /// Devices it is off for that report it on trial or confirmed, and so run it until they
     /// check in.
     pub turning_off: u64,
+    /// Of the devices that declare it, those each standing exclusion keeps it off for, by
+    /// group, each with `by` `standing` (IOF-400). A device several hold counts under each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standing: Vec<KeptOff>,
 }
 
 /// Devices that report a flag reverted. A report need not say why, so the reasons can add
@@ -1169,10 +1173,10 @@ pub struct FlagEffect {
 /// What keeps a flag off on some devices: the first step of resolution that decides it off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptOff {
-    /// `dropped`, `not_offered`, `frozen`, `device`, `missing_field`, `group`, `all_devices`
-    /// or `no_setting`.
+    /// `standing`, `dropped`, `not_offered`, `frozen`, `device`, `missing_field`, `group`,
+    /// `all_devices` or `no_setting`.
     pub by: String,
-    /// For a group, its name and its setting.
+    /// For a group, its name and its setting; for a standing exclusion, its group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1277,6 +1281,8 @@ pub struct Imported {
 pub struct ImportSummary {
     pub fields: ImportCounts,
     pub groups: ImportCounts,
+    /// The groups the file makes standing exclusions.
+    pub standing_exclusions: ImportCounts,
     /// The flag templates the file gives.
     pub templates: ImportCounts,
     pub flags: ImportCounts,
@@ -1330,6 +1336,64 @@ pub struct FlagReach {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kept {
     pub devices: u64,
+}
+
+/// A group every flag of the project is off for, before a freeze, a closing as kept and
+/// every setting (IOF-400).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingExclusion {
+    pub group: String,
+    /// Why the project holds the group off every flag.
+    pub why: String,
+    /// Who added it.
+    pub added_by: String,
+    /// Unix milliseconds.
+    pub added_at: i64,
+}
+
+/// The project's standing exclusions, ordered by group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingExclusions {
+    pub standing_exclusions: Vec<StandingExclusion>,
+}
+
+/// A change to the standing exclusions, for [`Client::preview_standing_exclusion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StandingChange {
+    Add,
+    Remove,
+}
+
+/// What adding or removing a standing exclusion does, flag by flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingPreview {
+    pub group: String,
+    /// The devices the group holds, whether or not they have checked in.
+    pub devices: u64,
+    /// Each flag it turns on or off for some device, by name.
+    pub flags: Vec<StandingFlag>,
+    /// For an addition, the flags closed as kept that it reaches, and what that means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_as_kept: Option<ClosedAsKept>,
+}
+
+/// What adding or removing a standing exclusion does to one flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingFlag {
+    pub flag: String,
+    pub effect: FlagEffect,
+    /// The flag is closed as kept: it stays off on the group's devices only while their
+    /// firmware still has the flag's check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed_as_kept: bool,
+}
+
+/// The flags closed as kept that a new standing exclusion reaches, and the server's note
+/// of what it means for them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClosedAsKept {
+    pub flags: Vec<String>,
+    pub note: String,
 }
 
 /// How many devices a retry reached.
@@ -1394,6 +1458,10 @@ pub struct Device {
     /// The fields that must be known which the device has no value for, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing_fields: Vec<String>,
+    /// The first group by name of the standing exclusions that hold the device, which keep
+    /// it off every flag (IOF-400), or `None` when none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing_exclusion: Option<String>,
 }
 
 /// The last flag set the device refused.
@@ -1412,9 +1480,10 @@ pub struct DeviceFlag {
     /// `outside_hardware_limits`, `reverted`, `outside_firmware_limits`, `on` or `off`.
     pub resolution: String,
     /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
-    /// resolution: `device`, `group` or `all_devices`. `closed` for a flag closed as kept,
-    /// `frozen` for a frozen one, and `missing_field` for a flag that is off because the
-    /// device has no value for a field that must be known.
+    /// resolution: `device`, `group` or `all_devices`. `standing` for a flag a standing
+    /// exclusion keeps off, `closed` for a flag closed as kept, `frozen` for a frozen one,
+    /// and `missing_field` for a flag that is off because the device has no value for a
+    /// field that must be known.
     pub level: Option<String>,
     /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
     pub state: Option<String>,
@@ -1922,15 +1991,19 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 
 impl Call {
     /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
-    /// change to a flag, of a flag from a template, of narrowing or setting many flags or of an
-    /// import,
-    /// and the count of its devices, is a POST for the body it takes, and changes nothing.
+    /// change to a flag, of a flag from a template, of narrowing or setting many flags, of a
+    /// change to the standing exclusions or of an import, and the count of its devices, is a
+    /// POST for the body it takes, and changes nothing.
     fn of(method: &Method, path: &[&str]) -> Self {
         match (method, path) {
             (&Method::GET, _)
             | (
                 &Method::POST,
-                ["flags" | "flag-templates", _, "preview"]
+                [
+                    "flags" | "flag-templates" | "standing-exclusions",
+                    _,
+                    "preview",
+                ]
                 | ["import", "preview"]
                 | ["flag-limits", "narrowing", "preview"]
                 | ["flag-settings", "preview"],
@@ -2395,6 +2468,50 @@ impl Client {
     ) -> Result<(), Error> {
         let body = json!({"conditions": conditions, "any": any});
         self.done(Method::PUT, &["groups", name, "match"], Some(body))
+            .await
+    }
+
+    /// Lists the project's standing exclusions (IOF-400).
+    pub async fn standing_exclusions(&self) -> Result<StandingExclusions, Error> {
+        self.answer(Method::GET, &["standing-exclusions"], None)
+            .await
+    }
+
+    /// Makes the group a standing exclusion, or gives one a new note of `why`: every flag
+    /// of the project is off on each device it holds. It only turns devices off, so no
+    /// decision hook is asked. It needs `standing-exclusions.manage` and no limit to groups,
+    /// or it is refused with [`Error::Forbidden`].
+    pub async fn add_standing_exclusion(
+        &self,
+        group: &str,
+        why: &str,
+    ) -> Result<StandingExclusion, Error> {
+        let body = json!({"why": why});
+        self.answer(Method::PUT, &["standing-exclusions", group], Some(body))
+            .await
+    }
+
+    /// Removes the standing exclusion of the group. Each flag that turns on for some device
+    /// is put to the decision hooks, and one denial refuses it with [`Error::Forbidden`].
+    pub async fn remove_standing_exclusion(&self, group: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["standing-exclusions", group], None)
+            .await
+    }
+
+    /// Says what adding or removing the standing exclusion of the group does to each flag,
+    /// without doing it or asking a decision hook. It is refused where the change would be,
+    /// but for a hook's denial.
+    pub async fn preview_standing_exclusion(
+        &self,
+        group: &str,
+        change: StandingChange,
+    ) -> Result<StandingPreview, Error> {
+        let change = match change {
+            StandingChange::Add => "add",
+            StandingChange::Remove => "remove",
+        };
+        let path = ["standing-exclusions", group, "preview"];
+        self.answer(Method::POST, &path, Some(json!({"change": change})))
             .await
     }
 

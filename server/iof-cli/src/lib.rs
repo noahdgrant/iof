@@ -14,7 +14,8 @@ use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
     FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, ManySetting, NewFlag,
     OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook, Reported, Scope, Setting,
-    StaleCriteria, TeamLink, TemplateParts, TemplateSettings, publisher_fingerprint,
+    StaleCriteria, StandingChange, TeamLink, TemplateParts, TemplateSettings,
+    publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -79,6 +80,9 @@ pub enum Noun {
     /// Create groups and set their devices
     #[command(subcommand)]
     Group(GroupVerb),
+    /// Hold groups off every flag of the project, whatever the flags' settings, as an admin
+    #[command(subcommand, name = "standing-exclusion")]
+    StandingExclusion(StandingVerb),
     /// List, show and remove devices, and ask one for a full report
     #[command(subcommand)]
     Device(DeviceVerb),
@@ -871,6 +875,47 @@ pub enum GroupVerb {
         /// Confirm removing the match, when no value is given
         #[arg(long)]
         yes: bool,
+    },
+}
+
+/// Standing exclusions (IOF-400): groups every flag of the project is off for.
+#[derive(Subcommand)]
+pub enum StandingVerb {
+    /// List the project's standing exclusions, with why each group is held off and who
+    /// added it
+    #[command(after_help = "Example:\n  iof standing-exclusion list")]
+    List,
+    /// Make the group a standing exclusion, or give one a new note: every flag of the
+    /// project, those made later included, is off on its devices, before a freeze, a
+    /// closing as kept and every setting. While it holds a device that declares a flag, that
+    /// flag can't be closed as kept. It only turns devices off, so no decision hook is asked
+    #[command(
+        group = clap::ArgGroup::new("note").required(true),
+        after_help = "Example:\n  iof standing-exclusion add lab --why \"Lab units run no new behaviour\" --yes"
+    )]
+    Add {
+        group: String,
+        /// Why the project holds the group off every flag, shown beside it
+        #[arg(long, group = "note")]
+        why: Option<String>,
+        /// Confirm adding it
+        #[arg(long)]
+        yes: bool,
+        /// Say how many devices it turns each flag off for, without adding it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove the standing exclusion of the group, whose devices then get each flag as its
+    /// settings say. Each flag it turns on is put to the decision hooks
+    #[command(after_help = "Example:\n  iof standing-exclusion remove lab --yes")]
+    Remove {
+        group: String,
+        /// Confirm removing it
+        #[arg(long)]
+        yes: bool,
+        /// Say how many devices it turns each flag on for, without removing it
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -2392,6 +2437,36 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 let lines: Vec<Condition> =
                     conditions.iter().cloned().map(Condition::Line).collect();
                 client.set_group_conditions(name, &lines, *any).await?;
+                Ok(None)
+            }
+        },
+        Noun::StandingExclusion(verb) => match verb {
+            StandingVerb::List => printed(client.standing_exclusions().await?),
+            StandingVerb::Add {
+                group,
+                why,
+                yes,
+                dry_run,
+            } => {
+                let change = StandingChange::Add;
+                if *dry_run {
+                    return printed(client.preview_standing_exclusion(group, change).await?);
+                }
+                moves::standing(client, group, change, *yes).await?;
+                let why = why.as_deref().unwrap_or_default();
+                printed(client.add_standing_exclusion(group, why).await?)
+            }
+            StandingVerb::Remove {
+                group,
+                yes,
+                dry_run,
+            } => {
+                let change = StandingChange::Remove;
+                if *dry_run {
+                    return printed(client.preview_standing_exclusion(group, change).await?);
+                }
+                moves::standing(client, group, change, *yes).await?;
+                client.remove_standing_exclusion(group).await?;
                 Ok(None)
             }
         },

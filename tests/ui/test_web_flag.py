@@ -78,6 +78,7 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
     rules = app.page.get_by_role("main").get_by_role("heading", level=3)
     expect(rules).to_have_text(
         [
+            "Standing exclusions",
             "Closed as dropped",
             "Disabled",
             "Unsupported devices",

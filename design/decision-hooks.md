@@ -63,6 +63,9 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Retry a flag | Always | `flag.retried` |
 | [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |
 | Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
+| Remove a [standing exclusion](server.md#standing-exclusions) | For each flag it turns on for some device, all in one round as an import's changes are, with `group` and `turns_on`, the devices it turns on; one denial refuses it, and a removal that turns nothing on asks nothing (IOF-400) | `standing_exclusion.removed`, a question that is no webhook event |
+| Let a device out of a [standing exclusion](server.md#standing-exclusions)'s group, through its listed devices, its match or a device's operator-set values | For each flag it turns on for some device it lets out, all in one round, with `groups`, the `change` that lets them out and `turns_on`; one denial refuses it, and an import asks about the settings it brings to turn a flag on, as for any change of who its groups hold (IOF-400) | `standing_exclusion.left`, a question that is no webhook event |
+| Add a standing exclusion | Never (IOF-224, IOF-400): it only turns devices off | |
 | Set `off`, set `0%` other than in place of a group's `off`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | [Narrow the limits of many flags](server.md#narrowing-limits) | Never (IOF-224, IOF-372): it only narrows, so it can only move devices toward off | |
 | [Give many flags one setting](server.md#setting-many-flags) | For each flag, when setting it alone would be asked, all in one round as an import's changes are; one denial refuses the whole change (IOF-390) | `flag.setting_set` |
@@ -76,7 +79,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 |---|---|---|
 | All devices | Off | Off |
 | A group | The all-devices setting when every other group that holds one of its devices sets the flag `on`, and else none: another group's `off`, or a percentage that leaves a device out, keeps it off whatever all devices say (IOF-57; [decision](decision-hooks/decisions/2026-12-17-an-import-is-judged-by-what-it-leaves.md)) | The highest of the all-devices setting and the settings of the other groups that hold one of its devices |
-| A device | What its groups and then the all-devices setting give it | The same |
+| A device | What its groups and then the all-devices setting give it, or nothing when a standing exclusion holds it | The same |
 
 A [field that must be known](fields.md#a-field-that-must-be-known) holds devices off that no group is known to hold. So a device it holds off gets nothing without its own setting, and once the setting of a group using such a field is removed, any other group's setting may turn one on: the removed share counts as 0, and every other group's setting is among what its devices get.
 

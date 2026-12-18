@@ -74,6 +74,7 @@ mod ownership;
 mod plugins;
 mod preview;
 mod set_many;
+mod standing;
 mod status;
 mod templates;
 pub(crate) use status::PageCounts;
@@ -290,6 +291,7 @@ fn routes() -> Router<Api> {
         .merge(templates::routes())
         .merge(narrow_many::routes())
         .merge(set_many::routes())
+        .merge(standing::routes())
         .merge(guides::routes())
         .layer(middleware::from_fn(arrived))
 }
@@ -1759,7 +1761,8 @@ async fn create_group(
 
 /// Removes a group, and its devices or conditions, as long as nothing names it: a flag's
 /// setting or percentage, whose removal can turn a flag on and goes to the decision hooks
-/// (IOF-221), and a key's or person's limit, which would otherwise reach nothing (IOF-367).
+/// (IOF-221), a key's or person's limit, which would otherwise reach nothing (IOF-367), and
+/// a standing exclusion, whose removal is the admin's and the decision hooks' (IOF-400).
 /// A group IoF made from a field's values is made again at the next check-in with its
 /// value.
 async fn remove_group(
@@ -1802,6 +1805,15 @@ async fn remove_group(
         return Err(Error::Conflict(format!(
             "{limited} keys or people are limited to the group \"{group}\": change their \
              access first"
+        )));
+    }
+    if crate::standing::of_group(&mut transaction, &caller.project, &group)
+        .await?
+        .is_some()
+    {
+        return Err(Error::Conflict(format!(
+            "the group \"{group}\" is a standing exclusion, which keeps its devices off every \
+             flag: an admin removes the exclusion first"
         )));
     }
     sqlx::query("DELETE FROM groups WHERE project = $1 AND name = $2")
@@ -1922,7 +1934,8 @@ async fn write_group_devices(
     Ok(())
 }
 
-/// Replaces the group's devices. A device need not have checked in yet.
+/// Replaces the group's devices. A device need not have checked in yet. One that leaves a
+/// standing exclusion's group is the admin's and the decision hooks' (IOF-400).
 async fn set_group_devices(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1934,10 +1947,18 @@ async fn set_group_devices(
     if members.devices.iter().any(|device| device.is_empty()) {
         return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
     }
-    let mut transaction = api.begin().await?;
-    group_exists(&mut transaction, &caller.project, &group).await?;
-    fields::lists_devices(&mut transaction, &caller.project, &group).await?;
-    write_group_devices(&mut transaction, &caller.project, &group, &members.devices).await?;
+    let project = caller.project.as_str();
+    let mut regrouping = standing::Regrouping::new(&api, &caller, "set_group_devices");
+    let (mut transaction, caller) = loop {
+        let mut written = regrouping.begin().await?;
+        let transaction = &mut written;
+        group_exists(transaction, project, &group).await?;
+        fields::lists_devices(transaction, project, &group).await?;
+        write_group_devices(transaction, project, &group, &members.devices).await?;
+        if let Some(done) = regrouping.written(written).await? {
+            break done;
+        }
+    };
     let detail = json!({"group": group, "devices": members.devices});
     api.log(&mut transaction, &caller, "set_group_devices", detail)
         .await?;
@@ -1966,7 +1987,8 @@ fn once(devices: &[String]) -> Vec<String> {
 
 /// Adds devices to the group's list and removes others from it. Only the devices that
 /// joined or left are logged, each way in an entry of its own, so an ID that was there
-/// already, or was not, changes nothing.
+/// already, or was not, changes nothing. Removing one from a standing exclusion's group is
+/// the admin's and the decision hooks' (IOF-400).
 async fn change_group_devices(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1985,40 +2007,48 @@ async fn change_group_devices(
             "the device \"{both}\" cannot be both added and removed"
         )));
     }
-    let mut transaction = api.begin().await?;
-    group_exists(&mut transaction, &caller.project, &group).await?;
-    fields::lists_devices(&mut transaction, &caller.project, &group).await?;
-    // What the statements themselves changed, so that of two calls at once that add or
-    // remove the same device only one logs it.
-    let mut added: std::collections::HashSet<String> = std::collections::HashSet::new();
-    if !add.is_empty() {
-        added = sqlx::query_scalar(
-            "INSERT INTO group_devices (group_name, device_id, project)
-             SELECT $1, value, $2 FROM json_each($3) WHERE true
-             ON CONFLICT DO NOTHING RETURNING device_id",
-        )
-        .bind(&group)
-        .bind(&caller.project)
-        .bind(json!(add).to_string())
-        .fetch_all(&mut *transaction)
-        .await?
-        .into_iter()
-        .collect();
-    }
-    let mut removed: std::collections::HashSet<String> = std::collections::HashSet::new();
-    if !remove.is_empty() {
-        removed = sqlx::query_scalar(
-            "DELETE FROM group_devices WHERE project = $1 AND group_name = $2
-             AND device_id IN (SELECT value FROM json_each($3)) RETURNING device_id",
-        )
-        .bind(&caller.project)
-        .bind(&group)
-        .bind(json!(remove).to_string())
-        .fetch_all(&mut *transaction)
-        .await?
-        .into_iter()
-        .collect();
-    }
+    let project = caller.project.as_str();
+    let mut regrouping = standing::Regrouping::new(&api, &caller, "change_group_devices");
+    let (mut transaction, caller, added, removed) = loop {
+        let mut written = regrouping.begin().await?;
+        let transaction = &mut written;
+        group_exists(transaction, project, &group).await?;
+        fields::lists_devices(transaction, project, &group).await?;
+        // What the statements themselves changed, so that of two calls at once that add or
+        // remove the same device only one logs it.
+        let mut added: std::collections::HashSet<String> = std::collections::HashSet::new();
+        if !add.is_empty() {
+            added = sqlx::query_scalar(
+                "INSERT INTO group_devices (group_name, device_id, project)
+                 SELECT $1, value, $2 FROM json_each($3) WHERE true
+                 ON CONFLICT DO NOTHING RETURNING device_id",
+            )
+            .bind(&group)
+            .bind(project)
+            .bind(json!(add).to_string())
+            .fetch_all(&mut **transaction)
+            .await?
+            .into_iter()
+            .collect();
+        }
+        let mut removed: std::collections::HashSet<String> = std::collections::HashSet::new();
+        if !remove.is_empty() {
+            removed = sqlx::query_scalar(
+                "DELETE FROM group_devices WHERE project = $1 AND group_name = $2
+                 AND device_id IN (SELECT value FROM json_each($3)) RETURNING device_id",
+            )
+            .bind(project)
+            .bind(&group)
+            .bind(json!(remove).to_string())
+            .fetch_all(&mut **transaction)
+            .await?
+            .into_iter()
+            .collect();
+        }
+        if let Some((transaction, caller)) = regrouping.written(written).await? {
+            break (transaction, caller, added, removed);
+        }
+    };
     // In the order given.
     let added: Vec<String> = add
         .into_iter()
@@ -2153,6 +2183,10 @@ async fn view(
     if !missing.is_empty() {
         shown["missing_fields"] = json!(missing);
     }
+    // The standing exclusion that keeps the device off every flag (IOF-400).
+    if let Some(group) = crate::standing::holding(connection, project, &device.id).await? {
+        shown["standing_exclusion"] = json!(group);
+    }
     if !carried.is_empty() {
         shown["fields"] = json!(carried);
         shown["field_sources"] =
@@ -2170,6 +2204,7 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
         Level::AllDevices => "all_devices",
         Level::Closed => "closed",
         Level::Frozen => "frozen",
+        Level::Standing => "standing",
     };
     match resolution {
         Resolution::Unsupported => ("unsupported", None),
@@ -2990,6 +3025,9 @@ async fn load_inputs(
     .await?;
 
     let held = must_know::held(connection, project, &device.id).await?;
+    let standing = crate::standing::holding(connection, project, &device.id)
+        .await?
+        .is_some();
 
     let mut inputs: HashMap<&str, resolve::Inputs> = flags
         .iter()
@@ -3000,6 +3038,7 @@ async fn load_inputs(
                     .iter()
                     .flatten()
                     .any(|declared| &declared.name == name),
+                standing,
                 closed: resolve::closed(state),
                 disabled: disabled.contains(name),
                 missing_field: held.contains(name),
