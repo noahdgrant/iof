@@ -44,6 +44,10 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     ],
   },
   {
+    heading: "Help",
+    pages: [{ to: "/docs", label: "Docs" }],
+  },
+  {
     heading: "Install",
     pages: [
       { to: "/plugins", label: "Plugins", shown: installAdmin },

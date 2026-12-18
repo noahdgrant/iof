@@ -1691,6 +1691,46 @@ pub struct Plugins {
     pub plugins: Vec<Plugin>,
 }
 
+/// The guides a caller may read: IoF's and the project's plugins' (IOF-396, IOF-399).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guides {
+    pub guides: Vec<ListedGuide>,
+}
+
+/// One guide as a list or a search shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedGuide {
+    pub name: String,
+    pub title: String,
+    pub summary: String,
+    /// The plugin whose guide it is, or `None` for one of IoF's.
+    pub plugin: Option<String>,
+    /// Where a search matched it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matches: Option<Vec<GuideExcerpt>>,
+}
+
+/// Lines of a guide that a search matched, from the line `line`, counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuideExcerpt {
+    pub line: u64,
+    pub text: String,
+}
+
+/// One guide to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guide {
+    pub name: String,
+    pub title: String,
+    pub summary: String,
+    pub plugin: Option<String>,
+    /// A link to another of IoF's guides is its name and `.md`.
+    pub markdown: String,
+    /// The guide as a tree for a page to show: nodes of `tag`, `children` and an `id`,
+    /// `href` or `start`, and text.
+    pub content: Vec<Value>,
+}
+
 /// One event's delivery to one endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
@@ -2717,6 +2757,24 @@ impl Client {
     /// Removes a hook, which is then asked about nothing.
     pub async fn remove_decision_hook(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["decision-hooks", &id.to_string()], None)
+            .await
+    }
+
+    /// Lists IoF's guides and the project's plugins' guides, or with `search` those that
+    /// hold each of its words.
+    pub async fn guides(&self, search: Option<&str>) -> Result<Guides, Error> {
+        let query = search.map(|words| vec![("q", words.to_owned())]);
+        self.list(&["guides"], &query.unwrap_or_default()).await
+    }
+
+    /// Reads one of IoF's guides.
+    pub async fn guide(&self, name: &str) -> Result<Guide, Error> {
+        self.answer(Method::GET, &["guides", name], None).await
+    }
+
+    /// Reads the guide of a plugin the project is granted.
+    pub async fn plugin_guide(&self, plugin: &str) -> Result<Guide, Error> {
+        self.answer(Method::GET, &["plugin-guides", plugin], None)
             .await
     }
 

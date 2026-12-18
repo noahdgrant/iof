@@ -1,0 +1,32 @@
+/** What the guide pages read: IoF's guides, which need no sign-in, and the guides of the
+ * plugins the project is granted, for a person signed in (design/ui.md, "Guides"). */
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+
+import { answered, operator } from "../api/client.ts";
+
+/** The guides, or with `search` those that hold each of its words. */
+export const useGuides = (project: string | undefined, search: string) =>
+  useQuery({
+    queryKey: ["guides", project, search],
+    queryFn: async () => {
+      const query = search === "" ? {} : { q: search };
+      return (await answered(operator(project).GET("/v1/guides", { params: { query } }))).guides;
+    },
+    placeholderData: keepPreviousData,
+    // A guide is the server's, and changes only with it or with a plugin.
+    refetchInterval: false,
+  });
+
+export const useGuide = (project: string | undefined, name: string) =>
+  useQuery({
+    queryKey: ["guide", project, name],
+    queryFn: () => answered(operator(project).GET("/v1/guides/{name}", { params: { path: { name } } })),
+    refetchInterval: false,
+  });
+
+export const usePluginGuide = (project: string | undefined, plugin: string) =>
+  useQuery({
+    queryKey: ["plugin-guide", project, plugin],
+    queryFn: () => answered(operator(project).GET("/v1/plugin-guides/{plugin}", { params: { path: { plugin } } })),
+    refetchInterval: false,
+  });

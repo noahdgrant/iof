@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 mod check;
 pub mod convert;
+pub mod docs;
 mod mcp;
 mod moves;
 
@@ -140,6 +141,16 @@ pub enum Noun {
     /// left out. It calls no IoF server and needs no key
     #[command(subcommand)]
     Convert(convert::Invocation),
+    /// Read IoF's guides, as of this version, and the project's plugins' guides. IoF's
+    /// need no server and no key
+    #[command(
+        after_help = "Example:\n  iof docs\n  iof docs zephyr\n  iof docs search rollout schedule\n\n\
+                            With no guide, it lists them, one a line. A guide prints as Markdown, each link\n\
+                            to another guide as the command that prints it. With IOF_SERVER and IOF_KEY it\n\
+                            also lists, prints and searches the guides of the plugins the project is granted,\n\
+                            and says on stderr when it can't."
+    )]
+    Docs(docs::Docs),
     /// List and create projects
     #[command(subcommand)]
     Project(ProjectVerb),
@@ -2761,6 +2772,10 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         // It needs no server: `convert::run` runs it, with no client and a runtime of its own.
         Noun::Convert(_) => Err(Error::CannotRun(
             "iof convert calls no server: run it with convert::run".to_owned(),
+        )),
+        // It needs no server for IoF's guides: `docs::run` runs it.
+        Noun::Docs(_) => Err(Error::CannotRun(
+            "iof docs needs no server: run it with docs::run".to_owned(),
         )),
     }
 }

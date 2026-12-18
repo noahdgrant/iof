@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request but those of IoF's guides needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -8547,6 +8547,215 @@
           }
         }
       }
+    },
+    "/v1/guides": {
+      "get": {
+        "operationId": "listGuides",
+        "summary": "List IoF's guides, and with a key the guides of the project's plugins, or search them",
+        "description": "Needs no key: IoF's guides, as of the server's version, say nothing of a project. With a key, the guides of the plugins granted the project, whether on or off there, are listed too, and an install admin's key lists every installed plugin's guide.",
+        "security": [
+          {},
+          {
+            "operatorKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words to search for, at most 32 words and 1024 bytes: only the guides that hold every one, in any case, are listed, each with where it matches",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The guides, IoF's by name and then the plugins'",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "guides"
+                  ],
+                  "properties": {
+                    "guides": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GuideListed"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The search holds more than 32 words or 1024 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A key was given and it is unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is a connector key, or of no role in the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/guides/{name}": {
+      "get": {
+        "operationId": "readGuide",
+        "summary": "Read one of IoF's guides",
+        "description": "Needs no key.",
+        "security": [
+          {},
+          {
+            "operatorKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The guide's name, as the list gives it",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Guide"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No guide of IoF's has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A key was given and it is unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugin-guides/{plugin}": {
+      "get": {
+        "operationId": "readPluginGuide",
+        "summary": "Read the guide of a plugin the project is granted",
+        "description": "A plugin granted the project has its guide read there whether it is on or off. An install admin reads any installed plugin's.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Guide"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin granted the project has that name and a guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is a connector key, or of no role in the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12268,6 +12477,151 @@
                   "type": "string"
                 }
               }
+            }
+          }
+        }
+      },
+      "GuideListed": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "summary",
+          "plugin"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The guide's name: a file of IoF's docs without .md, such as zephyr, or the plugin's name"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What the guide is about, in one line"
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin whose guide it is, or null for one of IoF's"
+          },
+          "matches": {
+            "type": "array",
+            "description": "With q: where the guide matches, each line with one of the words, with the line before and after",
+            "items": {
+              "type": "object",
+              "required": [
+                "line",
+                "text"
+              ],
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "description": "The first line of the excerpt, from 1"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Guide": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GuideListed"
+          },
+          {
+            "type": "object",
+            "required": [
+              "markdown",
+              "content"
+            ],
+            "properties": {
+              "markdown": {
+                "type": "string",
+                "description": "The guide in Markdown. A link to another of IoF's guides is its name and .md, such as firmware.md#flags, and a link to another file of IoF's repository goes to it on GitHub at the server's version"
+              },
+              "content": {
+                "type": "array",
+                "description": "The guide as a tree for a page to show with elements of its own, so nothing in it is HTML that a page renders, loads or runs. HTML in the Markdown is text, a picture is a link to it, and a link that would run something is its text alone. A link to another guide goes to /docs/<name>, the web UI's page of it, and each heading has an ID as GitHub makes them",
+                "items": {
+                  "$ref": "#/components/schemas/GuidePart"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "GuidePart": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Text"
+          },
+          {
+            "$ref": "#/components/schemas/GuideNode"
+          }
+        ]
+      },
+      "GuideNode": {
+        "type": "object",
+        "required": [
+          "tag",
+          "children"
+        ],
+        "properties": {
+          "tag": {
+            "type": "string",
+            "enum": [
+              "p",
+              "h1",
+              "h2",
+              "h3",
+              "h4",
+              "h5",
+              "h6",
+              "blockquote",
+              "pre",
+              "code",
+              "ol",
+              "ul",
+              "li",
+              "table",
+              "thead",
+              "tbody",
+              "tr",
+              "th",
+              "td",
+              "em",
+              "strong",
+              "del",
+              "a",
+              "span",
+              "br",
+              "hr"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "A heading's ID"
+          },
+          "href": {
+            "type": "string",
+            "description": "Where a link goes"
+          },
+          "start": {
+            "type": "integer",
+            "description": "The first number of a numbered list"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuidePart"
             }
           }
         }

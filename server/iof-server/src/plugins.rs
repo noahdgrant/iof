@@ -171,6 +171,9 @@ pub struct Description {
     pub settings: Vec<SettingField>,
     #[serde(default)]
     pub actions: Vec<ActionField>,
+    /// Its guide, in Markdown (IOF-399).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -383,6 +386,7 @@ impl Row {
             summary: String::new(),
             settings: Vec::new(),
             actions: Vec::new(),
+            guide: None,
         })
     }
 
@@ -485,6 +489,26 @@ pub async fn list(connection: &mut AnyConnection) -> Result<Vec<Installed>, Erro
         .await
         .map_err(database)?;
     Ok(rows.into_iter().map(Row::listed).collect())
+}
+
+/// The guide of each installed plugin that has one, by the plugin's name: of those granted
+/// `project`, whether on or off there, or of every plugin for `None` (IOF-399).
+pub async fn guides(
+    connection: &mut AnyConnection,
+    project: Option<&str>,
+) -> Result<Vec<(String, String)>, Error> {
+    // The statement is this module's own text.
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} ORDER BY name")))
+        .fetch_all(connection)
+        .await
+        .map_err(database)?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            project.is_none_or(|project| row.grant().projects.iter().any(|p| p == project))
+        })
+        .filter_map(|row| Some((row.name.clone(), row.description().guide?)))
+        .collect())
 }
 
 pub async fn show(connection: &mut AnyConnection, name: &str) -> Result<Installed, Error> {
@@ -1878,6 +1902,10 @@ impl Plugins {
                 summary: shown(&described.summary, LONGEST),
                 settings,
                 actions,
+                guide: described
+                    .guide
+                    .map(|guide| iof_guides::printable(&guide))
+                    .filter(|guide| !guide.trim().is_empty()),
             },
             declared_name,
             needs,

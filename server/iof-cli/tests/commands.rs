@@ -3807,3 +3807,112 @@ fn a_list_parameter_the_server_refuses_exits_1() {
         stderr(&output)
     );
 }
+
+// Guides: IOF-397, IOF-399.
+
+/// What `iof docs` prints with `environment` and nothing else: its exit code, stdout and
+/// stderr.
+fn docs(environment: &[(&str, &str)], args: &[&str]) -> (Option<i32>, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .arg("docs")
+        .args(args)
+        .env_clear()
+        .envs(environment.iter().copied())
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn iof_docs_reads_iofs_guides_with_no_server_and_says_it_could_not_reach_one() {
+    let (code, listed, said) = docs(&[], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    for guide in iof_guides::all() {
+        assert!(
+            listed
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{} ", guide.name))),
+            "{} is not listed: {listed}",
+            guide.name
+        );
+    }
+    assert!(!listed.contains("plugins' guides:"), "{listed}");
+    assert!(said.contains("no server is set"), "{said}");
+
+    let down = [("IOF_SERVER", "http://127.0.0.1:9"), ("IOF_KEY", "a-key")];
+    let (code, again, said) = docs(&down, &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(again, listed);
+    assert!(
+        said.contains("could not reach the server at http://127.0.0.1:9"),
+        "{said}"
+    );
+
+    // Every guide prints as this version has it, each link to another as its command.
+    for guide in iof_guides::all() {
+        let (code, printed, said) = docs(&[], &[guide.name]);
+        assert_eq!(code, Some(0), "{}: {said}", guide.name);
+        assert!(printed.starts_with(guide.source.lines().next().unwrap()));
+    }
+    let (_, printed, _) = docs(&[], &["esp-idf"]);
+    assert!(printed.contains("](<iof docs firmware>)"), "{printed}");
+
+    let (code, found, _) = docs(&[], &["search", "NVS_FLASH", "sdkconfig"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        found.starts_with("esp-idf: Add IoF to an ESP-IDF firmware\n"),
+        "{found}"
+    );
+    assert_eq!(found.matches(" firmware\n").count(), 1, "{found}");
+    assert!(found.contains("nvs_flash_init"), "{found}");
+
+    let (code, _, said) = docs(&[], &["no-such-guide"]);
+    assert_eq!(code, Some(2));
+    assert!(said.contains("no guide named \"no-such-guide\""), "{said}");
+}
+
+#[test]
+fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server() {
+    let server = Server::start();
+    let admin = server.install_admin();
+    let root = |args: &[&str]| answer(server.as_key(&admin, None, args));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("probe.wasm");
+    std::fs::write(&file, component("probe")).unwrap();
+    root(&["plugin", "install", file.to_str().unwrap()]);
+    root(&["plugin", "grant", "probe", "--in-project", "default"]);
+    let reach = [
+        ("IOF_SERVER", server.url.as_str()),
+        ("IOF_KEY", server.key.as_str()),
+    ];
+
+    let (code, listed, said) = docs(&reach, &[]);
+    assert_eq!((code, said.as_str()), (Some(0), ""));
+    let (_, theirs) = listed
+        .split_once("The project's plugins' guides:\n")
+        .unwrap();
+    assert!(theirs.trim_start().starts_with("probe "), "{listed}");
+    assert!(theirs.contains("The probe plugin"), "{listed}");
+
+    let (code, read, _) = docs(&reach, &["probe"]);
+    assert_eq!(code, Some(0));
+    assert!(read.starts_with("# The probe plugin\n"), "{read}");
+    assert!(read.contains("](<iof docs plugins>)"), "{read}");
+    assert!(read.contains("Before]52;c;cHJvYmU=\tafter\n"), "{read}");
+
+    let (_, found, _) = docs(&reach, &["search", "quasarbloom"]);
+    assert!(
+        found.starts_with("probe (a plugin's): The probe plugin\n"),
+        "{found}"
+    );
+
+    root(&["plugin", "remove", "probe", "--yes"]);
+    let (_, listed, _) = docs(&reach, &[]);
+    assert!(!listed.contains("plugins' guides"), "{listed}");
+    let (code, _, said) = docs(&reach, &["probe"]);
+    assert_eq!(code, Some(1), "{said}");
+}

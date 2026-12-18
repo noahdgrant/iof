@@ -144,6 +144,7 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 | `/schedules/presets` | Where the rollout schedules plugin is on, to whoever may read devices: each [preset](rollout-schedules.md#presets), its steps, share and revert limit | Make, change and remove a preset, for whoever may set any flag for all devices |
 | `/plugins`, `/plugins/{name}` | For install admins: each plugin, whether it runs and who signed it, and the [publishers](plugin-sources.md) trusted; one plugin's state, why it failed, its status, grant, limits and settings, and where it came from | Install one from its file, a URL or a release; update one from a release; turn it on or off; set its settings, grant and limits; remove it; trust a publisher, once its key's fingerprint is shown, and stop trusting one |
 | `/projects` | For install admins: the projects, and the install's change log | Create a project |
+| `/docs`, `/docs/{name}`, `/docs/plugins/{plugin}` | For anyone, signed in or not: IoF's [guides](#guides), each with its title and a line on what it is about, then the guides of the plugins the project is granted, each marked as its plugin's; a search over them that shows where each matched; one guide. In the rail under Help | |
 
 Every page but `/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one. The choice is in the URL, so choosing a project in one tab can't move a change made in another. A page asked for with no project, by a person with no role in the default one, goes to their first. Times are shown in UTC.
 
@@ -229,6 +230,10 @@ What the web UI does not reach is listed in `scripts/checks/ui-reach/unreached.t
 ### Not for production
 
 On an install whose configuration sets `not_for_production`, such as the try-it image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-15-try-it-image.md)).
+
+### Guides
+
+The Docs page reads the [guide routes](server.md#guides) (IOF-396, IOF-399). Its pages are in a frame of their own beside the rail's: a person signed in sees the rail, and anyone else a bar with the logo and a way to sign in, and is not sent to sign in, since `/api/v1/guides` and `/api/v1/guides/{name}` answer without a session. A plugin's guide is listed for a person signed in. A guide is shown from its `content` with the application's own elements, so its text is never rendered as HTML; a link to another guide opens it here, in the same project, and one to a part of a guide scrolls to it. Nothing on these pages asks another host (IOF-166).
 
 ### Safety of the pages
 

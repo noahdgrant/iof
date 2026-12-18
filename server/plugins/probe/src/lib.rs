@@ -13,6 +13,16 @@ use iof_plugin::{
 
 struct Probe;
 
+/// Its guide, which the tests find by the word `quasarbloom`. It has a picture and a link on
+/// another host, which a page that shows it must not load, and control characters, an
+/// escape that would set a terminal's clipboard among them, which IoF takes out but for
+/// the tab.
+const GUIDE: &str = "# The probe plugin\n\n\
+    The probe runs the commands its settings hold, and its marker is quasarbloom. \
+    [How plugins work](plugins.md#write-your-own).\n\n\
+    ![The probe](https://example.com/probe.png) [Its home](https://example.com/probe)\n\n\
+    Before\x1b]52;c;cHJvYmU=\x07\tafter\r\n";
+
 thread_local! {
     /// What this call's commands answered, which needs no storage to be shown.
     static RAN: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -191,6 +201,7 @@ impl Plugin for Probe {
                     needs: Access::SettingAFlag,
                 },
             ],
+            guide: Some(GUIDE.to_owned()),
         }
     }
 

@@ -57,6 +57,7 @@ mod export;
 mod fields;
 mod fleet;
 mod freeze;
+mod guides;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod import;
@@ -216,6 +217,19 @@ pub(crate) fn router_as_hosting(
         .with_state(Api::of(plugins, session))
 }
 
+/// IoF's guides, which the web UI serves to a person who is not signed in, as the operator
+/// API serves them to a caller with no key (IOF-396).
+pub(crate) fn guides_router(plugins: &Plugins) -> Router {
+    guides::routes()
+        .layer(middleware::from_fn(arrived))
+        .with_state(Api::of(plugins, None))
+}
+
+/// Whether the web UI serves `path` of the operator API to a person who is not signed in.
+pub(crate) fn open_to_anyone(path: &str) -> bool {
+    guides::open(path)
+}
+
 /// When a request reached the API, from which the time it has is counted.
 #[derive(Clone, Copy)]
 struct Arrived(tokio::time::Instant);
@@ -276,6 +290,7 @@ fn routes() -> Router<Api> {
         .merge(templates::routes())
         .merge(narrow_many::routes())
         .merge(set_many::routes())
+        .merge(guides::routes())
         .layer(middleware::from_fn(arrived))
 }
 
@@ -389,6 +404,10 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .unwrap_or("")
         .to_owned();
     let path = request.uri().path();
+    // IoF's guides say nothing of a project, so they are read with no key (IOF-396).
+    if token.is_empty() && guides::open(path) {
+        return next.run(request).await;
+    }
     // A plugin's action is the one route under /v1/plugins that works in a project.
     let of_a_project = path
         .strip_prefix("/v1/plugins/")

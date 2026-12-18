@@ -1,3 +1,5 @@
-# The server the browser drives. In CI its own part checks a change to it.
+# The server the browser drives, and IoF's guides it holds, docs/*.md, every one of which the
+# Docs page lists. In CI their own parts check a change to them.
+^docs/[^/]+\.md$
 ^protocol/
 ^server/

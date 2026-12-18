@@ -65,6 +65,10 @@ A tool's name is the operation's `operationId`, and its description the operatio
 
 A 2xx answer is the tool's result: the route's JSON, or "Done." when there is none. Any other answer fails the call with `{"status": 403, "error": "<the API's sentence>"}`. Arguments that make no call, and a server that gives no answer, fail it with a sentence.
 
+### Resources
+
+The guides are resources (IOF-398): IoF's as `iof://guides/<name>` and a plugin's as `iof://plugin-guides/<plugin>`, Markdown, each listed with its title and line on what it is about. Listing and reading them are calls of the [guide routes](server.md#guides) through the same backend, so an agent reads the guides of the server's version and the plugins' guides its key's project is granted. A link in a guide to another is that guide's resource. The routes are tools too, so an agent can search the guides with `listGuides`.
+
 ### `iof mcp`
 
 It takes the settings every `iof` command takes: `IOF_SERVER`, `IOF_KEY` and `IOF_PROJECT`. A tool's `project` replaces the last. A key the server refuses stops it before it answers the client, with exit 1; a missing setting, with exit 2. It ends with exit 0 when the client closes stdin. stdout carries only MCP messages. Calls are retried by the [client's rules](rust-client.md), through [`Client::request`](rust-client.md), and each retry is said on stderr.

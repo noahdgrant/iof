@@ -9,7 +9,12 @@ struct Mine;
 
 impl iof_plugin::Plugin for Mine {
     fn describe() -> iof_plugin::Description {
-        iof_plugin::Description { summary: "Does one thing".into(), settings: Vec::new() }
+        iof_plugin::Description {
+            summary: "Does one thing".into(),
+            settings: Vec::new(),
+            actions: Vec::new(),
+            guide: None,
+        }
     }
 }
 

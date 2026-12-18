@@ -19,6 +19,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 hex = "0.4.3"
 hmac = "0.13.0"
 iof-client = { version = "0.3.1", path = "../iof-client" }
+iof-guides = { version = "0.3.1", path = "../iof-guides" }
 iof-mcp = { version = "0.3.1", path = "../iof-mcp", features = ["stdio"] }
 iof-protocol = { version = "0.3.1", path = "../iof-protocol" }
 percent-encoding = "2.3.2"

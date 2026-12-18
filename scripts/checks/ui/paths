@@ -1,7 +1,9 @@
 # The web UI's pages, the web application, and the browser tests of them with their
-# configuration. tests/ui/test_decision_hook_example.py runs the decision hooks guide's example.
+# configuration. tests/ui/test_decision_hook_example.py runs the decision hooks guide's example, and tests/ui/test_web_docs.py the titles, links and words of the guides it
+# names.
 ^\.github/actions/rust-cache/
 ^\.github/workflows/check-ui\.yml$
+^docs/(esp-idf|firmware|migrate-from-flagd)\.md$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
 ^docs/decision-hooks\.md$

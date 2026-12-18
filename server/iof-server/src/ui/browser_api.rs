@@ -98,6 +98,21 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
 async fn operator(State(ui): State<Ui>, request: Request) -> Response {
     let session = match signed_in(&ui, request.headers(), request.uri()).await {
         Ok(session) => session,
+        // IoF's guides are read signed out too (IOF-396).
+        Err(_)
+            if request.method() == Method::GET
+                && request
+                    .uri()
+                    .path()
+                    .strip_prefix("/api")
+                    .is_some_and(api::open_to_anyone) =>
+        {
+            let router = api::guides_router(&ui.plugins);
+            return match router.oneshot(forwarded(request)).await {
+                Ok(response) => private(response),
+                Err(never) => match never {},
+            };
+        }
         Err(response) => return response,
     };
     let reads = matches!(*request.method(), Method::GET | Method::HEAD);
