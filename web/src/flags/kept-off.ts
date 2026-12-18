@@ -13,6 +13,8 @@ const listed = (items: string[]) => (items.length < 2 ? items.join("") : `${item
 function clause(kept: KeptOff): string | undefined {
   const n = count(kept.devices);
   switch (kept.by) {
+    case "standing":
+      return `${n} that the standing exclusion ${kept.group} holds`;
     case "group":
       return `${n} that ${kept.group}'s ${kept.setting} leaves out`;
     case "device":
@@ -51,4 +53,12 @@ export function keptOff(turns: "on" | "off", devices: number, kept: KeptOff[]): 
   if (clauses.length === 0) return undefined;
   const including = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(", ")}, and ${clauses.at(-1)}`;
   return `Turns it ${turns} for ${count(devices)} ${devicesWord(devices)}, including ${including}.`;
+}
+
+/** The standing exclusions that keep a flag off on devices that declare it, as its status
+ * counts them: "4 devices in lab-rigs and 2 in returns". */
+export function heldOff(standing: KeptOff[] | undefined): string | undefined {
+  if (!standing || standing.length === 0) return undefined;
+  const parts = standing.map(({ group, devices }, at) => (at === 0 ? `${count(devices)} ${devicesWord(devices)} in ${group}` : `${count(devices)} in ${group}`));
+  return parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }

@@ -15,6 +15,7 @@ import { utc } from "../lib/time.ts";
 import { Toggle, type DeviceCounts } from "./cells.tsx";
 import type { Flag } from "./describe.ts";
 import { keptWords } from "./freeze.tsx";
+import { heldOff } from "./kept-off.ts";
 import { percentOf, type Switch, type Target } from "./dialogs.tsx";
 import { limited, limitWords } from "./limits.ts";
 import { picks } from "./reach.ts";
@@ -319,9 +320,29 @@ export function Rules(props: {
   const grouped = Object.entries(flag.settings.groups);
   const all = flag.settings.all_devices;
   const share = percentOf(all);
+  // Which groups hold devices that declare the flag off it, as the status counts them.
+  const held = heldOff(counts?.standing);
 
   return (
     <ol aria-label="Targeting rules">
+      <Step
+        number={number()}
+        title="Standing exclusions"
+        muted={held === undefined}
+        aside={held ? <Badge kind="crit">Off for their devices</Badge> : readsDevices && counts && <Unused />}
+      >
+        {held ? (
+          <Note>
+            The project's standing exclusions keep it off for {held}, whatever the rules below say.{" "}
+            <Link to="/project-settings" search={{ project }}>
+              See them
+            </Link>
+          </Note>
+        ) : (
+          !readsDevices && <Note>You can't see devices, so the devices the project's standing exclusions hold are not counted.</Note>
+        )}
+      </Step>
+
       <Step
         number={number()}
         title="Closed as dropped"

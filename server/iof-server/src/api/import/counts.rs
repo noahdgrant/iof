@@ -159,6 +159,11 @@ impl Plan {
                 Write::DeviceValues(values) => {
                     regrouped.values.insert(subject.to_owned(), values.clone());
                 }
+                Write::Standing(..) => {
+                    let stored = || state.standing.keys().cloned().collect();
+                    let standing = regrouped.standing.get_or_insert_with(stored);
+                    standing.insert(subject.to_owned());
+                }
                 Write::Field(field) if field.must_be_known() => {
                     regrouped.must_be_known.push(field.name.clone());
                 }
@@ -181,7 +186,14 @@ impl Plan {
                 regrouped.groups.insert(name.clone(), group.clone());
             }
         }
+        // A standing exclusion added, or one whose devices change, reaches every flag.
+        let excluding = regrouped.standing.is_some()
+            || (regrouped.groups.keys()).any(|group| state.standing.contains_key(group));
         for (name, flag) in &state.flags {
+            if excluding {
+                flags.entry(name).or_insert_with(|| flag.clone());
+                continue;
+            }
             let mut settings = flag.settings.keys();
             let decided =
                 flag.state == Lifecycle::Active.as_str() && !flag.disabled && !flag.frozen;

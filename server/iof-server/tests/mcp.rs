@@ -300,6 +300,35 @@ async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     );
 }
 
+/// IOF-400: among the built-in roles only an admin manages standing exclusions, and any
+/// role reads them.
+#[tokio::test]
+async fn a_key_that_is_not_an_admins_is_refused_a_standing_exclusion() {
+    let server = Server::start().await;
+    let admin = server.connect(&server.admin, None).await;
+    done(&admin, "createGroup", json!({"body": {"name": "lab"}})).await;
+    let operator = server.key("release-bot", Role::Operator, None).await;
+    let client = server.connect(&operator, None).await;
+
+    let why = json!({"group": "lab", "body": {"why": "no new behaviour"}});
+    let add = refused(&client, "addStandingExclusion", why.clone()).await;
+    let preview = json!({"group": "lab", "body": {"change": "add"}});
+    let preview = refused(&client, "previewStandingExclusion", preview).await;
+    done(&admin, "addStandingExclusion", why).await;
+    let remove = refused(&client, "removeStandingExclusion", json!({"group": "lab"})).await;
+
+    for refusal in [add, preview, remove] {
+        assert_eq!(refusal["status"], 403, "{refusal}");
+        let sentence = refusal["error"].as_str().unwrap();
+        assert!(
+            sentence.contains("standing-exclusions.manage"),
+            "{sentence}"
+        );
+    }
+    let listed = done(&client, "listStandingExclusions", json!({})).await;
+    assert_eq!(listed["standing_exclusions"][0]["group"], "lab", "{listed}");
+}
+
 #[tokio::test]
 async fn a_key_limited_to_groups_is_held_to_them() {
     let server = Server::start().await;
@@ -596,6 +625,19 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     let setting = json!({"flags": {"names": ["f"]}, "group": "g", "value": "off"});
     run("previewSetFlags", json!({"body": setting})).await;
     run("setFlags", json!({"body": setting})).await;
+    // IOF-400.
+    for change in ["add", "remove"] {
+        if change == "remove" {
+            let why = json!({"group": "g", "body": {"why": "no new behaviour"}});
+            run("addStandingExclusion", why).await;
+            let listed = run("listStandingExclusions", json!({})).await;
+            assert_eq!(listed["standing_exclusions"][0]["group"], "g", "{listed}");
+        }
+        let previewed = json!({"group": "g", "body": {"change": change}});
+        let previewed = run("previewStandingExclusion", previewed).await;
+        assert_eq!(previewed["group"], "g", "{previewed}");
+    }
+    run("removeStandingExclusion", json!({"group": "g"})).await;
     run("listGroups", json!({})).await;
     run(
         "createField",

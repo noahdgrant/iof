@@ -75,6 +75,9 @@ struct View {
     /// for.
     neighbours: HashMap<String, BTreeSet<String>>,
     marked: Marked,
+    /// Each flag that a standing exclusion, stored or the file's, holds a device declaring,
+    /// with the first such group and how many devices: it can't be closed as kept (IOF-400).
+    held: BTreeMap<String, (String, u64)>,
 }
 
 impl View {
@@ -136,12 +139,17 @@ impl View {
             }
         }
         let marked = Marked::read(connection, project).await?;
+        let mut standing: BTreeSet<String> = state.standing.keys().cloned().collect();
+        let given = file.standing_exclusions.iter();
+        standing.extend(given.map(|exclusion| exclusion.group.value.clone()));
+        let held = lifecycle::held_by(connection, project, &standing, None).await?;
         Ok(Self {
             state,
             groups,
             values,
             neighbours,
             marked,
+            held,
         })
     }
 }
@@ -320,7 +328,9 @@ async fn import(
     }
     plan.count_declaring(&mut transaction, &caller.project)
         .await?;
+    let held = crate::standing::held(&mut transaction, &caller.project).await?;
     plan.make(&mut transaction, &api, &caller).await?;
+    plan.standing_kept(&mut transaction, &caller, &held).await?;
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
     transaction.commit().await?;
@@ -422,6 +432,9 @@ enum Write {
     FieldGroups(Option<i64>),
     /// A group, and the field that made it.
     Group(Option<String>),
+    /// The group is made a standing exclusion with this note of why, and whether it is one
+    /// already, with another note (IOF-400).
+    Standing(String, bool),
     /// A flag template, and whether the project has one of its name.
     Template(Template, bool),
     /// Every new flag must start from a template from now on.
@@ -498,6 +511,7 @@ impl Plan {
         let mut planner = Planner {
             file,
             state: &view.state,
+            held: &view.held,
             contradicted: BTreeSet::new(),
             refusals,
             plan: Self {
@@ -507,6 +521,7 @@ impl Plan {
         };
         planner.fields();
         planner.groups();
+        planner.standing();
         planner.templates();
         planner.flags();
         planner.require_templates();
@@ -599,7 +614,7 @@ impl Plan {
     /// Counts what the file names: what is created, what is changed and what is as it says.
     fn summarise(&mut self, file: &File) {
         type Section = fn(&Write) -> bool;
-        let sections: [(&str, usize, Section); 5] = [
+        let sections: [(&str, usize, Section); 6] = [
             ("fields", file.fields.len(), |write| {
                 matches!(write, Write::Field(_) | Write::FieldGroups(_))
             }),
@@ -609,6 +624,11 @@ impl Plan {
                     Write::Group(_) | Write::GroupDevices(_) | Write::GroupMatch(..)
                 )
             }),
+            (
+                "standing_exclusions",
+                file.standing_exclusions.len(),
+                |write| matches!(write, Write::Standing(..)),
+            ),
             ("templates", file.templates.len(), |write| {
                 matches!(write, Write::Template(..))
             }),
@@ -631,6 +651,7 @@ impl Plan {
                         change.write,
                         Write::Field(_)
                             | Write::Group(_)
+                            | Write::Standing(_, false)
                             | Write::Template(_, false)
                             | Write::Flag { .. }
                     )
@@ -715,6 +736,56 @@ impl Plan {
             asked.push(Proposed::new(flag, action, detail, does).on_line(line));
         }
         asked
+    }
+
+    /// Refuses, once the changes are written, what they do to the standing exclusions as
+    /// they leave them (IOF-400): a flag closed as kept that one holds a device declaring,
+    /// and, to a caller that can't manage them, a device let out of one's group, which the
+    /// decision hooks were asked about with the settings it turns on. `held` is who the
+    /// exclusions held before.
+    async fn standing_kept(
+        &self,
+        transaction: &mut Transaction<'static, Any>,
+        caller: &Caller,
+        held: &BTreeMap<String, String>,
+    ) -> Result<(), Error> {
+        let kept: Vec<(&str, usize)> = self
+            .changes
+            .iter()
+            .filter(|change| matches!(change.write, Write::State(Lifecycle::Kept)))
+            .map(|change| (change.subject.as_str(), change.line))
+            .collect();
+        if !kept.is_empty() {
+            let flags: Vec<&str> = kept.iter().map(|(flag, _)| *flag).collect();
+            let found = lifecycle::held_declaring(transaction, &caller.project, &flags).await?;
+            if let Some((flag, line)) = kept.iter().find(|(flag, _)| found.contains_key(*flag)) {
+                let (group, devices) = &found[*flag];
+                let message = lifecycle::kept_refused(flag, group, *devices);
+                return Err(refused(Refusal::new(*line, message)));
+            }
+        }
+        let manages = roles::has(caller, Permission::StandingExclusionsManage)
+            && roles::unlimited(caller).is_ok();
+        if held.is_empty() || manages {
+            return Ok(());
+        }
+        let after = crate::standing::held(transaction, &caller.project).await?;
+        if let Some((device, group)) = held.iter().find(|(device, _)| !after.contains_key(*device))
+        {
+            let line = self
+                .changes
+                .iter()
+                .filter(|change| change.regroups())
+                .map(|change| change.line)
+                .min()
+                .unwrap_or_default();
+            let message = format!(
+                "the file lets the device \"{device}\" out of the group \"{group}\", a standing \
+                 exclusion: that needs standing-exclusions.manage"
+            );
+            return Err(forbidden(line, message));
+        }
+        Ok(())
     }
 
     /// Makes the changes and tells of them. What there can be a fleet of is written in one
@@ -960,6 +1031,11 @@ impl Change {
                 }
                 Ok(())
             }
+            Write::Standing(why, _) => {
+                let by = (caller.name.as_str(), now);
+                crate::standing::add(transaction, project, subject, why, by).await?;
+                Ok(())
+            }
             Write::Template(template, there) => {
                 templates::write(transaction, project, subject, template, *there, now).await
             }
@@ -1030,6 +1106,7 @@ impl Change {
 struct Planner<'a> {
     file: &'a File,
     state: &'a State,
+    held: &'a BTreeMap<String, (String, u64)>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
     refusals: Vec<Refusal>,
@@ -1194,6 +1271,35 @@ impl<'a> Planner<'a> {
             return false;
         }
         true
+    }
+
+    /// Makes standing exclusions of the groups the file names as ones, once each group is
+    /// the project's or the file's. The file only adds them: one it leaves out stays.
+    fn standing(&mut self) {
+        const NEEDS: Needed = Needed::Permissions(&[Permission::StandingExclusionsManage]);
+        for exclusion in &self.file.standing_exclusions {
+            let Lined { line, value: group } = &exclusion.group;
+            let known = self.state.groups.contains_key(group)
+                || self
+                    .file
+                    .groups
+                    .iter()
+                    .any(|given| given.name.value == *group);
+            if !known {
+                let message = format!("no group is named \"{group}\"");
+                self.refuse(*line, message);
+                continue;
+            }
+            let stored = self.state.standing.get(group);
+            if stored == Some(&exclusion.why) {
+                continue;
+            }
+            let detail = json!({"group": group, "why": exclusion.why});
+            let from = stored.map(|why| json!({"why": why}));
+            let does = (super::standing::ADDED, detail, from);
+            let write = Write::Standing(exclusion.why.clone(), stored.is_some());
+            self.change(*line, group, NEEDS, does, write);
+        }
     }
 
     fn groups(&mut self) {
@@ -1703,6 +1809,11 @@ impl<'a> Planner<'a> {
             Ok(Moved::Nowhere) => return,
             Ok(_) => {}
             Err(message) => return self.refuse(line, message),
+        }
+        if to == Lifecycle::Kept
+            && let Some((group, devices)) = self.held.get(name)
+        {
+            return self.refuse(line, lifecycle::kept_refused(name, group, *devices));
         }
         let mut detail = json!({"flag": name, "state": to.as_str(), "from": from});
         if stored.frozen {

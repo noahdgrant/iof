@@ -93,7 +93,7 @@ With `tier` marked, and a flag on for all devices and off for the group `tier=vi
 
 So whoever supplies `tier` gives every device one, `standard` included. A field where no value means "none of these", such as a tag only testers carry, is left unmarked. The step looks only at the field: a group of `tier=vip` and `site=oslo` holds off a device with no tier, wherever it is.
 
-The device's own setting still decides for it (IOF-9), a flag closed as kept is still on (IOF-265), and a [frozen flag](freezing.md) keeps the devices it stored (IOF-270). Every count and preview of what devices get applies the step. A device's page says which field that must be known it has no value for.
+The device's own setting still decides for it (IOF-9), a flag closed as kept is still on (IOF-265), and a [frozen flag](freezing.md) keeps the devices it stored (IOF-270). A [standing exclusion](server.md#standing-exclusions) that holds the device still keeps it off before all three (IOF-400). Every count and preview of what devices get applies the step. A device's page says which field that must be known it has no value for.
 
 ### From the connector
 

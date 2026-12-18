@@ -265,6 +265,7 @@ async fn a_preview_tool_is_read_only_and_is_retried_after_a_502() {
         tool.annotations.as_ref().unwrap().read_only_hint
     };
     assert_eq!(read_only("previewFlagChange"), Some(true));
+    assert_eq!(read_only("previewStandingExclusion"), Some(true));
     assert_eq!(read_only("disableFlag"), Some(false));
 
     let previewed = call(

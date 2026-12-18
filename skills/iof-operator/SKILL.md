@@ -108,6 +108,16 @@ IoF sets no default for what is stale, so ask the person what counts before runn
 
 `iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which makes a role with only `flags.create` for the CI's key.
 
+## Standing exclusions
+
+```sh
+iof standing-exclusion list
+iof standing-exclusion add regulated --why "never on devices of a regulated kind"
+iof standing-exclusion remove regulated
+```
+
+A standing exclusion keeps a group's devices off every flag of the project, flags made later included, whatever a setting, a freeze or a closing as kept says. Only removing it turns them on there. While one holds a device that declares a flag, that flag can't be closed as kept: close it as dropped, or ask an admin to remove the exclusion. A group that is one can't be removed. Only an admin adds and removes them. `add` and `remove` say flag by flag how many devices they turn off or on, and do nothing without `--yes`: run them without it first and tell the person. Removing one is put to the decision hooks.
+
 ## Groups and devices
 
 ```sh

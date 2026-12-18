@@ -74,6 +74,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `roles.manage` | make, edit and delete custom roles |
 | `teams.manage` | make, rename and delete teams and set their members |
 | `flag-templates.manage` | make, change and delete [flag templates](templates.md) and require one for every new flag, which set what a new flag starts with whatever the permissions of whoever creates it |
+| `standing-exclusions.manage` | add and remove a project's [standing exclusions](server.md#standing-exclusions), which keep a group's devices off every flag and refuse closing as kept a flag they declare, and let a device out of one's group (IOF-400) |
 
 No permission manages the install: projects, install admins and the install's change log are for install admins alone (IOF-171, IOF-239). A stored role that holds a permission an earlier version had grants nothing by it.
 
@@ -168,6 +169,9 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
 | `GET /v1/flag-template-requirement` | any role | — | — |
 | `PUT /v1/flag-template-requirement` | `flag-templates.manage` | Refused (IOF-359) | Refused: it decides what every new flag starts with |
+| `GET /v1/standing-exclusions` | any role | — | — |
+| `PUT`, `DELETE /v1/standing-exclusions/{group}` | `standing-exclusions.manage` | Refused (IOF-400) | Refused: an exclusion reaches every flag |
+| `POST /v1/standing-exclusions/{group}/preview` | `standing-exclusions.manage`, `devices.read` | Refused (IOF-400) | Refused |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |
 | `PUT /v1/flags/{name}/state` | `flags.close`; also `flags.set-all` to close as kept or reopen | Refused (IOF-264) | Owned flags |
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
@@ -182,9 +186,9 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |
-| `POST /v1/groups`, `DELETE /v1/groups/{group}`, `PUT`, `PATCH /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6, IOF-367) | — |
+| `POST /v1/groups`, `DELETE /v1/groups/{group}`, `PUT`, `PATCH /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage`; a group that is a [standing exclusion](server.md#standing-exclusions) can't be removed with it alone, and a list or match that lets a device out of one also needs `standing-exclusions.manage` (IOF-400) | Refused (IOF-6, IOF-367) | — |
 | `GET /v1/groups/{group}/devices` | `devices.read` | Only its own groups | — |
-| `PUT /v1/devices/{id}/fields` | `groups.manage` | Refused (IOF-238) | — |
+| `PUT /v1/devices/{id}/fields` | `groups.manage`, and `standing-exclusions.manage` for values that let the device out of a [standing exclusion](server.md#standing-exclusions)'s group (IOF-400) | Refused (IOF-238) | — |
 | `DELETE /v1/devices/{id}` | `devices.remove` | Only a device it reaches (IOF-95) | — |
 | `POST /v1/import`, `POST /v1/import/preview` | what each change the [file](import.md) makes needs, and at least one of those; `devices.read` too for a file that says what a group holds, a value of a device or a device's setting | Refused (IOF-277) | Refused (IOF-277) |
 | `POST /v1/import/preview/counts` | what the import needs, and `devices.read` | Refused (IOF-277) | Refused (IOF-277) |

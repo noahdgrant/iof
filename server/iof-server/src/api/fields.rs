@@ -751,6 +751,8 @@ struct NewValues {
 /// Replaces the values an operator set on a device; those it reported and those the
 /// connector set stay (IOF-349). They decide which devices a field group holds, so this
 /// needs what setting a group's devices needs, and no caller limited to groups (IOF-238).
+/// Values that let the device out of a standing exclusion's group are the admin's and the
+/// decision hooks' (IOF-400).
 async fn set_device_fields(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -759,41 +761,37 @@ async fn set_device_fields(
 ) -> Answer {
     let Path(id) = id?;
     unlimited(&caller, Permission::GroupsManage)?;
-    let mut transaction = api.begin().await?;
-    read_device(&mut transaction, &caller.project, &id).await?;
-    fitting(
-        &mut transaction,
-        &caller.project,
-        Target::Device,
-        &new.fields,
-    )
-    .await?;
-    let reported = reported_fields(&mut transaction, &caller.project).await?;
-    if let Some(name) = new.fields.keys().find(|name| reported.contains(name)) {
-        return Err(Error::Conflict(format!(
-            "the device field \"{name}\" is reported by devices, so no operator sets it"
-        )));
-    }
-    let connector = connector_fields(&mut transaction, &caller.project).await?;
-    if let Some(name) = new.fields.keys().find(|name| connector.contains(name)) {
-        return Err(Error::Conflict(format!(
-            "the device field \"{name}\" is set by the connector, so no operator sets it"
-        )));
-    }
-    let plugin = plugin_fields(&mut transaction, &caller.project).await?;
-    if let Some(name) = new.fields.keys().find(|name| plugin.contains(name)) {
-        return Err(Error::Conflict(format!(
-            "the device field \"{name}\" is set by a plugin, so no operator sets it"
-        )));
-    }
-    replace_operator_values(
-        &mut transaction,
-        &caller.project,
-        &id,
-        &new.fields,
-        (api.clock)(),
-    )
-    .await?;
+    let project = caller.project.as_str();
+    let now = (api.clock)();
+    let mut regrouping = super::standing::Regrouping::new(&api, &caller, "set_device_fields");
+    let (mut transaction, caller) = loop {
+        let mut written = regrouping.begin().await?;
+        let transaction = &mut written;
+        read_device(transaction, project, &id).await?;
+        fitting(transaction, project, Target::Device, &new.fields).await?;
+        let reported = reported_fields(transaction, project).await?;
+        if let Some(name) = new.fields.keys().find(|name| reported.contains(name)) {
+            return Err(Error::Conflict(format!(
+                "the device field \"{name}\" is reported by devices, so no operator sets it"
+            )));
+        }
+        let connector = connector_fields(transaction, project).await?;
+        if let Some(name) = new.fields.keys().find(|name| connector.contains(name)) {
+            return Err(Error::Conflict(format!(
+                "the device field \"{name}\" is set by the connector, so no operator sets it"
+            )));
+        }
+        let plugin = plugin_fields(transaction, project).await?;
+        if let Some(name) = new.fields.keys().find(|name| plugin.contains(name)) {
+            return Err(Error::Conflict(format!(
+                "the device field \"{name}\" is set by a plugin, so no operator sets it"
+            )));
+        }
+        replace_operator_values(transaction, project, &id, &new.fields, now).await?;
+        if let Some(done) = regrouping.written(written).await? {
+            break done;
+        }
+    };
     let detail = json!({"device": id, "fields": new.fields});
     api.log(&mut transaction, &caller, "set_device_fields", detail)
         .await?;
@@ -929,7 +927,9 @@ pub(super) async fn write_match(
 }
 
 /// Replaces the conditions that define a group (IOF-226, IOF-256 to IOF-258). None removes
-/// them. A group that lists devices is refused them, so no list is dropped unasked.
+/// them. A group that lists devices is refused them, so no list is dropped unasked. A match
+/// that lets devices out of a standing exclusion's group is the admin's and the decision
+/// hooks' (IOF-400).
 async fn set_group_match(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -939,25 +939,33 @@ async fn set_group_match(
     let Path(group) = group?;
     unlimited(&caller, Permission::GroupsManage)?;
     let (conditions, any) = new.conditions()?;
-    let mut transaction = api.begin().await?;
-    group_exists(&mut transaction, &caller.project, &group).await?;
-    made_by_a_field(&mut transaction, &caller.project, &group).await?;
-    let listed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM group_devices WHERE project = $1 AND group_name = $2",
-    )
-    .bind(&caller.project)
-    .bind(&group)
-    .fetch_one(&mut *transaction)
-    .await?;
-    if listed > 0 && !conditions.is_empty() {
-        return Err(Error::Conflict(format!(
-            "the group \"{group}\" lists devices: empty it before defining it by fields"
-        )));
-    }
-    for condition in &conditions {
-        asks_a_field(&mut transaction, &caller.project, condition).await?;
-    }
-    write_match(&mut transaction, &caller.project, &group, &conditions, any).await?;
+    let project = caller.project.as_str();
+    let mut regrouping = super::standing::Regrouping::new(&api, &caller, "set_group_match");
+    let (mut transaction, caller) = loop {
+        let mut written = regrouping.begin().await?;
+        let transaction = &mut written;
+        group_exists(transaction, project, &group).await?;
+        made_by_a_field(transaction, project, &group).await?;
+        let listed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM group_devices WHERE project = $1 AND group_name = $2",
+        )
+        .bind(project)
+        .bind(&group)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if listed > 0 && !conditions.is_empty() {
+            return Err(Error::Conflict(format!(
+                "the group \"{group}\" lists devices: empty it before defining it by fields"
+            )));
+        }
+        for condition in &conditions {
+            asks_a_field(transaction, project, condition).await?;
+        }
+        write_match(transaction, project, &group, &conditions, any).await?;
+        if let Some(done) = regrouping.written(written).await? {
+            break done;
+        }
+    };
     let mut detail = conditions::shown(&conditions, any);
     detail.insert("group".to_owned(), json!(group));
     api.log(

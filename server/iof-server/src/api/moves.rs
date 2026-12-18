@@ -49,6 +49,10 @@ pub(super) struct Effect {
 /// "Warnings before a move" in `design/lifecycle.md`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum KeptOff {
+    /// A standing exclusion of the project, by its group (IOF-400).
+    Standing {
+        group: String,
+    },
     /// The flag is closed as dropped.
     Dropped,
     /// The flag is not one the device can run: there is none, it is disabled, the device is
@@ -78,6 +82,9 @@ impl KeptOff {
             Self::Frozen => "frozen",
             Self::Device => "device",
             Self::MissingField => "missing_field",
+            Self::Standing { group } => {
+                return json!({"by": "standing", "group": group, "devices": devices});
+            }
             Self::Group { group, setting } => {
                 return json!({"by": "group", "group": group, "setting": setting, "devices": devices});
             }
@@ -317,6 +324,9 @@ pub(super) struct Regrouped {
     pub values: HashMap<String, Values>,
     /// The fields it defines as ones that must be known.
     pub must_be_known: Vec<String>,
+    /// The project's standing exclusions as it leaves them, or `None` where it leaves them
+    /// as they are (IOF-400).
+    pub standing: Option<BTreeSet<String>>,
 }
 
 impl Regrouped {
@@ -371,6 +381,9 @@ pub(super) struct Moves {
     reached: Option<Vec<BTreeMap<Target, String>>>,
     /// The devices left to read, by ID, where they are not all of the project's.
     listed: Option<VecDeque<String>>,
+    /// Where the change is already written, the devices it let out of a standing
+    /// exclusion's group, each with the group that held it (IOF-400).
+    released: BTreeMap<String, String>,
 }
 
 /// What devices that run the same have in common, and so is worked out once.
@@ -405,7 +418,17 @@ impl Moves {
             only: None,
             reached: None,
             listed: None,
+            released: BTreeMap::new(),
         }
+    }
+
+    /// Counts a change already written that let the devices `released` out of the standing
+    /// exclusions that held them, each named beside it: they count as held off before it.
+    /// Only they are read.
+    pub(super) fn released(mut self, released: BTreeMap<String, String>) -> Self {
+        self.listed = Some(released.keys().cloned().collect());
+        self.released = released;
+        self
     }
 
     /// Reads only the devices `ids`: those the change can change, where they are known.
@@ -469,9 +492,14 @@ impl Moves {
             ids: ids.as_deref(),
         };
 
-        // The groups as they are, and those the change makes others of.
+        // The groups as they are, and those the change makes others of. The standing
+        // exclusions hold a device off every flag, before and after the change.
+        let standing_before = crate::standing::groups(connection, &self.project).await?;
+        let standing_after = self.regrouped.standing.as_ref();
+        let standing_after = standing_after.unwrap_or(&standing_before).clone();
         let sides = self.sides.iter().flat_map(|(a, b)| a.iter().chain(b));
         let set = sides.flat_map(|side| side.groups.keys());
+        let set = set.chain(&standing_before).chain(&standing_after);
         let set: HashSet<&str> = set.map(String::as_str).collect();
         let mut within: HashMap<String, HashSet<String>> = HashMap::new();
         for (group, device) in part.members(connection, &set).await? {
@@ -550,7 +578,29 @@ impl Moves {
                 .collect();
             // Only a device whose groups, values or fields that must be known change can be
             // turned on by that.
-            if asking && !needs_change && now == later && !self.regrouped.values.contains_key(id) {
+            let held = |within: &HashSet<&str>, standing: &BTreeSet<String>| -> Vec<KeptOff> {
+                let holding = standing
+                    .iter()
+                    .filter(|group| within.contains(group.as_str()));
+                let holding = holding.map(|group| KeptOff::Standing {
+                    group: group.clone(),
+                });
+                holding.collect()
+            };
+            let held_before = match self.released.get(id) {
+                Some(group) => vec![KeptOff::Standing {
+                    group: group.clone(),
+                }],
+                None => held(&now, &standing_before),
+            };
+            let held_after = held(&later, &standing_after);
+            let (free_before, free_after) = (held_before.is_empty(), held_after.is_empty());
+            if asking
+                && !needs_change
+                && now == later
+                && held_before == held_after
+                && !self.regrouped.values.contains_key(id)
+            {
                 continue;
             }
             let runs = fleet::runs(device);
@@ -569,9 +619,14 @@ impl Moves {
             let given = |field: &String| given.is_some_and(|given| given.contains_key(field));
             for (flag, (before, after)) in self.sides.iter().enumerate() {
                 let reported = reported[flag];
-                let on = |side: &Option<Side>, gate: Gate, within: &HashSet<&str>, missing| {
+                let declares = alike.declared.contains(&flag);
+                let on = |side: &Option<Side>,
+                          gate: Gate,
+                          within: &HashSet<&str>,
+                          missing,
+                          free: bool| {
                     let keeps = || kept[flag].contains(id);
-                    gate.is_open(reported)
+                    free && gate.is_open(reported)
                         && side.as_ref().is_some_and(|side| {
                             side.on(&self.flags[flag], id, within, missing, keeps)
                         })
@@ -582,18 +637,20 @@ impl Moves {
                 let missed_after = !needed_after
                     .iter()
                     .all(|field| known(field) || given(field));
-                let was = on(before, gate_before, &now, missed_before);
-                let is = on(after, gate_after, &later, missed_after);
-                let kept_off = |side: &Option<Side>, gate: Gate, within, missing| match side {
-                    Some(side) if side.rules.inputs.closed == Some(Outcome::Dropped) => {
-                        vec![KeptOff::Dropped]
-                    }
-                    Some(side) if gate.is_open(reported) => match side.rules.frozen {
-                        true => vec![KeptOff::Frozen],
-                        false => side.kept_off(&self.flags[flag], id, within, missing),
-                    },
-                    _ => vec![KeptOff::NotOffered],
-                };
+                let was = on(before, gate_before, &now, missed_before, free_before);
+                let is = on(after, gate_after, &later, missed_after, free_after);
+                let kept_off =
+                    |side: &Option<Side>, gate: Gate, within, missing, held: &Vec<_>| match side {
+                        Some(_) if declares && !held.is_empty() => held.clone(),
+                        Some(side) if side.rules.inputs.closed == Some(Outcome::Dropped) => {
+                            vec![KeptOff::Dropped]
+                        }
+                        Some(side) if gate.is_open(reported) => match side.rules.frozen {
+                            true => vec![KeptOff::Frozen],
+                            false => side.kept_off(&self.flags[flag], id, within, missing),
+                        },
+                        _ => vec![KeptOff::NotOffered],
+                    };
                 if let Some(reached) = &mut self.reached {
                     // A device the flag as the change leaves it turns on with the groups,
                     // values and fields held off it has now, and through the same setting, is
@@ -606,11 +663,11 @@ impl Moves {
                         after.turned_on_by(name, id, within)
                     };
                     let covered = |by_later: &Target| {
-                        on(after, open_after, &now, missed_before)
+                        on(after, open_after, &now, missed_before, free_before)
                             && by(&now).as_ref() == Some(by_later)
                     };
-                    if on(after, open_after, &later, missed_after)
-                        && !on(before, open_before, &now, missed_before)
+                    if on(after, open_after, &later, missed_after, free_after)
+                        && !on(before, open_before, &now, missed_before, free_before)
                         && let Some(by) = by(&later)
                         && !covered(&by)
                     {
@@ -623,10 +680,10 @@ impl Moves {
                         .for_each(|why| *counted.entry(why).or_default() += 1);
                 };
                 if is && !was {
-                    let why = kept_off(before, gate_before, &now, missed_before);
+                    let why = kept_off(before, gate_before, &now, missed_before, &held_before);
                     count(&mut effect.kept_off_now, why);
                 } else if was && !is {
-                    let why = kept_off(after, gate_after, &later, missed_after);
+                    let why = kept_off(after, gate_after, &later, missed_after, &held_after);
                     count(&mut effect.kept_off_after, why);
                 }
                 effect.turns_on += u64::from(is && !was);

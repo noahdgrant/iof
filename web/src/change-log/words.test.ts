@@ -72,6 +72,18 @@ it("says what a group holds", () => {
   expect(words("set_group_match", { group: "north", conditions: [] })).toBe("removed the conditions of the group north");
 });
 
+it("says which group was made a standing exclusion or taken off them, and why", () => {
+  expect(words("add_standing_exclusion", { group: "lab-rigs", why: "Bench rigs run test firmware" })).toBe(
+    "made the group lab-rigs a standing exclusion: Bench rigs run test firmware",
+  );
+  expect(words("add_standing_exclusion", { group: "lab-rigs", why: "Test firmware", was: "Bench rigs" })).toBe(
+    "changed why the group lab-rigs is a standing exclusion to: Test firmware",
+  );
+  expect(words("remove_standing_exclusion", { group: "lab-rigs", why: "Bench rigs run test firmware" })).toBe(
+    "removed the standing exclusion of the group lab-rigs, which was: Bench rigs run test firmware",
+  );
+});
+
 it("says which field made a group, and which marked a field to make them", () => {
   expect(words("make_group", { group: "site=oslo", field: "site", value: "oslo", device: "d1" })).toBe(
     "made the group site=oslo from the field site when the device d1 checked in",

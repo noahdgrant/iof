@@ -38,7 +38,7 @@ export interface Row {
 }
 
 export interface Section {
-  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields" | "templates" | "through";
+  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields" | "templates" | "standing" | "through";
   /** How many the section is about, which `title` follows. */
   number: number;
   title: string;
@@ -292,6 +292,31 @@ function groupSection(changes: Change[]): Section {
   };
 }
 
+/** The groups the file makes standing exclusions, or gives a new note of why (IOF-400). Each
+ * turns every flag off on the devices its group holds. */
+function standingSection(changes: Change[]): Section {
+  let renoted = 0;
+  const rows = changes.flatMap(({ action, group, line, why = "", from }): Row[] => {
+    if (action !== "add_standing_exclusion") return [];
+    const was = typeof from === "object" ? (from as { why?: string }).why : undefined;
+    if (was !== undefined) renoted += 1;
+    return [{ name: group!, line, says: [was === undefined ? `New: ${why}` : `Its note becomes: ${why}, was: ${was}`] }];
+  });
+  // A new note alone turns no device off.
+  const fresh = renoted === 0;
+  return {
+    kind: "standing",
+    number: rows.length,
+    title: fresh
+      ? word(rows.length, "group is made a standing exclusion", "groups are made standing exclusions")
+      : word(rows.length, "group is made a standing exclusion or given a new note", "groups are made standing exclusions or given a new note"),
+    brief: `${count(rows.length)} ${word(rows.length, "standing exclusion", "standing exclusions")}`,
+    tone: renoted < rows.length ? "warn" : undefined,
+    note: "Every flag of the project, those made later included, is off for each device a standing exclusion holds.",
+    rows,
+  };
+}
+
 /** The devices' field values by field, with the values most devices get. */
 function valueSection(changes: Change[]): Section {
   const given = changes.filter(({ action }) => action === "set_device_fields");
@@ -365,7 +390,7 @@ function templateSection(changes: Change[]): Section {
 
 /** What the import changes, what matters most first. A section with nothing in it is left out. */
 export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, held: Held): Section[] {
-  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes), templateSection(changes)].filter(({ number }) => number > 0);
+  return [...flagSections(changes, warnings, held), groupSection(changes), standingSection(changes), valueSection(changes), fieldSection(changes), templateSection(changes)].filter(({ number }) => number > 0);
 }
 
 /** The sections of flags, in the order a flag's count looks for its row. */
@@ -419,7 +444,7 @@ const throughGroups = (shown: Section[], reach: Reach) => {
 export const takesAway = (shown: Section[], reach?: Reach) =>
   reach
     ? [...reach.values()].some(({ turns_off }) => turns_off > 0)
-    : shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || (kind === "groups" && tone === "warn"));
+    : shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || ((kind === "groups" || kind === "standing") && tone === "warn"));
 
 /** How many flags the import turns off and on anywhere, and how many of them it names only
  * the groups of. */
@@ -435,13 +460,14 @@ export function reached(shown: Section[], reach: Reach): string {
 }
 
 /** What the file names that is as it says already: "2 flags and 4 groups". */
-export function unchanged({ flags, groups, devices, fields, templates }: Imported["summary"]): string {
+export function unchanged({ flags, groups, devices, fields, templates, standing_exclusions: standing }: Imported["summary"]): string {
   const parts = [
     [flags.unchanged, "flag", "flags"] as const,
     [groups.unchanged, "group", "groups"] as const,
     [devices.unchanged, "device", "devices"] as const,
     [fields.unchanged, "field", "fields"] as const,
     [templates?.unchanged ?? 0, "template", "templates"] as const,
+    [standing?.unchanged ?? 0, "standing exclusion", "standing exclusions"] as const,
   ].flatMap(([number, one, many]) => (number > 0 ? [`${count(number)} ${word(number, one, many)}`] : []));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 }

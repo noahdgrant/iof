@@ -206,6 +206,38 @@ pub(super) async fn setting_change(
     target: (&str, &str),
     new: Option<&str>,
 ) -> Result<Change, sqlx::Error> {
+    // A standing exclusion keeps the device off whatever its own setting (IOF-400).
+    if let ("device", device) = target
+        && crate::standing::holding(connection, project, device)
+            .await?
+            .is_some()
+    {
+        return Ok(Change::Unset {
+            current: None,
+            beneath: 0,
+        });
+    }
+    // So does it on every device of a group it holds whole.
+    if let ("group", group) = target {
+        let (members, held): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), coalesce(sum(CASE WHEN EXISTS (
+                 SELECT 1 FROM standing_exclusions s
+                 JOIN group_members h ON h.project = s.project AND h.group_name = s.group_name
+                 WHERE s.project = m.project AND h.device_id = m.device_id
+             ) THEN 1 ELSE 0 END), 0)
+             FROM group_members m WHERE m.project = $1 AND m.group_name = $2",
+        )
+        .bind(project)
+        .bind(group)
+        .fetch_one(&mut *connection)
+        .await?;
+        if members > 0 && held == members {
+            return Ok(Change::Unset {
+                current: None,
+                beneath: 0,
+            });
+        }
+    }
     let stored = setting_value(connection, project, flag, target).await?;
     let all = setting_value(connection, project, flag, ("all", "")).await?;
     if let (("group", group), Some(new)) = (target, new) {
@@ -457,6 +489,26 @@ async fn changed_since(
     Ok(changed.pop_first())
 }
 
+/// The type and data of the question a hook is asked about a change: its event's, or for
+/// the removal of a standing exclusion or a change that lets devices out of its group, which
+/// are no events, a type of their own (IOF-400).
+fn asked_as(action: &str, detail: &Value, by: &str, by_kind: &str) -> (&'static str, Value) {
+    if action == super::standing::REMOVED {
+        let mut data = detail.clone();
+        data["by"] = json!(by);
+        data["by_kind"] = json!(by_kind);
+        return (super::standing::QUESTION, data);
+    }
+    if action == super::standing::LEFT {
+        let mut data = detail.clone();
+        data["by"] = json!(by);
+        data["by_kind"] = json!(by_kind);
+        return (super::standing::LEFT_QUESTION, data);
+    }
+    webhooks::of_change(action, detail, by, by_kind)
+        .expect("every other change that is asked about is an event")
+}
+
 /// A change that has been decided, with its event and what each hook said.
 type Decided = (Proposed, &'static str, Vec<Heard>);
 
@@ -477,13 +529,12 @@ impl Deciders<'_> {
         &self,
         proposed: Proposed,
     ) -> Result<impl Future<Output = Decided> + Send + 'static, Error> {
-        let (event_type, mut data) = webhooks::of_change(
+        let (event_type, mut data) = asked_as(
             proposed.action,
             &proposed.detail,
             &self.caller.name,
             self.caller.holder.as_str(),
-        )
-        .expect("every change that is asked about is an event");
+        );
         if let Some(template) = self.templates.get(&proposed.flag) {
             data["template"] = json!(template);
         }

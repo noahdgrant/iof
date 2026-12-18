@@ -27,6 +27,8 @@ pub(super) struct Lined<T> {
 pub(super) struct File {
     pub fields: Vec<Lined<NewField>>,
     pub groups: Vec<Group>,
+    /// The groups the file makes standing exclusions (IOF-400).
+    pub standing_exclusions: Vec<Exclusion>,
     pub templates: Vec<NamedTemplate>,
     /// The line that says every new flag must start from a template (IOF-360).
     pub templates_required: Option<usize>,
@@ -60,6 +62,13 @@ pub(super) struct Group {
     pub holds: Option<Lined<Holds>>,
     /// The field that made the group of one of its values (IOF-366).
     pub made_by: Option<Lined<String>>,
+}
+
+/// A standing exclusion: its group, and the line and text of its note of why.
+#[derive(Debug)]
+pub(super) struct Exclusion {
+    pub group: Lined<String>,
+    pub why: String,
 }
 
 /// Which devices a group holds.
@@ -171,6 +180,7 @@ impl File {
             "version",
             "fields",
             "groups",
+            "standing_exclusions",
             "templates",
             "templates_required",
             "flags",
@@ -227,6 +237,12 @@ impl File {
             }
             None => file.broken.unnamed_group = true,
         }
+        let exclusions = reader.section(&mut members, "standing_exclusions");
+        file.standing_exclusions = exclusions
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|at| reader.exclusion(at))
+            .collect();
         match reader.section(&mut members, "templates") {
             Some(templates) => {
                 for at in templates {
@@ -267,6 +283,11 @@ impl File {
         };
         let groups = file.groups.iter();
         reader.each_once(groups.filter_map(|group| named("group", &group.name)));
+        let exclusions = file.standing_exclusions.iter();
+        reader
+            .each_once(exclusions.filter_map(|exclusion| {
+                named("standing exclusion of the group", &exclusion.group)
+            }));
         let templates = file.templates.iter();
         reader.each_once(templates.filter_map(|template| named("flag template", &template.name)));
         let flags = file.flags.iter();
@@ -381,6 +402,17 @@ impl Reader<'_> {
         };
         let line = at.line();
         Ok(Lined { line, value })
+    }
+
+    fn exclusion(&mut self, at: At<'_>) -> Option<Exclusion> {
+        let what = "a standing exclusion";
+        let mut members = self.object(at, what, &["group", "why"])?;
+        let group = self.name(at, &mut members, what, "group");
+        let why = self.name(at, &mut members, what, "why");
+        Some(Exclusion {
+            group,
+            why: why.value.trim().to_owned(),
+        })
     }
 
     fn group(&mut self, at: At<'_>) -> Option<Group> {

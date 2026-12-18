@@ -54,6 +54,9 @@ pub fn closed(state: &str) -> Option<Outcome> {
 /// What turned a flag on or off: the level whose setting did, its closing or its freeze.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    /// A standing exclusion of the project holds the device: off whatever else says
+    /// (IOF-400).
+    Standing,
     /// The flag is closed as kept, which is on whatever its settings say.
     Closed,
     /// The flag is frozen: on for the devices it keeps and off for every other (IOF-269).
@@ -131,6 +134,8 @@ pub(crate) fn inside<T>(
 pub struct Inputs {
     /// The device's firmware declares the flag.
     pub declared: bool,
+    /// A standing exclusion of the project holds the device (IOF-400).
+    pub standing: bool,
     /// How the flag was closed, or `None` for an active flag (IOF-265).
     pub closed: Option<Outcome>,
     pub disabled: bool,
@@ -200,6 +205,9 @@ impl Resolution {
 pub fn resolve(inputs: &Inputs) -> Resolution {
     if !inputs.declared {
         return Resolution::Unsupported;
+    }
+    if inputs.standing {
+        return Resolution::Off(Some(Level::Standing));
     }
     if inputs.closed == Some(Outcome::Dropped) {
         return Resolution::Dropped;

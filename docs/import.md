@@ -33,6 +33,9 @@ To start from nothing, write what you need of this. `version` is the only part t
     {"name": "eu-sites", "conditions": ["site^=eu-,emea-"]},
     {"name": "tier=gold", "match": {"tier": "gold"}, "made_by": "tier"}
   ],
+  "standing_exclusions": [
+    {"group": "eu-sites", "why": "No new behaviour until the EU review"}
+  ],
   "templates": [
     {"name": "starter", "description": "Joins faster"}
   ],
@@ -77,15 +80,16 @@ This changes nothing. It prints how much of the file is new, changed or already 
   "summary": {
     "fields": {"created": 0, "changed": 0, "unchanged": 6},
     "groups": {"created": 0, "changed": 0, "unchanged": 6},
+    "standing_exclusions": {"created": 0, "changed": 0, "unchanged": 1},
     "templates": {"created": 0, "changed": 0, "unchanged": 1},
     "flags": {"created": 0, "changed": 1, "unchanged": 3},
     "devices": {"created": 0, "changed": 0, "unchanged": 2}
   },
   "changes": [
-    {"line": 29, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
+    {"line": 32, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "d14007c19f7eb38809f1641f012f6e2501046b5c1a6e0e146b50d728682db74b",
+  "digest": "70fce88c61166381676d104cb43729fd78615c5a7563ad13e63fd4bac4daf99c",
   "counts": [
     {
       "flag": "dark-mode",
@@ -127,7 +131,7 @@ iof import fleet.json
 All of the file is applied or none of it. If something in it is wrong, nothing changes and `iof` names the first line at fault:
 
 ```text
-iof: the server refused the request (400): line 30: no group is named "olso", in the project or in the file
+iof: the server refused the request (400): line 33: no group is named "olso", in the project or in the file
 ```
 
 To import only what a dry run showed, and nothing if the project or the file has changed since, give the import the dry run's `digest` [over the API](#over-the-api).
@@ -143,6 +147,7 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | `version` | The version of the format, `1` |
 | `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, `connector` one the connector sets, which says `must_be_known` either way, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. `makes_groups` marks a field the connector sets as one that makes a group of each of its values, with `max_groups` the most it may make, or no limit when left out. A field that exists must be defined the same way, but for `makes_groups`, which the file can add or change and never takes off |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had. `made_by` names the field that made a group of one of its values: a new one is named `field=value` and matches that value, a group that exists keeps whoever made it, and the condition of one a field made can't change |
+| `standing_exclusions` | Each group, by `group`, that is a [standing exclusion](../design/server.md#standing-exclusions): every flag is off on its devices. `why` is its note. The group is the project's or the file's. The file adds them and changes a note; one it leaves out stays. While one holds a device that declares a flag, the file can't close that flag as `kept` |
 | `templates` | [Flag templates](../design/templates.md), each with its `name` and what it gives a new flag: `description`, `limits`, `owners`, `fields` and `settings`, as `iof template new` takes them. A template is made, or **replaced** whole. Its owners must be the project's |
 | `templates_required` | Only `true`: every new flag must come from a template from now on. The file's own flags are made first, so a flag it creates with none is not refused for it. An import never stops requiring one |
 | `flags` | Each flag's `name`, and what to set of its `description`, `template`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
@@ -174,7 +179,9 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 |---|---|
 | Define a field, or mark one as making groups | The `admin` role |
 | Make or replace a flag template, or require one | `flag-templates.manage` |
+| Make a group a standing exclusion, or change its note | `standing-exclusions.manage` |
 | Make or change a group, or set a device's field values | `groups.manage` |
+| Change a group, or a device's field values, so that a device leaves a standing exclusion's group | `groups.manage` and `standing-exclusions.manage` |
 | Create a flag, from a template or not, or change its description or field values | `flags.create` |
 | Limits | `flags.limits` |
 | A setting for all devices | `flags.set-all` |
@@ -185,7 +192,7 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 
 A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.
 
-The built-in `operator` role has all but the first. The dry run needs the same as the import, and its counts `devices.read` too. Exporting needs `devices.read` and no limit to groups.
+The built-in `operator` role has all but the first, the templates and the standing exclusions. The dry run needs the same as the import, and its counts `devices.read` too. Exporting needs `devices.read` and no limit to groups.
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. What a template turns on for a new flag is put to them too, with the template's name. The dry run doesn't ask them.
 
@@ -211,7 +218,7 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 `POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. `POST /v1/import/preview/counts` takes the file too, and answers the counts as `flags`. With `?expected=<digest>` it is refused with 409 when the import would no longer do what the dry run showed. A refusal names the line as `line` beside `error`:
 
 ```json
-{"error": "line 30: no group is named \"olso\", in the project or in the file", "line": 30}
+{"error": "line 33: no group is named \"olso\", in the project or in the file", "line": 33}
 ```
 
 Over [MCP](mcp.md) the tools are `importProject`, `previewImport`, `countImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.

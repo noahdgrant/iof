@@ -1679,6 +1679,10 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/roles/new-radio",
             "PUT /v1/roles/new-radio",
             "GET /v1/stale-flags",
+            "GET /v1/standing-exclusions",
+            "DELETE /v1/standing-exclusions/lab",
+            "PUT /v1/standing-exclusions/lab",
+            "POST /v1/standing-exclusions/lab/preview",
             "GET /v1/teams",
             "POST /v1/teams",
             "DELETE /v1/teams/1",
@@ -2691,6 +2695,34 @@ fn role_table() -> Vec<(
             "VOAvoa",
         ),
         (
+            Method::GET,
+            "/v1/standing-exclusions",
+            "/v1/standing-exclusions",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::PUT,
+            "/v1/standing-exclusions/{group}",
+            "/v1/standing-exclusions/beta",
+            Some(json!({"why": "held off"})),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/standing-exclusions/{group}",
+            "/v1/standing-exclusions/beta",
+            None,
+            "A",
+        ),
+        (
+            Method::POST,
+            "/v1/standing-exclusions/{group}/preview",
+            "/v1/standing-exclusions/beta/preview",
+            Some(json!({"change": "remove"})),
+            "A",
+        ),
+        (
             Method::PUT,
             "/v1/flag-template-requirement",
             "/v1/flag-template-requirement",
@@ -2768,6 +2800,13 @@ impl Api {
     /// Registers the hook that a row of the role table changes or removes. Only for those
     /// rows, or the hook would be asked about the other rows' changes.
     async fn hook_to_change(&self, path: &str) {
+        // A removal, and its preview, need the exclusion there first.
+        if path.starts_with("/v1/standing-exclusions/") {
+            let exclusion = Some(json!({"why": "held off"}));
+            let path = "/v1/standing-exclusions/beta";
+            self.expect(Method::PUT, path, exclusion, StatusCode::CREATED)
+                .await;
+        }
         if path.starts_with("/v1/decision-hooks/") {
             let registered = Some(decision_hook("https://decide.example.net"));
             self.expect(
@@ -4651,6 +4690,9 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flag-templates" | "/v1/flag-templates/{name}" | "/v1/flag-template-requirement" => {
             "flag-templates.manage"
         }
+        "/v1/standing-exclusions" if get => return None,
+        "/v1/standing-exclusions/{group}" => "standing-exclusions.manage",
+        "/v1/standing-exclusions/{group}/preview" => "standing-exclusions.manage and devices.read",
         // No permission reaches these: they are for a project's admins (IOF-237).
         "/v1/fields" | "/v1/fields/{on}/{name}" | "/v1/fields/{on}/{name}/makes-groups" => {
             "the admin role"
@@ -4672,7 +4714,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
 }
 
 /// Every permission, as design/roles.md lists them.
-const PERMISSIONS: [&str; 19] = [
+const PERMISSIONS: [&str; 20] = [
     "devices.read",
     "change-log.read",
     "flags.create",
@@ -4692,6 +4734,7 @@ const PERMISSIONS: [&str; 19] = [
     "roles.manage",
     "teams.manage",
     "flag-templates.manage",
+    "standing-exclusions.manage",
 ];
 
 impl Api {

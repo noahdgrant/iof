@@ -1474,8 +1474,8 @@ fn import_makes_the_file_s_changes_and_its_dry_run_only_prints_them() {
 fn a_dry_run_prints_the_changes_before_the_counts_and_without_them() {
     let nothing = json!({"created": 0, "changed": 0, "unchanged": 0});
     let preview = json!({
-        "summary": {"fields": nothing, "groups": nothing, "templates": nothing, "flags": nothing,
-                    "devices": nothing},
+        "summary": {"fields": nothing, "groups": nothing, "standing_exclusions": nothing,
+                    "templates": nothing, "flags": nothing, "devices": nothing},
         "changes": [{"line": 2, "action": "disable_flag", "flag": "dark-mode"}],
         "warnings": [], "digest": "d1",
     });
@@ -4108,4 +4108,162 @@ fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server()
     assert!(!listed.contains("plugins' guides"), "{listed}");
     let (code, _, said) = docs(&reach, &["probe"]);
     assert_eq!(code, Some(1), "{said}");
+}
+
+// Standing exclusions: IOF-400.
+
+#[test]
+fn standing_exclusion_add_and_remove_say_what_they_do_to_devices_and_need_yes() {
+    let server = Server::start();
+    for flag in ["dark-mode", "night-mode"] {
+        server.ok(&["flag", "new", flag]);
+        server.ok(&["flag", "set", flag, "on"]);
+    }
+    server.declares("d1", "1.0.0", &["dark-mode", "night-mode"]);
+    server.warned(&["flag", "close", "night-mode", "--kept"]);
+    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "set", "lab", "d1"]);
+    let why = "the lab runs no new behaviour";
+    let add = ["standing-exclusion", "add", "lab", "--why", why];
+    let before = server.last();
+
+    let preview = server.ok(&[&add[..], &["--dry-run"]].concat());
+    assert_eq!(
+        (&preview["group"], &preview["devices"]),
+        (&json!("lab"), &json!(1))
+    );
+    assert_eq!(preview["flags"][1]["closed_as_kept"], true, "{preview}");
+    assert_eq!(server.last(), before);
+
+    let says = "iof: this makes group \"lab\" a standing exclusion, which holds every flag off \
+                on its 1 device\n  \
+                flag \"dark-mode\": turns it off for 1 device; then kept off by: standing \
+                exclusion \"lab\" (1); on and not yet reported: 1 device; declared by 1 device, \
+                on firmware 1.0.0 (1)\n  \
+                flag \"night-mode\", closed as kept: turns it off for 1 device; then kept off \
+                by: standing exclusion \"lab\" (1); on and not yet reported: 1 device; declared \
+                by 1 device, on firmware 1.0.0 (1)\n  \
+                closed as kept: night-mode; a flag closed as kept stays off on these devices \
+                only while their firmware still has the flag's check: firmware that drops it \
+                runs the behaviour whatever IoF says";
+    let refused = server.iof(&add);
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(
+        stderr(&refused),
+        format!("{says}\nrun it again with --yes to do it\n")
+    );
+    assert_eq!(server.last(), before);
+
+    let added = server.iof(&[&add[..], &["--yes"]].concat());
+    assert_eq!(added.status.code(), Some(0), "{added:?}");
+    assert_eq!(stderr(&added), format!("{says}\n"));
+    let printed: Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(
+        printed,
+        json!({"group": "lab", "why": why, "added_by": "alice", "added_at": NOW})
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "add_standing_exclusion".to_owned(),
+            json!({"group": "lab", "why": why})
+        )
+    );
+    assert_eq!(
+        server.ok(&["standing-exclusion", "list"]),
+        json!({"standing_exclusions": [printed]})
+    );
+    assert_eq!(
+        server.ok(&["flag", "status", "dark-mode"])["standing"],
+        json!([{"by": "standing", "group": "lab", "devices": 1}])
+    );
+
+    let remove = ["standing-exclusion", "remove", "lab"];
+    let preview = server.ok(&[&remove[..], &["--dry-run"]].concat());
+    assert_eq!(preview["flags"][0]["effect"]["turns_on"], 1, "{preview}");
+    let says = "iof: this removes standing exclusion \"lab\", so each flag's settings decide \
+                again for its 1 device\n  \
+                flag \"dark-mode\": turns it on for 1 device; now kept off by: standing \
+                exclusion \"lab\" (1); declared by 1 device, on firmware 1.0.0 (1)\n  \
+                flag \"night-mode\", closed as kept: turns it on for 1 device; now kept off by: \
+                standing exclusion \"lab\" (1); declared by 1 device, on firmware 1.0.0 (1)\n  \
+                each flag it turns on is put to the decision hooks";
+    let refused = server.iof(&remove);
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(
+        stderr(&refused),
+        format!("{says}\nrun it again with --yes to do it\n")
+    );
+    assert_eq!(server.warned(&remove), format!("{says}\n"));
+    assert_eq!(
+        server.last(),
+        (
+            "remove_standing_exclusion".to_owned(),
+            json!({"group": "lab", "why": why})
+        )
+    );
+    assert_eq!(
+        server.ok(&["standing-exclusion", "list"]),
+        json!({"standing_exclusions": []})
+    );
+    let gone = server.iof(&[&remove[..], &["--yes"]].concat());
+    assert_eq!(gone.status.code(), Some(1));
+    assert!(
+        stderr(&gone).contains("(404): the group \"lab\" is not a standing exclusion"),
+        "{}",
+        stderr(&gone)
+    );
+}
+
+#[test]
+fn standing_exclusion_add_needs_a_note_of_why() {
+    let server = Server::start();
+    server.ok(&["group", "new", "lab"]);
+    let output = server.iof(&["standing-exclusion", "add", "lab", "--yes"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("--why"), "{}", stderr(&output));
+    assert_eq!(
+        server.ok(&["standing-exclusion", "list"]),
+        json!({"standing_exclusions": []})
+    );
+}
+
+#[test]
+fn standing_exclusion_add_by_a_key_that_is_not_an_admins_is_refused_with_exit_1() {
+    let server = Server::start();
+    server.ok(&["group", "new", "lab"]);
+    let operator = server.ok(&["key", "new", "olga", "operator"]);
+    let key = operator["key"].as_str().unwrap();
+
+    for args in [
+        &[
+            "standing-exclusion",
+            "add",
+            "lab",
+            "--why",
+            "no new behaviour",
+            "--yes",
+        ][..],
+        &[
+            "standing-exclusion",
+            "add",
+            "lab",
+            "--why",
+            "no new behaviour",
+            "--dry-run",
+        ],
+    ] {
+        let output = server.as_key(key, None, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        let said = stderr(&output);
+        assert!(
+            said.starts_with("iof: the server refused the request (403): ")
+                && said.contains("standing-exclusions.manage"),
+            "{said}"
+        );
+    }
+    assert_eq!(
+        answer(server.as_key(key, None, &["standing-exclusion", "list"])),
+        json!({"standing_exclusions": []})
+    );
 }

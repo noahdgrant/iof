@@ -13,5 +13,6 @@ it("puts each permission under one heading", () => {
 
 it("says what a permission allows, and names one it does not know", () => {
   expect(permissionWords("flags.disable")).toBe("Disable and enable flags");
+  expect(permissionWords("standing-exclusions.manage")).toBe("Add and remove standing exclusions");
   expect(permissionWords("flags.later")).toBe("flags.later");
 });

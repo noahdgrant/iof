@@ -40,8 +40,9 @@ export function healthDetail(device: Device): string | undefined {
 }
 
 /** What decides: a setting, which may be a percentage that takes the device in or not, or
- * that the flag is closed or frozen. */
+ * that the flag is closed or frozen. A standing exclusion says which group it is. */
 const LEVELS = {
+  standing: "A standing exclusion holds it",
   device: "Its own setting",
   group: "The setting of a group it is in",
   all_devices: "The setting for all devices",
@@ -50,8 +51,10 @@ const LEVELS = {
   frozen: "The flag is frozen, and the device keeps it",
 } as const;
 
-/** Whether the rules turn the flag on for the device, and the one that decides it. */
-export function decided({ resolution, level }: DeviceFlag): { on: boolean; why: string } {
+/** Whether the rules turn the flag on for the device, and the one that decides it.
+ * `standing` is the standing exclusion that holds the device, as the device's answer names it. */
+export function decided({ resolution, level }: DeviceFlag, standing?: string): { on: boolean; why: string } {
+  if (level === "standing" && standing !== undefined) return { on: false, why: `The standing exclusion ${standing} holds it` };
   switch (resolution) {
     case "on":
       return { on: true, why: level ? LEVELS[level] : "The flag is on for all devices" };

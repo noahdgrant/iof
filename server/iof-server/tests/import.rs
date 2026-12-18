@@ -305,7 +305,8 @@ async fn the_sample_in_the_guide_is_imported() {
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
     let mut summary = json!({
-        "fields": count(6), "groups": count(6), "templates": count(1), "flags": count(4),
+        "fields": count(6), "groups": count(6), "standing_exclusions": count(1),
+        "templates": count(1), "flags": count(4),
     });
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
@@ -346,6 +347,9 @@ async fn the_sample_in_the_guide_is_imported() {
                 ]},
                 {"name": "oslo", "match": {"site": "oslo"}},
                 {"name": "tier=gold", "match": {"tier": "gold"}, "made_by": "tier"},
+            ],
+            "standing_exclusions": [
+                {"group": "eu-sites", "why": "No new behaviour until the EU review"},
             ],
             "templates": [{"name": "starter", "description": "Joins faster"}],
             "flags": [
@@ -518,6 +522,7 @@ async fn an_import_changes_what_the_file_names_and_removes_nothing() {
         json!({
             "fields": {"created": 0, "changed": 0, "unchanged": 0},
             "groups": {"created": 0, "changed": 2, "unchanged": 0},
+            "standing_exclusions": {"created": 0, "changed": 0, "unchanged": 0},
             "templates": {"created": 0, "changed": 0, "unchanged": 0},
             "flags": {"created": 0, "changed": 1, "unchanged": 0},
             "devices": {"created": 0, "changed": 1, "unchanged": 0},
@@ -764,8 +769,8 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
         (r#""fields": {}"#, "invalid type: map, expected a sequence"),
         (
             r#""feilds": [{"on": "device", "name": "modem"}]"#,
-            "the file has no \"feilds\": it has version, fields, groups, templates, \
-             templates_required, flags, devices",
+            "the file has no \"feilds\": it has version, fields, groups, \
+             standing_exclusions, templates, templates_required, flags, devices",
         ),
     ] {
         let text = file(&[uses[0], uses[1], definitions]);

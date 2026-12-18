@@ -31,6 +31,8 @@ pub(super) fn routes() -> Router<Api> {
 pub(super) struct State {
     pub fields: BTreeMap<(Target, String), NewField>,
     pub groups: BTreeMap<String, Group>,
+    /// The groups that are standing exclusions, each with its note of why (IOF-400).
+    pub standing: BTreeMap<String, String>,
     pub flags: BTreeMap<String, Flag>,
     /// The values operators set, by device. A field devices report or the connector sets
     /// is theirs to say.
@@ -176,6 +178,9 @@ impl State {
             state.templates.insert(name, templates::parse(&body)?);
         }
         state.templates_required = templates::required(connection, project).await?;
+        for exclusion in crate::standing::list(connection, project).await? {
+            state.standing.insert(exclusion.group, exclusion.why);
+        }
 
         state.read_flags(connection, project).await?;
         state.taken = lifecycle::taken(connection, project)
@@ -261,6 +266,10 @@ struct Written<'a> {
     version: u64,
     fields: Vec<&'a NewField>,
     groups: Vec<WrittenGroup<'a>>,
+    /// After the groups they name. Left out when there is none, as in a file of a project
+    /// from before them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    standing_exclusions: Vec<WrittenExclusion<'a>>,
     /// After the groups and fields a template names, before the flags that name one. Left
     /// out when there is none, as in a file of a project from before templates.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -269,6 +278,12 @@ struct Written<'a> {
     templates_required: bool,
     flags: Vec<WrittenFlag<'a>>,
     devices: Vec<WrittenDevice<'a>>,
+}
+
+#[derive(Serialize)]
+struct WrittenExclusion<'a> {
+    group: &'a str,
+    why: &'a str,
 }
 
 /// A flag template, each part left out when it gives nothing.
@@ -357,6 +372,11 @@ impl State {
                         made_by: group.made_by.as_deref(),
                     }
                 })
+                .collect(),
+            standing_exclusions: self
+                .standing
+                .iter()
+                .map(|(group, why)| WrittenExclusion { group, why })
                 .collect(),
             templates: self
                 .templates

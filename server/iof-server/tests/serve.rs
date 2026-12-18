@@ -530,6 +530,7 @@ fn serve_applies_the_migrations_first() {
             "sessions",
             "settings",
             "sign_ins",
+            "standing_exclusions",
             "team_members",
             "teams",
             "webhook_deliveries",

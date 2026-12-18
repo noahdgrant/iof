@@ -24,6 +24,7 @@ const WORDS: Record<Permission, string> = {
   "roles.manage": "Create, change and delete roles",
   "teams.manage": "Create, change and delete teams",
   "flag-templates.manage": "Create, change and delete flag templates",
+  "standing-exclusions.manage": "Add and remove standing exclusions",
 };
 
 /** What the permission lets a person do. One of a later server is its own name. */

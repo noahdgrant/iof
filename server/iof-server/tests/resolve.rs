@@ -439,6 +439,7 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                             for all_devices_setting in settings {
                                 let inputs = Inputs {
                                     declared: true,
+                                    standing: false,
                                     closed: None,
                                     disabled,
                                     frozen: None,
@@ -857,4 +858,96 @@ fn a_stored_state_the_server_does_not_know_is_read_as_dropped() {
     assert_eq!(closed("kept"), Some(Outcome::Kept));
     assert_eq!(closed("dropped"), Some(Outcome::Dropped));
     assert_eq!(closed("frozen"), Some(Outcome::Dropped));
+}
+
+/// IOF-400: a device a standing exclusion holds gets the flag off before every step but the
+/// flag not being declared, whatever turns it on otherwise.
+#[test]
+fn a_standing_exclusion_keeps_a_device_off_before_every_other_step() {
+    let held = |inputs: Inputs| Inputs {
+        standing: true,
+        ..inputs
+    };
+    let standing = Resolution::Off(Some(Level::Standing));
+    let cases: Vec<(&str, Inputs)> = vec![
+        (
+            "its own setting on",
+            Inputs {
+                device_setting: Some(On),
+                ..declared()
+            },
+        ),
+        (
+            "a group on",
+            Inputs {
+                group_settings: of_groups(&[On]),
+                ..declared()
+            },
+        ),
+        (
+            "all devices on",
+            Inputs {
+                all_devices_setting: Some(On),
+                ..declared()
+            },
+        ),
+        (
+            "closed as kept",
+            Inputs {
+                closed: closed("kept"),
+                ..declared()
+            },
+        ),
+        (
+            "a freeze that keeps it",
+            Inputs {
+                frozen: Some(true),
+                ..declared()
+            },
+        ),
+        (
+            "100% of all devices",
+            Inputs {
+                all_devices_setting: Some(setting_for("100%", "radio", "d1")),
+                ..declared()
+            },
+        ),
+        (
+            "100% of a group",
+            Inputs {
+                group_settings: vec![group_setting_for("100%", "radio", "d1")],
+                ..declared()
+            },
+        ),
+        (
+            "closed as dropped",
+            Inputs {
+                closed: closed("dropped"),
+                ..declared()
+            },
+        ),
+        (
+            "disabled",
+            Inputs {
+                disabled: true,
+                ..declared()
+            },
+        ),
+        (
+            "reverted",
+            Inputs {
+                reverted_without_retry: true,
+                ..declared()
+            },
+        ),
+    ];
+    for (case, inputs) in cases {
+        assert_eq!(resolve(&held(inputs)), standing, "{case}");
+    }
+    let undeclared = Inputs {
+        standing: true,
+        device_setting: Some(On),
+        ..Inputs::default()
+    };
+    assert_eq!(resolve(&undeclared), Resolution::Unsupported);
 }
