@@ -113,7 +113,7 @@ A resume while reverts are still past the limit pauses again at the next look. R
 
 ### Presets
 
-A preset is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept as one key of its project's keys in the plugin's storage, beside the schedules. A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a start's are. `preset-new` makes one and is refused for a name already there, `preset-set` replaces one that is there, `preset-remove` removes one, and `preset-list` lists the project's (IOF-387).
+A preset is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept as one key of its project's keys in the plugin's storage, beside the schedules. A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a start's are. `preset-new` makes one and is refused for a name already there, `preset-set` replaces one that is there, `preset-remove` removes one, and `preset-list` lists the project's (IOF-387). The `preset` of `start` and the `name` of `preset-set` and `preset-remove` take their choices from `preset-list` ([plugins design](plugins.md#actions)), so the generic form, `iof plugin act` and the MCP server offer the project's presets; `preset-new`'s `name` is a new one, and free. The plugin still refuses a name it does not hold, since the server does not check it.
 
 `start` takes one of three things beside `flag` and `group`:
 
@@ -202,7 +202,7 @@ The plugin holds only its grant, and a step is an operation the API would allow 
 
 The example hook of the decision hooks guide runs against a server in `tests/ui/test_decision_hook_example.py`.
 
-The `iof` and web UI tests start, pause, resume and stop a schedule, start one from a preset, and ask `preset-for`; the web UI's pick the flag's preset in the Start form, make, change and remove presets, and show the presets page to a reader with no control, and the web UI's tests of its routes cover this one. The tests of actions in `tests/plugins.rs` cover the general feature.
+The `iof` and web UI tests start, pause, resume and stop a schedule, start one from a preset, and ask `preset-for`; the web UI's pick the flag's preset in the Start form, make, change and remove presets, and show the presets page to a reader with no control, and the web UI's tests of its routes cover this one. `tests/rollout_schedules.rs` shows the inputs that name a preset taking their choices from `preset-list` and a start from a preset that is not there still refused, `iof`'s tests list the presets in `start`'s help and refuse another before it is sent, and the web UI's offer them in the generic start form. The tests of actions in `tests/plugins.rs` cover the general feature.
 
 ## Rollout and back-out
 

@@ -1114,6 +1114,19 @@ impl Plugin for Schedules {
                 "revert_limit": revert_limit,
             },
         });
+        // A name of a preset that is there takes its choices from `preset-list`; the plugin
+        // still refuses one it does not hold.
+        let known = |title: &str, description: Option<&str>| {
+            let mut name = json!({"type": "string", "title": title,
+                "iof-choices": {"action": "preset-list", "list": "presets", "value": "name",
+                                "label": "name"}});
+            if let Some(description) = description {
+                name["description"] = json!(description);
+            }
+            name
+        };
+        let mut replacing = preset.clone();
+        replacing["properties"]["name"] = known("Name", None);
         let of_flag = |more: Value| {
             let mut properties = target.clone();
             if let (Some(properties), Some(more)) = (properties.as_object_mut(), more.as_object()) {
@@ -1132,7 +1145,7 @@ impl Plugin for Schedules {
                 changes: !["list", "preset-list", "preset-for"].contains(&name),
             };
         let named = json!({"type": "object", "required": ["name"],
-                           "properties": {"name": {"type": "string", "title": "Name"}}});
+                           "properties": {"name": known("Name", None)}});
         Description {
             summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
                       and pauses it when devices revert"
@@ -1156,8 +1169,7 @@ impl Plugin for Schedules {
                         "steps": steps,
                         "confirmed_percent": confirmed,
                         "revert_limit": revert_limit,
-                        "preset": {"type": "string", "title": "Preset",
-                                   "description": "A preset to copy, in place of steps"},
+                        "preset": known("Preset", Some("A preset to copy, in place of steps")),
                     })),
                     schedule.clone(),
                 ),
@@ -1208,7 +1220,7 @@ impl Plugin for Schedules {
                     "Replaces a preset, which changes no schedule started from it",
                     Access::SettingAFlag,
                     Placement::Project,
-                    &preset,
+                    &replacing,
                     preset.clone(),
                 ),
                 action(
@@ -1217,7 +1229,8 @@ impl Plugin for Schedules {
                     Access::SettingAFlag,
                     Placement::Project,
                     &named,
-                    named.clone(),
+                    json!({"type": "object", "required": ["name"],
+                           "properties": {"name": {"type": "string", "title": "Name"}}}),
                 ),
                 action(
                     "preset-list",

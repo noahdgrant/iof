@@ -29,6 +29,94 @@ use iof_server::{api, database, projects};
 pub use build::component;
 use iof_server_test_support::component as build;
 
+/// What an action of [`text_plugin_describing`] needs, as the interface's enum numbers it.
+#[derive(Clone, Copy)]
+pub enum Needs {
+    Reading = 0,
+    SettingAFlag = 1,
+}
+
+/// One action of [`text_plugin_describing`]: its name, what it needs, whether it changes
+/// anything and its input. It is on the project's page and answers any JSON.
+pub struct Described<'a> {
+    pub name: &'a str,
+    pub needs: Needs,
+    pub changes: bool,
+    pub input: Value,
+}
+
+/// The plugin of `support/text.wat`, declaring the name `declared` and describing
+/// `actions`, which it answers with `{}`: any description a test needs, with no build.
+pub fn text_plugin_describing(declared: &str, actions: &[Described]) -> Vec<u8> {
+    // The records go at 8192, 40 bytes each, and the text after them; what the plugin
+    // allocates comes after that.
+    const RECORDS: u32 = 8192;
+    let word = |value: u32| value.to_le_bytes().to_vec();
+    let mut text = Vec::new();
+    let mut records = Vec::new();
+    let mut at = RECORDS + 40 * actions.len() as u32;
+    let mut placed = |bytes: &[u8]| {
+        let start = at;
+        text.extend_from_slice(bytes);
+        at += bytes.len() as u32;
+        [word(start), word(bytes.len() as u32)].concat()
+    };
+    for action in actions {
+        let input = action.input.to_string();
+        records.extend(placed(action.name.as_bytes()));
+        // Its description is the summary, at 16.
+        records.extend([word(16), word(36)].concat());
+        records.extend([action.needs as u8, 0, 0, 0]);
+        records.extend(placed(input.as_bytes()));
+        // Its result is the "{}" at 256.
+        records.extend([word(256), word(2)].concat());
+        records.extend([u8::from(action.changes), 0, 0, 0]);
+    }
+    assert!(
+        at < 65536,
+        "the actions do not fit below what the plugin allocates"
+    );
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("\\{byte:02x}"))
+            .collect::<String>()
+    };
+    let description = [
+        word(16),
+        word(36),
+        word(0),
+        word(0),
+        word(RECORDS),
+        word(actions.len() as u32),
+        word(1),
+        word(400),
+        word(79),
+    ]
+    .concat();
+    let wat = include_str!("text.wat");
+    let described = "    (data (i32.const 320) \"";
+    let start = wat
+        .find(described)
+        .expect("the text plugin describes itself at 320");
+    let end = start + wat[start..].find('\n').unwrap();
+    let data = format!(
+        "{described}{}\")\n    (data (i32.const {RECORDS}) \"{}{}\")",
+        hex(&description),
+        hex(&records),
+        hex(&text)
+    );
+    let name = "\\\"name\\\":\\\"example\\\"";
+    assert!(wat.contains(name));
+    let wat = format!("{}{data}{}", &wat[..start], &wat[end..])
+        .replace(
+            "(global $next (mut i32) (i32.const 4096))",
+            "(global $next (mut i32) (i32.const 65536))",
+        )
+        .replace(name, &format!("\\\"name\\\":\\\"{declared}\\\""));
+    wat::parse_str(wat).unwrap()
+}
+
 /// The clock's reading when a test begins, in Unix milliseconds.
 pub const NOW: i64 = 1_764_633_600_000;
 

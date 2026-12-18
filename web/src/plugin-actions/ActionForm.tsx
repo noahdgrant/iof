@@ -10,8 +10,9 @@ import { Fields, type Where } from "./fields.tsx";
 import { Shown } from "./result.tsx";
 import { bodyOf, draftOf, formOf, viewOf, type Draft } from "./schema.ts";
 
-export function ActionForm({ action, flag, where }: { action: PluginAction; flag?: string; where: Where }) {
-  const { project, session } = where;
+export function ActionForm({ action, flag, where: around }: { action: PluginAction; flag?: string; where: Where }) {
+  const { project, session } = around;
+  const where = useMemo(() => ({ ...around, plugin: action.plugin }), [around, action.plugin]);
   const fields = useMemo(() => formOf(action.input, flag === undefined ? "project" : "flag"), [action.input, flag]);
   const [draft, setDraft] = useState<Draft>(() => draftOf(fields));
   const [tried, setTried] = useState(false);

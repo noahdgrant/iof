@@ -1,9 +1,13 @@
 //! `iof plugin act <plugin> <action>`: the action's inputs as options, made from the input
 //! its plugin describes, with help made from its description, so a plugin's action needs no
 //! code here (IOF-44, IOF-393). One argument that is a JSON object is the body as it is, for
-//! scripts.
+//! scripts. A string whose `iof-choices` names a reading action of the plugin takes one of
+//! what that action lists, which its help lists by label; where they can't be read, the
+//! value is sent as it is and the plugin decides.
 
-use clap::builder::PossibleValuesParser;
+use std::collections::HashMap;
+
+use clap::builder::{PossibleValue, PossibleValuesParser};
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde_json::{Map, Value};
@@ -22,8 +26,32 @@ fn option(name: &str) -> String {
     name.replace('_', "-")
 }
 
+/// The reading actions whose answers list the choices of the strings of the action
+/// `described`, each once, in the order its options are.
+pub(crate) fn choice_actions(described: &Value) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (_, schema, _) in properties(&described["input"]) {
+        let item = if schema["type"] == "array" {
+            &schema["items"]
+        } else {
+            schema
+        };
+        if let Some(action) = item["iof-choices"]["action"].as_str()
+            && !found.iter().any(|named| named == action)
+        {
+            found.push(action.to_owned());
+        }
+    }
+    found
+}
+
 /// What `arguments` ask of the action `described`, as `GET /v1/plugin-actions` lists it.
-pub(crate) fn asked(described: &Value, arguments: &[String]) -> Result<Asked, Error> {
+/// `answers` holds what each reading action of [`choice_actions`] answered, where it did.
+pub(crate) fn asked(
+    described: &Value,
+    arguments: &[String],
+    answers: &HashMap<String, Value>,
+) -> Result<Asked, Error> {
     if let [only] = arguments
         && only.trim_start().starts_with('{')
     {
@@ -34,7 +62,7 @@ pub(crate) fn asked(described: &Value, arguments: &[String]) -> Result<Asked, Er
             ))),
         };
     }
-    let command = command(described);
+    let command = command(described, answers);
     let matches = match command.clone().try_get_matches_from(arguments) {
         Ok(matches) => matches,
         Err(error) if error.kind() == ErrorKind::DisplayHelp => {
@@ -75,7 +103,7 @@ fn kind(schema: &Value) -> &'static str {
     }
 }
 
-fn command(described: &Value) -> Command {
+fn command(described: &Value, answers: &HashMap<String, Value>) -> Command {
     let plugin = described["plugin"].as_str().unwrap_or_default();
     let action = described["name"].as_str().unwrap_or_default();
     let mut command = Command::new(format!("iof plugin act {plugin} {action}"))
@@ -126,6 +154,23 @@ fn command(described: &Value) -> Command {
         });
         if let Some(choices) = choices {
             arg = arg.value_parser(PossibleValuesParser::new(choices));
+        } else if let Some(from) = item.get("iof-choices") {
+            let listed = from["action"]
+                .as_str()
+                .and_then(|action| answers.get(action))
+                .map(|answer| iof_mcp::choices(from, answer))
+                .unwrap_or_default();
+            if !listed.is_empty() {
+                let values = listed.into_iter().map(|choice| {
+                    let value = PossibleValue::new(choice.value.clone());
+                    if choice.label == choice.value {
+                        value
+                    } else {
+                        value.help(choice.label)
+                    }
+                });
+                arg = arg.value_parser(PossibleValuesParser::new(values));
+            }
         }
         command = command.arg(arg);
     }
@@ -225,13 +270,17 @@ mod tests {
         })
     }
 
+    fn asked(described: &Value, arguments: &[String]) -> Result<Asked, Error> {
+        super::asked(described, arguments, &HashMap::new())
+    }
+
     fn args(text: &str) -> Vec<String> {
         text.split(' ').map(str::to_owned).collect()
     }
 
     #[test]
     fn each_kind_of_input_is_an_option() {
-        let asked = asked(
+        let given = asked(
             &tune(),
             &args(
                 "--flag radio --group beta --share 0.5 --loud --speed fast --tags a --tags b \
@@ -240,15 +289,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            asked,
+            given,
             Asked::Body(json!({
                 "flag": "radio", "group": "beta", "note": "hello", "count": 3, "share": 0.5,
                 "loud": true, "speed": "fast", "tags": ["a", "b"], "steps": [{"percent": 5}],
                 "wait_seconds": 60,
             }))
         );
-        let Asked::Body(off) = super::asked(&tune(), &args("--flag radio --loud false")).unwrap()
-        else {
+        let Asked::Body(off) = asked(&tune(), &args("--flag radio --loud false")).unwrap() else {
             panic!("a body")
         };
         assert_eq!(off["loud"], false);
@@ -291,6 +339,51 @@ mod tests {
         ] {
             assert!(help.contains(said), "{said}: {help}");
         }
+    }
+
+    fn picking() -> Value {
+        json!({
+            "plugin": "watch",
+            "name": "pick",
+            "description": "Picks a place",
+            "input": {"type": "object", "properties": {
+                "place": {"type": "string", "title": "Place", "iof-choices": {"action": "places",
+                          "list": "places", "value": "id", "label": "name"}},
+            }},
+        })
+    }
+
+    /// A string's choices come from the reading action its schema names: its help lists
+    /// them by label and a value not among them is refused with the list (IOF-393).
+    #[test]
+    fn a_strings_choices_are_listed_and_held_to() {
+        assert_eq!(choice_actions(&picking()), ["places"]);
+        let answers = HashMap::from([(
+            "places".to_owned(),
+            json!({"places": [{"id": "beta", "name": "Group beta"}, {"id": "lab"}]}),
+        )]);
+        let Asked::Help(help) = super::asked(&picking(), &args("--help"), &answers).unwrap() else {
+            panic!("help")
+        };
+        for said in ["beta: Group beta", "lab"] {
+            assert!(help.contains(said), "{said}: {help}");
+        }
+        assert_eq!(
+            super::asked(&picking(), &args("--place beta"), &answers).unwrap(),
+            Asked::Body(json!({"place": "beta"}))
+        );
+        let Err(Error::CannotRun(refused)) =
+            super::asked(&picking(), &args("--place gamma"), &answers)
+        else {
+            panic!("gamma was not refused")
+        };
+        assert!(refused.contains("gamma"), "{refused}");
+        assert!(refused.contains("beta, lab"), "{refused}");
+        // With no choices read, the value is sent as it is and the plugin decides.
+        assert_eq!(
+            asked(&picking(), &args("--place gamma")).unwrap(),
+            Asked::Body(json!({"place": "gamma"}))
+        );
     }
 
     #[test]

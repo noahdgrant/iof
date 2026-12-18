@@ -279,6 +279,45 @@ fn described_action(action: sandbox::Action) -> Result<ActionField, Error> {
     })
 }
 
+/// Refuses actions whose input or result names, for a string's choices, an action of the
+/// plugin that is missing, does not need only reading, says it changes something or needs
+/// an input property, so that each surface can run it with no body to list the choices
+/// (IOF-393).
+fn choices_named(actions: &[ActionField]) -> Result<(), Error> {
+    for action in actions {
+        let named = schema::choices(&action.input, "")
+            .into_iter()
+            .chain(schema::choices(&action.result, ""));
+        for (path, name) in named {
+            let refused = |why: &str| {
+                Error::Component(format!(
+                    "it describes the action {:?}, whose {:?} takes its choices from {:?}, \
+                     {why}",
+                    shown(&action.name, 100),
+                    shown(&path, 100),
+                    shown(name, 100)
+                ))
+            };
+            let Some(listing) = actions.iter().find(|listing| listing.name == name) else {
+                return Err(refused("which it does not describe"));
+            };
+            if listing.needs != Access::Reading {
+                return Err(refused("which needs more than reading"));
+            }
+            if listing.changes {
+                return Err(refused("which says it changes something"));
+            }
+            if listing.input["required"]
+                .as_array()
+                .is_some_and(|required| !required.is_empty())
+            {
+                return Err(refused("which needs an input property"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One action a plugin describes, which operators call. A plugin built for an interface
 /// before 0.4.0 described no more than its name, description and needs: its action takes
 /// any object and answers any JSON, and is said to change something, though such a plugin
@@ -2148,7 +2187,8 @@ impl Plugins {
                 }
                 described_action(action)
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        choices_named(&actions)?;
         let sha256 = fingerprint(&component);
         self.compiled().insert(sha256.clone(), compiled);
         Ok(Inspected {
@@ -3113,6 +3153,67 @@ mod tests {
         ] {
             let refused = described_action(described(applies_to, input, result)).unwrap_err();
             assert!(refused.to_string().contains(said), "{refused}");
+        }
+    }
+
+    /// A string's choices come from a reading action of the same plugin that changes
+    /// nothing and needs no input property (IOF-393).
+    #[test]
+    fn a_strings_choices_come_from_a_reading_action_that_needs_no_input() {
+        let lister = |needs, changes, input: Value| ActionField {
+            name: "kinds".to_owned(),
+            description: String::new(),
+            needs,
+            applies_to: Placement::Project,
+            input,
+            result: json!({}),
+            changes,
+        };
+        let naming = |name: &str| ActionField {
+            name: "pick".to_owned(),
+            description: String::new(),
+            needs: Access::SettingAFlag,
+            applies_to: Placement::Project,
+            input: json!({"type": "object", "properties": {"kind": {"type": "string",
+                "iof-choices": {"action": name, "list": "kinds", "value": "id",
+                                "label": "name"}}}}),
+            result: json!({}),
+            changes: true,
+        };
+        let any = json!({"type": "object"});
+        let reads = lister(Access::Reading, false, any.clone());
+        assert!(choices_named(&[naming("kinds"), reads.clone()]).is_ok());
+        let optional = json!({"type": "object", "properties": {"n": {"type": "integer"}}});
+        assert!(
+            choices_named(&[naming("kinds"), lister(Access::Reading, false, optional)]).is_ok()
+        );
+        let flag = json!({"type": "object", "required": ["flag"],
+                          "properties": {"flag": {"type": "string", "format": "iof-flag"}}});
+        for (actions, said) in [
+            (
+                vec![naming("other"), reads.clone()],
+                "which it does not describe",
+            ),
+            (
+                vec![
+                    naming("kinds"),
+                    lister(Access::SettingAFlag, false, any.clone()),
+                ],
+                "which needs more than reading",
+            ),
+            (
+                vec![naming("kinds"), lister(Access::Reading, true, any.clone())],
+                "which says it changes something",
+            ),
+            (
+                vec![naming("kinds"), lister(Access::Reading, false, flag)],
+                "which needs an input property",
+            ),
+            (vec![naming("pick")], "which needs more than reading"),
+        ] {
+            let refused = choices_named(&actions).unwrap_err().to_string();
+            assert!(refused.contains(said), "{refused}");
+            assert!(refused.contains("\"kind\""), "{refused}");
         }
     }
 

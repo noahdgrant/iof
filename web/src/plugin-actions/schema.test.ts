@@ -67,6 +67,14 @@ describe("the form of an action", () => {
     expect(formOf(TUNE, "flag").map(({ name }) => name)).toContain("group");
   });
 
+  it("takes a string's choices from the reading action its schema names, and sends the value", () => {
+    const from = { action: "preset-list", list: "presets", value: "name", label: "name" };
+    const fields = formOf({ type: "object", required: ["preset"], properties: { preset: { type: "string", title: "Preset", "iof-choices": from } } }, "project");
+    expect(fields.map(({ name, field }) => [name, field])).toEqual([["preset", { kind: "choices", from }]]);
+    expect(bodyOf(fields, { preset: " standard " })).toEqual({ body: { preset: "standard" }, wrong: [] });
+    expect(bodyOf(fields, { preset: "" }).wrong).toEqual(["Preset needs a value."]);
+  });
+
   it("is empty for an action that takes nothing", () => {
     expect(formOf({ type: "object" }, "project")).toEqual([]);
   });
