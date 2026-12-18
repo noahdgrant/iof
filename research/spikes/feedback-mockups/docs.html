@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · IoF (mockup for #636 and #637)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* The tokens of web/src/styles.css, copied as they are. */
+:root {
+  color-scheme: light;
+  --canvas:#f4f5f8; --surface:#ffffff; --surface-muted:#eceef3; --surface-hover:#f8f8fc; --line:#dfe1e8; --outline:#868b9f;
+  --ink:#1b1d29; --ink-muted:#5d6175; --primary:#3f46c8; --on-primary:#ffffff;
+  --good:#0f6b45; --good-soft:#dcf3e8; --warn:#805800; --warn-soft:#fdf0d2; --crit:#a4232a; --crit-soft:#fbe1e2;
+  --nav:#191c2e; --nav-ink:#ffffff; --nav-ink-muted:#aeb3cc; --nav-heading:#868cb0; --nav-line:#333857; --nav-hover:#242843;
+  --nav-current:#5a62e0; --nav-on-current:#ffffff;
+  /* New for #637: the colours of highlighted code, and of a diagram. */
+  --code-bg:#f8f8fc; --tok-cmd:#3f46c8; --tok-flag:#805800; --tok-str:#0f6b45; --tok-com:#5d6175; --tok-fn:#a4232a; --tok-op:#5d6175;
+}
+.dark {
+  color-scheme: dark;
+  --canvas:#101119; --surface:#191b27; --surface-muted:#262a3d; --surface-hover:#20233a; --line:#2e3248; --outline:#6b7196;
+  --ink:#eceef7; --ink-muted:#a7abc2; --primary:#a3a9ff; --on-primary:#101119;
+  --good:#6fd6a8; --good-soft:#12332a; --warn:#f2bf5e; --warn-soft:#38290c; --crit:#ff9b9f; --crit-soft:#3d1a1e;
+  --nav:#161827;
+  --code-bg:#14151f; --tok-cmd:#a3a9ff; --tok-flag:#f2bf5e; --tok-str:#6fd6a8; --tok-com:#8a8fa8; --tok-fn:#ff9b9f; --tok-op:#a7abc2;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html { scroll-padding-top:18px; }
+body { background:var(--canvas); color:var(--ink); font:13.5px/1.5 "IBM Plex Sans",system-ui,sans-serif; }
+button,input { font:inherit; color:inherit; background:none; border:0; }
+button { cursor:pointer; }
+a { color:var(--primary); text-decoration:underline; text-underline-offset:.15em; }
+:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.rail :focus-visible { outline-color:var(--nav-ink); }
+code { font-family:"IBM Plex Mono",ui-monospace,monospace; }
+h1 { font-size:21px; font-weight:600; }
+
+/* The frame: web/src/shell/Shell.tsx. */
+.frame { display:flex; min-height:100vh; }
+.rail { flex:none; width:176px; display:flex; flex-direction:column; gap:8px; background:var(--nav); color:var(--nav-ink); padding:12px 10px; }
+.rail .logo { padding:0 6px; display:block; }
+.rail .box { display:flex; flex-direction:column; align-items:flex-start; border:1px solid var(--nav-line); border-radius:6px; padding:5px 8px; line-height:1.375; }
+.rail .box small { font-size:11px; color:var(--nav-heading); }
+.rail .find { display:flex; min-height:32px; align-items:center; justify-content:space-between; border:1px solid var(--nav-line); border-radius:6px; padding:0 8px; color:var(--nav-ink-muted); }
+.rail .find:hover { background:var(--nav-hover); color:var(--nav-ink); }
+.rail .find kbd { font:11px "IBM Plex Sans",sans-serif; }
+.rail h2 { padding:16px 8px 4px; font-size:15px; font-weight:600; color:var(--nav-heading); }
+.rail ul { list-style:none; display:flex; flex-direction:column; gap:2px; }
+.rail li a { display:block; border-radius:6px; padding:6px 8px; text-decoration:none; color:var(--nav-ink-muted); }
+.rail li a:hover { background:var(--nav-hover); color:var(--nav-ink); }
+.rail li a[aria-current=page] { background:var(--nav-current); color:var(--nav-on-current); }
+.rail .account { margin-top:auto; border-top:1px solid var(--nav-line); padding:12px 8px 0; font-size:12px; color:var(--nav-ink-muted); }
+main { flex:1; min-width:0; display:flex; flex-direction:column; gap:12px; padding:18px 20px 32px; }
+.header { display:flex; min-height:32px; flex-wrap:wrap; align-items:center; gap:10px; }
+.header h1 { margin-right:auto; }
+.search { width:256px; min-height:32px; border:1px solid var(--outline); border-radius:6px; background:var(--surface); padding:0 10px 0 30px; color:var(--ink);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23868b9f' stroke-width='1.6'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='M9.5 9.5L13 13'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:10px center; }
+.dim { color:var(--ink-muted); }
+.crumb { display:flex; align-items:baseline; gap:6px; font:12px "IBM Plex Mono",monospace; }
+.crumb a { font-family:"IBM Plex Sans",sans-serif; text-decoration:none; } .crumb a:hover { text-decoration:underline; }
+.crumb span { color:var(--ink-muted); }
+.mark { border:1px solid var(--line); border-radius:4px; padding:0 6px; font-size:12px; color:var(--ink-muted); white-space:nowrap; }
+
+/* #636: the Docs page, by group. */
+.group { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+.group > header { display:flex; align-items:baseline; gap:10px; }
+.group h2 { font-size:15px; font-weight:600; }
+.group > header p { color:var(--ink-muted); }
+.starts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; list-style:none; }
+.starts li { position:relative; display:flex; flex-direction:column; gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+.starts li:hover { border-color:var(--primary); }
+.starts .step { font:500 11px "IBM Plex Mono",monospace; color:var(--ink-muted); }
+.starts a { font-weight:600; font-size:14.5px; text-decoration:none; } .starts a::after { content:""; position:absolute; inset:0; }
+.starts p { color:var(--ink-muted); }
+.list { list-style:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:var(--surface); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.list li { display:flex; flex-direction:column; gap:2px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.list li:nth-child(odd) { border-right:1px solid var(--line); }
+.list li a { font-weight:500; }
+.list li p, .starts p { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.list li p { color:var(--ink-muted); }
+.list.one { grid-template-columns:minmax(0,1fr); } .list.one li { border-right:0; }
+.list code, .starts code { font-size:12px; background:var(--surface-muted); border-radius:3px; padding:0 .2em; }
+.migrate { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+.migrate ul { list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:4px 16px; }
+.migrate li a { display:inline-block; padding:2px 0; font-weight:500; }
+.migrate .foot { color:var(--ink-muted); border-top:1px solid var(--line); padding-top:8px; }
+.found { list-style:none; display:flex; flex-direction:column; gap:12px; }
+.found li { display:flex; flex-direction:column; gap:6px; background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+.found li > span { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+.found a { font-weight:500; }
+.found pre { background:var(--surface-muted); border-radius:4px; padding:4px 8px; font:12px/1.5 "IBM Plex Mono",monospace; white-space:pre-wrap; }
+.found mark { background:var(--warn-soft); color:inherit; border-radius:2px; }
+
+/* #637: a guide. */
+.reader { display:grid; grid-template-columns:minmax(0,68ch) 200px; gap:40px; align-items:start; }
+.guide { display:flex; flex-direction:column; font-size:15px; line-height:1.65; overflow-wrap:anywhere; }
+.guide > * + * { margin-top:14px; }
+.guide h1 { font-size:27px; line-height:1.25; letter-spacing:-.01em; margin-bottom:4px; }
+.guide .lede { font-size:16.5px; color:var(--ink-muted); line-height:1.6; }
+.guide h2 { position:relative; font-size:19px; line-height:1.35; font-weight:600; margin-top:36px; padding-top:18px; border-top:1px solid var(--line); }
+.guide h3 { position:relative; font-size:16px; font-weight:600; margin-top:24px; }
+.guide .anchor { position:absolute; left:-1.1em; width:1em; text-align:center; color:var(--ink-muted); text-decoration:none; font-weight:400; opacity:0; transition:opacity .12s; }
+.guide h2:hover .anchor, .guide .anchor:focus-visible { opacity:1; }
+.guide .anchor:hover { color:var(--primary); }
+.guide h2.copied .anchor::after { content:"Link copied"; position:absolute; left:1.6em; top:.2em; font:500 11px "IBM Plex Sans",sans-serif; background:var(--ink); color:var(--canvas); border-radius:4px; padding:1px 6px; white-space:nowrap; }
+.guide :not(pre) > code { font-size:.86em; background:var(--surface-muted); border-radius:4px; padding:.1em .3em; }
+.guide ul { padding-left:1.3rem; } .guide li + li { margin-top:6px; }
+.code { border:1px solid var(--line); border-radius:8px; background:var(--code-bg); overflow:hidden; }
+.code > div { display:flex; align-items:center; justify-content:space-between; padding:4px 6px 4px 12px; border-bottom:1px solid var(--line); background:var(--surface); }
+.code > div span { font:500 11px "IBM Plex Mono",monospace; color:var(--ink-muted); text-transform:uppercase; letter-spacing:.04em; }
+.copy { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:500; color:var(--ink-muted); border:1px solid transparent; border-radius:6px; padding:2px 8px; }
+.copy:hover { color:var(--ink); border-color:var(--line); background:var(--surface-hover); }
+.copy.done { color:var(--good); }
+.copy svg { width:13px; height:13px; }
+.code pre { overflow-x:auto; padding:10px 14px; font:13px/1.6 "IBM Plex Mono",monospace; }
+.t-cmd { color:var(--tok-cmd); font-weight:500; } .t-flag { color:var(--tok-flag); } .t-str { color:var(--tok-str); } .t-com { color:var(--tok-com); font-style:italic; }
+.t-fn { color:var(--tok-fn); } .t-op { color:var(--tok-op); }
+.callout { display:flex; gap:12px; border:1px solid color-mix(in srgb, var(--warn) 35%, transparent); background:var(--warn-soft); border-radius:8px; padding:12px 14px; font-size:14.5px; }
+.callout svg { flex:none; width:18px; height:18px; margin-top:3px; color:var(--warn); }
+.callout strong { color:var(--warn); }
+.dark .callout strong { color:var(--warn); }
+figure.diagram { border:1px solid var(--line); border-radius:8px; background:var(--surface); padding:16px 12px 10px; }
+figure.diagram svg { display:block; width:100%; height:auto; }
+figure.diagram figcaption { margin-top:6px; font-size:12px; color:var(--ink-muted); text-align:center; }
+.dg-node rect { fill:var(--surface-muted); stroke:var(--outline); stroke-width:1; }
+.dg-node.ours rect { fill:color-mix(in srgb, var(--primary) 12%, var(--surface)); stroke:var(--primary); }
+.dg-node text { fill:var(--ink); font:500 13px "IBM Plex Mono",monospace; text-anchor:middle; dominant-baseline:central; }
+.dg-node.prose text { font-family:"IBM Plex Sans",sans-serif; }
+.dg-edge { stroke:var(--ink-muted); stroke-width:1.4; fill:none; }
+.dg-head { fill:var(--ink-muted); }
+.dg-label { fill:var(--ink-muted); font:12px "IBM Plex Sans",sans-serif; text-anchor:middle; }
+.dg-label-bg { fill:var(--surface); }
+.guide table { border-collapse:separate; border-spacing:0; width:100%; font-size:14px; line-height:1.5; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface); }
+.guide th { text-align:left; font-weight:600; font-size:12.5px; color:var(--ink-muted); background:var(--surface-muted); padding:7px 12px; border-bottom:1px solid var(--line); }
+.guide td { padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+.guide tr:last-child td { border-bottom:0; } .guide tbody tr:hover td { background:var(--surface-hover); }
+.specimen { border:1px dashed var(--outline); border-radius:8px; padding:12px 14px; margin-top:28px; }
+.specimen > p.note { font-size:12px; color:var(--ink-muted); margin-bottom:10px; }
+.toc { position:sticky; top:18px; font-size:13px; }
+.toc h2 { font-size:12px; font-weight:600; color:var(--ink-muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
+.toc ol { list-style:none; border-left:1px solid var(--line); }
+.toc a { display:block; margin-left:-1px; border-left:2px solid transparent; padding:4px 0 4px 12px; color:var(--ink-muted); text-decoration:none; line-height:1.35; }
+.toc a:hover { color:var(--ink); }
+.toc a[aria-current=true] { color:var(--primary); border-left-color:var(--primary); font-weight:500; }
+.toc .top { margin-top:14px; font-size:12px; }
+
+/* The mockup's own controls, not part of the page. */
+.mock { position:fixed; right:14px; bottom:14px; z-index:5; display:flex; gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:4px; box-shadow:0 8px 24px #191c2e22; font-size:12px; }
+.mock a, .mock button { padding:4px 10px; border-radius:6px; text-decoration:none; color:var(--ink-muted); font-weight:500; }
+.mock a[aria-current=true] { background:var(--primary); color:var(--on-primary); }
+.mock button:hover, .mock a:hover:not([aria-current=true]) { background:var(--surface-hover); color:var(--ink); }
+[hidden] { display:none !important; }
+
+@media (max-width:1100px) { .reader { grid-template-columns:minmax(0,1fr); } .toc { display:none; } }
+@media (max-width:900px) { .starts, .list { grid-template-columns:minmax(0,1fr); } .list li:nth-child(odd) { border-right:0; } }
+@media (max-width:768px) { .frame { flex-direction:column; } .rail { width:auto; } .search { width:100%; } }
+</style></head>
+<body>
+<div class="frame">
+  <div class="rail">
+    <a class="logo" href="#docs" aria-label="IoF">
+      <svg width="75" height="34" viewBox="0 0 281 128" role="img" aria-label="IoF">
+        <g transform="translate(4 4) scale(1.2)"><g fill="#aab3bd"><rect x="24.5" y="2" width="6" height="12" rx="1.2"/><rect x="24.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="24.5" width="12" height="6" rx="1.2"/><rect x="86" y="24.5" width="12" height="6" rx="1.2"/><rect x="39.5" y="2" width="6" height="12" rx="1.2"/><rect x="39.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="39.5" width="12" height="6" rx="1.2"/><rect x="86" y="39.5" width="12" height="6" rx="1.2"/><rect x="54.5" y="2" width="6" height="12" rx="1.2"/><rect x="54.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="54.5" width="12" height="6" rx="1.2"/><rect x="86" y="54.5" width="12" height="6" rx="1.2"/><rect x="69.5" y="2" width="6" height="12" rx="1.2"/><rect x="69.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="69.5" width="12" height="6" rx="1.2"/><rect x="86" y="69.5" width="12" height="6" rx="1.2"/></g><rect x="11" y="11" width="78" height="78" rx="9" fill="#24354f"/><circle cx="21" cy="21" r="2.8" fill="#3d5170"/><g transform="translate(50 51) scale(0.76) translate(-48 -48)"><path d="M62.00 37.22A24 24 0 1 1 38.00 37.22" fill="none" stroke="#f6f4ef" stroke-width="9" stroke-linecap="round"/><path d="M50 16V54" stroke="#19c37d" stroke-width="9" stroke-linecap="round"/><path d="M53 13L71 19.5L53 26Z" fill="#19c37d" stroke="#19c37d" stroke-width="2.5" stroke-linejoin="round"/></g></g>
+        <path d="M165.8 96L155.1 96L155.1 32L165.8 32L165.8 96ZM200.4 97.3L200.4 97.3Q193.2 97.3 187.8 94.1Q182.4 90.8 179.4 85.1Q176.5 79.4 176.5 72L176.5 72Q176.5 64.4 179.5 58.8Q182.5 53.1 187.9 49.9Q193.3 46.7 200.4 46.7L200.4 46.7Q207.6 46.7 213.0 49.9Q218.4 53.2 221.3 58.9Q224.3 64.6 224.3 72L224.3 72Q224.3 79.5 221.3 85.2Q218.3 90.9 212.9 94.1Q207.6 97.3 200.4 97.3ZM200.4 87.3L200.4 87.3Q206.8 87.3 209.9 83.0Q213.0 78.8 213.0 72L213.0 72Q213.0 65.0 209.8 60.9Q206.7 56.7 200.4 56.7L200.4 56.7Q196.0 56.7 193.3 58.6Q190.5 60.6 189.2 64.0Q187.8 67.5 187.8 72L187.8 72Q187.8 79.0 191 83.1Q194.2 87.3 200.4 87.3Z" fill="#d6d9de"/>
+        <path d="M244.8 96L234.1 96L234.1 32L272.6 32L272.6 42.7L244.8 42.7L244.8 58.7L267.3 58.7L267.3 69.3L244.8 69.3L244.8 96Z" fill="#19c37d"/>
+      </svg>
+    </a>
+    <p class="box"><small>Project</small><span>default</span></p>
+    <button type="button" class="find">Find <kbd>Ctrl K</kbd></button>
+    <nav aria-label="Pages" id="rail"></nav>
+    <div class="account">Sam Operator (install admin; admin in this project)<br><a href="#" style="color:inherit">Settings</a></div>
+  </div>
+
+  <main id="content">
+    <!-- View 1: the Docs page (#636). -->
+    <section id="view-docs">
+      <div class="header">
+        <h1>Docs</h1>
+        <input type="search" class="search" id="q" aria-label="Search the guides" placeholder="Search the guides">
+      </div>
+      <div id="grouped">
+        <p class="dim" style="margin-top:12px">IoF's guides, as of the version this server runs.</p>
+        <div id="groups"></div>
+      </div>
+      <div id="results" hidden>
+        <p role="status" class="dim" id="count" style="margin:12px 0"></p>
+        <ul class="found" id="found"></ul>
+      </div>
+    </section>
+
+    <!-- View 2: a guide (#637), quickstart.md as it is. -->
+    <section id="view-guide" hidden>
+      <nav aria-label="Breadcrumb" class="crumb"><a href="#docs">Docs</a><span>/ Get started / quickstart</span></nav>
+      <div class="reader" style="margin-top:12px">
+        <article class="guide" id="article">
+          <h1 id="quickstart-change-a-device-with-a-flag-with-no-hardware">Quickstart: change a device with a flag, with no hardware</h1>
+          <p class="lede">Run IoF on your computer, turn a flag on, and watch a simulated device change what it does. The device is the <a href="#">Linux sample</a>, a real program with the IoF agent in it, which reaches the server through the <a href="#">serial connector</a> over a pseudo terminal.</p>
+
+          <figure class="diagram">
+            <svg viewBox="0 0 780 92" role="img" aria-labelledby="dg-title">
+              <title id="dg-title">iof talks to iof-server; iof-server and serial_connector.py talk both ways; serial_connector.py and the simulated device talk both ways over a pseudo terminal.</title>
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dg-head" d="M0 0L10 5L0 10z"/></marker>
+              </defs>
+              <g class="dg-node ours"><rect x="4" y="28" width="76" height="40" rx="6"/><text x="42" y="48">iof</text></g>
+              <g class="dg-node ours"><rect x="136" y="28" width="132" height="40" rx="6"/><text x="202" y="48">iof-server</text></g>
+              <g class="dg-node"><rect x="324" y="28" width="196" height="40" rx="6"/><text x="422" y="48">serial_connector.py</text></g>
+              <g class="dg-node prose"><rect x="616" y="28" width="160" height="40" rx="6"/><text x="696" y="48">Simulated device</text></g>
+              <path class="dg-edge" d="M82 48H133" marker-end="url(#arrow)"/>
+              <path class="dg-edge" d="M272 48H321" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+              <path class="dg-edge" d="M524 48H613" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+              <rect class="dg-label-bg" x="520" y="8" width="100" height="18" rx="3"/>
+              <text class="dg-label" x="568" y="21">pseudo terminal</text>
+            </svg>
+            <figcaption>Drawn from the guide's mermaid flowchart</figcaption>
+          </figure>
+
+          <p>You need Docker with Compose, and this repository. All three parts run in one container, which publishes no port.</p>
+
+          <div class="callout" role="note">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 2.5L18.5 17H1.5Z" stroke-linejoin="round"/><path d="M10 8v4" stroke-linecap="round"/><circle cx="10" cy="14.6" r=".6" fill="currentColor"/></svg>
+            <p><strong>The keys here are for trying IoF only.</strong> The container makes new ones each time it starts, and keeps them, the database and the device's flags only until then. To run IoF for real, follow the <a href="#">install guide</a>.</p>
+          </div>
+
+          <p>Run every command from the repository's root, in a bash or zsh shell.</p>
+
+          <h2 id="1-start-it"><a class="anchor" href="#guide/1-start-it" aria-label="Link to this section">#</a>1. Start it</h2>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-cmd">docker</span> compose <span class="t-flag">-f</span> samples/quickstart/compose.yaml up <span class="t-flag">--build</span> <span class="t-flag">--wait</span></code></pre></div>
+          <p>The first run builds IoF from your checkout, and downloads what that needs. The command returns once the device has checked in.</p>
+
+          <h2 id="2-watch-the-device"><a class="anchor" href="#guide/2-watch-the-device" aria-label="Link to this section">#</a>2. Watch the device</h2>
+          <p><strong>In a second terminal</strong>, also at the repository's root:</p>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-cmd">docker</span> compose <span class="t-flag">-f</span> samples/quickstart/compose.yaml logs <span class="t-flag">--follow</span></code></pre></div>
+          <p>The device prints <code>greeting: hello</code> every two seconds.</p>
+
+          <h2 id="3-turn-the-flag-on"><a class="anchor" href="#guide/3-turn-the-flag-on" aria-label="Link to this section">#</a>3. Turn the flag on</h2>
+          <p>Back in the first terminal, make <code>iof</code> run the command-line tool inside the container, which already knows the server and your operator key. Then create the flag <code>new-greeting</code>, the one the device's firmware declares, and turn it on:</p>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-fn">iof</span><span class="t-op">() {</span> <span class="t-cmd">docker</span> compose <span class="t-flag">-f</span> samples/quickstart/compose.yaml exec <span class="t-flag">-T</span> quickstart iof <span class="t-str">"$@"</span><span class="t-op">; }</span>
+<span class="t-cmd">iof</span> flag new new-greeting
+<span class="t-cmd">iof</span> flag set new-greeting on</code></pre></div>
+          <p>Within a few seconds the second terminal shows <code>greeting: hello, this is the new greeting</code>.</p>
+
+          <h2 id="4-see-the-devices-report"><a class="anchor" href="#guide/4-see-the-devices-report" aria-label="Link to this section">#</a>4. See the device's report</h2>
+          <p>A new flag is on trial on the device until the firmware confirms it worked. The sample confirms it once the new greeting is written out, and reports that back:</p>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-cmd">iof</span> device show linux-1</code></pre></div>
+          <p>In its <code>flags</code>, <code>new-greeting</code> has <code>"state": "confirmed"</code> and <code>"pending": false</code>. Run it again if the report had not arrived yet.</p>
+
+          <h2 id="5-turn-it-off"><a class="anchor" href="#guide/5-turn-it-off" aria-label="Link to this section">#</a>5. Turn it off</h2>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-cmd">iof</span> flag set new-greeting off</code></pre></div>
+          <p>The old greeting returns, and <code>iof device show linux-1</code> shows the flag <code>off</code>.</p>
+
+          <h2 id="stop-it"><a class="anchor" href="#guide/stop-it" aria-label="Link to this section">#</a>Stop it</h2>
+          <div class="code"><div><span>sh</span><button class="copy" type="button"></button></div>
+<pre><code><span class="t-cmd">docker</span> compose <span class="t-flag">-f</span> samples/quickstart/compose.yaml down</code></pre></div>
+
+          <h2 id="next"><a class="anchor" href="#guide/next" aria-label="Link to this section">#</a>Next</h2>
+          <ul>
+            <li><code>iof --help</code> lists everything else an operator can do, such as groups, single devices and disabling a flag everywhere.</li>
+            <li>The <a href="#">Linux sample</a> shows the program's code, and how to build and run each part yourself.</li>
+            <li>The <a href="#">custom protocol guide</a> carries IoF over your own device's link.</li>
+          </ul>
+
+          <div class="specimen">
+            <p class="note">Mockup only: the quickstart has no table, so this is how a guide's table looks, from the top of <code>docs/firmware.md</code>.</p>
+            <table>
+              <thead><tr><th>Platform</th><th>Guide</th></tr></thead>
+              <tbody>
+                <tr><td>Bare metal, with no operating system</td><td><a href="#">Bare metal guide</a></td></tr>
+                <tr><td>ESP-IDF</td><td><a href="#">ESP-IDF guide</a></td></tr>
+                <tr><td>FreeRTOS</td><td><a href="#">FreeRTOS guide</a></td></tr>
+                <tr><td>Linux</td><td><a href="#">Linux guide</a></td></tr>
+                <tr><td>NuttX</td><td><a href="#">NuttX guide</a></td></tr>
+                <tr><td>Rust, such as on Embassy</td><td><a href="#">Rust guide</a></td></tr>
+                <tr><td>ThreadX</td><td><a href="#">ThreadX guide</a></td></tr>
+                <tr><td>Zephyr</td><td><a href="#">Zephyr guide</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <nav class="toc" aria-label="On this page">
+          <h2>On this page</h2>
+          <ol id="toc"></ol>
+          <p class="top"><a href="#guide">Back to top</a></p>
+        </nav>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="mock" role="group" aria-label="Mockup controls">
+  <a href="#docs" id="to-docs">Docs page</a>
+  <a href="#guide" id="to-guide">Guide page</a>
+  <button type="button" id="theme">Dark</button>
+</div>
+
+<script>
+// The rail of web/src/shell/rail.ts, as an install admin sees it.
+const RAIL = [
+  ["Release", ["Flags", "Flag templates", "Rollout schedules", "Stale flags", "Plugin actions"]],
+  ["Fleet", ["Devices", "Groups", "Fields"]],
+  ["Govern", ["Change log", "Access", "Teams", "Roles", "Webhooks", "Decision hooks", "Project settings"]],
+  ["Help", ["Docs"]],
+  ["Install", ["Plugins", "Projects"]],
+];
+document.getElementById("rail").innerHTML = RAIL.map(([h, pages]) =>
+  `<h2>${h}</h2><ul>${pages.map((p) => `<li><a href="${p === "Docs" ? "#docs" : "#"}"${p === "Docs" ? ' aria-current="page"' : ""}>${p}</a></li>`).join("")}</ul>`).join("");
+
+// Each guide's title and summary are the first line and paragraph of docs/<name>.md. The group
+// is the line #636 adds to the top of each guide.
+const G = (name, group, title, summary) => ({ name, group, title, summary });
+const GUIDES = [
+  G("try-it", "Get started", "Try the web UI: one command, no hardware", "Run IoF with its web UI, sign in, and look at sample flags and simulated devices that check in. One `docker run` does it, from the published try-it image, `iof-try`. You need Docker and a browser; no checkout of this repository."),
+  G("quickstart", "Get started", "Quickstart: change a device with a flag, with no hardware", "Run IoF on your computer, turn a flag on, and watch a simulated device change what it does. The device is the Linux sample, a real program with the IoF agent in it, which reaches the server through the serial connector over a pseudo terminal."),
+  G("install", "Get started", "Install IoF", "This guide takes an operator from a clean Linux machine to a running IoF server, with an operator key for the `iof` command-line tool and a connector key for a connector. Everything runs on your machine; IoF calls no service run by its author."),
+
+  G("firmware", "Firmware", "What every firmware does with IoF", "This page is for the firmware developer, on any platform. It says what is the same everywhere: the flags you declare, the settings IoF gives no default, how you read and confirm a flag, and what your transport tells the agent."),
+  G("zephyr", "Firmware", "Add IoF to a Zephyr application", "This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client."),
+  G("esp-idf", "Firmware", "Add IoF to an ESP-IDF firmware", "This guide is for the firmware developer who adds the IoF agent to a firmware on ESP-IDF 5.3 or later. It says how to add the component and what your firmware sets."),
+  G("freertos", "Firmware", "Add IoF to a FreeRTOS firmware", "This guide is for the firmware developer who adds the IoF agent to a firmware on FreeRTOS. It says how to build the agent in and what your chip gives it."),
+  G("threadx", "Firmware", "Add IoF to a ThreadX firmware", "This guide is for the firmware developer who adds the IoF agent to a firmware on Eclipse ThreadX. It says how to build the agent in and what your chip gives it."),
+  G("nuttx", "Firmware", "Add IoF to a NuttX firmware", "This guide is for the firmware developer who adds the IoF agent to a firmware on Apache NuttX. It says how to build the agent in and what your board gives it."),
+  G("linux", "Firmware", "Add IoF to a Linux program", "This guide is for the firmware developer who runs the IoF agent in a program on a Linux device. It says how to build the agent in and what the device gives it."),
+  G("bare-metal", "Firmware", "Run the agent with no operating system", "This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do."),
+  G("custom-protocol", "Firmware", "Carry IoF over a protocol of your own", "IoF's server, its agent core and its connector interface do not depend on how a device talks to its device server (IOF-82, IOF-83). If your devices speak a protocol IoF has no transport for, such as a serial link or a radio of your own, you write two small pieces against it: an agent transport on the device and a connector at the device server."),
+  G("poor-links", "Firmware", "Over a poor link", "A device may sleep for long spans, on a link that delays, reorders, repeats and loses messages. This is what IoF guarantees there and what it does not."),
+  G("hardware-tests", "Firmware", "Run the hardware tests", "The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller."),
+
+  G("connector", "Run the server", "Write a connector", "A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF."),
+  G("plugins", "Run the server", "Plugins", "A plugin adds to what an IoF server does. It is a WebAssembly component the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in `server/plugins/example`."),
+  G("decision-hooks", "Run the server", "Decision hooks", "IoF can ask a service of yours before a change turns a flag on, and refuse the change when the service says no. Disabling a flag and turning a flag off are never held back. This guide registers a hook and answers its questions."),
+  G("webhooks", "Run the server", "Webhooks", "IoF can call a URL of yours when a flag changes or is disabled, and when a device checks in for the first time, or confirms, reverts or refuses something. This guide turns webhooks on, registers an endpoint and verifies a delivery."),
+  G("import", "Run the server", "Import and export a project", "IoF reads and writes a project's current state as one JSON file: its flags, groups, flag templates, settings and custom field values. Use it to set up a fleet from a list you already have, to copy one project into another, or to keep a project's state under version control."),
+  G("mcp", "Run the server", "Let an AI agent operate IoF over MCP", "IoF is an MCP server. Each action of the operator API is a tool, so an AI agent can read your flags and devices and change them."),
+  G("ci", "Run the server", "Create a firmware's flags from its CI", "A firmware declares its flags as files in a folder. `iof flag sync` reads that folder and creates, in the IoF project, each flag it declares that the project does not have."),
+  G("release", "Run the server", "Make a release", "IoF has one version for the whole repository, and a release tag `vX.Y.Z` names it. release-please writes the version and the changelog. A person decides when to release by merging a change request."),
+  G("load", "Run the server", "Measure your servers under load", "The load harness, `iof-load`, tells an operator how many devices their IoF servers can serve and how fast a check-in is at that load (IOF-248, IOF-249)."),
+
+  // The migrations, by the tool each leaves.
+  ...[
+    ["aws-iot-shadow", "AWS IoT Device Shadow"], ["azure-twin", "Azure IoT Hub device twins"], ["balena", "balena"],
+    ["configcat", "ConfigCat"], ["firebase-remote-config", "Firebase Remote Config"], ["flagd", "OpenFeature flagd"],
+    ["flagsmith", "Flagsmith"], ["golioth", "Golioth"], ["growthbook", "GrowthBook"], ["launchdarkly", "LaunchDarkly"],
+    ["particle", "Particle"], ["unleash", "Unleash"], ["generic", "Your own file or table"],
+  ].map(([n, tool]) => ({ ...G(`migrate-from-${n}`, "Migrate", n === "generic" ? "Migrate from your own file or table" : `Migrate from ${tool}`,
+      `\`iof convert ${n}\` turns what ${tool === "Your own file or table" ? "your own file or table holds" : tool + " holds"} into an import file. It changes nothing in IoF and needs no IoF key.`), tool })),
+];
+// A plugin's guide, of the plugins the project is granted: a made-up one for the mockup.
+const PLUGIN_GUIDES = [
+  { name: "example", plugin: "example", title: "Count the events", summary: "The example plugin counts the events the server sends it, and shows the count on a page of its own." },
+];
+const GROUPS = [
+  ["Get started", "Try IoF, then run it for real."],
+  ["Firmware", "Build the agent into a device's firmware."],
+  ["Run the server", "Connect, extend and operate an IoF server."],
+  ["Migrate", "Move flags you already have into IoF."],
+];
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const href = (g) => (g.name === "quickstart" ? "#guide" : "#");
+const mark = (g) => (g.plugin ? `<span class="mark">Plugin ${esc(g.plugin)}</span>` : "");
+
+function grouped() {
+  const of = (group) => GUIDES.filter((g) => g.group === group);
+  const head = (group, note) => `<header><h2>${group}</h2><p>${note}</p></header>`;
+  const [[gs, gsn], [fw, fwn], [rs, rsn], [mg, mgn]] = GROUPS;
+  const start = `<section class="group">${head(gs, gsn)}<ol class="starts">${of(gs).map((g, i) =>
+    `<li><span class="step">${i + 1} · ${g.name}</span><a href="${href(g)}">${esc(g.title)}</a><p>${inline(g.summary)}</p></li>`).join("")}</ol></section>`;
+  const list = (group, note) => `<section class="group">${head(group, note)}<ul class="list">${of(group).map((g) =>
+    `<li><a href="${href(g)}">${esc(g.title)}</a><p>${inline(g.summary)}</p></li>`).join("")}</ul></section>`;
+  const migrate = `<section class="group">${head(mg, mgn)}<div class="migrate">
+    <p>Each converter reads another tool's flags and writes an <a href="#">import file</a>; it changes nothing in either. Pick the tool you leave:</p>
+    <ul>${of(mg).map((g) => `<li><a href="#" title="${esc(g.title)}">${esc(g.tool)}</a></li>`).join("")}</ul>
+    <p class="foot">The <a href="#">converters design</a> says how every converter works.</p></div></section>`;
+  const plugins = `<section class="group" style="margin-top:18px"><header><h2>The project's plugins' guides</h2></header><ul class="list one">${PLUGIN_GUIDES.map((g) =>
+    `<li><span style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><a href="#">${esc(g.title)}</a>${mark(g)}</span><p>${inline(g.summary)}</p></li>`).join("")}</ul></section>`;
+  document.getElementById("groups").innerHTML = start + list(fw, fwn) + list(rs, rsn) + migrate + plugins;
+}
+grouped();
+
+// Search still searches every guide, across the groups: here only the titles and summaries.
+const q = document.getElementById("q");
+q.addEventListener("input", () => {
+  const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  document.getElementById("grouped").hidden = words.length > 0;
+  document.getElementById("results").hidden = words.length === 0;
+  if (!words.length) return;
+  const all = [...GUIDES, ...PLUGIN_GUIDES];
+  const hits = all.filter((g) => words.every((w) => (g.title + " " + g.summary).toLowerCase().includes(w)));
+  const shown = q.value.trim();
+  document.getElementById("count").textContent = hits.length === 0
+    ? `No guide holds every one of: ${shown}`
+    : `${hits.length} ${hits.length === 1 ? "guide holds" : "guides hold"} every one of: ${shown}`;
+  const lit = (s) => { let t = esc(s); for (const w of words) t = t.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"), "<mark>$1</mark>"); return t; };
+  document.getElementById("found").innerHTML = hits.map((g) =>
+    `<li><span><a href="${href(g)}">${esc(g.title)}</a>${mark(g)}<span class="mark">${g.group ?? "Plugin"}</span></span><pre>   3  ${lit(g.summary)}</pre></li>`).join("");
+});
+
+// The guide's contents list, from its h2 headings, marking the one the reader is in.
+const heads = [...document.querySelectorAll("#article h2")];
+document.getElementById("toc").innerHTML = heads.map((h) =>
+  `<li><a href="#guide/${h.id}" data-id="${h.id}">${esc(h.textContent.replace(/^#/, ""))}</a></li>`).join("");
+const tocLinks = [...document.querySelectorAll("#toc a")];
+function spy() {
+  if (document.getElementById("view-guide").hidden) return;
+  let current = null;
+  for (const h of heads) if (h.getBoundingClientRect().top < 120) current = h.id;
+  // At the end of the page, the last heading is the current one even when it can't reach the top.
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) current = heads.at(-1).id;
+  tocLinks.forEach((a) => a.setAttribute("aria-current", String(a.dataset.id === current)));
+}
+addEventListener("scroll", spy, { passive: true });
+
+// A heading's link copies where it leads too.
+document.querySelectorAll(".anchor").forEach((a) => a.addEventListener("click", () => {
+  navigator.clipboard?.writeText(location.href.split("#")[0] + a.getAttribute("href")).catch(() => {});
+  const h = a.parentElement; h.classList.add("copied"); setTimeout(() => h.classList.remove("copied"), 1400);
+}));
+
+// The copy button of each code block.
+const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>Copy';
+const DONE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5l3 3 7-7"/></svg>Copied';
+document.querySelectorAll(".copy").forEach((b) => {
+  b.innerHTML = COPY; b.setAttribute("aria-label", "Copy the code");
+  b.addEventListener("click", () => {
+    navigator.clipboard?.writeText(b.closest(".code").querySelector("code").textContent).catch(() => {});
+    b.innerHTML = DONE; b.classList.add("done");
+    setTimeout(() => { b.innerHTML = COPY; b.classList.remove("done"); }, 1600);
+  });
+});
+
+// The two views, chosen by the hash: #docs, #guide or #guide/<heading>.
+function route() {
+  const [view, at] = (location.hash.slice(1) || "docs").split("/");
+  const guide = view === "guide";
+  document.getElementById("view-docs").hidden = guide;
+  document.getElementById("view-guide").hidden = !guide;
+  document.getElementById("to-docs").setAttribute("aria-current", String(!guide));
+  document.getElementById("to-guide").setAttribute("aria-current", String(guide));
+  document.title = guide ? "Quickstart: change a device with a flag, with no hardware · IoF" : "Docs · IoF";
+  if (guide && at) document.getElementById(at)?.scrollIntoView();
+  else scrollTo(0, 0);
+  spy();
+}
+addEventListener("hashchange", route);
+route();
+
+const theme = document.getElementById("theme");
+theme.addEventListener("click", () => {
+  const dark = document.documentElement.classList.toggle("dark");
+  theme.textContent = dark ? "Light" : "Dark";
+});
+</script>
+</body></html>

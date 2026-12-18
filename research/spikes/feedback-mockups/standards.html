@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standards · IoF</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<!-- Mockup of the Standards page (issue #641), with standing exclusions (#638), plugin
+     attachments (#632) and schedule templates (#633). Made-up data, no server. Add #fresh to
+     the URL, or pick the project new-project, for a project where every part is empty. -->
+<style>
+/* The tokens of web/src/styles.css, each colour defined once. */
+:root { color-scheme:light;
+  --canvas:#f4f5f8; --surface:#ffffff; --surface-muted:#eceef3; --surface-hover:#f8f8fc; --line:#dfe1e8; --outline:#868b9f;
+  --ink:#1b1d29; --ink-muted:#5d6175; --primary:#3f46c8; --on-primary:#ffffff;
+  --good:#0f6b45; --good-soft:#dcf3e8; --warn:#805800; --warn-soft:#fdf0d2; --crit:#a4232a; --crit-soft:#fbe1e2;
+  --nav:#191c2e; --nav-ink:#ffffff; --nav-ink-muted:#aeb3cc; --nav-heading:#868cb0; --nav-line:#333857; --nav-hover:#242843;
+  --nav-current:#5a62e0; --nav-on-current:#ffffff; --state-waiting:#c3c7d4; --veil:#191c2e; }
+.dark { color-scheme:dark;
+  --canvas:#101119; --surface:#191b27; --surface-muted:#262a3d; --surface-hover:#20233a; --line:#2e3248; --outline:#6b7196;
+  --ink:#eceef7; --ink-muted:#a7abc2; --primary:#a3a9ff; --on-primary:#101119;
+  --good:#6fd6a8; --good-soft:#12332a; --warn:#f2bf5e; --warn-soft:#38290c; --crit:#ff9b9f; --crit-soft:#3d1a1e;
+  --nav:#161827; --state-waiting:#565b73; --veil:#000000; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--canvas); color:var(--ink); font:13.5px/1.5 "IBM Plex Sans",system-ui,sans-serif; }
+button, input, select, textarea { font:inherit; color:inherit; background:none; border:0; }
+h1 { font-size:21px; font-weight:600; }
+a { color:var(--primary); text-decoration:underline; text-underline-offset:.15em; }
+:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.rail :focus-visible { outline-color:var(--nav-ink); }
+code, .mono { font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:12.5px; }
+.muted { color:var(--ink-muted); } .xs { font-size:12px; } .num { font-variant-numeric:tabular-nums; }
+
+/* The frame: shell/Shell.tsx */
+.frame { display:flex; min-height:100vh; }
+.rail { flex:none; width:176px; background:var(--nav); color:var(--nav-ink); padding:12px 10px; display:flex; flex-direction:column; gap:8px; }
+.rail .logo { padding:0 6px; display:block; }
+.box { display:flex; width:100%; flex-direction:column; align-items:flex-start; border:1px solid var(--nav-line); border-radius:6px; padding:5px 8px; line-height:1.375; text-align:left; cursor:pointer; color:var(--nav-ink); }
+.box:hover { background:var(--nav-hover); } .box small { font-size:11px; color:var(--nav-heading); }
+.projects { display:none; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:4px; box-shadow:0 10px 30px #0003; }
+.projects.open { display:block; } .projects a { display:block; padding:4px 8px; border-radius:4px; color:var(--ink); text-decoration:none; }
+.projects a:hover { background:var(--surface-hover); } .projects a[aria-current] { font-weight:600; }
+.find { display:flex; min-height:32px; width:100%; align-items:center; justify-content:space-between; border:1px solid var(--nav-line); border-radius:6px; padding:0 8px; color:var(--nav-ink-muted); cursor:pointer; }
+.find:hover { background:var(--nav-hover); color:var(--nav-ink); } .find kbd { font:11px "IBM Plex Sans",sans-serif; }
+.rail h2 { padding:16px 8px 4px; font-size:15px; font-weight:600; color:var(--nav-heading); }
+.rail ul { list-style:none; display:flex; flex-direction:column; gap:2px; }
+.rail li a { display:block; border-radius:6px; padding:6px 8px; text-decoration:none; color:var(--nav-ink-muted); }
+.rail li a:hover { background:var(--nav-hover); color:var(--nav-ink); }
+.rail li a[aria-current=page] { background:var(--nav-current); color:var(--nav-on-current); }
+.account { margin-top:auto; display:flex; flex-direction:column; align-items:flex-start; gap:6px; border-top:1px solid var(--nav-line); padding:12px 8px 0; font-size:12px; color:var(--nav-ink-muted); }
+.account button { border:1px solid var(--nav-line); border-radius:6px; padding:2px 10px; color:var(--nav-ink); cursor:pointer; }
+.account button:hover { background:var(--nav-hover); }
+main { flex:1; min-width:0; display:flex; flex-direction:column; gap:12px; padding:18px 20px 32px; }
+
+/* Controls: components/ui/button.tsx, table.tsx */
+.btn { display:inline-flex; min-height:32px; align-items:center; justify-content:center; gap:4px; border-radius:6px; padding:4px 12px; font-weight:500; white-space:nowrap; cursor:pointer;
+  border:1px solid var(--line); background:var(--surface); color:var(--ink); text-decoration:none; }
+.btn:hover:enabled, a.btn:hover { border-color:var(--primary); }
+.btn.primary { border-color:var(--primary); background:var(--primary); color:var(--on-primary); }
+.btn.danger { border-color:var(--crit); background:var(--crit); color:var(--surface); }
+.btn.warning { border-color:color-mix(in srgb, var(--crit) 35%, transparent); color:var(--crit); }
+.btn.warning:hover:enabled { border-color:var(--crit); }
+.btn:disabled { opacity:.4; cursor:default; }
+.card { border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+.scrollx { overflow-x:auto; }
+table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; }
+th { border-bottom:1px solid var(--line); padding:8px 12px; font-size:12px; font-weight:500; color:var(--ink-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+td { border-bottom:1px solid var(--line); padding:10px 12px; vertical-align:middle; }
+tbody tr:hover { background:var(--surface-hover); } tr:last-child > td { border-bottom:0; }
+td.top { vertical-align:top; }
+.name { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tag { display:inline-block; border-radius:4px; padding:0 7px; font-size:12px; font-weight:500; background:var(--surface-muted); white-space:nowrap; }
+.tag.good { background:var(--good-soft); color:var(--good); } .tag.warn { background:var(--warn-soft); color:var(--warn); } .tag.crit { background:var(--crit-soft); color:var(--crit); }
+
+/* This page */
+.note { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; font-size:12px; color:var(--ink-muted); border:1px dashed var(--outline); border-radius:6px; padding:4px 10px; }
+.lead { max-width:62rem; }
+.summary { list-style:none; display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr)); gap:12px 24px; padding:14px 16px; }
+.summary dt { font-size:12px; color:var(--ink-muted); } .summary dd { font-weight:500; }
+.summary dd a { font-weight:400; }
+section.part { display:flex; flex-direction:column; gap:8px; margin-top:10px; scroll-margin-top:12px; }
+.part-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.part-head h2 { font-size:15px; font-weight:600; margin-right:auto; display:flex; gap:8px; align-items:baseline; }
+.part-head h2 .n { font-size:12px; font-weight:500; color:var(--ink-muted); font-variant-numeric:tabular-nums; }
+.where { font-size:12px; color:var(--ink-muted); }
+.banner { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 16px; }
+.banner p { margin-right:auto; }
+.empty { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:16px 12px; }
+.empty p { margin-right:auto; max-width:46rem; }
+.gives { list-style:none; display:flex; flex-direction:column; gap:2px; }
+.gives b { font-weight:500; }
+.attach { display:flex; flex-direction:column; gap:2px; border-left:3px solid var(--primary); padding-left:8px; }
+.attach .from { font-size:11.5px; color:var(--ink-muted); }
+.ladder { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.step { display:inline-flex; flex-direction:column; align-items:center; min-width:52px; border:1px solid var(--line); border-radius:6px; padding:2px 8px; background:var(--surface); }
+.step b { font-weight:600; font-variant-numeric:tabular-nums; } .step span { font-size:11px; color:var(--ink-muted); white-space:nowrap; }
+.step.last { border-color:var(--good); } .step.last b { color:var(--good); }
+.arrow { color:var(--ink-muted); }
+.meter { display:block; height:6px; border-radius:2px; background:var(--surface-muted); overflow:hidden; margin-top:4px; max-width:12rem; }
+.meter i { display:block; height:100%; background:var(--state-waiting); }
+.cols { display:grid; grid-template-columns:1fr 1fr; }
+.cols > div { padding:12px 16px; } .cols > div + div { border-left:1px solid var(--line); }
+.cols h3 { font-size:13.5px; font-weight:600; margin-bottom:6px; display:flex; gap:8px; align-items:center; }
+.cols ul { padding-left:18px; display:flex; flex-direction:column; gap:3px; }
+.dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+
+/* Dialogs: components/dialog.tsx */
+dialog { margin:auto; width:min(560px,92%); border-radius:10px; background:var(--surface); color:var(--ink); padding:22px; box-shadow:0 30px 70px #0005; border:0; }
+dialog::backdrop { background:color-mix(in srgb, var(--veil) 60%, transparent); }
+dialog h2 { font-size:17px; font-weight:600; margin-bottom:8px; }
+dialog .in { font-size:12px; color:var(--ink-muted); margin-bottom:8px; }
+dialog label { display:block; font-size:12px; color:var(--ink-muted); margin-top:12px; }
+dialog select, dialog input { display:block; width:100%; margin-top:4px; border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--surface); color:var(--ink); font-size:13.5px; }
+dialog table { margin-top:8px; } dialog .card { margin-top:10px; }
+dialog .foot { margin-top:16px; display:flex; justify-content:flex-end; gap:8px; }
+.callout { margin-top:10px; border-radius:6px; padding:8px 12px; }
+.callout.warn { background:var(--warn-soft); color:var(--warn); } .callout.info { background:var(--surface-muted); }
+.status { margin-top:10px; color:var(--warn); }
+
+@media (max-width:860px) { .cols { grid-template-columns:1fr; } .cols > div + div { border-left:0; border-top:1px solid var(--line); } }
+@media (max-width:767px) { .frame { flex-direction:column; } .rail { width:auto; } }
+</style></head>
+<body>
+<a href="#content" style="position:absolute;left:-999px">Skip to content</a>
+<div class="frame">
+  <div class="rail" id="rail"></div>
+  <main id="content"></main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+
+<script>
+// Made-up data. Nothing here is real, and nothing is sent anywhere.
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 281 128" width="75" height="34" role="img" aria-label="IoF"><g transform="translate(4 4) scale(1.2)"><g fill="#aab3bd"><rect x="24.5" y="2" width="6" height="12" rx="1.2"/><rect x="24.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="24.5" width="12" height="6" rx="1.2"/><rect x="86" y="24.5" width="12" height="6" rx="1.2"/><rect x="39.5" y="2" width="6" height="12" rx="1.2"/><rect x="39.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="39.5" width="12" height="6" rx="1.2"/><rect x="86" y="39.5" width="12" height="6" rx="1.2"/><rect x="54.5" y="2" width="6" height="12" rx="1.2"/><rect x="54.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="54.5" width="12" height="6" rx="1.2"/><rect x="86" y="54.5" width="12" height="6" rx="1.2"/><rect x="69.5" y="2" width="6" height="12" rx="1.2"/><rect x="69.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="69.5" width="12" height="6" rx="1.2"/><rect x="86" y="69.5" width="12" height="6" rx="1.2"/></g><rect x="11" y="11" width="78" height="78" rx="9" fill="#24354f"/><circle cx="21" cy="21" r="2.8" fill="#3d5170"/><g transform="translate(50 51) scale(0.76) translate(-48 -48)"><path d="M62.00 37.22A24 24 0 1 1 38.00 37.22" fill="none" stroke="#f6f4ef" stroke-width="9" stroke-linecap="round"/><path d="M50 16V54" stroke="#19c37d" stroke-width="9" stroke-linecap="round"/><path d="M53 13L71 19.5L53 26Z" fill="#19c37d" stroke="#19c37d" stroke-width="2.5" stroke-linejoin="round"/></g></g><path d="M165.8 96L155.1 96L155.1 32L165.8 32L165.8 96ZM200.4 97.3L200.4 97.3Q193.2 97.3 187.8 94.1Q182.4 90.8 179.4 85.1Q176.5 79.4 176.5 72L176.5 72Q176.5 64.4 179.5 58.8Q182.5 53.1 187.9 49.9Q193.3 46.7 200.4 46.7L200.4 46.7Q207.6 46.7 213.0 49.9Q218.4 53.2 221.3 58.9Q224.3 64.6 224.3 72L224.3 72Q224.3 79.5 221.3 85.2Q218.3 90.9 212.9 94.1Q207.6 97.3 200.4 97.3ZM200.4 87.3L200.4 87.3Q206.8 87.3 209.9 83.0Q213.0 78.8 213.0 72L213.0 72Q213.0 65.0 209.8 60.9Q206.7 56.7 200.4 56.7L200.4 56.7Q196.0 56.7 193.3 58.6Q190.5 60.6 189.2 64.0Q187.8 67.5 187.8 72L187.8 72Q187.8 79.0 191 83.1Q194.2 87.3 200.4 87.3Z" fill="#d6d9de"/><path d="M244.8 96L234.1 96L234.1 32L272.6 32L272.6 42.7L244.8 42.7L244.8 58.7L267.3 58.7L267.3 69.3L244.8 69.3L244.8 96Z" fill="#19c37d"/></svg>`;
+
+// The rail of shell/rail.ts, with Standards first under Govern.
+const RAIL = [
+  ["Release", ["Flags", "Flag templates", "Rollout schedules", "Stale flags", "Plugin actions"]],
+  ["Fleet", ["Devices", "Groups", "Fields"]],
+  ["Govern", ["Standards", "Change log", "Access", "Teams", "Roles", "Webhooks", "Decision hooks", "Project settings"]],
+  ["Help", ["Docs"]],
+];
+
+const GREENHOUSE = {
+  name: "greenhouse",
+  groups: { "lab": 64, "beta-sites": 1840, "eu-west": 6146, "field": 22900, "regulated-sites": 1212, "loaner-units": 38, "returns-bench": 17 },
+  exclusions: [
+    { group: "regulated-sites", by: "Ada Okafor", when: "3 weeks ago", why: "Certified units: no new behaviour until recertified",
+      reach: [["adaptive-sampling", 303], ["local-alarm-rules", 121], ["ota-delta-updates", 61], ["ble-coded-phy", 0]], blocks: 4 },
+    { group: "loaner-units", by: "Sam Lindqvist", when: "5 days ago", why: "Units out on loan stay as shipped",
+      reach: [["adaptive-sampling", 10], ["local-alarm-rules", 4], ["ota-delta-updates", 2]], blocks: 3 },
+  ],
+  required: true,
+  templates: [
+    { name: "sensing-feature", gives: [["Owners", "team Sensing"], ["Limits", "firmware 2.4.0 and later"], ["Group lab", "on"], ["Fields", "risk low"]], rollout: "cautious", made: "2 months ago" },
+    { name: "radio-change", gives: [["Owners", "team Radio"], ["Limits", "hardware rev-c"], ["Group lab", "on"], ["Group field", "off"]], rollout: "slow-radio", made: "6 weeks ago" },
+    { name: "restart-required", gives: [["Owners", "team Platform"], ["Fields", "kind Restart, risk high"]], rollout: null, made: "3 weeks ago" },
+  ],
+  hooks: [
+    { service: "https://change-review.internal.example/iof", id: 3, timeout: "5,000 ms", none: "Refuse the change" },
+    { service: "The decision hook of the plugin \"release-calendar\"", id: null, timeout: "2,000 ms", none: "Allow the change" },
+  ],
+  schedules: [
+    { name: "cautious", steps: [[1, "1 day"], [10, "2 days"], [50, "2 days"], [100, null]], rule: "95% must confirm · pauses past 20 reverts", usedBy: ["sensing-feature"] },
+    { name: "standard", steps: [[10, "1 day"], [50, "1 day"], [100, null]], rule: "90% must confirm · pauses past 50 reverts", usedBy: [] },
+    { name: "slow-radio", steps: [[5, "3 days"], [25, "1 week"], [100, null]], rule: "98% must confirm · pauses past 5 reverts", usedBy: ["radio-change"] },
+  ],
+  plugin: true,
+};
+
+const FRESH = { name: "new-project", groups: {}, exclusions: [], required: false, templates: [], hooks: [], schedules: [], plugin: true };
+
+// Flags an exclusion would turn off, for the Add preview: [flag, devices it turns off, closed as kept].
+const ADD_REACH = {
+  "returns-bench": [["adaptive-sampling", 6, false], ["local-alarm-rules", 2, false], ["cbor-batch-reports", 17, true]],
+  "field": [["adaptive-sampling", 5725, false], ["local-alarm-rules", 0, false], ["ble-coded-phy", 0, false], ["cbor-batch-reports", 22900, true]],
+  "eu-west": [["adaptive-sampling", 1537, false], ["ble-coded-phy", 6146, false], ["local-alarm-rules", 615, false], ["cbor-batch-reports", 6146, true]],
+  "beta-sites": [["adaptive-sampling", 1840, false], ["local-alarm-rules", 1840, false], ["cbor-batch-reports", 1840, true]],
+  "lab": [["adaptive-sampling", 64, false], ["ota-delta-updates", 64, false], ["ble-coded-phy", 64, false], ["tls13-uplink", 64, false], ["cbor-batch-reports", 64, true]],
+};
+
+const fmt = (n) => n.toLocaleString("en-US");
+const plural = (n, one, many = one + "s") => `${fmt(n)} ${n === 1 ? one : many}`;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let P = structuredClone(GREENHOUSE);
+
+function theme(dark) { document.documentElement.classList.toggle("dark", dark); localStorage.setItem("iof-theme", dark ? "dark" : "light"); rail(); }
+const dark = () => document.documentElement.classList.contains("dark");
+
+function rail() {
+  const fresh = P.name === FRESH.name;
+  $("rail").innerHTML = `<a class="logo" href="#">${LOGO}</a>
+    <nav aria-label="Project" style="position:relative">
+      <button class="box" id="pick" aria-haspopup="true" aria-expanded="false"><small>Project</small><span>${P.name}</span></button>
+      <div class="projects" id="projects"><a href="#" ${fresh ? "" : 'aria-current="true"'}>greenhouse</a><a href="#fresh" ${fresh ? 'aria-current="true"' : ""}>new-project</a></div>
+    </nav>
+    <button class="find" type="button">Find <kbd>Ctrl K</kbd></button>
+    <nav aria-label="Pages">${RAIL.map(([h, pages]) => `<div><h2>${h}</h2><ul>${pages.map((p) =>
+      `<li><a href="${p === "Standards" ? location.hash || "#" : "javascript:void 0"}" ${p === "Standards" ? 'aria-current="page"' : ""}>${p}</a></li>`).join("")}</ul></div>`).join("")}</nav>
+    <div class="account" role="group" aria-label="Account"><span>Priya Raman (admin)</span>
+      <button type="button" id="theme">${dark() ? "Light theme" : "Dark theme"}</button></div>`;
+  $("pick").onclick = (e) => { const m = $("projects"); m.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", m.classList.contains("open")); };
+  $("theme").onclick = () => theme(!dark());
+}
+
+const link = (label) => `<a href="javascript:void 0">${label}</a>`;
+const head = (n, title, where, actions = "") =>
+  `<div class="part-head"><h2><span class="n">${n}</span>${title}</h2><span class="where">Changed ${where}</span>${actions}</div>`;
+
+function exclusions() {
+  const total = P.exclusions.reduce((a, x) => a + P.groups[x.group], 0);
+  const add = `<button class="btn" data-add ${Object.keys(P.groups).length ? "" : "disabled"}>Add exclusion</button>`;
+  let body;
+  if (!Object.keys(P.groups).length) {
+    body = `<div class="card empty"><p>No standing exclusions, and no groups yet. Create a group in ${link("Groups")} of the devices no flag may ever reach, then add it here.</p></div>`;
+  } else if (!P.exclusions.length) {
+    body = `<div class="card empty"><p>No standing exclusions. Every flag reaches every device its settings take in. Add a group here to keep every flag off for its devices for good.</p></div>`;
+  } else {
+    body = `<div class="card"><div class="scrollx" tabindex="0" role="region" aria-label="Standing exclusions"><table style="min-width:44rem">
+      <colgroup><col width="26%"><col width="13%"><col><col width="18%"><col width="104px"></colgroup>
+      <thead><tr><th>Group</th><th>Devices</th><th>Why</th><th>Keeps from closing as kept</th><th><span style="position:absolute;left:-999px">Changes</span></th></tr></thead>
+      <tbody>${P.exclusions.map((x, i) => `<tr>
+        <td><a class="name" href="javascript:void 0">${x.group}</a><span class="xs muted">Added by ${x.by}, ${x.when}</span></td>
+        <td class="num">${fmt(P.groups[x.group])}</td>
+        <td><span class="xs" style="display:block;white-space:normal">${esc(x.why)}</span></td>
+        <td class="num">${plural(x.blocks, "flag")}</td>
+        <td style="text-align:right"><button class="btn warning" data-remove="${i}" aria-label="Remove ${x.group}">Remove</button></td></tr>`).join("")}</tbody></table></div></div>`;
+  }
+  return `<section class="part" id="exclusions" aria-labelledby="h-ex">
+    ${head("1", '<span id="h-ex">Standing exclusions</span>', `here, by the project's admins · members in ${link("Groups")}`, add)}
+    <p class="muted lead">Every flag of the project is off for these groups' devices, a flag made later included, before anything else decides: a freeze, a flag closed as kept, a device's own setting, groups and percentages. While one holds a device that declares a flag, that flag can't be closed as kept.${P.exclusions.length ? ` Together they hold ${plural(total, "device")}.` : ""}</p>
+    ${body}</section>`;
+}
+
+function templates() {
+  const req = `<div class="card banner"><p>${P.required
+      ? '<span class="tag good">Required</span> Every new flag, an import\'s too, is created from one of these templates.'
+      : '<span class="tag">Not required</span> New flags can be created with or without a template.'}</p>
+    <span class="where">Set in ${link("Project settings")}</span></div>`;
+  let body;
+  if (!P.templates.length) {
+    body = `<div class="card empty"><p>No flag templates. A template gives each new flag made from it the same limits, owners, fields, settings and rollout. Create one in ${link("Flag templates")}, then require it in ${link("Project settings")} if every flag should start from one.</p><a class="btn" href="javascript:void 0">Create flag template</a></div>`;
+  } else {
+    body = `<div class="card"><div class="scrollx" tabindex="0" role="region" aria-label="Flag templates"><table style="min-width:44rem">
+      <colgroup><col width="24%"><col><col width="32%"></colgroup>
+      <thead><tr><th>Template</th><th>Gives a new flag</th><th>Rollout</th></tr></thead>
+      <tbody>${P.templates.map((t) => `<tr>
+        <td class="top"><a class="name mono" href="javascript:void 0" style="font-size:13.5px">${t.name}</a><span class="xs muted">Made ${t.made}</span></td>
+        <td class="top"><ul class="gives">${t.gives.map(([k, v]) => `<li><b>${k}:</b> ${v}</li>`).join("")}</ul></td>
+        <td class="top">${t.rollout
+          ? `<div class="attach"><span>Schedule template <a href="#sched-${t.rollout}">${t.rollout}</a></span>${ladder(P.schedules.find((s) => s.name === t.rollout).steps, true)}<span class="from">Attached by the plugin rollout-schedules</span></div>`
+          : `<span class="muted">None: a schedule created for its flags is given its steps</span>`}</td></tr>`).join("")}</tbody></table></div></div>`;
+  }
+  return `<section class="part" id="templates" aria-labelledby="h-t">
+    ${head("2", '<span id="h-t">Flag templates</span>', `in ${link("Flag templates")}`)}
+    <p class="muted lead">What a new flag starts with, its rollout included. A template is trusted as far as what it sets: creating a flag from one needs only the permission to create a flag.</p>
+    ${req}${body}</section>`;
+}
+
+function approval() {
+  const asked = ["Turning a flag on, or raising its percentage, for any target", "Widening a flag's limits", "Creating a flag from a template whose settings turn devices on",
+    "Enabling or retrying a flag", "Closing a flag as kept, or reopening one closed as dropped", "Unfreezing a flag", "Removing a standing exclusion"];
+  const never = ["Turning a flag off, lowering its percentage, or narrowing its limits", "Freezing, disabling or deleting a flag, or closing it as dropped", "Adding a standing exclusion",
+    "Groups and their devices, people, keys, roles, teams, webhooks and decision hooks"];
+  const rules = `<div class="card cols">
+      <div><h3><span class="dot" style="background:var(--warn)"></span>Asked first</h3><ul>${asked.map((a) => `<li>${a}</li>`).join("")}</ul></div>
+      <div><h3><span class="dot" style="background:var(--good)"></span>Never asked: these only move devices toward off, or grant access</h3><ul>${never.map((a) => `<li>${a}</li>`).join("")}</ul></div></div>`;
+  let body;
+  if (!P.hooks.length) {
+    body = `<div class="card empty"><p>No decision hooks. A change takes effect as soon as someone who may make it does. Add one in ${link("Decision hooks")} to have a service approve each change below before it can turn a flag on.</p><a class="btn" href="javascript:void 0">Add decision hook</a></div>`;
+  } else {
+    body = `<div class="card"><div class="scrollx" tabindex="0" role="region" aria-label="Decision hooks"><table style="min-width:40rem">
+      <colgroup><col><col width="14%"><col width="22%"></colgroup>
+      <thead><tr><th>Asked</th><th>Timeout</th><th>With no answer</th></tr></thead>
+      <tbody>${P.hooks.map((h) => `<tr><td><span class="name" title="${esc(h.service)}">${esc(h.service)}</span><span class="xs muted">${h.id ? "ID " + h.id : "Granted to the project as a decision hook"}</span></td>
+        <td class="num">${h.timeout}</td><td>${h.none === "Refuse the change" ? '<span class="tag crit">Refuse the change</span>' : '<span class="tag">Allow the change</span>'}</td></tr>`).join("")}</tbody></table></div></div>
+      <p class="muted">All are asked at once, and one refusal refuses the change.</p>`;
+  }
+  return `<section class="part" id="approval" aria-labelledby="h-a">
+    ${head("3", '<span id="h-a">Approval</span>', `in ${link("Decision hooks")}, by the project's admins`)}
+    <p class="muted lead">${P.hooks.length ? `${plural(P.hooks.length, "decision hook")} approve${P.hooks.length === 1 ? "s" : ""} each change that can turn a flag on.` : "Nothing approves changes yet."} Turning a flag off is never held back.</p>
+    ${body}${rules}</section>`;
+}
+
+function ladder(steps, small) {
+  return `<span class="ladder" ${small ? 'style="margin-top:2px"' : ""} aria-label="${steps.map(([p, w]) => w ? `${p}% for ${w}` : `${p}%`).join(", then ")}">${steps.map(([p, w], i) =>
+    `${i ? '<span class="arrow" aria-hidden="true">→</span>' : ""}<span class="step ${i === steps.length - 1 ? "last" : ""}" aria-hidden="true"><b>${p}%</b>${small ? "" : `<span>${w ? "for " + w : "then stays"}</span>`}</span>`).join("")}</span>`;
+}
+
+function schedules() {
+  let body;
+  if (!P.plugin) {
+    body = `<div class="card empty"><p>Rollout schedules are not on in this project. An install admin grants their plugin in Plugins.</p></div>`;
+  } else if (!P.schedules.length) {
+    body = `<div class="card empty"><p>No schedule templates. Create one, then choose it in a flag template, so each flag made from that template rolls out the same way.</p><a class="btn" href="javascript:void 0">Create schedule template</a></div>`;
+  } else {
+    body = `<div class="card"><div class="scrollx" tabindex="0" role="region" aria-label="Schedule templates"><table style="min-width:46rem">
+      <colgroup><col width="18%"><col><col width="24%"><col width="20%"></colgroup>
+      <thead><tr><th>Schedule template</th><th>Steps</th><th>Each step</th><th>Chosen in</th></tr></thead>
+      <tbody>${P.schedules.map((s) => `<tr id="sched-${s.name}">
+        <td><a class="name" href="javascript:void 0">${s.name}</a></td>
+        <td>${ladder(s.steps)}</td>
+        <td class="xs">${s.rule}</td>
+        <td class="xs">${s.usedBy.length ? s.usedBy.map((t) => `<span class="mono">${t}</span>`).join(", ") : '<span class="muted">No flag template</span>'}</td></tr>`).join("")}</tbody></table></div></div>`;
+  }
+  return `<section class="part" id="schedules" aria-labelledby="h-s">
+    ${head("4", '<span id="h-s">Schedule templates</span>', `in ${link("Rollout schedules")} › Schedule templates`)}
+    <p class="muted lead">The steps, share and revert limit a rollout schedule is created from. A flag template chooses one; a schedule created for its flags with no steps of its own uses it.</p>
+    ${body}</section>`;
+}
+
+function summary() {
+  if (P.name === FRESH.name) return "";
+  const held = P.exclusions.reduce((a, x) => a + P.groups[x.group], 0);
+  return `<dl class="card summary" aria-label="In short">
+    <div><dt>Never on</dt><dd>${P.exclusions.length ? `${plural(held, "device")} in ${P.exclusions.map((x) => x.group).join(", ")}` : "No group"}</dd></div>
+    <div><dt>New flags start from</dt><dd>${P.required ? "A template, always" : "A template, if chosen"}</dd></div>
+    <div><dt>Approved by</dt><dd>${P.hooks.length ? plural(P.hooks.length, "decision hook") : "No one: changes take effect at once"}</dd></div>
+    <div><dt>Rolled out by</dt><dd>${plural(P.schedules.length, "schedule template")}</dd></div></dl>`;
+}
+
+function page() {
+  const fresh = P.name === FRESH.name;
+  document.title = "Standards · IoF";
+  $("content").innerHTML = `
+    <p class="note">Mockup of issue #641 · <a href="#">greenhouse</a> · <a href="#fresh">a fresh project</a> · in the rail under Govern</p>
+    <div style="display:flex;min-height:32px;flex-wrap:wrap;align-items:center;gap:10px"><h1 tabindex="-1" style="margin-right:auto">Standards</h1></div>
+    <p class="muted lead">How ${P.name} ships flags, from top to bottom: which devices no flag reaches, what a new flag starts with, who approves turning it on, and how it rolls out. Each part says where it is changed.${fresh ? " This project has none of them yet; each part says what to do first." : ""}</p>
+    ${summary()}${exclusions()}${templates()}${approval()}${schedules()}`;
+}
+
+// Dialogs
+function open(html) { const d = $("dialog"); d.innerHTML = html; d.showModal(); }
+function addDialog() {
+  const free = Object.keys(P.groups).filter((g) => !P.exclusions.some((x) => x.group === g));
+  open(`<h2 id="dialog-title">Add a standing exclusion</h2><p class="in">In the project ${P.name}</p>
+    <p>Every flag of the project, a flag made later too, is off for the group's devices until the exclusion is removed. Nothing else turns them on.</p>
+    <label>Group<select id="pick-group">${free.map((g) => `<option value="${g}">${g} (${plural(P.groups[g], "device")})</option>`).join("")}</select></label>
+    <label>Why<input id="why" placeholder="Shown to everyone who reads the Standards page"></label>
+    <div id="add-preview"></div>
+    <label>Comment for the change log<input placeholder="Why are you making this change?"></label>
+    <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="do-add">Add exclusion</button></div>`);
+  const show = () => {
+    const g = $("pick-group").value, rows = ADD_REACH[g] ?? [];
+    const live = rows.filter((r) => !r[2]), kept = rows.filter((r) => r[2]);
+    const off = live.reduce((a, r) => a + r[1], 0);
+    $("add-preview").innerHTML = `<div class="card"><table><colgroup><col><col width="34%"></colgroup>
+      <thead><tr><th>Flag</th><th>Turns off</th></tr></thead><tbody>${live.length ? live.map(([f, n]) => `<tr><td class="mono">${f}</td><td class="num">${plural(n, "device")}</td></tr>`).join("") : '<tr><td colspan="2" class="muted">No device of the group has any flag on.</td></tr>'}</tbody></table></div>
+      ${kept.length ? `<p class="callout warn">${kept.map(([f]) => `<span class="mono">${f}</span>`).join(", ")} ${kept.length === 1 ? "is" : "are"} closed as kept: the exclusion reaches ${kept.length === 1 ? "it" : "them"} only on devices whose firmware still has ${kept.length === 1 ? "its" : "their"} check.</p>` : ""}
+      <p class="callout info">Turns ${plural(off, "device")} off at their next check-in. It only turns devices off, so no decision hook is asked.</p>`;
+  };
+  $("pick-group").onchange = show; show();
+  $("do-add").onclick = () => {
+    const g = $("pick-group").value;
+    P.exclusions.push({ group: g, by: "Priya Raman", when: "just now", why: $("why").value || "No reason given", reach: (ADD_REACH[g] ?? []).filter((r) => !r[2]).map(([f, n]) => [f, n]), blocks: (ADD_REACH[g] ?? []).filter((r) => !r[2]).length });
+    $("dialog").close(); page();
+  };
+}
+function removeDialog(i) {
+  const x = P.exclusions[i], on = x.reach.reduce((a, r) => a + r[1], 0);
+  open(`<h2 id="dialog-title">Remove the exclusion of ${x.group}</h2><p class="in">In the project ${P.name}</p>
+    <p>Each flag goes back to deciding for the group's ${plural(P.groups[x.group], "device")} by its own settings. This turns on:</p>
+    <div class="card"><table><colgroup><col><col width="34%"></colgroup><thead><tr><th>Flag</th><th>Turns on</th></tr></thead>
+      <tbody>${x.reach.map(([f, n]) => `<tr><td class="mono">${f}</td><td class="num">${n ? plural(n, "device") : '<span class="muted">None</span>'}</td></tr>`).join("")}</tbody></table></div>
+    <p class="callout info">${plural(on, "device")} in all, at their next check-in. ${x.blocks ? `${plural(x.blocks, "flag")} can then be closed as kept.` : ""}</p>
+    ${P.hooks.length ? `<p class="callout warn">Removing it can turn flags on, so the project's ${plural(P.hooks.length, "decision hook")} ${P.hooks.length === 1 ? "is" : "are"} asked first, as a question of its own. One refusal keeps the exclusion.</p>` : ""}
+    <label>Comment for the change log<input placeholder="Why are you making this change?"></label>
+    <div id="asking"></div>
+    <div class="foot"><button class="btn" data-close>Cancel</button><button class="btn danger" id="do-remove">Remove</button></div>`);
+  $("do-remove").onclick = () => {
+    if (!P.hooks.length) { P.exclusions.splice(i, 1); $("dialog").close(); page(); return; }
+    $("do-remove").disabled = true;
+    $("asking").innerHTML = `<p class="status" role="status">Asking ${plural(P.hooks.length, "decision hook")}</p>`;
+    setTimeout(() => { P.exclusions.splice(i, 1); $("dialog").close(); page(); }, 1200);
+  };
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!e.target.closest("#pick") && !e.target.closest("#projects")) $("projects")?.classList.remove("open");
+  if (!t) return;
+  if ("add" in t.dataset) addDialog();
+  else if (t.dataset.remove !== undefined) removeDialog(+t.dataset.remove);
+  else if ("close" in t.dataset) $("dialog").close();
+});
+
+function route() {
+  P = structuredClone(location.hash === "#fresh" ? FRESH : GREENHOUSE);
+  rail(); page();
+}
+addEventListener("hashchange", (e) => { if (location.hash === "#fresh" || location.hash === "" || location.hash === "#") route(); });
+const kept = localStorage.getItem("iof-theme");
+document.documentElement.classList.toggle("dark", kept ? kept === "dark" : false);
+route();
+</script>
+</body></html>

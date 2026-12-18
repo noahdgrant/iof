@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: a plugin's actions on its own page (#635)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* The tokens of web/src/styles.css, each colour as defined there. */
+:root { color-scheme:light;
+  --canvas:#f4f5f8; --surface:#fff; --surface-muted:#eceef3; --surface-hover:#f8f8fc; --line:#dfe1e8; --outline:#868b9f;
+  --ink:#1b1d29; --ink-muted:#5d6175; --primary:#3f46c8; --on-primary:#fff;
+  --good:#0f6b45; --good-soft:#dcf3e8; --warn:#805800; --warn-soft:#fdf0d2; --crit:#a4232a; --crit-soft:#fbe1e2;
+  --nav:#191c2e; --nav-ink:#fff; --nav-ink-muted:#aeb3cc; --nav-heading:#868cb0; --nav-line:#333857; --nav-hover:#242843;
+  --nav-current:#5a62e0; --nav-on-current:#fff; --veil:#191c2e; }
+.dark { color-scheme:dark;
+  --canvas:#101119; --surface:#191b27; --surface-muted:#262a3d; --surface-hover:#20233a; --line:#2e3248; --outline:#6b7196;
+  --ink:#eceef7; --ink-muted:#a7abc2; --primary:#a3a9ff; --on-primary:#101119;
+  --good:#6fd6a8; --good-soft:#12332a; --warn:#f2bf5e; --warn-soft:#38290c; --crit:#ff9b9f; --crit-soft:#3d1a1e;
+  --nav:#161827; --veil:#000; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--canvas); color:var(--ink); font:13.5px/1.5 "IBM Plex Sans",system-ui,sans-serif; }
+button,input,select { font:inherit; color:inherit; }
+a { color:var(--primary); text-underline-offset:.15em; }
+:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.rail :focus-visible { outline-color:var(--nav-ink); }
+h1 { font-size:21px; font-weight:600; }
+h2.section { margin-top:10px; font-size:15px; font-weight:600; }
+.muted { color:var(--ink-muted); } .xs { font-size:12px; } .mono { font-family:"IBM Plex Mono",ui-monospace,monospace; }
+
+/* The mockup's own bar, which is not part of the app. */
+.mock { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; padding:8px 14px; background:var(--warn-soft); color:var(--warn); font-size:12px; border-bottom:1px solid var(--line); }
+.mock b { font-weight:600; } .mock label { display:flex; gap:5px; align-items:center; cursor:pointer; }
+
+.frame { display:flex; min-height:calc(100vh - 37px); }
+.rail { width:176px; flex:none; background:var(--nav); color:var(--nav-ink); padding:12px 10px; display:flex; flex-direction:column; gap:8px; }
+.rail .logo { padding:0 6px; display:block; }
+.rail .box { display:flex; flex-direction:column; border:1px solid var(--nav-line); border-radius:6px; padding:5px 8px; line-height:1.35; }
+.rail .box small { font-size:11px; color:var(--nav-heading); }
+.rail .find { display:flex; justify-content:space-between; align-items:center; min-height:32px; border:1px solid var(--nav-line); border-radius:6px; padding:0 8px; color:var(--nav-ink-muted); background:none; cursor:pointer; }
+.rail .find:hover { background:var(--nav-hover); color:var(--nav-ink); } .rail kbd { font:11px "IBM Plex Sans",sans-serif; }
+.rail h2 { padding:16px 8px 4px; font-size:15px; font-weight:600; color:var(--nav-heading); }
+.rail ul { list-style:none; display:flex; flex-direction:column; gap:2px; }
+.rail li a { display:block; border-radius:6px; padding:6px 8px; color:var(--nav-ink-muted); text-decoration:none; }
+.rail li a:hover { background:var(--nav-hover); color:var(--nav-ink); }
+.rail li a[aria-current=page] { background:var(--nav-current); color:var(--nav-on-current); }
+.rail li a.new { position:relative; }
+.rail .note { margin:2px 8px 0; font-size:11px; color:var(--nav-heading); line-height:1.35; }
+.rail .account { margin-top:auto; border-top:1px solid var(--nav-line); padding:12px 8px 0; font-size:12px; color:var(--nav-ink-muted); }
+
+main { flex:1; min-width:0; display:flex; flex-direction:column; gap:12px; padding:18px 20px 32px; }
+.header { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:32px; } .header .grow { margin-right:auto; min-width:0; }
+.lede { max-width:68ch; }
+.facts { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--ink-muted); }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:8px; }
+.empty { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:16px 12px; max-width:68ch; }
+
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:32px; padding:4px 12px; border-radius:6px; font-weight:500; white-space:nowrap; cursor:pointer; border:1px solid var(--line); background:var(--surface); color:var(--ink); text-decoration:none; }
+.btn:hover:not(:disabled) { border-color:var(--primary); }
+.btn.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+.btn.warning { color:var(--crit); border-color:color-mix(in srgb,var(--crit) 35%,transparent); } .btn.warning:hover { border-color:var(--crit); }
+.btn.quiet { background:none; border-color:transparent; color:var(--ink-muted); } .btn.quiet:hover { border-color:var(--line); color:var(--ink); }
+.btn:disabled { opacity:.4; cursor:default; }
+
+/* An action's form, as plugin-actions/ActionForm.tsx draws it. */
+.actions { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr)); align-items:start; }
+.action { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+.action h3 { font-size:13.5px; font-weight:600; display:flex; gap:8px; align-items:center; }
+.action > p { margin-bottom:12px; font-size:12px; color:var(--ink-muted); }
+.badge { border-radius:4px; padding:0 7px; font-size:12px; font-weight:500; background:var(--surface-muted); color:var(--ink-muted); white-space:nowrap; }
+.badge.warn { background:var(--warn-soft); color:var(--warn); } .badge.good { background:var(--good-soft); color:var(--good); }
+.field { margin-bottom:12px; font-size:12px; color:var(--ink-muted); position:relative; }
+.field .in { margin-top:4px; width:100%; min-height:32px; padding:6px 10px; border:1px solid var(--outline); border-radius:6px; background:var(--surface); color:var(--ink); font-size:13.5px; }
+.field .help { margin-top:2px; }
+.req { color:var(--crit); }
+.alert { color:var(--crit); margin-bottom:8px; list-style:none; }
+.row-end { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
+.result { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; }
+.result h4 { font-size:12px; font-weight:500; color:var(--ink-muted); margin-bottom:6px; }
+.suggest { position:absolute; left:0; right:0; top:100%; z-index:2; margin-top:2px; list-style:none; background:var(--surface); border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px #191c2e22; max-height:200px; overflow:auto; }
+.suggest li { padding:5px 10px; color:var(--ink); cursor:pointer; } .suggest li[aria-selected=true], .suggest li:hover { background:var(--surface-hover); }
+
+table { width:100%; border-collapse:collapse; text-align:left; }
+th { font-size:12px; font-weight:500; color:var(--ink-muted); padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+td { padding:6px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+tbody tr:last-child td { border-bottom:0; }
+.card table th, .card table td { padding:8px 12px; } .card tbody tr:hover { background:var(--surface-hover); }
+.inner { border:1px solid var(--line); border-radius:6px; overflow-x:auto; }
+.steps { display:flex; flex-wrap:wrap; gap:4px; align-items:center; font-size:12px; list-style:none; font-variant-numeric:tabular-nums; }
+.steps span { border:1px solid var(--line); border-radius:4px; padding:0 6px; } .steps .at { background:var(--primary); border-color:var(--primary); color:var(--on-primary); font-weight:500; } .steps .todo { color:var(--ink-muted); }
+dl.sends { display:grid; grid-template-columns:minmax(6rem,10rem) 1fr; gap:6px 16px; } dl.sends dt { font-size:12px; color:var(--ink-muted); padding-top:2px; }
+
+dialog { margin:auto; width:min(560px,94%); border:0; border-radius:10px; background:var(--surface); color:var(--ink); padding:22px; box-shadow:0 30px 70px #0005; }
+dialog::backdrop { background:color-mix(in srgb,var(--veil) 60%,transparent); }
+dialog h2 { font-size:17px; font-weight:600; margin-bottom:8px; }
+.toast { position:fixed; bottom:16px; right:16px; background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--good); border-radius:6px; padding:8px 12px; box-shadow:0 8px 24px #191c2e22; display:none; }
+
+@media (max-width:760px) { .frame { flex-direction:column; } .rail { width:auto; } }
+</style></head><body>
+<div class="mock" role="region" aria-label="Mockup controls">
+  <b>Mockup for #635, not the app.</b>
+  <span>Ticket sync in the project greenhouse:</span>
+  <label><input type="radio" name="state" value="on" checked> On</label>
+  <label><input type="radio" name="state" value="off"> Turned off (empty state)</label>
+  <label style="margin-left:auto"><input type="checkbox" id="dark"> Dark theme</label>
+</div>
+<div class="frame">
+  <div class="rail">
+    <a href="#flags" class="logo" data-go="flags"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 281 128" role="img" width="75" height="34">
+  <title>IoF</title>
+  <g transform="translate(4 4) scale(1.2)"><g fill="#aab3bd"><rect x="24.5" y="2" width="6" height="12" rx="1.2"/><rect x="24.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="24.5" width="12" height="6" rx="1.2"/><rect x="86" y="24.5" width="12" height="6" rx="1.2"/><rect x="39.5" y="2" width="6" height="12" rx="1.2"/><rect x="39.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="39.5" width="12" height="6" rx="1.2"/><rect x="86" y="39.5" width="12" height="6" rx="1.2"/><rect x="54.5" y="2" width="6" height="12" rx="1.2"/><rect x="54.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="54.5" width="12" height="6" rx="1.2"/><rect x="86" y="54.5" width="12" height="6" rx="1.2"/><rect x="69.5" y="2" width="6" height="12" rx="1.2"/><rect x="69.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="69.5" width="12" height="6" rx="1.2"/><rect x="86" y="69.5" width="12" height="6" rx="1.2"/></g><rect x="11" y="11" width="78" height="78" rx="9" fill="#24354f"/><circle cx="21" cy="21" r="2.8" fill="#3d5170"/><g transform="translate(50 51) scale(0.76) translate(-48 -48)"><path d="M62.00 37.22A24 24 0 1 1 38.00 37.22" fill="none" stroke="#f6f4ef" stroke-width="9" stroke-linecap="round"/><path d="M50 16V54" stroke="#19c37d" stroke-width="9" stroke-linecap="round"/><path d="M53 13L71 19.5L53 26Z" fill="#19c37d" stroke="#19c37d" stroke-width="2.5" stroke-linejoin="round"/></g></g>
+  <path d="M165.8 96L155.1 96L155.1 32L165.8 32L165.8 96ZM200.4 97.3L200.4 97.3Q193.2 97.3 187.8 94.1Q182.4 90.8 179.4 85.1Q176.5 79.4 176.5 72L176.5 72Q176.5 64.4 179.5 58.8Q182.5 53.1 187.9 49.9Q193.3 46.7 200.4 46.7L200.4 46.7Q207.6 46.7 213.0 49.9Q218.4 53.2 221.3 58.9Q224.3 64.6 224.3 72L224.3 72Q224.3 79.5 221.3 85.2Q218.3 90.9 212.9 94.1Q207.6 97.3 200.4 97.3ZM200.4 87.3L200.4 87.3Q206.8 87.3 209.9 83.0Q213.0 78.8 213.0 72L213.0 72Q213.0 65.0 209.8 60.9Q206.7 56.7 200.4 56.7L200.4 56.7Q196.0 56.7 193.3 58.6Q190.5 60.6 189.2 64.0Q187.8 67.5 187.8 72L187.8 72Q187.8 79.0 191 83.1Q194.2 87.3 200.4 87.3Z" fill="#d6d9de"/>
+  <path d="M244.8 96L234.1 96L234.1 32L272.6 32L272.6 42.7L244.8 42.7L244.8 58.7L267.3 58.7L267.3 69.3L244.8 69.3L244.8 96Z" fill="#19c37d"/>
+</svg>
+</a>
+    <div class="box"><small>Project</small>greenhouse</div>
+    <button type="button" class="find">Find <kbd>Ctrl K</kbd></button>
+    <nav aria-label="Pages" id="pages"></nav>
+    <div class="account">Priya Raman (operator)<br><span style="text-decoration:underline">Settings</span></div>
+  </div>
+  <main id="content"></main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog" id="confirm-form">
+    <h2 id="confirm-title">Run link-ticket</h2>
+    <p class="xs muted" style="margin-bottom:8px">In the project greenhouse</p>
+    <p style="margin-bottom:8px">Links a ticket in the tracker to a flag, so that the flag's page and the ticket name each other.</p>
+    <p class="xs muted" style="margin-bottom:4px">What it sends</p>
+    <div class="inner" style="padding:8px 12px; margin-bottom:4px"><dl class="sends" id="sends"></dl></div>
+    <p class="xs muted">The plugin ticket-sync runs it and may change what it holds.</p>
+    <div class="row-end" style="margin-top:16px">
+      <button type="button" class="btn" id="cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="confirm-run">Run</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// Made-up data. Nothing here calls a server.
+const FLAGS = ["adaptive-sampling","ble-coded-phy","cbor-batch-reports","local-alarm-rules","low-power-radio","ota-delta-updates","tls13-uplink"];
+const TICKETS = {
+  "adaptive-sampling": [["FW-1042","Sample faster only when readings move","open","2 days ago"],["FW-1077","Adaptive sampling drains rev-b batteries","open","5 hours ago"],["FW-0988","Spike: sampling thresholds","closed","3 weeks ago"]],
+  "ota-delta-updates": [["FW-1101","Delta images for the bootloader","open","yesterday"]],
+};
+// What the server would list: the plugins on in the project with project-wide actions.
+// A plugin with pages of its own names them, and offers no generic form for what they do.
+const PLUGINS = {
+  schedules: { title:"Rollout schedules", ownPages:true },
+  tickets: { title:"Ticket sync", name:"ticket-sync", version:"1.3.0",
+    description:"Links flags to tickets in your issue tracker, so that a ticket says which flag ships its work and a flag says which tickets it closes.",
+    actions:[
+      { name:"find-tickets", description:"Lists the tickets linked to a flag.", changes:false,
+        input:[{name:"flag",label:"Flag",kind:"flag",required:true},
+               {name:"state",label:"State",kind:"choice",options:["open","closed","any"],required:false,help:"Leave it unset for open tickets."}] },
+      { name:"link-ticket", description:"Links a ticket in the tracker to a flag, so that the flag's page and the ticket name each other.", changes:true,
+        input:[{name:"flag",label:"Flag",kind:"flag",required:true},
+               {name:"ticket",label:"Ticket",kind:"text",required:true,help:"As the tracker names it, such as FW-1042."},
+               {name:"relation",label:"Relation",kind:"choice",options:["tracks","blocks","closes"],required:true}] },
+    ] },
+};
+let page = "tickets", on = true;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function rail() {
+  const plugins = [PLUGINS.schedules, ...(on ? [PLUGINS.tickets] : [])].sort((a, b) => a.title.localeCompare(b.title));
+  const ids = { "Rollout schedules":"schedules", "Ticket sync":"tickets" };
+  const item = (id, label) => `<li><a href="#${id}" data-go="${id}" ${page === id ? 'aria-current="page"' : ""}>${label}</a></li>`;
+  const sect = (h, items) => `<h2>${h}</h2><ul>${items.join("")}</ul>`;
+  $("pages").innerHTML =
+    sect("Release", [item("flags","Flags"), item("templates","Flag templates"), item("stale","Stale flags"),
+      ...plugins.map((p) => item(ids[p.title], p.title))]) +
+    sect("Fleet", [item("devices","Devices"), item("groups","Groups"), item("fields","Fields")]) +
+    sect("Govern", [item("log","Change log"), item("teams","Teams"), item("roles","Roles")]) +
+    sect("Help", [item("docs","Docs")]);
+}
+
+function field(action, f) {
+  const id = `${action.name}-${f.name}`;
+  const label = `<label for="${id}">${f.label}${f.required ? '<span class="req" aria-hidden="true"> *</span>' : ""}</label>`;
+  const help = f.help ? `<p class="help" id="${id}-help">${f.help}</p>` : "";
+  const desc = f.help ? `aria-describedby="${id}-help"` : "";
+  let input;
+  if (f.kind === "choice") {
+    input = `<select class="in" id="${id}" name="${f.name}" ${desc}><option value="">${f.required ? "Choose one" : "Not set"}</option>${f.options.map((o) => `<option>${o}</option>`).join("")}</select>`;
+  } else if (f.kind === "flag") {
+    input = `<input class="in flag-pick" id="${id}" name="${f.name}" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="A flag's name" ${desc}><ul class="suggest" role="listbox" hidden></ul>`;
+  } else {
+    input = `<input class="in" id="${id}" name="${f.name}" type="text" spellcheck="false" ${desc}>`;
+  }
+  return `<div class="field">${label}${input}${help}</div>`;
+}
+
+function actionCard(a) {
+  return `<section class="action" aria-labelledby="h-${a.name}" data-action="${a.name}">
+    <h3 id="h-${a.name}">${a.name} ${a.changes ? '<span class="badge warn">Changes what it holds</span>' : '<span class="badge">Reads only</span>'}</h3>
+    <p>${a.description}</p>
+    <form novalidate>
+      ${a.input.map((f) => field(a, f)).join("")}
+      <ul class="alert" role="alert"></ul>
+      <div class="row-end"><button type="submit" class="btn ${a.changes ? "" : "primary"}">Run</button></div>
+    </form>
+    <section class="result" aria-label="Result of ${a.name}" hidden><h4>Result</h4><div class="shown"></div></section>
+  </section>`;
+}
+
+function ticketsPage() {
+  const p = PLUGINS.tickets;
+  if (!on) return `<div class="header"><div class="grow"><h1 tabindex="-1">Ticket sync</h1></div></div>
+    <p class="empty">Ticket sync is not on in this project, so it offers nothing here. An install admin turns its plugin on.</p>`;
+  return `<div class="header"><div class="grow"><h1 tabindex="-1">${p.title}</h1></div>
+      <a class="btn quiet" href="#docs-ticket-sync" data-go="guide">Read its guide</a></div>
+    <p class="lede">${p.description}</p>
+    <p class="facts"><span>Plugin <span class="mono">${p.name}</span> ${p.version}</span><span>2 actions</span></p>
+    <h2 class="section">Actions</h2>
+    <div class="actions">${p.actions.map(actionCard).join("")}</div>`;
+}
+
+function schedulesPage() {
+  const rows = [
+    ["adaptive-sampling","All devices","Running","warn",[[5,"done"],[25,"at"],[50,"todo"],[100,"todo"]],"Waits for 90% of devices on it to confirm","Step 2 of 4, which waits 1 day, since 3 hours ago"],
+    ["ota-delta-updates","Group beta-sites","Paused","",[[10,"at"],[50,"todo"],[100,"todo"]],"Paused by Sam Lindqvist","At step 1 of 3"],
+  ];
+  return `<div class="header"><div class="grow"><h1 tabindex="-1">Rollout schedules</h1></div>
+      <a class="btn quiet" href="#presets">Presets</a><button class="btn primary" type="button">Create</button></div>
+    <div class="card" style="overflow-x:auto"><table aria-label="Schedules" style="min-width:52rem">
+      <thead><tr><th>Flag</th><th>State</th><th>Steps</th><th>Why</th><th><span hidden>Changes</span></th></tr></thead>
+      <tbody>${rows.map(([f,g,s,k,steps,why,at]) => `<tr>
+        <td><a href="#flag" style="font-weight:600;text-decoration:none">${f}</a><span class="xs muted" style="display:block">${g}</span></td>
+        <td><span class="badge ${k}">${s}</span></td>
+        <td><ol class="steps">${steps.map(([pc,c],i) => `${i ? '<li aria-hidden="true" class="muted">→</li>' : ""}<li><span class="${c === "at" ? "at" : c === "todo" ? "todo" : ""}">${pc}%</span></li>`).join("")}</ol></td>
+        <td><span class="xs" style="display:block">${why}</span><span class="xs muted">${at}</span></td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn" type="button">${s === "Running" ? "Pause" : "Resume"}</button> <button class="btn warning" type="button">Stop</button></td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="xs muted">Its own pages offer every action of its plugin, so this page shows no generic action form.</p>`;
+}
+
+function guidePage() {
+  return `<p class="mono xs"><a href="#docs" data-go="docs" style="font-family:'IBM Plex Sans',sans-serif;text-decoration:none">Docs</a> <span class="muted">/ ticket-sync</span></p>
+    <h1 tabindex="-1">Ticket sync</h1>
+    <p class="lede">The guide its plugin ships, as the Docs page shows it. It says what each action does, and how to connect the plugin to your tracker.</p>
+    <p><a href="#tickets" data-go="tickets">Back to Ticket sync</a></p>`;
+}
+
+const other = (t) => `<div class="header"><h1 tabindex="-1">${t}</h1></div><p class="muted">Not part of this mockup. Ticket sync and Rollout schedules are.</p>`;
+const TITLES = { flags:"Flags", templates:"Flag templates", stale:"Stale flags", devices:"Devices", groups:"Groups", fields:"Fields", log:"Change log", teams:"Teams", roles:"Roles", docs:"Docs" };
+
+function render() {
+  rail();
+  $("content").innerHTML = page === "tickets" ? ticketsPage() : page === "schedules" ? schedulesPage() : page === "guide" ? guidePage() : other(TITLES[page] ?? page);
+  document.title = `${page === "tickets" ? "Ticket sync" : page === "schedules" ? "Rollout schedules" : TITLES[page] ?? "Ticket sync"} · IoF`;
+  wire();
+}
+
+function valuesOf(form, action) {
+  const body = {}, wrong = [];
+  for (const f of action.input) {
+    const v = form.elements[f.name].value.trim();
+    if (f.required && !v) wrong.push(`${f.label} is required.`);
+    else if (f.kind === "flag" && v && !FLAGS.includes(v)) wrong.push(`No flag is named ${v}.`);
+    if (v) body[f.name] = v;
+  }
+  return { body, wrong };
+}
+
+function show(card, html) { const r = card.querySelector(".result"); r.hidden = false; r.querySelector(".shown").innerHTML = html; }
+
+let pending = null;
+function wire() {
+  document.querySelectorAll("[data-go]").forEach((a) => a.onclick = (e) => { e.preventDefault(); page = a.dataset.go; render(); $("content").querySelector("h1")?.focus(); });
+  document.querySelectorAll(".flag-pick").forEach((input) => {
+    const list = input.nextElementSibling;
+    const fill = () => {
+      const q = input.value.trim().toLowerCase();
+      const found = FLAGS.filter((f) => f.includes(q)).slice(0, 20);
+      list.innerHTML = found.map((f) => `<li role="option" aria-selected="false">${f}</li>`).join("");
+      list.hidden = found.length === 0; input.setAttribute("aria-expanded", String(!list.hidden));
+    };
+    input.onfocus = fill; input.oninput = fill;
+    input.onblur = () => setTimeout(() => { list.hidden = true; input.setAttribute("aria-expanded", "false"); }, 120);
+    list.onmousedown = (e) => { if (e.target.tagName === "LI") { input.value = e.target.textContent; list.hidden = true; } };
+  });
+  document.querySelectorAll(".action").forEach((card) => {
+    const action = PLUGINS.tickets.actions.find((a) => a.name === card.dataset.action);
+    const form = card.querySelector("form");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const { body, wrong } = valuesOf(form, action);
+      form.querySelector(".alert").innerHTML = wrong.map((w) => `<li>${w}</li>`).join("");
+      if (wrong.length) return;
+      if (!action.changes) {
+        const state = body.state ?? "open";
+        const rows = (TICKETS[body.flag] ?? []).filter((t) => state === "any" || t[2] === state);
+        show(card, rows.length === 0 ? `<span>No ${state === "any" ? "" : state + " "}tickets are linked to ${esc(body.flag)}.</span>` :
+          `<div class="inner"><table><thead><tr><th>Ticket</th><th>Title</th><th>State</th><th>Updated</th></tr></thead><tbody>${
+            rows.map(([id,t,s,u]) => `<tr><td class="mono xs">${id}</td><td>${t}</td><td>${s}</td><td class="muted">${u}</td></tr>`).join("")}</tbody></table></div>`);
+        return;
+      }
+      pending = { card, body };
+      $("sends").innerHTML = action.input.filter((f) => body[f.name]).map((f) => `<dt>${f.label}</dt><dd>${esc(body[f.name])}</dd>`).join("");
+      $("confirm").showModal(); $("confirm-run").focus();
+    };
+  });
+}
+
+$("cancel").onclick = () => { pending = null; $("confirm").close(); };
+$("confirm-form").onsubmit = (e) => {
+  e.preventDefault();
+  const { card, body } = pending; pending = null; $("confirm").close();
+  (TICKETS[body.flag] ??= []).unshift([body.ticket.toUpperCase(), "Linked from IoF", "open", "just now"]);
+  show(card, `<dl class="sends"><dt>Linked</dt><dd><span class="mono xs">${esc(body.ticket.toUpperCase())}</span> ${esc(body.relation)} ${esc(body.flag)}</dd><dt>Ticket</dt><dd><a href="#ticket">Open in the tracker</a></dd></dl>`);
+};
+document.querySelectorAll("input[name=state]").forEach((r) => r.onchange = () => { on = document.querySelector("input[name=state]:checked").value === "on"; render(); });
+$("dark").onchange = (e) => document.documentElement.classList.toggle("dark", e.target.checked);
+render();
+</script>
+</body></html>

@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoF mockup: the reach bar on a flag's page (#642)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Tokens copied from web/src/styles.css, each colour defined once. */
+:root {
+  color-scheme: light;
+  --canvas:#f4f5f8; --surface:#ffffff; --surface-muted:#eceef3; --surface-hover:#f8f8fc;
+  --line:#dfe1e8; --outline:#868b9f; --ink:#1b1d29; --ink-muted:#5d6175;
+  --primary:#3f46c8; --on-primary:#ffffff;
+  --good:#0f6b45; --good-soft:#dcf3e8; --warn:#805800; --warn-soft:#fdf0d2; --crit:#a4232a; --crit-soft:#fbe1e2;
+  --nav:#191c2e; --nav-ink:#ffffff; --nav-ink-muted:#aeb3cc; --nav-heading:#868cb0; --nav-line:#333857; --nav-hover:#242843; --nav-current:#5a62e0;
+  --state-confirmed:#1f9d68; --state-trial:#e8a317; --state-waiting:#c3c7d4; --state-reverted:#d6393f;
+  --veil:#191c2e;
+  --mock:#7a3fb8;
+}
+.dark {
+  color-scheme: dark;
+  --canvas:#101119; --surface:#191b27; --surface-muted:#262a3d; --surface-hover:#20233a;
+  --line:#2e3248; --outline:#6b7196; --ink:#eceef7; --ink-muted:#a7abc2;
+  --primary:#a3a9ff; --on-primary:#101119;
+  --good:#6fd6a8; --good-soft:#12332a; --warn:#f2bf5e; --warn-soft:#38290c; --crit:#ff9b9f; --crit-soft:#3d1a1e;
+  --nav:#161827;
+  --state-waiting:#565b73;
+  --veil:#000000;
+  --mock:#c9a3f2;
+}
+
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--canvas); color:var(--ink); font:13.5px/1.5 "IBM Plex Sans",system-ui,sans-serif; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+a { color:var(--primary); text-underline-offset:.15em; }
+code, .mono { font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:12px; }
+.num { font-variant-numeric:tabular-nums; }
+.muted { color:var(--ink-muted); }
+.xs { font-size:12px; }
+
+/* ---------- The mockup control: not part of the page ---------- */
+.mockbar { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px;
+  padding:8px 14px; background:repeating-linear-gradient(45deg, color-mix(in srgb, var(--mock) 9%, var(--canvas)) 0 10px, var(--canvas) 10px 20px);
+  border-bottom:2px dashed var(--mock); }
+.mockbar .tag { font:600 11px/1 "IBM Plex Mono",monospace; letter-spacing:.06em; text-transform:uppercase; color:var(--mock);
+  border:1px solid var(--mock); border-radius:3px; padding:4px 6px; }
+.mockbar [role="radiogroup"] { display:flex; flex-wrap:wrap; gap:4px; }
+.mockbar [role="radio"] { border:1px dashed var(--mock); border-radius:4px; padding:2px 9px; font-size:12px; background:var(--surface); }
+.mockbar [role="radio"][aria-checked="true"] { background:var(--mock); color:var(--surface); border-style:solid; }
+.mockbar .grow { flex:1; }
+.mockbar .theme { border:1px dashed var(--mock); border-radius:4px; padding:2px 9px; font-size:12px; background:var(--surface); }
+.mocknote { border:1px dashed var(--mock); border-radius:6px; padding:6px 10px; color:var(--mock); font-size:12px; background:color-mix(in srgb, var(--mock) 6%, transparent); }
+
+/* ---------- The application shell ---------- */
+.app { display:grid; grid-template-columns:200px minmax(0,1fr); min-height:calc(100vh - 46px); }
+.rail { background:var(--nav); color:var(--nav-ink-muted); padding:12px 10px; display:flex; flex-direction:column; gap:2px; }
+.logo { display:flex; align-items:center; gap:8px; color:var(--nav-ink); font-weight:600; font-size:16px; padding:2px 6px 10px; }
+.logo svg { width:24px; height:24px; }
+.pick { border:1px solid var(--nav-line); border-radius:6px; padding:5px 8px; color:var(--nav-ink); margin-bottom:4px; }
+.pick small { color:var(--nav-heading); font-size:11px; margin-right:4px; }
+.rail h2 { padding:14px 8px 3px; font-size:15px; font-weight:600; color:var(--nav-heading); }
+.rail a { display:block; padding:5px 8px; border-radius:6px; color:var(--nav-ink-muted); text-decoration:none; }
+.rail a:hover { background:var(--nav-hover); color:var(--nav-ink); }
+.rail a[aria-current="page"] { background:var(--nav-current); color:var(--nav-ink); }
+main { padding:18px 24px 40px; display:flex; flex-direction:column; gap:12px; min-width:0; max-width:1180px; }
+
+/* Breadcrumb, header and badges, as in FlagPage.tsx */
+.crumb { font-family:"IBM Plex Mono",monospace; font-size:12px; display:flex; gap:6px; }
+.crumb a { font-family:"IBM Plex Sans",sans-serif; text-decoration:none; }
+.crumb span { color:var(--ink-muted); }
+header { display:flex; flex-direction:column; gap:4px; margin-top:-4px; }
+.head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+h1 { font-size:21px; font-weight:600; }
+.badge { display:inline-flex; align-items:center; gap:4px; border-radius:4px; padding:0 6px; font-size:12px; font-weight:500; white-space:nowrap; background:var(--surface-muted); color:var(--ink-muted); }
+.badge.good { background:var(--good-soft); color:var(--good); }
+.badge.warn { background:var(--warn-soft); color:var(--warn); }
+.badge.crit { background:var(--crit-soft); color:var(--crit); }
+.badge.frozen { color:var(--primary); }
+.badge svg { width:12px; height:12px; }
+.spacer { margin-right:auto; }
+.meta { display:flex; flex-wrap:wrap; gap:0 16px; font-size:12px; color:var(--ink-muted); }
+
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:32px; padding:4px 12px; border-radius:6px;
+  font-weight:500; white-space:nowrap; border:1px solid var(--line); background:var(--surface); color:var(--ink); }
+.btn:hover { border-color:var(--primary); }
+.btn.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+.btn.warning { color:var(--crit); border-color:color-mix(in srgb, var(--crit) 35%, transparent); }
+.btn.warning:hover { border-color:var(--crit); }
+.btn.quiet { border-color:transparent; color:var(--ink-muted); }
+.btn.quiet:hover { border-color:var(--line); color:var(--ink); }
+.btn.small { min-height:28px; padding:2px 10px; font-size:12px; }
+.btn small { font-weight:400; opacity:.85; }
+
+.card { border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+
+/* ---------- The reach bar ---------- */
+.reach { display:grid; grid-template-columns:minmax(0,3fr) minmax(260px,2fr); border-left-width:4px; }
+.reach.is-frozen { border-left-color:var(--primary); }
+.reach.is-disabled { border-left-color:var(--crit); }
+.reach.is-kept { border-left-color:var(--good); }
+.reach-track { padding:14px 18px 14px 16px; min-width:0; }
+.reach-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin-bottom:12px; }
+.reach-title h2 { font-size:15px; font-weight:600; }
+
+.stages { list-style:none; display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); }
+.stage { position:relative; padding-top:22px; padding-right:6px; }
+/* the rail between the nodes */
+.stage::before { content:""; position:absolute; top:8px; left:0; right:0; height:4px; background:var(--surface-muted); }
+.stage:first-child::before { left:8px; border-radius:2px 0 0 2px; }
+.stage:last-child::before { right:calc(100% - 9px); }
+.stage.past::before, .stage.current::before { background:var(--primary); }
+.stage.current::before { right:calc(100% - 9px); }
+.stage.current:first-child::before { display:none; }
+.node { position:absolute; top:2px; left:0; width:16px; height:16px; border-radius:50%; background:var(--surface); border:2px solid var(--state-waiting); }
+.stage.past .node { background:var(--primary); border-color:var(--primary); }
+.stage.current .node { top:-1px; left:-3px; width:22px; height:22px; background:var(--primary); border-color:var(--primary);
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--primary) 20%, transparent); }
+.stage.current .node::after { content:""; position:absolute; inset:5px; border-radius:50%; background:var(--on-primary); }
+.stage-name { display:block; font-weight:500; color:var(--ink-muted); line-height:1.3; }
+.stage.past .stage-name { color:var(--ink); }
+.stage.current .stage-name { color:var(--ink); font-weight:600; }
+.stage-sub { display:block; font-size:12px; color:var(--ink-muted); }
+.stage-count { display:block; margin-top:2px; font-size:12px; color:var(--ink); }
+.stage-count b { font-size:15px; font-weight:600; }
+
+/* states that sit on the bar, in words and colour both */
+.on-bar { display:flex; align-items:flex-start; gap:8px; margin-top:12px; border-radius:6px; padding:7px 10px; font-size:12.5px; }
+.on-bar svg { flex:none; width:16px; height:16px; margin-top:1px; }
+.on-bar b { font-weight:600; }
+.on-bar.frozen { background:color-mix(in srgb, var(--primary) 10%, var(--surface)); color:var(--ink); }
+.on-bar.frozen svg { color:var(--primary); }
+.on-bar.disabled { background:var(--crit-soft); color:var(--ink); }
+.on-bar.disabled svg { color:var(--crit); }
+.on-bar.schedule { background:var(--surface-muted); color:var(--ink); }
+/* a frozen bar holds still: the stages after the current one are hatched */
+.is-frozen .stage.future::before { background:repeating-linear-gradient(90deg, var(--primary) 0 3px, transparent 3px 7px); opacity:.45; }
+/* a disabled bar reaches nothing: its filled part is struck through */
+.is-disabled .stage.past::before, .is-disabled .stage.current::before { background:repeating-linear-gradient(135deg, var(--crit) 0 3px, var(--crit-soft) 3px 6px); }
+.is-disabled .stage.past .node, .is-disabled .stage.current .node { background:var(--surface); border-color:var(--crit); box-shadow:none; }
+.is-disabled .stage.current .node::after { background:var(--crit); inset:6px; border-radius:1px; }
+.is-disabled .stage-count b { text-decoration:line-through; text-decoration-color:var(--crit); }
+.is-kept .stage.past::before, .is-kept .stage.current::before { background:var(--good); }
+.is-kept .stage.past .node, .is-kept .stage.current .node { background:var(--good); border-color:var(--good); box-shadow:0 0 0 4px color-mix(in srgb, var(--good) 20%, transparent); }
+.is-kept .stage.past .node { box-shadow:none; }
+
+.reach-next { border-left:1px solid var(--line); padding:14px 16px; display:flex; flex-direction:column; gap:8px; background:color-mix(in srgb, var(--surface-muted) 35%, var(--surface)); border-radius:0 8px 8px 0; }
+.reach-next h3 { font-size:12px; font-weight:500; color:var(--ink-muted); }
+.reach-next p { font-size:13px; }
+.reach-next .primary-row { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
+.reach-next .more { display:flex; flex-wrap:wrap; gap:4px; }
+
+/* ---------- What follows the bar, as a hint ---------- */
+.below { position:relative; display:flex; flex-direction:column; gap:12px; max-height:560px; overflow:hidden; }
+.below::after { content:""; position:absolute; left:0; right:0; bottom:0; height:140px; background:linear-gradient(transparent, var(--canvas)); pointer-events:none; }
+.health { padding:12px 16px; }
+.hbar { display:flex; gap:1px; height:14px; border-radius:4px; overflow:hidden; background:var(--surface-muted); margin:6px 0 8px; }
+.hbar i { display:block; min-width:3px; }
+.legend { list-style:none; display:flex; flex-wrap:wrap; gap:4px 22px; }
+.legend li { display:flex; align-items:center; gap:7px; } .legend i { width:10px; height:10px; border-radius:2px; } .legend b { font-weight:600; }
+h2.section { font-size:15px; font-weight:600; margin-top:6px; }
+.rules { list-style:none; }
+.rule { position:relative; padding-bottom:12px; }
+.rule:not(:last-child)::after { content:""; position:absolute; left:26px; bottom:0; height:12px; width:2px; background:var(--state-waiting); }
+.rule > div { border:1px solid var(--line); border-radius:8px; padding:12px 16px; background:var(--surface); }
+.rule.mutedr > div { background:transparent; border-style:dashed; }
+.rule-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:28px; }
+.rule-head .n { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:600; background:var(--surface-muted); }
+.rule.mutedr .n { background:none; border:1px solid var(--line); color:var(--ink-muted); }
+.rule-head h3 { font-size:13.5px; font-weight:600; margin-right:auto; }
+.rule.mutedr h3 { color:var(--ink-muted); }
+.rrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:36px; border-top:1px solid var(--line); padding:6px 0; margin-left:32px; }
+.rrow:first-child { margin-top:8px; }
+.sw { position:relative; width:34px; height:20px; border-radius:10px; background:var(--state-waiting); flex:none; }
+.sw::after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:#fff; }
+.sw.on { background:var(--state-confirmed); } .sw.on::after { left:17px; }
+
+/* ---------- The dialog the bar opens ---------- */
+dialog { margin:auto; width:min(520px,94%); border:0; border-radius:10px; padding:22px; background:var(--surface); color:var(--ink); box-shadow:0 30px 70px #0006; }
+dialog::backdrop { background:color-mix(in srgb, var(--veil) 60%, transparent); }
+dialog h2 { font-size:17px; font-weight:600; margin-bottom:8px; }
+dialog .fact { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:6px 0; }
+dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+dialog label { display:block; font-size:12px; color:var(--ink-muted); margin-top:10px; }
+dialog .field { display:block; width:100%; margin-top:2px; border:1px solid var(--line); border-radius:6px; padding:6px 10px; background:var(--surface); color:var(--ink); font:inherit; }
+
+@media (max-width:900px) {
+  .app { grid-template-columns:minmax(0,1fr); } .rail { display:none; }
+  .reach { grid-template-columns:minmax(0,1fr); }
+  .reach-next { border-left:0; border-top:1px solid var(--line); border-radius:0 0 8px 0; }
+}
+@media (max-width:560px) {
+  main { padding:14px 12px; }
+  .stages { grid-template-columns:minmax(0,1fr); gap:0; }
+  .stage { padding:0 0 10px 30px; }
+  .stage::before { top:0; bottom:0; left:7px !important; right:auto !important; width:4px; height:auto; display:block !important; }
+  .stage .node { top:0; } .stage.current .node { left:-3px; top:-3px; }
+}
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="group" aria-label="Mockup controls">
+  <span class="tag">Mockup</span>
+  <span class="xs muted">Example state</span>
+  <div role="radiogroup" aria-label="Example state" id="states"></div>
+  <span class="grow"></span>
+  <button class="theme" id="theme" type="button" aria-pressed="false">Dark theme</button>
+</div>
+
+<div class="app">
+  <nav class="rail" aria-label="Pages">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="2.5" height="20" rx="1" fill="#fff"/><path d="M5.5 3h13l-3 5 3 5h-13z" fill="#5a62e0"/></svg>
+      IoF
+    </div>
+    <div class="pick"><small>Project</small>field-sensors</div>
+    <h2>Release</h2>
+    <a href="#" aria-current="page">Flags</a>
+    <a href="#">Flag templates</a>
+    <a href="#">Rollout schedules</a>
+    <a href="#">Stale flags</a>
+    <a href="#">Plugin actions</a>
+    <h2>Fleet</h2>
+    <a href="#">Devices</a>
+    <a href="#">Groups</a>
+    <a href="#">Fields</a>
+    <h2>Govern</h2>
+    <a href="#">Change log</a>
+    <a href="#">Access</a>
+    <a href="#">Teams</a>
+    <a href="#">Roles</a>
+    <h2>Help</h2>
+    <a href="#">Docs</a>
+  </nav>
+
+  <main id="page"></main>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+
+<script>
+// Everything here is made up: no server, no real devices.
+const FLEET = 48210; // devices that declare the flag
+const NAME = "adaptive-sampling";
+const fmt = (n) => n.toLocaleString("en-US");
+const devices = (n) => (n === 1 ? "device" : "devices");
+
+const STAGES = [
+  { id: "none", name: "No devices" },
+  { id: "groups", name: "Some groups" },
+  { id: "percent", name: "A percentage" },
+  { id: "every", name: "Every device" },
+  { id: "closed", name: "Closed", sub: "kept or dropped" },
+];
+
+const ICON = {
+  snow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+};
+
+// The dialogs the bar opens are the ones the page has already (web/src/flags/*.tsx,
+// web/src/schedules/dialogs.tsx). Each here only stands in for it.
+const DIALOGS = {
+  addGroup: { title: `Add a group to ${NAME}`, from: "AddTarget, kind group (flags/dialogs.tsx)", label: "Add group",
+    body: `<label>Group<select class="field"><option>lab</option><option>beta-sites</option><option>eu-west</option></select></label>
+           <label>Setting<select class="field"><option>on</option><option>a percentage</option></select></label>` },
+  addDevice: { title: `Add a device to ${NAME}`, from: "AddTarget, kind device (flags/dialogs.tsx)", label: "Add device",
+    body: `<label>Device ID<input class="field mono" value="sn-00a4f1"></label>` },
+  schedule: { title: "Create a schedule", from: "the schedule dialog of the rollout schedules plugin (schedules/dialogs.tsx), named as #633 has it", label: "Create",
+    body: `<label>Flag<input class="field mono" value="${NAME}"></label>
+           <label>Schedule template<select class="field"><option>go-standard</option><option>go-cautious</option><option>Own steps</option></select></label>
+           <p class="xs muted" style="margin-top:6px">The flag's field rollout-plan picks the schedule template go-standard.</p>
+           <div style="margin-top:8px"><div class="fact"><span>Steps</span><b class="num">1% · 5% · 25% · 50% · 100%</b></div>
+           <div class="fact"><span>Confirmed before each step</span><b class="num">95%</b></div>
+           <div class="fact"><span>Stops at reverts</span><b class="num">0.5%</b></div></div>` },
+  rollout: { title: `Roll out ${NAME}`, from: "Rollout (flags/dialogs.tsx)", label: "Set to 50%",
+    body: `<label>Share of all devices, in percent<input class="field num" value="50"></label>
+           <div style="margin-top:8px"><div class="fact"><span>Turns on</span><b class="num">12,311 devices</b></div></div>` },
+  allOn: { title: `Turn ${NAME} on for all devices`, from: "SettingChange, target all (flags/dialogs.tsx)", label: "Turn on",
+    body: `<p>The setting for all devices becomes on.</p><div style="margin-top:8px"><div class="fact"><span>Turns on</span><b class="num">24,622 devices</b></div></div>` },
+  keep: { title: `Close ${NAME}`, from: "CloseFlag, with Keep the behaviour chosen (flags/close.tsx)", label: "Close as kept",
+    body: `<p><b>Keep the behaviour.</b> Then remove the flag's check from the firmware and keep the behaviour.</p>
+           <p class="xs muted" style="margin-top:6px">Firmware without the flag runs the behaviour with no automatic revert.</p>
+           <div style="margin-top:8px"><div class="fact"><span>Devices that reverted it</span><b class="num">37</b></div>
+           <div class="fact"><span>On and not yet reporting</span><b class="num">307</b></div></div>`, danger: false },
+  drop: { title: `Close ${NAME}`, from: "CloseFlag, with Drop the behaviour chosen (flags/close.tsx)", label: "Close as dropped",
+    body: `<p><b>Drop the behaviour.</b> Then remove the flag's check and the behaviour from the firmware.</p>` },
+  unfreeze: { title: `Unfreeze ${NAME}`, from: "Unfreeze (flags/freeze.tsx)", label: "Unfreeze",
+    body: `<p>Each device gets what the settings say.</p><div style="margin-top:8px"><div class="fact"><span>Turns on</span><b class="num">0 devices</b></div>
+           <div class="fact"><span>Turns off</span><b class="num">0 devices</b></div></div>
+           <p class="xs muted" style="margin-top:6px">The schedule go-standard stays paused: unfreezing resumes nothing.</p>` },
+  freeze: { title: `Freeze ${NAME}`, from: "Freeze (flags/freeze.tsx)", label: "Freeze",
+    body: `<p>Keeps it on for the devices that have it and gives it to no other.</p>` },
+  disable: { title: `Disable ${NAME}`, from: "Confirm, change disable (flags/dialogs.tsx)", label: "Disable", danger: true,
+    body: `<p>Off on every device, whatever its settings say.</p>` },
+  enable: { title: `Enable ${NAME}`, from: "Confirm, change enable (flags/dialogs.tsx)", label: "Enable",
+    body: `<p>Clears its settings, so it stays off until someone chooses who gets it.</p>` },
+  reopen: { title: `Reopen ${NAME}`, from: "Reopen (flags/close.tsx)", label: "Reopen",
+    body: `<p>Returns it to its settings.</p><div style="margin-top:8px"><div class="fact"><span>Turns off</span><b class="num">0 devices</b></div></div>` },
+  pause: { title: "Pause the schedule", from: "pause, a schedule action (schedules/dialogs.tsx)", label: "Pause",
+    body: `<p>The percentage stays where it is.</p>` },
+};
+
+// What the rules say, then what the bar says and offers, for each example.
+const EXAMPLES = [
+  {
+    id: "none", label: "No devices", stage: 0, on: 0, word: ["Off", ""],
+    groups: [], all: null,
+    title: "On for no device yet",
+    next: { why: "Start small: a group whose devices someone watches.", primary: ["Turn on for a group", "addGroup"],
+      more: [["Turn on for a device", "addDevice"], ["Create a schedule", "schedule", "go-standard"]] },
+  },
+  {
+    id: "groups", label: "Some groups", stage: 1, on: 412, word: ["On", "good"],
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: null,
+    title: "On for 2 groups",
+    next: { why: "Widen it in steps. The flag's field rollout-plan picks the schedule template go-standard.",
+      primary: ["Create a schedule", "schedule", "with go-standard"],
+      more: [["Turn on for a group", "addGroup"], ["Turn on for a percentage", "rollout"]] },
+  },
+  {
+    id: "percent", label: "A percentage", stage: 2, on: 12431, word: ["Rolling out", "warn"],
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: "25%",
+    title: "On for 25% of devices, and 2 groups",
+    schedule: "The schedule go-standard is at step 3 of 5, 25%. It goes to 50% once 95% of the devices that have it confirm it.",
+    next: { why: "The schedule raises it. A change by hand pauses the schedule.",
+      primary: ["Turn on for a percentage", "rollout", "now 25%"],
+      more: [["Pause the schedule", "pause"], ["Freeze", "freeze"]] },
+  },
+  {
+    id: "every", label: "Every device", stage: 3, on: 48210, word: ["Rolled out", "good"],
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: "on",
+    title: "On for every device",
+    next: { why: "It works everywhere it can. Close it, then ship firmware without its check.",
+      primary: ["Close as kept", "keep"],
+      more: [["Close as dropped", "drop"]] },
+  },
+  {
+    id: "frozen", label: "Frozen", stage: 2, on: 5107, onWord: "kept on", word: ["", ""], frozen: true,
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: "10%",
+    title: "Frozen at 10% of devices",
+    state: { kind: "frozen", icon: "snow",
+      html: `<span><b>Frozen</b> by Priya Raman, 2 hours ago. On for the 5,107 devices that had it, and given to no other, whatever the settings say. The schedule go-standard is paused.</span>` },
+    next: { why: "Find out why it was frozen. Then unfreeze it so the settings decide again, or drop it.",
+      primary: ["Unfreeze", "unfreeze"],
+      more: [["Disable", "disable", null, "warning"], ["Close as dropped", "drop"]] },
+  },
+  {
+    id: "disabled", label: "Disabled", stage: 1, on: 0, settingsReach: 412, word: ["Disabled", "crit"], disabled: true,
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: null,
+    title: "Disabled: off on every device",
+    state: { kind: "disabled", icon: "stop",
+      html: `<span><b>Disabled</b> by Sam Okafor, 4 hours ago. Off on every device. Its settings reach 412 devices, but are not used, and enabling clears them unless the project keeps them.</span>` },
+    next: { why: "Fixed? Enable it and choose again who gets it. Not worth fixing? Drop it.",
+      primary: ["Enable", "enable"],
+      more: [["Close as dropped", "drop"]] },
+  },
+  {
+    id: "kept", label: "Closed as kept", stage: 4, on: 48210, word: ["", ""], kept: true,
+    groups: [["lab", "on", 64], ["beta-sites", "on", 348]], all: "on",
+    title: "Closed as kept, 3 days ago",
+    next: { why: "1,204 devices still run firmware with its check. Nothing is left to do here until they update.",
+      primary: null,
+      more: [["Reopen", "reopen"], ["Disable", "disable", null, "warning"]] },
+  },
+];
+
+// #frozen, #disabled and the rest open that example; #dark the dark theme.
+const asked = location.hash.slice(1).split(",");
+let current = EXAMPLES.find((x) => asked.includes(x.id)) ?? EXAMPLES[1];
+if (asked.includes("dark")) document.documentElement.classList.add("dark");
+
+function badges(x) {
+  let out = "";
+  if (x.kept) out += `<span class="badge good">Closed as kept</span>`;
+  if (x.word[0]) out += `<span class="badge ${x.word[1]}">${x.word[0]}</span>`;
+  if (x.frozen) out += `<span class="badge frozen">${ICON.snow}Frozen</span>`;
+  return out;
+}
+
+function headerButtons(x) {
+  // As FlagPage.tsx has them; the bar does not take their place.
+  const b = [];
+  if (x.kept) b.push(["Reopen", "reopen"]);
+  else b.push(["Close", "keep"]);
+  if (!x.kept && !x.disabled) b.push(x.frozen ? ["Unfreeze", "unfreeze"] : x.on > 0 ? ["Freeze", "freeze"] : null);
+  b.push(x.disabled ? ["Enable", "enable"] : ["Disable", "disable", "warning"]);
+  return b.filter(Boolean).map(([t, d, v]) => `<button class="btn ${v ?? ""}" data-open="${d}">${t}</button>`).join("");
+}
+
+function stageHtml(x, s, i) {
+  const where = i < x.stage ? "past" : i === x.stage ? "current" : "future";
+  let name = s.name;
+  let sub = s.sub ? `<span class="stage-sub">${s.sub}</span>` : "";
+  if (s.id === "closed" && x.kept) { name = "Closed"; sub = `<span class="stage-sub">kept</span>`; }
+  let countHtml = "";
+  if (where === "current") {
+    if (x.disabled) {
+      countHtml = `<span class="stage-count"><b class="num">${fmt(x.settingsReach)}</b> by its settings</span>
+                   <span class="stage-count"><b class="num" style="text-decoration:none">0</b> ${devices(0)} on</span>`;
+    } else {
+      const of = x.on > 0 && x.on < FLEET ? `<span class="stage-sub num">of ${fmt(FLEET)} declaring it</span>` : "";
+      countHtml = `<span class="stage-count"><b class="num">${fmt(x.on)}</b> ${x.onWord ?? `${devices(x.on)} on`}${of}</span>`;
+    }
+  }
+  const label = `${name}${s.sub && !x.kept ? `, ${s.sub}` : ""}${where === "current" ? ", where it is now" : where === "past" ? ", passed" : ""}`;
+  return `<li class="stage ${where}" ${where === "current" ? 'aria-current="step"' : ""} aria-label="${label}">
+    <span class="node" aria-hidden="true"></span>
+    <span class="stage-name" aria-hidden="true">${name}</span>${sub.replace("<span", '<span aria-hidden="true"')}
+    ${countHtml}
+  </li>`;
+}
+
+function nextHtml(x) {
+  const n = x.next;
+  const button = ([t, d, sub, v], primary) =>
+    `<button class="btn ${primary ? "primary" : v === "warning" ? "warning small" : "small"}" data-open="${d}">${t}${sub && primary ? ` <small>${sub}</small>` : ""}</button>`;
+  const secondary = n.more.map((m) => {
+    const label = m[2] && !m[3] ? `${m[0]} <small class="muted">${m[2]}</small>` : m[0];
+    return `<button class="btn small ${m[3] ?? ""}" data-open="${m[1]}">${label}</button>`;
+  }).join("");
+  return `<div class="reach-next">
+    <h3>${n.primary ? "Next step" : "Next"}</h3>
+    <p>${n.why}</p>
+    ${n.primary ? `<div class="primary-row">${button(n.primary, true)}</div>` : ""}
+    <div class="more" role="group" aria-label="Other steps">${secondary}</div>
+  </div>`;
+}
+
+function barHtml(x) {
+  const cls = x.frozen ? "is-frozen" : x.disabled ? "is-disabled" : x.kept ? "is-kept" : "";
+  const state = x.state ? `<p class="on-bar ${x.state.kind}">${ICON[x.state.icon]}${x.state.html}</p>` : "";
+  const sched = x.schedule ? `<p class="on-bar schedule">${ICON.clock}<span>${x.schedule}</span></p>` : "";
+  return `<section class="card reach ${cls}" aria-labelledby="reach-title">
+    <div class="reach-track">
+      <div class="reach-title">
+        <h2 id="reach-title">${x.title}</h2>
+        <span class="xs muted">How far it reaches, from IoF's own states</span>
+      </div>
+      <ol class="stages" aria-label="Reach">${STAGES.map((s, i) => stageHtml(x, s, i)).join("")}</ol>
+      ${state}${sched}
+    </div>
+    ${nextHtml(x)}
+  </section>`;
+}
+
+function healthHtml(x) {
+  if (x.on === 0) {
+    return `<section class="card health" aria-label="Device health"><p class="muted">The rules turn it on for <b class="num" style="color:var(--ink)">0</b> devices.</p>
+      <div class="hbar"></div><p class="xs muted">On no devices</p></section>`;
+  }
+  const c = Math.round(x.on * 0.88), t = Math.round(x.on * 0.06), r = Math.min(x.frozen ? 12 : 37, Math.round(x.on * 0.01)), w = x.on - c - t - r;
+  const parts = [["Confirmed", c, "var(--state-confirmed)"], ["On trial", t, "var(--state-trial)"], ["Not yet reporting", w, "var(--state-waiting)"], ["Reverted", r, "var(--state-reverted)"]];
+  return `<section class="card health" aria-label="Device health">
+    <p class="muted">The rules turn it on for <b class="num" style="color:var(--ink)">${fmt(x.on)}</b> devices.</p>
+    <p><b class="num" style="font-size:17px">${fmt(c + t)}</b> <span class="muted">devices last reported it on.</span></p>
+    <div class="hbar" role="img" aria-label="${parts.map((p) => `${fmt(p[1])} ${p[0].toLowerCase()}`).join(", ")}">${parts.map((p) => `<i style="flex:${p[1]} 0 0;background:${p[2]}"></i>`).join("")}</div>
+    <ul class="legend">${parts.map((p) => `<li><i style="background:${p[2]}"></i><span class="muted">${p[0]}</span><b class="num">${fmt(p[1])}</b></li>`).join("")}</ul>
+  </section>`;
+}
+
+function rulesHtml(x) {
+  const over = x.frozen || x.kept;
+  const unused = '<span class="xs muted">Not in use</span>';
+  const rule = (n, title, muted, aside, rows = "") =>
+    `<li class="rule ${muted ? "mutedr" : ""}"><div><div class="rule-head"><span class="n" aria-hidden="true">${n}</span><h3>${title}</h3>${aside}</div>${rows}</div></li>`;
+  let n = 0;
+  const groups = x.groups.map(([g, v, size]) =>
+    `<div class="rrow"><a href="#" style="margin-right:auto;text-decoration:none">${g}</a><span class="xs muted">${size} devices in the group</span><span class="xs muted">serve</span><span class="sw ${v === "on" ? "on" : ""}" aria-hidden="true"></span><b style="width:36px">${v}</b><button class="btn small">Percentage</button><button class="btn small">Clear</button></div>`).join("");
+  const all = x.all === null ? "No setting for all devices." : x.all === "on" ? "100%" : x.all;
+  return `<div><h2 class="section">Targeting rules</h2>
+    <p class="xs muted">${x.kept ? "The flag is closed, so its settings are not used. They are kept, and come back if it is reopened." : "The first rule that matches a device decides."}</p></div>
+    <ol class="rules" aria-label="Targeting rules">
+      ${x.disabled ? rule(++n, "Disabled", false, '<span class="badge crit">Off for every device</span>') : ""}
+      ${x.kept ? rule(++n, "Closed as kept", false, '<span class="badge good">On for every other device</span>') : ""}
+      ${x.frozen ? rule(++n, "Frozen", false, '<span class="badge">Off for every other device</span>') : ""}
+      ${rule(++n, "Devices that reverted it stay off", false, "")}
+      ${rule(++n, "Individual devices", true, `${unused}<button class="btn small">Add device</button>`)}
+      ${rule(++n, "Device groups", over || x.groups.length === 0, `${over || x.groups.length === 0 ? unused : ""}<button class="btn small">Add group</button>`, groups)}
+      ${rule(++n, "All devices", over || x.all === null, over || x.all === null ? unused : "", `<div class="rrow" style="border-top:0">Turn on for <b>${all}</b> of the remaining devices</div>`)}
+    </ol>`;
+}
+
+function render() {
+  const x = current;
+  document.getElementById("page").innerHTML = `
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#">Flags</a><span>/ ${NAME}</span></nav>
+    <header>
+      <div class="head"><h1>${NAME}</h1>${badges(x)}<span class="spacer"></span>${headerButtons(x)}</div>
+      <p>Sample faster only when readings move.</p>
+      <p class="meta">${x.kept ? "" : "<span>Lifecycle: active</span>"}<span>Owners: Priya Raman, Sam Okafor</span><span>Created 3 weeks ago</span><span>From the template sensing-default</span></p>
+    </header>
+    ${barHtml(x)}
+    <p class="mocknote">Mockup note: everything under the bar is today's page, cut short. ${x.kept ? "A closed flag's page also has its closed banner here; the bar sits above it." : ""}</p>
+    <div class="below" aria-hidden="false">
+      ${healthHtml(x)}
+      ${rulesHtml(x)}
+    </div>`;
+}
+
+function open(id) {
+  const d = DIALOGS[id];
+  if (!d) return;
+  const dialog = document.getElementById("dialog");
+  dialog.innerHTML = `<h2 id="dialog-title">${d.title}</h2>
+    ${d.body}
+    <p class="mocknote" style="margin-top:12px">Mockup: stands in for the existing dialog ${d.from}.</p>
+    <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn ${d.danger ? "warning" : "primary"}" data-close>${d.label}</button></div>`;
+  dialog.showModal();
+}
+
+document.addEventListener("click", (e) => {
+  const opener = e.target.closest("[data-open]");
+  if (opener) { e.preventDefault(); open(opener.dataset.open); return; }
+  if (e.target.closest("[data-close]")) document.getElementById("dialog").close();
+  if (e.target.closest(".rail a, .crumb a, .rrow a")) e.preventDefault();
+});
+document.getElementById("dialog").addEventListener("click", (e) => { if (e.target.id === "dialog") e.target.close(); });
+
+const states = document.getElementById("states");
+states.innerHTML = EXAMPLES.map((x, i) => `<button type="button" role="radio" aria-checked="${x === current}" data-state="${i}" tabindex="${x === current ? 0 : -1}">${x.label}</button>`).join("");
+states.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-state]");
+  if (!b) return;
+  pick(+b.dataset.state);
+});
+states.addEventListener("keydown", (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  pick((EXAMPLES.indexOf(current) + step + EXAMPLES.length) % EXAMPLES.length);
+  states.querySelector('[aria-checked="true"]').focus();
+});
+function pick(i) {
+  current = EXAMPLES[i];
+  states.querySelectorAll("[role=radio]").forEach((b, j) => { b.setAttribute("aria-checked", j === i); b.tabIndex = j === i ? 0 : -1; });
+  render();
+}
+
+const theme = document.getElementById("theme");
+theme.setAttribute("aria-pressed", document.documentElement.classList.contains("dark"));
+theme.addEventListener("click", () => {
+  const dark = document.documentElement.classList.toggle("dark");
+  theme.setAttribute("aria-pressed", dark);
+});
+
+render();
+</script>
+</body>
+</html>
