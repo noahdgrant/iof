@@ -1785,7 +1785,18 @@ pub struct Plugins {
 /// The guides a caller may read: IoF's and the project's plugins' (IOF-396, IOF-399).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Guides {
+    /// IoF's group by group, then the plugins'.
     pub guides: Vec<ListedGuide>,
+    /// The groups of IoF's guides, in the order every surface shows them.
+    pub groups: Vec<GuideGroup>,
+}
+
+/// A group of IoF's guides, such as Firmware.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuideGroup {
+    pub name: String,
+    /// What the group's guides are for, in one line.
+    pub summary: String,
 }
 
 /// One guide as a list or a search shows it.
@@ -1794,6 +1805,8 @@ pub struct ListedGuide {
     pub name: String,
     pub title: String,
     pub summary: String,
+    /// The group one of IoF's guides is in, or `None` for a plugin's.
+    pub group: Option<String>,
     /// The plugin whose guide it is, or `None` for one of IoF's.
     pub plugin: Option<String>,
     /// Where a search matched it.
@@ -1814,6 +1827,7 @@ pub struct Guide {
     pub name: String,
     pub title: String,
     pub summary: String,
+    pub group: Option<String>,
     pub plugin: Option<String>,
     /// A link to another of IoF's guides is its name and `.md`.
     pub markdown: String,

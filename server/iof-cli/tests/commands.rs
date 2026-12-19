@@ -4069,6 +4069,56 @@ fn iof_docs_reads_iofs_guides_with_no_server_and_says_it_could_not_reach_one() {
 }
 
 #[test]
+fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
+    let (code, listed, said) = docs(&[], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    // Each heading, at the start of a line, with the guides under it up to the next.
+    let mut under: Vec<(String, Vec<String>)> = Vec::new();
+    for line in listed.lines().skip(1) {
+        if line.is_empty() {
+            continue;
+        }
+        match line.strip_prefix("  ") {
+            Some(guide) => under
+                .last_mut()
+                .expect("a guide is under a heading")
+                .1
+                .push(guide.split_whitespace().next().unwrap().to_owned()),
+            None => under.push((line.to_owned(), Vec::new())),
+        }
+    }
+    let headings: Vec<&str> = under
+        .iter()
+        .map(|(heading, _)| heading.split(':').next().unwrap())
+        .collect();
+    assert_eq!(
+        headings,
+        ["Get started", "Firmware", "Run the server", "Migrate"],
+        "{listed}"
+    );
+    for (group, (heading, guides)) in iof_guides::Group::ALL.iter().zip(&under) {
+        assert_eq!(*heading, format!("{}: {}", group.name(), group.about()));
+        let ours: Vec<&str> = iof_guides::all()
+            .iter()
+            .filter(|guide| guide.group() == *group)
+            .map(|guide| guide.name)
+            .collect();
+        assert_eq!(guides, &ours, "{listed}");
+    }
+    assert_eq!(under[0].1, ["try-it", "quickstart", "install"]);
+
+    let (code, found, _) = docs(&[], &["search", "golioth"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        found.starts_with("migrate-from-golioth: Migrate from Golioth\n"),
+        "{found}"
+    );
+    let (code, _, said) = docs(&[], &["hardware-tests"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("no guide named \"hardware-tests\""), "{said}");
+}
+
+#[test]
 fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server() {
     let server = Server::start();
     let admin = server.install_admin();

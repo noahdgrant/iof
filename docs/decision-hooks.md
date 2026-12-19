@@ -1,5 +1,7 @@
 # Decision hooks
 
+<!-- group: Run the server -->
+
 IoF can ask a service of yours before a change turns a flag on, and refuse the change when the service says no. Disabling a flag and turning a flag off are never held back. This guide registers a hook and answers its questions. The [decision hooks design](../design/decision-hooks.md) lists which changes are asked about.
 
 ## 1. Write the service

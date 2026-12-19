@@ -4,7 +4,7 @@
 //! link from one guide to another is that guide's URI.
 
 use rmcp::ErrorData;
-use rmcp::model::{Resource, ResourceContents};
+use rmcp::model::{MetaObject, Resource, ResourceContents};
 use serde_json::Value;
 
 use crate::{Answer, Call};
@@ -67,7 +67,9 @@ fn answered(answer: Result<Answer, String>) -> Result<Value, ErrorData> {
     }
 }
 
-/// The resources in the API's list of guides.
+/// The resources in the API's list of guides, in its order: IoF's group by group, each
+/// with its group first in its description and as `group` in its metadata, then the
+/// plugins'.
 pub(crate) fn resources(answer: Result<Answer, String>) -> Result<Vec<Resource>, ErrorData> {
     let listed = answered(answer)?;
     Ok(listed["guides"]
@@ -80,10 +82,22 @@ pub(crate) fn resources(answer: Result<Answer, String>) -> Result<Vec<Resource>,
             if let Some(plugin) = guide["plugin"].as_str() {
                 description = format!("The {plugin} plugin's guide. {description}");
             }
-            Resource::new(uri(guide), name)
+            let group = guide["group"].as_str();
+            if let Some(group) = group {
+                description = format!("{group}: {description}");
+            }
+            let resource = Resource::new(uri(guide), name)
                 .with_title(guide["title"].as_str().unwrap_or(name))
                 .with_description(description.trim())
-                .with_mime_type(MARKDOWN)
+                .with_mime_type(MARKDOWN);
+            match group {
+                Some(group) => {
+                    let mut meta = serde_json::Map::new();
+                    meta.insert("group".to_owned(), Value::from(group));
+                    resource.with_meta(MetaObject(meta))
+                }
+                None => resource,
+            }
         })
         .collect())
 }

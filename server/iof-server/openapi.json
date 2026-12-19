@@ -8637,15 +8637,23 @@
         ],
         "responses": {
           "200": {
-            "description": "The guides, IoF's by name and then the plugins'",
+            "description": "The guides, IoF's group by group and then the plugins', with IoF's groups in the order they are shown",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "required": [
-                    "guides"
+                    "guides",
+                    "groups"
                   ],
                   "properties": {
+                    "groups": {
+                      "type": "array",
+                      "description": "The groups of IoF's guides, in the order every surface shows them: Get started, Firmware, Run the server, Migrate",
+                      "items": {
+                        "$ref": "#/components/schemas/GuideGroup"
+                      }
+                    },
                     "guides": {
                       "type": "array",
                       "items": {
@@ -12966,12 +12974,30 @@
           }
         }
       },
+      "GuideGroup": {
+        "type": "object",
+        "required": [
+          "name",
+          "summary"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The group's name, such as Firmware"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What the group's guides are for, in one line"
+          }
+        }
+      },
       "GuideListed": {
         "type": "object",
         "required": [
           "name",
           "title",
           "summary",
+          "group",
           "plugin"
         ],
         "properties": {
@@ -12985,6 +13011,13 @@
           "summary": {
             "type": "string",
             "description": "What the guide is about, in one line"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group one of IoF's guides is in, one of the list's groups, or null for a plugin's guide"
           },
           "plugin": {
             "type": [

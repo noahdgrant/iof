@@ -4,14 +4,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";
 
-/** The guides, or with `search` those that hold each of its words. */
+/** The guides and their groups, or with `search` the guides that hold each of its words. */
 export const useGuides = (project: string | undefined, search: string, { enabled = true }: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: ["guides", project, search],
     enabled,
     queryFn: async () => {
       const query = search === "" ? {} : { q: search };
-      return (await answered(operator(project).GET("/v1/guides", { params: { query } }))).guides;
+      return answered(operator(project).GET("/v1/guides", { params: { query } }));
     },
     placeholderData: keepPreviousData,
     // A guide is the server's, and changes only with it or with a plugin.

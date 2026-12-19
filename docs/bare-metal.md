@@ -1,5 +1,7 @@
 # Run the agent with no operating system
 
+<!-- group: Firmware -->
+
 This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why.
 
 [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on. [`samples/baremetal/mqtt`](../samples/baremetal/mqtt/README.md) checks in over MQTT from a main loop on Linux, so it needs no board.

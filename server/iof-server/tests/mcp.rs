@@ -1111,6 +1111,52 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
     assert!(listed.contains(&"iof://guides/zephyr".to_owned()));
     assert!(listed.contains(&"iof://plugin-guides/probe".to_owned()));
 
+    // IoF's guides come group by group, each marked with its group; the plugin's has none.
+    let resources = client.list_resources(None).await.unwrap().resources;
+    let ours: Vec<_> = resources
+        .iter()
+        .filter(|resource| resource.uri.starts_with("iof://guides/"))
+        .collect();
+    assert_eq!(ours.len(), iof_guides::all().len());
+    let mut groups: Vec<&str> = Vec::new();
+    for (resource, guide) in ours.iter().zip(iof_guides::all()) {
+        assert_eq!(resource.uri, format!("iof://guides/{}", guide.name));
+        let group = guide.group().name();
+        let meta = resource.meta.as_ref().expect("a guide's metadata");
+        assert_eq!(meta.0["group"], group, "{}", resource.uri);
+        let description = resource.description.as_deref().unwrap_or_default();
+        assert!(
+            description.starts_with(&format!("{group}: ")),
+            "{description}"
+        );
+        if groups.last() != Some(&group) {
+            groups.push(group);
+        }
+    }
+    assert_eq!(
+        groups,
+        ["Get started", "Firmware", "Run the server", "Migrate"]
+    );
+    let theirs = resources
+        .iter()
+        .find(|resource| resource.uri == "iof://plugin-guides/probe")
+        .unwrap();
+    assert!(
+        theirs
+            .description
+            .as_deref()
+            .unwrap()
+            .starts_with("The probe plugin's guide."),
+        "{theirs:?}"
+    );
+    assert!(theirs.meta.is_none(), "{theirs:?}");
+    let missing = client
+        .read_resource(ReadResourceRequestParams::new(
+            "iof://guides/hardware-tests",
+        ))
+        .await;
+    assert!(missing.is_err(), "{missing:?}");
+
     let read = async |uri: &str| -> String {
         let read = client
             .read_resource(ReadResourceRequestParams::new(uri))

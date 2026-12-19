@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use iof_client::{Client, Guide, ListedGuide};
+use iof_guides::Group;
 
 use crate::Error;
 
@@ -120,12 +121,14 @@ async fn plugins_guides(reach: &Reach<'_>, search: Option<&str>) -> Vec<ListedGu
     }
 }
 
-/// One line for each guide: its name, title and what it is about.
+/// One line for each guide: its name, title and what it is about, IoF's under a heading for
+/// each group, in the groups' order, and then the plugins'.
 fn listed(plugins: Vec<ListedGuide>) -> String {
-    let ours: Vec<(String, String)> = iof_guides::all()
+    let ours: Vec<(Group, String, String)> = iof_guides::all()
         .iter()
         .map(|guide| {
             (
+                guide.group(),
                 guide.name.to_owned(),
                 line(&guide.title(), &iof_guides::summary(guide.source)),
             )
@@ -137,13 +140,17 @@ fn listed(plugins: Vec<ListedGuide>) -> String {
         .collect();
     let width = ours
         .iter()
-        .chain(&theirs)
-        .map(|(name, _)| name.len())
+        .map(|(_, name, _)| name)
+        .chain(theirs.iter().map(|(name, _)| name))
+        .map(String::len)
         .max()
         .unwrap_or(0);
     let mut text = String::from("IoF's guides (iof docs GUIDE prints one):\n");
-    for (name, about) in &ours {
-        text.push_str(&format!("  {name:width$}  {about}\n"));
+    for group in Group::ALL {
+        text.push_str(&format!("\n{}: {}\n", group.name(), group.about()));
+        for (_, name, about) in ours.iter().filter(|(of, _, _)| *of == group) {
+            text.push_str(&format!("  {name:width$}  {about}\n"));
+        }
     }
     if !theirs.is_empty() {
         text.push_str("\nThe project's plugins' guides:\n");

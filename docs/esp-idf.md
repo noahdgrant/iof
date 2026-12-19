@@ -1,5 +1,7 @@
 # Add IoF to an ESP-IDF firmware
 
+<!-- group: Firmware -->
+
 This guide is for the firmware developer who adds the IoF agent to a firmware on ESP-IDF 5.3 or later. It says how to add the component and what your firmware sets. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and what each setting weighs. The [ESP-IDF design](../design/esp-idf.md) says why the component is shaped this way.
 
 Three firmwares to copy light an LED on an ESP32 while a flag is on. The MQTT and BLE ones have run on an ESP32-WROOM-32 board; the serial one has not run on a real board yet.

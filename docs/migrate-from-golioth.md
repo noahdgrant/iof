@@ -1,5 +1,7 @@
 # Migrate from Golioth
 
+<!-- group: Migrate -->
+
 If your devices turn behaviour on and off with Golioth device settings, `iof convert golioth` reads them from Golioth's management API and turns them into an [import file](import.md). It changes nothing in Golioth or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert

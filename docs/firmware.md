@@ -1,5 +1,7 @@
 # What every firmware does with IoF
 
+<!-- group: Firmware -->
+
 This page is for the firmware developer, on any platform. It says what is the same everywhere: the flags you declare, the settings IoF gives no default, how you read and confirm a flag, and what your transport tells the agent. Your platform's guide says how to build the agent in, what the platform needs from your device and what records a crash:
 
 | Platform | Guide |

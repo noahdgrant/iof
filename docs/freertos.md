@@ -1,5 +1,7 @@
 # Add IoF to a FreeRTOS firmware
 
+<!-- group: Firmware -->
+
 This guide is for the firmware developer who adds the IoF agent to a firmware on FreeRTOS. It says how to build the agent in and what your chip gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why the layer is shaped this way.
 
 [`samples/freertos/serial`](../samples/freertos/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on. [`samples/freertos/mqtt`](../samples/freertos/mqtt/README.md) checks in over MQTT and runs on Linux, on FreeRTOS's POSIX port; the checks run it against a broker.

@@ -1,5 +1,7 @@
 # Import and export a project
 
+<!-- group: Run the server -->
+
 IoF reads and writes a project's current state as one JSON file: its flags, groups, flag templates, settings and custom field values. Use it to set up a fleet from a list you already have, to copy one project into another, or to keep a project's state under version control. The [import design](../design/import.md) says why it works as it does.
 
 In the [web UI](../design/ui.md#import-and-export), the flag list has **Import** and **Export**. Import shows what a file would change, and applies it only as shown, once you confirm. The steps below use `iof`.

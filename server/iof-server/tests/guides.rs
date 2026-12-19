@@ -56,6 +56,53 @@ async fn every_guide_that_ships_is_listed_and_read_with_no_key_as_this_version_h
     }
     let (status, _) = open(&install, "/v1/guides/release").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = open(&install, "/v1/guides/hardware-tests").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() {
+    let install = Install::new().await;
+    let (status, list) = open(&install, "/v1/guides").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let groups: Vec<&str> = list["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| group["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        groups,
+        ["Get started", "Firmware", "Run the server", "Migrate"]
+    );
+    assert!(
+        list["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|group| !group["summary"].as_str().unwrap().is_empty()),
+        "{list}"
+    );
+    for (listed, guide) in list["guides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(iof_guides::all())
+    {
+        assert_eq!(listed["group"], guide.group().name(), "{listed}");
+    }
+    let (_, read) = open(&install, "/v1/guides/zephyr").await;
+    assert_eq!(read["group"], "Firmware");
+}
+
+#[tokio::test]
+async fn a_search_still_finds_a_migration_guide_with_its_group() {
+    let install = Install::new().await;
+    let (status, found) = open(&install, "/v1/guides?q=golioth").await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(names(&found), ["migrate-from-golioth"]);
+    assert_eq!(found["guides"][0]["group"], "Migrate");
+    assert_eq!(found["groups"].as_array().unwrap().len(), 4);
 }
 
 #[tokio::test]
@@ -161,6 +208,11 @@ async fn a_plugins_guide_is_read_where_it_is_granted_on_or_off_and_gone_once_rem
     assert_eq!(theirs.len(), 1);
     assert_eq!(theirs[0]["name"], "probe");
     assert_eq!(theirs[0]["title"], "The probe plugin");
+    assert_eq!(
+        theirs[0]["group"],
+        Value::Null,
+        "a plugin's guide is in no group"
+    );
     assert_eq!(names(&list).len(), iof_guides::all().len() + 1);
 
     let (status, read) = install
@@ -211,7 +263,7 @@ async fn a_plugins_guide_is_read_where_it_is_granted_on_or_off_and_gone_once_rem
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (_, list) = open(&install, "/v1/guides?q=quasarbloom").await;
-    assert_eq!(list, json!({"guides": []}));
+    assert_eq!(list["guides"], json!([]));
     let (status, _) = open(&install, "/v1/plugin-guides/probe").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
