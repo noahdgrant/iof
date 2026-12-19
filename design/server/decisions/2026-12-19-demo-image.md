@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [Server: the demo image, iof-demo, with a fleet of 24 simulated devices](2026-12-19-demo-fleet.md) |
 | Date | 2026-12-19 |
 | Author | Noah Grant |
 | Supersedes | [Server: a try-it image](2026-12-15-try-it-image.md) |

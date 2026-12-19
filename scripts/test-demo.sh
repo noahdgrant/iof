@@ -2,7 +2,7 @@
 # The demo image (docs/demo.md), built from this checkout and run as the guide runs it,
 # on two free loopback ports in place of the guide's: it says it is not for production in its
 # log and on its pages, a person signs in through its Dex as the guide's user and is a
-# system admin, its simulated devices check in on the versions they were given and run the
+# system admin, its simulated devices check in on the versions their list gives and run the
 # sample flag as set, every sample flag is in its state, the device field and the flag field
 # have their values, and the rollout schedules plugin is installed and off. Needs Docker,
 # curl and python3.
@@ -68,19 +68,30 @@ session = json.load(open(sys.argv[1]))
 sys.exit(0 if session["system_admin"] and session["name"] == "you" else 1)
 PY
 
+# The devices, as samples/demo/devices.txt lists them: each line is a device's ID, firmware
+# version, hardware revision and region.
+devices=samples/demo/devices.txt
+mapfile -t ids < <(grep -Ev '^(#|$)' "$devices" | cut -d' ' -f1)
+[ "${#ids[@]}" -ge 20 ] && [ "${#ids[@]}" -le 50 ] ||
+  fail "the demo has ${#ids[@]} devices, not 20 to 50"
+# The guide says how many, so it keeps up with the list.
+grep -qF "${#ids[@]} devices, \`${ids[0]}\` to \`${ids[-1]}\`" docs/demo.md ||
+  fail "docs/demo.md does not say the demo has ${#ids[@]} devices, ${ids[0]} to ${ids[-1]}"
+
 # The devices checked in and run the sample flag: on for the group eu-west, which holds
 # the devices whose region is eu-west, and off for the rest.
 iof() { docker exec "$container" iof "$@"; }
-shows() { iof device show "$1" 2>/dev/null | report_holds new-greeting "$2"; }
-for expected in "linux-1 confirmed" "linux-3 confirmed" "linux-6 confirmed" "linux-2 off" \
-  "linux-4 off" "linux-5 off" "linux-7 off" "linux-8 off"; do
-  # shellcheck disable=SC2086
-  until_by "$((SECONDS + 60))" shows $expected || fail "IoF does not show $expected"
-done
+shows() { iof device show "$1" </dev/null 2>/dev/null | report_holds new-greeting "$2"; }
+while read -r device _ _ region; do
+  expected=off
+  [ "$region" = eu-west ] && expected=confirmed
+  until_by "$((SECONDS + 60))" shows "$device" "$expected" ||
+    fail "IoF does not show $device $expected"
+done < <(grep -Ev '^(#|$)' "$devices")
 
 # What the guide says the demo holds, as the iof tool shows it, each answer in a file.
 mkdir "$work/shown"
-for device in linux-{1..8}; do iof device show "$device" >"$work/shown/device-$device"; done
+for device in "${ids[@]}"; do iof device show "$device" >"$work/shown/device-$device"; done
 iof field list >"$work/shown/fields"
 for flag in new-greeting faster-sync low-power-radio verbose-logging new-radio-driver \
   legacy-pairing; do
@@ -88,7 +99,7 @@ for flag in new-greeting faster-sync low-power-radio verbose-logging new-radio-d
 done
 iof flag stale --kept-days 0 >"$work/shown/stale"
 iof plugin show rollout-schedules >"$work/shown/plugin"
-python3 -I - "$work/shown" <<'PY' || fail "the demo does not hold what docs/demo.md says"
+python3 -I - "$work/shown" "$devices" <<'PY' || fail "the demo does not hold what docs/demo.md says"
 import json, pathlib, sys
 
 shown = pathlib.Path(sys.argv[1])
@@ -102,14 +113,9 @@ def expect(holds, what):
         problems.append(what)
 
 devices = {device["id"]: device for device in each("device-")}
-for line in """linux-1 1.0.0 r1 eu-west
-linux-2 1.0.0 r1 us-east
-linux-3 1.1.0 r1 eu-west
-linux-4 1.1.0 r2 ap-south
-linux-5 1.2.0 r2 us-east
-linux-6 2.0.0 r2 eu-west
-linux-7 2.0.0 r3 us-east
-linux-8 2.1.0 r3 ap-south""".splitlines():
+for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
+    if not line.strip() or line.startswith("#"):
+        continue
     id, firmware, hardware, region = line.split()
     device = devices.get(id, {})
     expect(device.get("firmware_version") == firmware, f"{id} runs firmware {firmware}")

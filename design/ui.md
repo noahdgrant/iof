@@ -295,7 +295,7 @@ What the web UI does not reach is listed in `scripts/checks/ui-reach/unreached.t
 
 ### Not for production
 
-On an install whose configuration sets `not_for_production`, such as the demo image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-19-demo-image.md)).
+On an install whose configuration sets `not_for_production`, such as the demo image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-19-demo-fleet.md)).
 
 ### Guides
 
