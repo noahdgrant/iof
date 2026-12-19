@@ -4,7 +4,7 @@
 
 Walk the pages of the web UI and learn what a flag, a flag set, a check-in, a report and a revert are.
 
-The tour holds on any IoF server, a real one or the [try-it image](try-it.md), and needs no particular flags or devices. Sign in first. The rail on the left holds every page, under five headings: Release, Fleet, Govern, Help and Install. It shows you only the pages your level lets you use, so some below may be missing for you.
+The tour holds on any IoF server, a real one or the [demo](demo.md), and needs no particular flags or devices. Sign in first. The rail on the left holds every page, under five headings: Release, Fleet, Govern, Help and Install. It shows you only the pages your level lets you use, so some below may be missing for you.
 
 ## 1. Flags
 
@@ -50,4 +50,4 @@ Open **History**, under Govern. It lists every change, newest first, in words, w
 - To join IoF to the device server your devices already use: [Connect your devices](connect.md).
 - To run an IoF server of your own: [Install IoF](install.md).
 - To operate flags day to day, from a first group to every device: [Flags](flags.md).
-- To run IoF on your own machine with no hardware: [Try the web UI](try-it.md), then the [quickstart](quickstart.md).
+- To run IoF on your own machine with no hardware: [Try the web UI](demo.md), then the [quickstart](quickstart.md).

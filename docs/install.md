@@ -230,7 +230,7 @@ Plugins add to what the server does. It runs each in a sandbox, with only what y
 
 ## AI agents
 
-The server answers [MCP](https://modelcontextprotocol.io) at `/mcp`, and `iof mcp` does on stdio. Both take an operator key and nothing needs turning on. The [MCP guide](mcp.md) connects an agent.
+The server answers [MCP](https://modelcontextprotocol.io) at `/mcp`, and `iof mcp` does on stdio. Both take an operator key and nothing needs turning on. The [AI agents guide](mcp.md#connect-an-agent-over-mcp) connects an agent.
 
 ## PostgreSQL and several copies
 
