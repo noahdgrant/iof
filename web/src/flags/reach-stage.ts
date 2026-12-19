@@ -264,6 +264,9 @@ export function reachOf(flag: Flag, offers: Offers): Reach {
           : "Off on every device, whatever its settings say. Enabling it clears them, unless the server is configured to restore them.";
   // Until the schedules are read, the steps that hang on them are not known.
   const pending = Boolean(schedules?.loading) && flag.state === "active" && !held;
+  // Advice to take a step is no use to someone offered none, such as a member on another
+  // team's flag: they are told who takes them instead.
+  if (flag.state === "active" && offered.length === 0 && !pending) why = "Its owners and admins decide what happens to it.";
   return {
     stage,
     title: title(flag, stage),
