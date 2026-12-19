@@ -170,7 +170,7 @@ A key or a person that is a system admin carries `"system_admin": true` where it
 
 ### In the web UI
 
-The page's URL names the project, so choosing one in a tab can't move a change confirmed in another, as a cookie could. When the person can use a project other than the default one, the navigation lists their projects. A page asked for with no project, by a person with no level in the default project, goes to their first. A confirmation in a project the page's URL names says which, and counts only its devices. System admins also have `/projects`, which lists the projects, says which is the default, creates and renames one and shows the install's change log, and on the Access page make people system admins and make system admin keys.
+The page's URL names the project, so choosing one in a tab can't move a change confirmed in another, as a cookie could. When the person can use a project other than the default one, the navigation lists their projects. A page asked for with no project, by a person with no level in the default project, goes to their first. A confirmation in a project the page's URL names says which, and counts only its devices. System admins also have `/projects`, which lists the projects, says which is the default, creates one and shows the install's change log, rename a project on its Project settings page, and on the Access page make people system admins and make system admin keys.
 
 ## Alternatives considered
 

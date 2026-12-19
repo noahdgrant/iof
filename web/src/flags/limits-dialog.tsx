@@ -8,7 +8,7 @@ import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 import { ReachLine, useReach } from "./dialogs.tsx";
 import { Editing, type Held } from "./editing.tsx";
-import { FirmwareRow, HardwareRows } from "./limits-fields.tsx";
+import { FirmwareNote, FirmwareRow, HARDWARE, HardwareRows } from "./limits-fields.tsx";
 import { BLANK, draftOf, limited, limitsOf, rowsOf, sameLimits, type Draft, type Limits } from "./limits.ts";
 import { does } from "./reach.ts";
 
@@ -59,6 +59,7 @@ function LimitsForm(props: Context & { name: string; title: string; before: Limi
           : "The flag is off on every device these leave out, whatever its settings say."}
       </p>
       <p className="mb-1 text-xs text-ink-muted">Firmware it works on</p>
+      <FirmwareNote />
       {drafts.map((draft, at) => (
         <FirmwareRow
           // Rows hold nothing of their own, so their place tells them apart.
@@ -72,8 +73,8 @@ function LimitsForm(props: Context & { name: string; title: string; before: Limi
       <Button className="mb-3" onClick={() => setDrafts([...drafts, BLANK])}>
         Add firmware
       </Button>
-      <p className="mb-1 text-xs text-ink-muted">Hardware revisions it works on</p>
-      <HardwareRows className="mb-3" rows={hardware} onRows={setHardware} quiet={clears} />
+      <p className="mb-1 text-xs text-ink-muted">{HARDWARE}</p>
+      <HardwareRows className="mb-3" rows={hardware} onRows={setHardware} />
       <ReachLine>{asked && reach.data && does(reach.data)}</ReachLine>
     </ChangeDialog>
   );

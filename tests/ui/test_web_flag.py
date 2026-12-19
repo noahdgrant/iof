@@ -282,6 +282,8 @@ def test_a_flags_limits_are_set(app, seeded):
 
     app.button("Edit limits").click()
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    expect(dialog).to_contain_text("Firmware limits are rarely needed: a device gets a flag only when its firmware declares it.")
+    expect(dialog).to_contain_text("Hardware revisions it works on (none: any hardware)")
     app.button("Add firmware").click()
     app.button("Add firmware").click()
     firmware.nth(0).get_by_label("Version").fill("1.3.0")

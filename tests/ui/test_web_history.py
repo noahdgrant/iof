@@ -1,4 +1,4 @@
-"""The change log page of the web application (design/ui.md, "Pages"): every change in words,
+"""The History page of the web application (design/ui.md, "Pages"): every change in words,
 with what was recorded on request, searched, filtered and paged by the server."""
 import pytest
 from playwright.sync_api import expect
@@ -7,7 +7,7 @@ from people import VIEWER
 
 
 def sign_in(app, **options):
-    app.sign_in(path="change-log", heading="Change log", **options)
+    app.sign_in(path="history", heading="History", **options)
 
 
 def newest(app):
@@ -52,7 +52,7 @@ def test_each_change_is_said_in_words_with_its_detail_on_request(app, busy):
         ]
     ):
         expect(rows.nth(at).get_by_role("cell").nth(2)).to_have_text(words)
-    app.check("change-log")
+    app.check("history")
 
     detail = newest(app).get_by_role("button", name="Detail of change")
     expect(detail).to_have_attribute("aria-expanded", "false")
@@ -80,7 +80,7 @@ def test_the_log_is_searched_filtered_sorted_and_paged(app, busy):
     page.get_by_label("Flag", exact=True).press("Enter")
     expect(words.first).to_have_text("disabled new-ui")
     expect(words.last).to_have_text("created the flag new-ui")
-    assert page.url.endswith("/change-log?flag=new-ui")
+    assert page.url.endswith("/history?flag=new-ui")
 
     page.get_by_label("Action").select_option("Flag disabled")
     expect(words).to_have_text(["disabled new-ui"])
@@ -124,8 +124,8 @@ def test_the_log_is_narrowed_to_one_person(app, seeded):
     # The flag's page leads to its part of the log.
     expect(app.page.get_by_role("main")).to_contain_text("Ada Admin disabled the flag")
     app.settle()
-    app.page.get_by_role("link", name="Open in the change log").click()
-    app.heading("Change log")
+    app.page.get_by_role("link", name="Open in History").click()
+    app.heading("History")
     expect(newest(app)).to_contain_text("disabled new-ui")
     expect(app.page.get_by_label("Flag", exact=True)).to_have_value("new-ui")
     expect(app.page.locator("tbody tr")).to_have_count(3)
@@ -142,7 +142,7 @@ def test_a_viewer_reads_the_log(app, seeded):
     sign_in(app, person=VIEWER)
     expect(newest(app)).to_contain_text("created the key ci-script as a member")
     pages = app.page.get_by_role("navigation", name="Pages")
-    expect(pages.get_by_text("Change log")).to_have_count(1)
+    expect(pages.get_by_text("History")).to_have_count(1)
 
 
 def test_only_the_newest_changes_are_read_again_on_a_timer(app, seeded):
@@ -164,7 +164,7 @@ def test_only_the_newest_changes_are_read_again_on_a_timer(app, seeded):
 
     app.page.get_by_label("Search").fill("new-ui")
     app.page.clock.fast_forward(1000)
-    expect(app.page).to_have_url(f"{app.server.url}/change-log?q=new-ui")
+    expect(app.page).to_have_url(f"{app.server.url}/history?q=new-ui")
     assert after_a_minute() == []
 
 

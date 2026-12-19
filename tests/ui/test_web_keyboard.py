@@ -488,7 +488,7 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
     )
     # As in the rail, schedules are left out where their plugin is not on.
     expect(app.choices("Pages").first).to_have_text("Flags")
-    expect(app.choices("Pages").filter(has_text="Change log")).to_have_count(1)
+    expect(app.choices("Pages").filter(has_text="History")).to_have_count(1)
     expect(app.choices("Pages").filter(has_text="Rollout schedules")).to_have_count(0)
     app.check("palette")
 
@@ -769,7 +769,7 @@ def test_escape_goes_to_the_list_from_a_page_opened_by_its_url(app, seeded):
         ("device-fields", "Device fields"),
         # It lists nothing until it is told what is stale.
         ("stale?active=0", "Stale flags"),
-        ("change-log", "Change log"),
+        ("history", "History"),
         ("access", "Access"),
         ("teams", "Teams"),
         ("webhooks", "Webhooks"),
@@ -802,7 +802,7 @@ def test_each_list_page_has_the_keys(app, seeded, path, heading):
 
 
 def test_enter_shows_the_detail_of_a_change_and_the_keys_pass_over_it(app, seeded):
-    app.sign_in(path="change-log", heading="Change log")
+    app.sign_in(path="history", heading="History")
     details = app.page.get_by_role("button", name=re.compile("^Detail of change"))
     expect(details.nth(1)).to_be_visible()
     app.press("j", "Enter")
@@ -822,11 +822,11 @@ def test_the_rows_start_at_the_end_the_key_comes_from(app, seeded):
     details = app.page.get_by_role("button", name=re.compile("^Detail of change"))
 
     def log():
-        app.heading("Change log")
+        app.heading("History")
         expect(details.nth(1)).to_be_visible()
         app.settle()
 
-    app.sign_in(path="change-log", heading="Change log")
+    app.sign_in(path="history", heading="History")
     log()
     app.press("j")
     expect(details.first).to_be_focused()
@@ -855,7 +855,7 @@ def test_the_rows_start_at_the_end_the_key_comes_from(app, seeded):
     app.press("Escape")
     app.heading("Flags")
     app.settle()
-    app.choose("change log", "Change log")
+    app.choose("history", "History")
     log()
     app.press("j")
     expect(details.first).to_be_focused()

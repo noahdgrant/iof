@@ -65,7 +65,7 @@ export const act = <Answer = unknown>(action: "create" | "schedule-template-crea
 file web/src/schedules/dialogs.tsx 'import { STATES, act as run } from "./schedule.ts";
 run<{ ok: boolean }>("create");
 const asked = "pause";'
-file web/src/change-log/words.ts 'const SCHEDULE_TEMPLATE = { "schedules": 1, "schedule-template-create": "created" };'
+file web/src/history/words.ts 'const SCHEDULE_TEMPLATE = { "schedules": 1, "schedule-template-create": "created" };'
 file web/src/schedules/dialogs.test.tsx 'import { act } from "./schedule.ts";
 act("schedule-template-create");'
 file "$list" '# The exceptions.

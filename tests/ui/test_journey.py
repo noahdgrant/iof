@@ -24,13 +24,13 @@ def test_a_task_past_its_budget_fails_naming_its_pages(app, seeded):
 def test_a_page_put_before_the_freeze_fails_its_budget(app, seeded):
     def detour(journey):
         # The freeze is moved behind another page.
-        journey.rail("Change log")
-        journey.at("Change log")
+        journey.rail("History")
+        journey.at("History")
 
     with pytest.raises(AssertionError) as failed:
         freeze(Journey.of(app, test_web_tasks.test_freeze_a_flag_from_a_support_case), "new-ui", detour=detour)
 
-    assert f"past its budget of {FREEZE.pages}: /flags, /flags/new-ui, /change-log" in str(failed.value)
+    assert f"past its budget of {FREEZE.pages}: /flags, /flags/new-ui, /history" in str(failed.value)
 
 
 def test_a_schedule_created_away_from_the_flags_page_fails_its_budget(app, schedule_template):

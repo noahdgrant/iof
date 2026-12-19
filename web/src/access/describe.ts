@@ -12,7 +12,7 @@ export type Holder = { level: Level | null; system_admin?: boolean };
 /** The levels a project gives, from the least to the most, with what each may do. A system
  * admin is not one of them: it is a person's own setting, made by a system admin. */
 export const LEVELS: Record<Level, { says: string }> = {
-  viewer: { says: "Reads the flags, devices, groups, fields and change log." },
+  viewer: { says: "Reads the flags, devices, groups, fields and history." },
   member: { says: "Also creates flags, and changes those they or one of their teams own." },
   project_admin: { says: "Does everything in the project: every flag, groups, devices, standards, people and keys." },
 };

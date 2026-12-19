@@ -463,7 +463,7 @@ function Page({ session, project }: { session: Session; project: Project }) {
     <>
       <PageHeader title="Standards" />
       <p className="max-w-[80ch] text-ink-muted">
-        How {session.project} ships flags, from top to bottom: which devices no flag reaches, what a new flag starts with, who approves turning it on, and how it
+        How the project ships flags, from top to bottom: which devices no flag reaches, what a new flag starts with, who approves turning it on, and how it
         rolls out. Each part says where it is changed.{strip === undefined && " This project has none of them yet; each part says what to do first."}
       </p>
       {strip && <Summary strip={strip} />}

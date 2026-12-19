@@ -5,7 +5,7 @@
 # Start, in each place a label is read (label=, offer=, aria-label=, title=, an expression in
 # them, an object's label: and a button's own text), on Remove of a thing with a page of its
 # own and Delete of what a list holds, on a button a document names that way, and on a command
-# iof no longer has. A noun such as "Change log", a bare Remove, a value it cannot read, a test,
+# iof no longer has. A bare Remove, a value it cannot read, a test,
 # a decision, a form field's label, a thing followed by another noun, Java's `iof = new` and the
 # documents of the BLE example app, which has buttons of its own, pass, but a control that
 # says both Remove and Delete fails.
@@ -46,7 +46,6 @@ file web/src/flags/FlagsPage.tsx 'export function Page() {
       <ChangeButton offer="Remove flag owner">Remove</ChangeButton>
       <ChangeButton offer="Remove device fields">Remove</ChangeButton>
       <Labelled label="New name"><input /></Labelled>
-      <PageHeader title="Change log" />
       <Button onClick={() => (a > b ? x : y)}>Save</Button>
       <p>New flags can then be created without a template.</p>
     </div>

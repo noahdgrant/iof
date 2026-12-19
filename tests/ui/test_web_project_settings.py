@@ -25,6 +25,8 @@ def test_the_project_its_creation_and_its_signing_key_are_shown(app, seeded):
     expect(about).to_contain_text("default")
     expect(about).to_contain_text("With the install")
     expect(about).to_contain_text("Key ID 1, from a key file")
+    # Only a system admin renames a project (test_web_projects.py).
+    expect(app.button("Rename")).to_have_count(0)
     app.check("project")
 
     # A project the server's configuration gives no signer says so.

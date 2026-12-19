@@ -147,7 +147,7 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
 
     start(app, FLEET)
     app.dialog().get_by_role("button", name="Import", exact=True).click()
-    expect(app.dialog()).to_contain_text("Imported. The change log has the 12 changes in one entry.")
+    expect(app.dialog()).to_contain_text("Imported. History has the 12 changes in one entry.")
     app.settle()
     app.check("imported")
     app.confirm("Close")
@@ -316,7 +316,7 @@ def test_an_import_need_not_wait_for_the_devices_to_be_counted(app, fleet):
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
     arrived(app, held)
     app.dialog().get_by_role("button", name="Import", exact=True).click()
-    expect(app.dialog()).to_contain_text("The change log has the change in one entry.")
+    expect(app.dialog()).to_contain_text("History has the change in one entry.")
     # What is no longer waited for is given up, so the server stops counting.
     app.settle()
     assert len(held) == 1
@@ -613,7 +613,7 @@ def test_a_denied_import_says_so_and_can_be_tried_again(app, fleet):
 
     fleet.api("DELETE", f"/v1/decision-hooks/{made['id']}")
     confirm.click()
-    expect(app.dialog()).to_contain_text("The change log has the change in one entry.")
+    expect(app.dialog()).to_contain_text("History has the change in one entry.")
     app.settle()
     assert [entry["detail"]["flags"] for entry in imports(fleet)] == [["beacon"]]
 

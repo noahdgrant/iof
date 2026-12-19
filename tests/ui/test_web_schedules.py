@@ -107,11 +107,11 @@ def test_a_schedule_is_created_paused_resumed_and_stopped(app, schedules_on, qui
 
     # The log says what was done to it.
     app.settle()
-    app.open("change-log?action=plugin_action")
-    app.heading("Change log")
+    app.open("history?action=plugin_action")
+    app.heading("History")
     expect(app.page.locator("tbody tr").first).to_contain_text("stopped the rollout schedule of new-ui for all devices")
     expect(app.page.locator("tbody")).to_contain_text("created the rollout schedule of new-ui for all devices")
-    app.check("change-log")
+    app.check("history")
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")

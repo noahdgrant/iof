@@ -1,5 +1,5 @@
-/** The change log: every change to the project, newest first, in words, with what was
- * recorded on request. Searched, filtered and paged by the server (IOF-42, IOF-318). */
+/** History, the project's change log: every change to it, newest first, in words, with what
+ * was recorded on request. Searched, filtered and paged by the server (IOF-42, IOF-318). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { ChevronRight } from "lucide-react";
@@ -202,17 +202,17 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
   );
 }
 
-export function ChangeLogPage() {
+export function HistoryPage() {
   const project = useProject();
   const { data: session } = useSession(project);
   return (
     <>
-      <PageHeader title="Change log" />
+      <PageHeader title="History" />
       {session &&
         (may(session, "change-log.read") ? (
           <Log readsPeople={may(session, "people.manage")} />
         ) : (
-          <p>You can't see the change log.</p>
+          <p>You can't see the project's history.</p>
         ))}
     </>
   );

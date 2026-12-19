@@ -225,9 +225,9 @@ def test_a_standing_exclusion_is_removed_once_the_decision_hooks_allow_it(app, s
     app.check("removed")
     assert detail(app, "remove_standing_exclusion") == {"group": "lab", "why": "Bench rigs run test firmware"}
 
-    # The change log says both, naming the group with a link to it.
-    app.open("change-log")
-    app.heading("Change log")
+    # History says both, naming the group with a link to it.
+    app.open("history")
+    app.heading("History")
     log = app.page.get_by_role("main")
     expect(log).to_contain_text("made the group lab a standing exclusion: Bench rigs run test firmware")
     expect(log).to_contain_text("removed the standing exclusion of the group lab, which was: Bench rigs run test firmware")

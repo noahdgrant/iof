@@ -18,8 +18,8 @@ export * from "./groups/routes.ts";
 export * from "./fields/routes.ts";
 // Standards
 export * from "./standards/routes.ts";
-// Change log
-export * from "./change-log/routes.ts";
+// History
+export * from "./history/routes.ts";
 // Access and teams
 export * from "./access/routes.ts";
 export * from "./teams/routes.ts";
