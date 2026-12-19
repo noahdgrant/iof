@@ -266,15 +266,17 @@ Those tests prove each action can be done; the [task tests](#tasks) prove a pers
 
 Each task below is a browser test in `tests/ui/test_web_tasks.py` that does it from start to finish with only what the pages show ([decision](ui/decisions/2026-12-18-task-tests.md), IOF-59, IOF-230). It signs in, follows links and presses buttons, and types no URL. It types only into a box that takes free text and that the test declares, such as a name, a description or a search, and chooses every other value from what the page offers: typing into any other box fails it, and so does choosing what the page does not offer (`tests/ui/journey.py`). It counts each page of the application it reaches after sign-in, the one it lands on included; a change of the query alone is the same page, and a dialog is none. Each test states its budget of pages, what the task takes once the pages it passes through have landed, and fails past it naming the pages, so a change that puts a step behind another page fails it. Each test states the pages it passes through too, in their order and as the Pages table names them, and fails at its end when it went through others. `tests/ui/test_journey.py` shows each of these failures.
 
-| Task | Test | Pages | Through |
-|---|---|---|---|
-| Freeze a flag from a support case | `test_freeze_a_flag_from_a_support_case` | 2 | `/flags`, `/flags/{name}` |
-| Turn a template's flags off for a group | `test_turn_a_templates_flags_off_for_a_group` | 2 | `/flags`, `/flag-templates` |
-| Roll out a template's flags by a schedule template | `test_roll_out_a_templates_flags_by_a_schedule_template` | 3 | `/flags`, `/flag-templates`, `/flags/{name}` |
-| Ship a flag to testers, retry a revert and roll it out | `test_ship_a_flag_to_testers_retry_a_revert_and_roll_it_out` | 2 | `/flags`, `/flags/{name}` |
-| Add a standing exclusion | `test_add_a_standing_exclusion` | 3 | `/flags`, `/standards`, `/flags/{name}` |
+| Task | Test | Pages | Through | Guide |
+|---|---|---|---|---|
+| Freeze a flag from a support case | `test_freeze_a_flag_from_a_support_case` | 2 | `/flags`, `/flags/{name}` | [task-freeze-a-flag-from-a-support-case](../docs/task-freeze-a-flag-from-a-support-case.md) |
+| Turn a template's flags off for a group | `test_turn_a_templates_flags_off_for_a_group` | 2 | `/flags`, `/flag-templates` | [task-turn-a-templates-flags-off-for-a-group](../docs/task-turn-a-templates-flags-off-for-a-group.md) |
+| Roll out a template's flags by a schedule template | `test_roll_out_a_templates_flags_by_a_schedule_template` | 3 | `/flags`, `/flag-templates`, `/flags/{name}` | [task-roll-out-a-templates-flags-by-a-schedule-template](../docs/task-roll-out-a-templates-flags-by-a-schedule-template.md) |
+| Ship a flag to testers, retry a revert and roll it out | `test_ship_a_flag_to_testers_retry_a_revert_and_roll_it_out` | 2 | `/flags`, `/flags/{name}` | [task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out](../docs/task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out.md) |
+| Add a standing exclusion | `test_add_a_standing_exclusion` | 3 | `/flags`, `/standards`, `/flags/{name}` | [task-add-a-standing-exclusion](../docs/task-add-a-standing-exclusion.md) |
 
-Each row of the [Pages](#pages) table names the tasks it serves in its last column, or says why no task serves it yet. `tests/ui/test_tasks_doc.py` holds this table and that column to the tests. It fails naming the task or the page when a task here has no test or two rows, a test is of a task not here, a budget or the pages here are not its test's, a task passes through more pages than its budget, a page a task passes through does not name the task, a page names a task that does not pass through it, or a page names no task and gives no reason. So a new page says which task it serves.
+Each task has a guide, named and titled after it, that follows its test's steps in their order and types no URL: `docs/task-*.md`, in the Get started group of the [guides](#guides) ([decision](ui/decisions/2026-12-19-a-guide-for-each-task.md), IOF-396). A change to a task's steps changes its guide with it.
+
+Each row of the [Pages](#pages) table names the tasks it serves in its last column, or says why no task serves it yet. `tests/ui/test_tasks_doc.py` holds this table and that column to the tests. It fails naming the task, the page or the guide when a task here has no test or two rows, no guide, or a guide that is not in `docs`, is not titled as the task or does not ship in `iof-guides`, a `docs/task-*.md` guide is of no task here, a test is of a task not here, a budget or the pages here are not its test's, a task passes through more pages than its budget, a page a task passes through does not name the task, a page names a task that does not pass through it, or a page names no task and gives no reason. So a new page says which task it serves.
 
 ### A plugin's place
 
@@ -302,19 +304,31 @@ The Docs page reads the [guide routes](server.md#guides) (IOF-396, IOF-399). Its
 
 A guide reads as documentation ([decision](ui/decisions/2026-12-18-guides-as-documentation.md)). Its text is set for reading, the paragraph under its title says what it is for, and a paragraph of the guide's own, not in a list or a quote, that opens with a whole sentence in bold, the way a guide writes a warning, is a callout. Each heading below the title has a link to itself beside it, outside the heading's name. A guide with three or more h2 and h3 headings has an "On this page" list beside it on a window at least 1100 pixels wide, which stays in view and marks the section being read: the last whose heading has passed near the top of the window, or the last at the end of the page. Each code block shows its language and a button that copies its text, without the line break that ends it, from the guide's parts, and says it copied until it loses focus or a moment after the pointer leaves it; and its tokens are coloured by the theme: Prism, loaded for the languages the guides use, splits it into tokens that are shown as text, and code in another language is plain. A block whose language is `mermaid` is drawn by the Mermaid library at its strict security level, loaded as chunks of its own only by a guide that has one; its drawing is SVG text that is parsed as XML, kept with only the SVG elements of shapes, text, links and what they refer to, no handler and no link that runs anything, and its styles set one property at a time, as the content security policy allows. A diagram is named by its own `accTitle` and `accDescr`. The code stays shown until it is drawn and when it can't be.
 
-The Docs page shows IoF's guides by the groups the list gives, in its order ([decision](../requirements/iof/decisions/2026-12-18-guides-in-groups.md)). Get started is three numbered cards, in the order to read them. Firmware and Run the server are each a card of two columns, a guide's title and its line on what it is about. Migrate is one card of links, each named by the tool its guide leaves, ending with your own file or table. The plugins' guides follow under a heading of their own. A search lists its matches across every group, each marked with its group or its plugin, and clearing it brings the groups back.
+The Docs page shows IoF's guides by the groups the list gives, in its order ([decision](../requirements/iof/decisions/2026-12-18-guides-in-groups.md)). Get started is numbered cards, in the order to read them: try it, the quickstart and install, then a guide for each [task](#tasks). Firmware and Run the server are each a card of two columns, a guide's title and its line on what it is about. Migrate is one card of links, each named by the tool its guide leaves, ending with your own file or table. The plugins' guides follow under a heading of their own. A search lists its matches across every group, each marked with its group or its plugin, and clearing it brings the groups back.
 
 ```
 Docs                                                   [ Search the guides      ]
 IoF's guides, as of the version this server runs.
 
-Get started  Try IoF, then run it for real.
+Get started  Try IoF, run it for real, then do a task with it.
 +------------------------+ +------------------------+ +------------------------+
 | 1 · try-it             | | 2 · quickstart         | | 3 · install            |
 | Try the web UI: one    | | Quickstart: change a   | | Install IoF            |
 | command, no hardware   | | device with a flag ... | | This guide takes an    |
 | Run IoF with its ...   | | Run IoF on your ...    | | operator from a ...    |
 +------------------------+ +------------------------+ +------------------------+
++------------------------+ +------------------------+ +------------------------+
+| 4 · task-freeze-a-...  | | 5 · task-turn-a-...    | | 6 · task-roll-out-...  |
+| Freeze a flag from a   | | Turn a template's      | | Roll out a template's  |
+| support case           | | flags off for a group  | | flags by a schedule... |
+| Stop a flag a ...      | | Turn every flag ...    | | Make a flag ...        |
++------------------------+ +------------------------+ +------------------------+
++------------------------+ +------------------------+
+| 7 · task-ship-a-...    | | 8 · task-add-a-...     |
+| Ship a flag to testers,| | Add a standing         |
+| retry a revert and ... | | exclusion              |
+| Turn a new flag on ... | | Keep every flag ...    |
++------------------------+ +------------------------+
 
 Firmware  Build the agent into a device's firmware.
 +-------------------------------------+-------------------------------------+

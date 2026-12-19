@@ -75,7 +75,16 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
     );
     assert_eq!(
         names(Group::GetStarted),
-        ["try-it", "quickstart", "install"]
+        [
+            "try-it",
+            "quickstart",
+            "install",
+            "task-freeze-a-flag-from-a-support-case",
+            "task-turn-a-templates-flags-off-for-a-group",
+            "task-roll-out-a-templates-flags-by-a-schedule-template",
+            "task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out",
+            "task-add-a-standing-exclusion",
+        ]
     );
     let migrations = names(Group::Migrate);
     assert_eq!(migrations.len(), 13, "{migrations:?}");
