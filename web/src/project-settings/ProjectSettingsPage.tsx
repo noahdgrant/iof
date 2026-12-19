@@ -12,9 +12,12 @@ import { Fact, Facts } from "../components/facts.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { RowMenu } from "../components/row-menu.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
-import { may, mayEverywhere, mayUnlimited, useSession } from "../lib/person.ts";
+import { Choices } from "../fields/choices.tsx";
+import { CreateField, DeleteField, SetChoices } from "../fields/dialogs.tsx";
+import { definitions, type Field } from "../fields/fields.ts";
+import { admin, may, mayEverywhere, mayUnlimited, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { useProjectDetail, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
+import { useFields, useProjectDetail, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { SetRequirement } from "../templates/dialogs.tsx";
 import { AddExclusion, RemoveExclusion } from "./dialogs.tsx";
 import type { StandingExclusion } from "./standing.ts";
@@ -139,7 +142,70 @@ function StandingExclusions(props: {
   );
 }
 
-type Ask = { kind: "requirement"; required: boolean } | { kind: "add-exclusion" } | { kind: "remove-exclusion"; exclusion: StandingExclusion };
+/** The fields the project gives its flags, which each flag's details and each template's offer
+ * (design/fields.md). */
+function FlagFields(props: { project: string | undefined; manages: boolean; onEdit: (field: Field) => void; onDelete: (field: Field) => void }) {
+  const { project, manages, onEdit, onDelete } = props;
+  const { data, error } = useFields(project);
+  if (!data) return error ? <p role="alert">{error.message}</p> : <p>Loading…</p>;
+  const fields = definitions(data, "flag");
+  return (
+    <section aria-label="Flag fields" className="rounded-lg border border-line bg-surface">
+      {fields.length === 0 ? (
+        <p className="px-4 py-2.5">No flag fields yet. A flag field labels flags, such as the ticket each answers.</p>
+      ) : (
+        <Table aria-label="Flag fields" className="min-w-[40rem] [&_tr:last-child>td]:border-b-0">
+          <colgroup>
+            <col width="20%" />
+            <col />
+            {manages && <col width="180px" />}
+          </colgroup>
+          <thead>
+            <tr>
+              <TableHead scope="col">Field</TableHead>
+              <TableHead scope="col">Choices</TableHead>
+              {manages && (
+                <TableHead scope="col">
+                  <span className="sr-only">Changes</span>
+                </TableHead>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((field) => (
+              <tr key={field.name} className="hover:bg-surface-hover">
+                <TableCell className="truncate font-mono font-semibold" title={field.name}>
+                  {field.name}
+                </TableCell>
+                <TableCell>
+                  <Choices field={field} />
+                </TableCell>
+                {manages && (
+                  <TableCell className="space-x-2 whitespace-nowrap py-1.5 text-right">
+                    <ChangeButton offer="Edit" of={field.name} aria-label={`Edit ${field.name}`} onClick={() => onEdit(field)}>
+                      Edit
+                    </ChangeButton>
+                    <ChangeButton offer="Delete" of={field.name} variant="warning" aria-label={`Delete ${field.name}`} onClick={() => onDelete(field)}>
+                      Delete
+                    </ChangeButton>
+                  </TableCell>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
+type Ask =
+  | { kind: "requirement"; required: boolean }
+  | { kind: "create-field" }
+  | { kind: "edit-field"; field: Field }
+  | { kind: "delete-field"; field: Field }
+  | { kind: "add-exclusion" }
+  | { kind: "remove-exclusion"; exclusion: StandingExclusion };
 
 export function ProjectSettingsPage() {
   const project = useProject();
@@ -155,6 +221,10 @@ export function ProjectSettingsPage() {
   // A standing exclusion reaches devices of every group, so it needs a role not limited to them.
   const managesStanding = mayEverywhere(session, "standing-exclusions.manage");
   const readsDevices = may(session, "devices.read");
+  // The server tells the fields to nobody limited to groups, and lets only an admin who is not
+  // limited to their own flags define them.
+  const readsFields = session.role !== null && session.groups === null;
+  const managesFields = admin(session) && !session.own_flags;
   const exclusions = standing.data?.standing_exclusions;
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   return (
@@ -164,6 +234,30 @@ export function ProjectSettingsPage() {
       <About project={project} />
       <SectionHeading>Flag templates</SectionHeading>
       <Templates project={project} manages={manages && templates.data !== undefined} onSet={(required) => setAsked({ kind: "requirement", required })} />
+      {readsFields && (
+        <>
+          <div className="flex items-end gap-2.5">
+            <div className="mr-auto">
+              <SectionHeading>Flag fields</SectionHeading>
+            </div>
+            {managesFields && (
+              <ChangeButton offer="Create flag field" aria-label="Create flag field" onClick={() => setAsked({ kind: "create-field" })}>
+                Create
+              </ChangeButton>
+            )}
+          </div>
+          <p className="-mt-1.5 text-ink-muted">
+            What each flag's details offer, on its page and in each template's form. A field with choices is a list; one without takes
+            any text.
+          </p>
+          <FlagFields
+            project={project}
+            manages={managesFields}
+            onEdit={(field) => setAsked({ kind: "edit-field", field })}
+            onDelete={(field) => setAsked({ kind: "delete-field", field })}
+          />
+        </>
+      )}
       <div className="flex items-end gap-2.5">
         <div className="mr-auto">
           <SectionHeading>Standing exclusions</SectionHeading>
@@ -187,6 +281,9 @@ export function ProjectSettingsPage() {
         onRemove={(exclusion) => setAsked({ kind: "remove-exclusion", exclusion })}
       />
       {asked?.kind === "requirement" && <SetRequirement {...context} required={asked.required} templates={templates.data?.templates.length ?? 0} />}
+      {asked?.kind === "create-field" && <CreateField on="flag" {...context} />}
+      {asked?.kind === "edit-field" && <SetChoices field={asked.field} {...context} />}
+      {asked?.kind === "delete-field" && <DeleteField field={asked.field} {...context} />}
       {asked?.kind === "add-exclusion" && <AddExclusion {...context} taken={exclusions?.map(({ group }) => group) ?? []} readsDevices={readsDevices} />}
       {asked?.kind === "remove-exclusion" && <RemoveExclusion {...context} exclusion={asked.exclusion} readsDevices={readsDevices} />}
     </>

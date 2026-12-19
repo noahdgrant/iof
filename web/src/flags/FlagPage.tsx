@@ -21,7 +21,7 @@ import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.ts
 import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { flagQuery } from "./editing.tsx";
-import { Fields, SetFields } from "./fields.tsx";
+import { Details, EditDetails } from "./fields.tsx";
 import { Freeze, FrozenBadge, Unfreeze } from "./freeze.tsx";
 import { CLOSED } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
@@ -266,7 +266,12 @@ export function FlagPage() {
           onAdd={() => setAsked({ kind: "add-owner" })}
           onRemove={(owner) => setAsked({ kind: "remove-owner", owner })}
         />
-        <Fields flag={flag} onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined} />
+        <Details
+          flag={flag}
+          project={project}
+          // The server tells the project's fields to nobody limited to groups.
+          readsFields={session.data?.groups === null}
+          onEdit={describes("flags.create") ? () => setAsked({ kind: "details" }) : undefined} />
       </div>
 
       <FlagActions flag={flag} project={project} session={session.data} />
@@ -340,7 +345,7 @@ export function FlagPage() {
         />
       )}
       {asked?.kind === "limits" && <SetLimits {...context} name={flag.name} />}
-      {asked?.kind === "fields" && <SetFields {...context} name={flag.name} />}
+      {asked?.kind === "details" && <EditDetails {...context} name={flag.name} />}
       {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
       {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (

@@ -1,5 +1,6 @@
 /** Making, changing and deleting a flag template, and requiring one for every new flag, which
  * the project settings page asks (design/templates.md). */
+import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useState } from "react";
 
@@ -312,28 +313,42 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
         <AddOwner session={session} project={project} taken={owners} onAdd={(owner) => setOwners([...owners, owner])} />
       </fieldset>
 
-      {names && names.length > 0 && <TemplateFields names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
+      {names && <TemplateDetails project={project} names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
     </ChangeDialog>
   );
 }
 
-/** The values a template gives the flags made from it: a list of a field's choices when it
+/** The details a template gives the flags made from it: a list of a field's choices when it
  * has them, and a box of text when it takes any. */
-export function TemplateFields(props: {
+export function TemplateDetails(props: {
+  project: string | undefined;
   names: string[];
   values: Record<string, string>;
   choices: Record<string, string[]>;
   onChange: (values: Record<string, string>) => void;
 }) {
-  const { names, values, choices, onChange } = props;
+  const { project, names, values, choices, onChange } = props;
   return (
     <fieldset>
-      <legend className="mb-1 text-xs text-ink-muted">Fields. One left empty has no value</legend>
-      {names.map((each) => (
-        <Labelled key={each} label={each}>
-          <FieldValue value={values[each] ?? ""} choices={choices[each]} onChange={(value) => onChange({ ...values, [each]: value })} />
-        </Labelled>
-      ))}
+      <legend className="mb-1 font-semibold">Details</legend>
+      {names.length === 0 ? (
+        <p className="text-ink-muted">
+          The project has no flag fields. They are defined in{" "}
+          <Link to="/project-settings" search={{ project }}>
+            Project settings
+          </Link>
+          .
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-ink-muted">Each flag made from the template starts with these. One left empty has no value.</p>
+          {names.map((each) => (
+            <Labelled key={each} label={each}>
+              <FieldValue value={values[each] ?? ""} choices={choices[each]} onChange={(value) => onChange({ ...values, [each]: value })} />
+            </Labelled>
+          ))}
+        </>
+      )}
     </fieldset>
   );
 }

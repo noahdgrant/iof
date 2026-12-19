@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { definitions, groupsMade, noChoices, operatorsSet, withChoice } from "./fields.ts";
+import { definitions, groupsMade, marks, noChoices, operatorsSet, withChoice } from "./fields.ts";
 
 it("reads which fields make groups, and how many", () => {
   const fields = definitions({
@@ -30,4 +30,15 @@ it("adds a typed choice once, trimmed, and nothing for an empty one", () => {
   const choices = ["standard", "vip"];
   expect(withChoice(choices, "vip")).toBe(choices);
   expect(withChoice(choices, "  ")).toBe(choices);
+});
+
+it("lists the fields of devices or of flags alone", () => {
+  const defined = { device: ["site", "modem"], flag: ["ticket"], versions: ["modem"] };
+  expect(definitions(defined, "device").map(({ name }) => name)).toEqual(["site", "modem"]);
+  expect(definitions(defined, "flag").map(({ name }) => name)).toEqual(["ticket"]);
+});
+
+it("marks a field that holds a version or must be known", () => {
+  const fields = definitions({ device: ["site", "modem", "tier"], flag: [], versions: ["modem"], must_be_known: ["modem", "tier"] });
+  expect(fields.map(marks)).toEqual([[], ["Version", "Must be known"], ["Must be known"]]);
 });
