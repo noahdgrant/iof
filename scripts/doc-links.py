@@ -30,11 +30,15 @@ def documents(root=pathlib.Path('.')):
     )
 
 
+def targets(text):
+    """The target of each relative link in a document's text, in order."""
+    return [target for target in re.findall(r'\]\(([^)\s]+)\)', text)
+            if not re.match(r'^(https?:|mailto:|#)', target)]
+
+
 def links(document):
     """The (target, linked path) of each relative link in document, in order."""
-    for target in re.findall(r'\]\(([^)\s]+)\)', document.read_text()):
-        if re.match(r'^(https?:|mailto:|#)', target):
-            continue
+    for target in targets(document.read_text()):
         yield target, pathlib.Path(os.path.normpath(document.parent / target.split('#')[0]))
 
 

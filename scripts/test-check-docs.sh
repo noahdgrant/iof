@@ -72,21 +72,57 @@ repo
 printf '[Gone](../gone.md)\n' >>"$work/repo/design/x.md"
 check 'a link that does not resolve' fail 'design/x.md: link to ../gone.md does not resolve'
 
-repo
-decision 2026-12-10-a-topic.md 'Superseded by [the next](2026-12-11-the-next.md)'
+# A decision keeps the links it had when it was written: they are checked against the base
+# commit only as the decision adds them.
+# moved: gives the repository a guide, docs/g.md, and an Accepted decision that links it,
+# commits them, then moves the guide.
+moved() {
+  repo
+  mkdir -p "$work/repo/docs"
+  printf '# G\n' >"$work/repo/docs/g.md"
+  decision 2026-12-10-a-topic.md Accepted
+  printf '[Guide](../../../docs/g.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+  commit
+  mv "$work/repo/docs/g.md" "$work/repo/docs/guide.md"
+}
+
+moved
+check 'an unchanged Accepted decision links what has moved' pass 'documents agree'
+
+moved
+sed -i 's/^| Status | Accepted |$/| Status | Superseded by [the next](2026-12-11-the-next.md) |/' \
+  "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
 decision 2026-12-11-the-next.md Accepted
-printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
-check 'a superseded decision links what has moved' pass 'documents agree'
+check 'a decision superseded after what it links has moved' pass 'documents agree'
+
+moved
+sed -i 's/^| Status | Accepted |$/| Status | Superseded by [the next](2026-12-11-teh-next.md) |/' \
+  "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+decision 2026-12-11-the-next.md Accepted
+check 'a decision superseded by a successor that is not there' fail 'link to 2026-12-11-teh-next.md does not resolve'
+
+moved
+decision 2026-12-11-the-next.md Accepted
+printf '[Guide](../../../docs/g.md)\n' >>"$work/repo/design/x/decisions/2026-12-11-the-next.md"
+check 'a new decision links what is not there' fail 'design/x/decisions/2026-12-11-the-next.md: link to ../../../docs/g.md does not resolve'
 
 repo
-decision 2026-12-10-a-topic.md 'Superseded by [the next](2026-12-11-teh-next.md)'
-decision 2026-12-11-the-next.md Accepted
-check 'a superseded decision names a successor that is not there' fail 'link to 2026-12-11-teh-next.md does not resolve'
+decision 2026-12-10-a-topic.md Proposed
+commit
+printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'a changed decision adds a link that does not resolve' fail 'link to ../../gone.md does not resolve'
+
+moved
+printf '[Guide](g.md)\n' >"$work/repo/docs/other.md"
+git -C "$work/repo" add -A
+git -C "$work/repo" -c user.name=test -c user.email=test@example.com commit -qm other
+IOF_DOCS_BASE=$(git -C "$work/repo" rev-parse HEAD)
+check 'an unchanged guide links what has moved' fail 'docs/other.md: link to g.md does not resolve'
 
 repo
 decision 2026-12-10-a-topic.md Accepted
 printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
-check 'an Accepted decision links what has moved' fail 'link to ../../gone.md does not resolve'
+check 'no base commit to find the links a decision adds' pass 'the links of decisions are not checked'
 
 repo
 decision 2026-12-10-a-topic.md Accepted
@@ -184,7 +220,7 @@ sed -i 's/^| Status | Proposed |$/| Status | Accepted |/' "$work/repo/design/x/d
 check 'a Proposed decision edited and accepted' pass '1 decisions'
 
 repo
-check 'no base commit' pass 'edits to Accepted decisions are not checked'
+check 'no base commit' pass 'edits to Accepted decisions and the links of decisions are not checked'
 
 # In a pull request's CI the base is the main the checkout was merged into, which a clone one
 # commit deep fetches, not main as it is by then: a decision main has gained since is no
@@ -223,6 +259,38 @@ pull_request 'echo >>design/x.md'
 git -C "$work/repo" fetch -q --depth=1 origin change
 git -C "$work/repo" checkout -q FETCH_HEAD
 GITHUB_BASE_REF=main check 'a checkout that is no merge' fail "HEAD is not the pull request's merge"
+export IOF_DOCS_BASE=
+
+# push_to_main <edit>: a checkout of main, one commit deep, after a commit that ran that
+# command landed on it, as on a push to main.
+push_to_main() {
+  local origin="$work/origin"
+  repo
+  printf '# Guide\n' >"$work/repo/docs-g.md"
+  decision 2026-12-10-a-topic.md Accepted
+  printf '[Guide](../../../docs-g.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+  commit
+  rm -rf "$origin"
+  mv "$work/repo" "$origin"
+  git -C "$origin" config user.name test
+  git -C "$origin" config user.email test@example.com
+  git -C "$origin" config uploadpack.allowAnySHA1InWant true
+  git -C "$origin" branch -M main
+  (cd "$origin" && eval "$1")
+  git -C "$origin" add -A
+  git -C "$origin" commit -qm landed
+  git clone -q --depth=1 --branch main "file://$origin" "$work/repo"
+  mkdir -p "$work/repo/samples/linux/serial"
+  unset IOF_DOCS_BASE
+}
+push_to_main 'git mv docs-g.md docs-guide.md'
+GITHUB_BASE_REF= check 'on main, a decision unchanged by the commit links a guide it moved' pass 'compared with the commit before it'
+push_to_main 'printf "# New\n\n| | |\n|---|---|\n| Status | Accepted |\n\nAnswers IOF-2. [Gone](../../../gone.md)\n" >design/x/decisions/2026-12-11-new.md'
+GITHUB_BASE_REF= check 'on main, the commit that brings in a decision with a broken link' fail 'link to ../../../gone.md does not resolve'
+repo
+decision 2026-12-10-a-topic.md Accepted
+unset IOF_DOCS_BASE
+CI=true GITHUB_BASE_REF= check 'in CI, no base commit' fail 'CI checks every part rather than skip one'
 export IOF_DOCS_BASE=
 
 repo
