@@ -410,7 +410,7 @@ fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
     }
 }
 
-/// A try-it install (the try-it image) signs in through a provider on the same machine,
+/// A demo install (the demo image) signs in through a provider on the same machine,
 /// over plain HTTP: only on loopback, and only on a server that serves plain HTTP itself.
 #[test]
 fn a_plain_http_issuer_is_allowed_only_on_loopback_and_with_insecure_http() {

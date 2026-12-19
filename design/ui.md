@@ -108,7 +108,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 
 ### Sign-in
 
-The authorization code flow with PKCE (S256), configured by `[oidc]` as the [access levels design](roles.md#keys-people-and-sign-in) names it: `issuer` (https, or http on a loopback address on a server with `insecure_http`, as the try-it image's Dex is), `client_id`, `client_secret_file` (only its owner may read it), `redirect_url` (the server's `/callback`; https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), and optionally `groups_claim` and `[[oidc.map]]` entries. A map needs a groups claim. Without `[oidc]`, the sign-in page says sign-in is off.
+The authorization code flow with PKCE (S256), configured by `[oidc]` as the [access levels design](roles.md#keys-people-and-sign-in) names it: `issuer` (https, or http on a loopback address on a server with `insecure_http`, as the demo image's Dex is), `client_id`, `client_secret_file` (only its owner may read it), `redirect_url` (the server's `/callback`; https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), and optionally `groups_claim` and `[[oidc.map]]` entries. A map needs a groups claim. Without `[oidc]`, the sign-in page says sign-in is off.
 
 1. `/sign-in/start` reads the provider's discovery document, makes a random state, nonce and verifier, stores them in `sign_ins` until a session's length has passed, sets the state in a cookie, and sends the browser to the provider.
 2. `/callback` needs the state in the query to equal the cookie's, takes the stored sign-in (so it is used once), exchanges the code with the client secret (HTTP basic), reads the provider's keys, and checks the ID token: RS256 or ES256 only, signed by a published key, the configured issuer, an audience holding the client ID (and `azp` equal to it when there are several), not expired, the stored nonce, and a subject.
@@ -294,7 +294,7 @@ What the web UI does not reach is listed in `scripts/checks/ui-reach/unreached.t
 
 ### Not for production
 
-On an install whose configuration sets `not_for_production`, such as the try-it image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-15-try-it-image.md)).
+On an install whose configuration sets `not_for_production`, such as the demo image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-19-demo-image.md)).
 
 ### Guides
 
@@ -310,7 +310,7 @@ IoF's guides, as of the version this server runs.
 
 Get started  Try IoF, run it for real, then do a task with it.
 +------------------------+ +------------------------+ +------------------------+
-| 1 · try-it             | | 2 · quickstart         | | 3 · install            |
+| 1 · demo               | | 2 · quickstart         | | 3 · install            |
 | Try the web UI: one    | | Quickstart: change a   | | Install IoF            |
 | command, no hardware   | | device with a flag ... | | This guide takes an    |
 | Run IoF with its ...   | | Run IoF on your ...    | | operator from a ...    |

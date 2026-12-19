@@ -38,11 +38,11 @@ export PATH="$PWD/server/target/release:$PATH"
 Make a signing key and a configuration in a new folder. This server is for trying the example on one computer, over plain HTTP; the [install guide](../../../docs/install.md) sets up a real one. If something else listens on port 8080, use another port everywhere below.
 
 ```sh
-mkdir -m 700 ~/iof-try
-(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ~/iof-try/signing-key.pem)
-cat >~/iof-try/iof.toml <<END
+mkdir -m 700 ~/iof-sample
+(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ~/iof-sample/signing-key.pem)
+cat >~/iof-sample/iof.toml <<END
 listen = "127.0.0.1:8080"
-database = "$HOME/iof-try/iof.db"
+database = "$HOME/iof-sample/iof.db"
 insecure_http = true
 max_body_bytes = 65536
 request_timeout_seconds = 30
@@ -51,12 +51,12 @@ rate_limit_window_seconds = 60
 
 [signer]
 kind = "file"
-path = "$HOME/iof-try/signing-key.pem"
+path = "$HOME/iof-sample/signing-key.pem"
 key_id = 1
 END
 export IOF_SERVER=http://127.0.0.1:8080
-export IOF_KEY="$(iof-server init ~/iof-try/iof.toml alice)"
-iof-server serve ~/iof-try/iof.toml 2>~/iof-try/server.log &
+export IOF_KEY="$(iof-server init ~/iof-sample/iof.toml alice)"
+iof-server serve ~/iof-sample/iof.toml 2>~/iof-sample/server.log &
 ```
 
 ## 2. Give the program your public key
@@ -64,7 +64,7 @@ iof-server serve ~/iof-try/iof.toml 2>~/iof-try/server.log &
 This replaces `src/operator_key.inc`, which holds the public half of IoF's published test key. A program that keeps that one accepts flag sets anyone can sign.
 
 ```sh
-openssl ec -in ~/iof-try/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
+openssl ec -in ~/iof-sample/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
   od -An -v -tx1 | sed 's/\([0-9a-f][0-9a-f]\)/0x\1,/g' >samples/linux/serial/src/operator_key.inc
 ```
 
@@ -78,11 +78,11 @@ cmake --build build-linux-serial
 Run it **in a second terminal**, from the repository's root, so you can watch what it prints:
 
 ```sh
-build-linux-serial/iof-linux-sample --pty linux-1 ~/iof-try/state \
-  /dev/shm/iof-linux-1-$(id -u) ~/iof-try/tty
+build-linux-serial/iof-linux-sample --pty linux-1 ~/iof-sample/state \
+  /dev/shm/iof-linux-1-$(id -u) ~/iof-sample/tty
 ```
 
-The arguments are the device ID, the folder the agent keeps its flags in, the file for what must outlive the process but not a restart of the computer, and the serial port. `--pty` makes a pseudo terminal and links `~/iof-try/tty` to it. It prints `greeting: hello` every two seconds. `--help` says more.
+The arguments are the device ID, the folder the agent keeps its flags in, the file for what must outlive the process but not a restart of the computer, and the serial port. `--pty` makes a pseudo terminal and links `~/iof-sample/tty` to it. It prints `greeting: hello` every two seconds. It reports firmware 1.0.0 on hardware `r1`; `--firmware <version>` and `--hardware <revision>` change them, so that copies of it can stand for a fleet, as the [demo image](../../demo/README.md)'s do. `--help` says more.
 
 ## 4. Start the connector
 
@@ -91,9 +91,9 @@ Back in the first terminal, once the program runs. Give the connector a key of i
 ```sh
 export IOF_CONNECTOR_KEY="$(iof key create serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-connectors/serial/serial_connector.py --port ~/iof-try/tty --baud 115200 \
+connectors/serial/serial_connector.py --port ~/iof-sample/tty --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
-  --max-payload-bytes 512 2>~/iof-try/connector.log &
+  --max-payload-bytes 512 2>~/iof-sample/connector.log &
 ```
 
 ## 5. Turn the flag on
@@ -123,15 +123,15 @@ Turn it off with `iof flag set new-greeting off`, and the old greeting returns.
 
 To see a flag revert, start the program with `--fail-file <file>`. While that file exists, the program fails the flag's trial in place of confirming it, as a bug in the new greeting would. The next time the flag turns on, the program prints the new greeting once, turns the flag off by itself, and reports `"state": "reverted"` with `"revert_reason": "failure"`. Remove the file and run `iof flag retry new-greeting` to try it again. The [quickstart](../../../docs/quickstart.md) goes through it.
 
-When you are done, press Ctrl-C in the second terminal, which ends the connector too, then `kill %1` in the first stops the server. Put the repository's key back with `git checkout samples/linux/serial/src/operator_key.inc`, and remove `~/iof-try`, `/dev/shm/iof-linux-1-$(id -u)` and `build-linux-serial` before you start over.
+When you are done, press Ctrl-C in the second terminal, which ends the connector too, then `kill %1` in the first stops the server. Put the repository's key back with `git checkout samples/linux/serial/src/operator_key.inc`, and remove `~/iof-sample`, `/dev/shm/iof-linux-1-$(id -u)` and `build-linux-serial` before you start over.
 
 ## When the greeting does not change
 
 | What you see | Look at |
 |---|---|
-| `iof device list` shows no device | `~/iof-try/connector.log`. The connector ends when the program does, so start it again after each start of the program |
+| `iof device list` shows no device | `~/iof-sample/connector.log`. The connector ends when the program does, so start it again after each start of the program |
 | The device shows a refusal for its signature | The program was built with another public key: do steps 2 and 3 again |
-| The device shows a refusal for an old set | `~/iof-try/state` holds a set from an earlier server: remove the folder |
+| The device shows a refusal for an old set | `~/iof-sample/state` holds a set from an earlier server: remove the folder |
 | The program says every flag reads off | The state folder or the retained file can't be made or read |
 | `new-greeting` has `"state": "reverted"` | The program ended uncleanly while the flag was on trial, or its `--fail-file` exists. `iof flag retry new-greeting --device linux-1` tries it again |
 

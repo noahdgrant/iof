@@ -173,7 +173,7 @@ async fn a_server_built_without_the_application_says_so() {
     }
 }
 
-/// The try-it image marks its server not for production, and every page says so (IOF-166).
+/// The demo image marks its server not for production, and every page says so (IOF-166).
 #[tokio::test]
 async fn the_page_says_whether_the_server_is_not_for_production() {
     for (marked, said) in [(false, "false"), (true, "true")] {

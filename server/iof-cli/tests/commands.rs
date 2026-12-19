@@ -4190,7 +4190,7 @@ fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
             .collect();
         assert_eq!(guides, &ours, "{listed}");
     }
-    assert_eq!(under[0].1[..3], ["try-it", "quickstart", "install"]);
+    assert_eq!(under[0].1[..3], ["demo", "quickstart", "install"]);
     assert!(
         under[0].1[3..].iter().all(|name| name.starts_with("task-")),
         "{listed}"

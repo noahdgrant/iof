@@ -675,8 +675,8 @@ fn slug(text: &str) -> String {
 static GUIDES: &[Guide] = &[
     // Get started
     Guide {
-        name: "try-it",
-        source: include_str!("../docs/try-it.md"),
+        name: "demo",
+        source: include_str!("../docs/demo.md"),
     },
     Guide {
         name: "quickstart",

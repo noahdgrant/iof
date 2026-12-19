@@ -33,8 +33,8 @@
 ^agent/rust/.*\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
+^samples/demo/(dex\.yaml|sign-in\.py|start\.sh)$
 ^samples/quickstart/(compose\.yaml|iof|simulated\.sh|start\.sh)$
-^samples/try-it/(dex\.yaml|sign-in\.py|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-old-words\.sh$
 ^scripts/(check|test-check)-path-edges\.(py|sh)$

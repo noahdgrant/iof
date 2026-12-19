@@ -28,11 +28,11 @@ This runs a server for a try on this machine only, in plain HTTP, on port 8080; 
 ```sh
 (cd server && cargo build --release --locked --bins)
 export PATH="$PWD/server/target/release:$PATH"
-mkdir -m 700 iof-try
-(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out iof-try/signing-key.pem)
-cat >iof-try/iof.toml <<END
+mkdir -m 700 iof-sample
+(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out iof-sample/signing-key.pem)
+cat >iof-sample/iof.toml <<END
 listen = "127.0.0.1:8080"
-database = "$PWD/iof-try/iof.db"
+database = "$PWD/iof-sample/iof.db"
 insecure_http = true
 max_body_bytes = 65536
 request_timeout_seconds = 30
@@ -41,12 +41,12 @@ rate_limit_window_seconds = 60
 
 [signer]
 kind = "file"
-path = "$PWD/iof-try/signing-key.pem"
+path = "$PWD/iof-sample/signing-key.pem"
 key_id = 1
 END
 export IOF_SERVER=http://127.0.0.1:8080
-export IOF_KEY="$(iof-server init iof-try/iof.toml alice)"
-iof-server serve iof-try/iof.toml 2>iof-try/server.log &
+export IOF_KEY="$(iof-server init iof-sample/iof.toml alice)"
+iof-server serve iof-sample/iof.toml 2>iof-sample/server.log &
 ```
 
 Make the flag, which is off until you set it, and a key for the connector:
@@ -64,7 +64,7 @@ Keep the `key` the last command prints.
 The firmware accepts only flag sets signed with the key in `src/operator_key.inc`. The one in the repository is IoF's test key, whose private half is published, so put your server's public key there:
 
 ```sh
-openssl ec -in iof-try/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
+openssl ec -in iof-sample/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
   od -An -v -tx1 | sed 's/\([0-9a-f][0-9a-f]\)/0x\1,/g' >samples/nuttx/serial/src/operator_key.inc
 ```
 

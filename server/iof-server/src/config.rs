@@ -65,7 +65,7 @@ pub struct Config {
     /// The most memory and call time any plugin may be held to, from the
     /// `[plugin_maximum]` table. IoF sets none.
     pub plugin_maximum: Maximum,
-    /// The install is only for trying IoF, as the try-it image's is: the server says so in
+    /// The install is only for trying IoF, as the demo image's is: the server says so in
     /// its log at start and the web UI on every page. `false` when left out.
     pub not_for_production: bool,
 }
@@ -381,7 +381,7 @@ impl Config {
 
 /// Refuses an `[oidc]` table IoF could not sign anyone in with safely. A plain HTTP
 /// redirect URL is allowed only on a server that serves plain HTTP, and a plain HTTP issuer
-/// only there and on a loopback address, as the try-it image has it.
+/// only there and on a loopback address, as the demo image has it.
 fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
     if !(oidc.issuer.starts_with("https://") || plain_http && on_loopback(&oidc.issuer)) {
         return Err(format!(

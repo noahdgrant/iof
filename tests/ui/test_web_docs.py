@@ -168,7 +168,7 @@ def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app,
     # installing it, then a guide for each task.
     started = app.page.get_by_role("list", name="Get started guides").get_by_role("listitem")
     expect(started).to_have_count(3 + len(TASK_GUIDES))
-    expect(started.nth(0)).to_contain_text("1 · try-it")
+    expect(started.nth(0)).to_contain_text("1 · demo")
     expect(started.nth(1)).to_contain_text("2 · quickstart")
     expect(started.nth(2)).to_contain_text("3 · install")
     for at, (name, title) in enumerate(TASK_GUIDES, start=3):

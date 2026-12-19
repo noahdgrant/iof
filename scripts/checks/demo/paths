@@ -1,4 +1,4 @@
-# The try-it image: what it is built from, what runs it and the guide. .gitattributes keeps
+# The demo image: what it is built from, what runs it and the guide. .gitattributes keeps
 # the scripts the image runs in LF line endings.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 ^Dockerfile$
@@ -10,11 +10,11 @@
 ^connectors/(serial|tcp)/
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
-^docs/try-it\.md$
+^docs/demo\.md$
 ^protocol/
+^samples/demo/
 ^samples/linux/serial/
 ^samples/quickstart/
-^samples/try-it/
-^scripts/(apt-install|end-to-end-lib|retry|test-try-it)\.sh$
+^scripts/(apt-install|end-to-end-lib|retry|test-demo)\.sh$
 ^server/
 ^web/

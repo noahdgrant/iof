@@ -35,10 +35,10 @@ jobs:
         timeout-minutes: 15
         run: scripts/check.sh quickstart
       # After the image, whose build with the web application it reuses.
-      - name: Check the try-it image
-        if: contains(format(' {0} ', inputs.parts), ' try-it ')
+      - name: Check the demo image
+        if: contains(format(' {0} ', inputs.parts), ' demo ')
         timeout-minutes: 20
-        run: scripts/check.sh try-it
+        run: scripts/check.sh demo
       # What passed does not run again on the same content (scripts/ci-passes.py).
       - if: always()
         uses: ./.github/actions/check-passes/keep

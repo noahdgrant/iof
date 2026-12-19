@@ -1,4 +1,4 @@
-# What the quickstart's start.sh and the try-it image's share (samples/try-it): a signing key
+# What the quickstart's start.sh and the demo image's share (samples/demo): a signing key
 # made for this start, the Linux sample built with its public half, iof-server, and simulated
 # devices that reach it through the serial connector. Sourced, after `set -euo pipefail`.
 #
@@ -37,13 +37,14 @@ make_signing_key() {
 }
 
 # write_config <port> [<extra>]: the server's configuration, $dir/iof.toml, plain HTTP on
-# <port>, with <extra> after the keys every start sets.
+# <port>, with <extra> after the keys every start sets. A request may be max_body_bytes long,
+# 65536 unless the caller sets it.
 write_config() {
   cat >"$dir/iof.toml" <<END
 listen = "$1"
 database = "$dir/iof.db"
 insecure_http = true
-max_body_bytes = 65536
+max_body_bytes = ${max_body_bytes:-65536}
 request_timeout_seconds = 30
 rate_limit_requests = 600
 rate_limit_window_seconds = 60
@@ -66,17 +67,19 @@ start_server() {
   wait_until grep -q 'iof-server: serving' "$dir/server.log"
 }
 
-# start_device <device ID> <connector key>: the Linux sample as a simulated device, and the
-# serial connector between it and the server over a pseudo terminal. Their output is the
-# caller's. The device fails the trial of its flag while $dir/<device ID>.broken exists.
-# Returns once the device has checked in.
+# start_device <device ID> <connector key> [<option>...]: the Linux sample as a simulated
+# device, given the options, such as --firmware 1.2.0, and the serial connector between it
+# and the server over a pseudo terminal. Their output is the caller's. The device fails the
+# trial of its flag while $dir/<device ID>.broken exists. Returns once the device has
+# checked in.
 start_device() {
-  local id=$1
-  /opt/sample/iof-linux-sample --pty --fail-file "$dir/$id.broken" "$id" "$dir/state-$id" \
+  local id=$1 key=$2
+  shift 2
+  /opt/sample/iof-linux-sample --pty --fail-file "$dir/$id.broken" "$@" "$id" "$dir/state-$id" \
     "/dev/shm/iof-$id" "$dir/tty-$id" &
   pids+=($!)
   wait_until test -L "$dir/tty-$id"
-  IOF_CONNECTOR_KEY="$2" python3 /src/connectors/serial/serial_connector.py \
+  IOF_CONNECTOR_KEY="$key" python3 /src/connectors/serial/serial_connector.py \
     --port "$dir/tty-$id" --baud 115200 --iof-url "$(cat "$dir/server-url")" --retry-ms 1000 \
     --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512 &
   pids+=($!)

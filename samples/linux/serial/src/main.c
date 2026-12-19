@@ -41,7 +41,8 @@ static const uint8_t operator_key[] = {
 static const struct iof_key key = {.id = 1, .point = operator_key};
 
 static const char usage[] =
-    "usage: iof-linux-sample [--pty] [--fail-file <file>] <device-id> <state-dir>\n"
+    "usage: iof-linux-sample [--pty] [--fail-file <file>] [--firmware <version>]\n"
+    "                        [--hardware <revision>] <device-id> <state-dir>\n"
     "                        <retained-file> <port>\n"
     "\n"
     "Greets on stdout, the new way while the flag new-greeting is on.\n"
@@ -53,6 +54,8 @@ static const char usage[] =
     "  --pty               make a pseudo terminal instead, and link <port> to it\n"
     "  --fail-file <file>  while <file> exists, fail new-greeting's trial in place of\n"
     "                      confirming it, as a bug would, so the flag reverts\n"
+    "  --firmware <version>   the firmware version it reports, 1.0.0 when not given\n"
+    "  --hardware <revision>  the hardware revision it reports, r1 when not given\n"
     "\n"
     "Example: iof-linux-sample --pty linux-1 state /dev/shm/iof-linux-1 tty\n"
     "Exits 0 when stopped by SIGINT or SIGTERM, 1 when it could not record that stop,\n"
@@ -133,13 +136,15 @@ void iof_app_report_ready(void)
     iof_posix_serial_report_send();
 }
 
+/* The versions the device reports, which --firmware and --hardware replace, so that copies
+ * of the program can stand for a fleet on several firmware versions and boards. */
+static const char *firmware_version = "1.0.0", *hardware_revision = "r1";
+
 /* Starts the agent on `port` and the link, and says in `linked` whether the link started.
  * When the agent does not start, every flag reads off. Returns whether it started. */
 static bool start_agent(struct iof_posix *port, const char *device_id, bool *linked)
 {
     static struct iof_config config = {
-        .firmware_version = "1.0.0",
-        .hardware_revision = "r1",
         .keys = &key,
         .key_count = 1,
     };
@@ -158,6 +163,8 @@ static bool start_agent(struct iof_posix *port, const char *device_id, bool *lin
     }
     config.platform = iof_posix_platform(port);
     config.device_id = device_id;
+    config.firmware_version = firmware_version;
+    config.hardware_revision = hardware_revision;
     if (iof_init(&config) != 0) {
         fprintf(stderr, "iof-linux-sample: the agent did not start, every flag reads off\n");
         return false;
@@ -174,6 +181,8 @@ int main(int argc, char **argv)
         {"help", no_argument, NULL, 'h'},
         {"pty", no_argument, NULL, 'p'},
         {"fail-file", required_argument, NULL, 'f'},
+        {"firmware", required_argument, NULL, 'v'},
+        {"hardware", required_argument, NULL, 'r'},
         {NULL, 0, NULL, 0},
     };
     bool pty = false, greeted_new = false, linked = false, started;
@@ -189,6 +198,14 @@ int main(int argc, char **argv)
         }
         if (option == 'f') {
             fail_file = optarg;
+            continue;
+        }
+        if (option == 'v') {
+            firmware_version = optarg;
+            continue;
+        }
+        if (option == 'r') {
+            hardware_revision = optarg;
             continue;
         }
         if (option != 'p') {

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [the demo image](2026-12-19-demo-image.md) |
 | Date | 2026-12-15 |
 | Author | Noah Grant |
 | Design | [server design](../../server.md#configuration), [web UI design](../../ui.md#not-for-production) |

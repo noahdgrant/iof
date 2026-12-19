@@ -73,6 +73,17 @@ printf '[Gone](../gone.md)\n' >>"$work/repo/design/x.md"
 check 'a link that does not resolve' fail 'design/x.md: link to ../gone.md does not resolve'
 
 repo
+decision 2026-12-10-a-topic.md 'Superseded by [the next](2026-12-11-the-next.md)'
+decision 2026-12-11-the-next.md Accepted
+printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'a superseded decision links what has moved' pass 'documents agree'
+
+repo
+decision 2026-12-10-a-topic.md Accepted
+printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'an Accepted decision links what has moved' fail 'link to ../../gone.md does not resolve'
+
+repo
 decision 2026-12-10-a-topic.md Accepted
 printf '[Decision](design/x/decisions/2026-12-10-a-topic.md)\n' >>"$work/repo/README.md"
 check 'the README links a decision' fail 'README.md: links design/x/decisions/2026-12-10-a-topic.md, not a living document'
