@@ -188,7 +188,7 @@ The server runs installed plugins in a WebAssembly sandbox (IOF-196). A plugin's
 
 ### Operator API
 
-Version 1, JSON over HTTPS, described by a published OpenAPI document. Every request but those of IoF's [guides](#guides) needs an operator key, and acts in the project its `IoF-Project` header names, or the key's own. The routes for projects and system admins are in the [projects design](projects.md).
+Version 1, JSON over HTTPS, described by a published OpenAPI document. Every request but those of IoF's [guides](#guides) and its release notes needs an operator key, and acts in the project its `IoF-Project` header names, or the key's own. The routes for projects and system admins are in the [projects design](projects.md).
 
 | Route | Does | Requirement |
 |---|---|---|
@@ -297,6 +297,7 @@ A guide's link to another guide that ships becomes `<name>.md` and its fragment,
 | `GET /v1/guides` | Each guide's name, title, line on what it is about, `group` and plugin, IoF's group by group and then, with a key, those of the plugins granted the key's project, on or off there, or for a system admin of every installed plugin. With `q`, at most 32 words and 1024 bytes, only those that hold every word, in any case, each with its `matches`: each line with a word and the line before and after. `groups` lists the groups in order, each with its `name` and a `summary` of what its guides are for, so every surface shows the same; a plugin's guide has no `group` | None needed; one given must be valid |
 | `GET /v1/guides/{name}` | One of IoF's: as listed, with its `markdown` and its `content` | None needed |
 | `GET /v1/plugin-guides/{plugin}` | The guide of a plugin as the list finds it | Needed |
+| `GET /v1/release-notes` | IoF's release notes as of the server's version, the repository's `CHANGELOG.md`, which `iof-guides` builds in beside the guides: the `version` that runs, whose release comes first, with the notes' `markdown` and `content` | None needed |
 
 `content` is the Markdown as a tree of a fixed set of elements, `{"tag", "children"}` with a heading's `id`, a link's `href`, a numbered list's `start` and, on a fenced code block's `code`, the `lang` its fence names, its info string's first word, and text, so that a page builds its own elements and never renders the guide's text as HTML. HTML in the Markdown is text, a picture is a link to it, and a heading's ID is GitHub's, so a link to a part of a guide finds it. A link is read as a browser reads it, with the controls and spaces at its ends and every tab and line break taken out, and is kept only when it is `http:`, `https:`, `mailto:`, a fragment, or a path with no `:` before its first `/`, `?` or `#` and no host; any other is its text. A plugin's guide is stored with no control character but the line break and the tab, and `iof docs` prints none either, so a guide sends no escape to a terminal.
 

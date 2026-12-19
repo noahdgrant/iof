@@ -181,6 +181,10 @@ pub fn all() -> &'static [Guide] {
     GUIDES
 }
 
+/// IoF's release notes, the repository's `CHANGELOG.md` as of this version, newest release
+/// first. `CHANGELOG.md` beside this crate's manifest is a link to it, as `docs` is.
+pub const RELEASE_NOTES: &str = include_str!("../CHANGELOG.md");
+
 /// The guide named `name`, as [`Guide::name`] has it.
 pub fn find(name: &str) -> Option<&'static Guide> {
     GUIDES.iter().find(|guide| guide.name == name)

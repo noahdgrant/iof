@@ -35,7 +35,9 @@ export function Shell() {
 export function OpenShell() {
   return (
     <Frame openToAnyone>
-      <Outlet />
+      <div className="docs">
+        <Outlet />
+      </div>
     </Frame>
   );
 }

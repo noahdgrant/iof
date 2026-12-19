@@ -54,3 +54,12 @@ it("offers the places in the palette with the pages, where their route is built"
 it("has no Plugin actions page", () => {
   expect(RAIL.flatMap(({ pages }) => pages).map(({ to }) => to)).not.toContain("/plugin-actions");
 });
+
+it("puts the release notes under Help, after the docs, for anyone", () => {
+  const help = RAIL.find(({ heading }) => heading === "Help")!;
+  expect(help.pages.map(({ to, label }) => [to, label])).toEqual([
+    ["/docs", "Docs"],
+    ["/release-notes", "Release notes"],
+  ]);
+  expect(help.pages.every(({ shown }) => shown === undefined)).toBe(true);
+});

@@ -29,8 +29,8 @@ const queries: QueryClient = new QueryClient({
     onError(error) {
       const { pathname, search } = window.location;
       // A call answered 401 sends the person to sign in, and back to where they were. The
-      // guides are read signed out (IOF-396), so they send no one.
-      const openToAnyone = pathname === "/docs" || pathname.startsWith("/docs/");
+      // guides and the release notes are read signed out (IOF-396), so they send no one.
+      const openToAnyone = pathname === "/docs" || pathname.startsWith("/docs/") || pathname === "/release-notes";
       if (error instanceof ApiError && error.status === 401 && pathname !== "/sign-in" && !openToAnyone && !leaving) {
         leaving = true;
         window.location.assign(signInPage(pathname + search));

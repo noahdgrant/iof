@@ -1,5 +1,5 @@
-/** What the guide pages read: IoF's guides, which need no sign-in, and the guides of the
- * plugins the project is granted, for a person signed in (design/ui.md, "Guides"). */
+/** What the guide pages read: IoF's guides and release notes, which need no sign-in, and the
+ * guides of the plugins the project is granted, for a person signed in (design/ui.md, "Guides"). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";
@@ -29,5 +29,13 @@ export const usePluginGuide = (project: string | undefined, plugin: string) =>
   useQuery({
     queryKey: ["plugin-guide", project, plugin],
     queryFn: () => answered(operator(project).GET("/v1/plugin-guides/{plugin}", { params: { path: { plugin } } })),
+    refetchInterval: false,
+  });
+
+/** IoF's release notes, as of the server's version. */
+export const useReleaseNotes = (project: string | undefined) =>
+  useQuery({
+    queryKey: ["release-notes", project],
+    queryFn: () => answered(operator(project).GET("/v1/release-notes")),
     refetchInterval: false,
   });

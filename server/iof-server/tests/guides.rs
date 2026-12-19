@@ -61,6 +61,27 @@ async fn every_guide_that_ships_is_listed_and_read_with_no_key_as_this_version_h
 }
 
 #[tokio::test]
+async fn the_release_notes_are_read_with_no_key_as_this_version_has_them() {
+    let install = Install::new().await;
+    let (status, notes) = open(&install, "/v1/release-notes").await;
+    assert_eq!(status, StatusCode::OK, "{notes}");
+    assert_eq!(notes["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(notes["markdown"], iof_guides::RELEASE_NOTES);
+    // The first release under the title is the version that runs.
+    let first = notes["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["tag"] == "h2")
+        .expect("the notes name a release");
+    assert_eq!(first["children"][0]["tag"], "a", "{first}");
+    assert_eq!(
+        first["children"][0]["children"][0],
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+#[tokio::test]
 async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() {
     let install = Install::new().await;
     let (status, list) = open(&install, "/v1/guides").await;

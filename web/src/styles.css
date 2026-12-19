@@ -153,21 +153,32 @@
 /* A guide, as the server writes it from Markdown (docs/DocsPage.tsx, docs/Content.tsx):
    type for reading, its contents beside it on a wide window, and code in the theme's colours. */
 @layer components {
+  /* The Docs pages, centred in the space beside the rail (docs/routes.ts). */
+  .docs {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 1100px;
+    margin-inline: auto;
+  }
   .reader {
     display: grid;
-    grid-template-columns: minmax(0, 68ch);
+    grid-template-columns: minmax(0, 860px);
+    /* A page with no contents beside it, such as the release notes, centres its column. */
+    justify-content: center;
     gap: 40px;
     align-items: start;
   }
   @media (min-width: 1100px) {
     .reader.listed {
-      grid-template-columns: minmax(0, 68ch) 200px;
+      grid-template-columns: minmax(0, 860px) 200px;
     }
   }
   .guide {
     display: flex;
     flex-direction: column;
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.65;
     overflow-wrap: anywhere;
   }
@@ -175,14 +186,14 @@
     margin-top: 14px;
   }
   .guide h1 {
-    font-size: 27px;
+    font-size: 29px;
     line-height: 1.25;
     letter-spacing: -0.01em;
     margin-bottom: 4px;
   }
   /* The paragraph under the title says what the guide is for. */
   .guide > h1 + p {
-    font-size: 16.5px;
+    font-size: 17.5px;
     line-height: 1.6;
     color: var(--ink-muted);
   }
@@ -380,15 +391,18 @@
     color: var(--ink-muted);
     text-align: center;
   }
-  .guide .table {
+  .guide .table-frame {
     overflow-x: auto;
   }
   .guide table {
     border-collapse: separate;
     border-spacing: 0;
     width: 100%;
-    font-size: 14px;
+    font-size: 14.5px;
     line-height: 1.5;
+    /* A word breaks only where it must, and a name in code never: a table too wide for its
+       column scrolls by itself. */
+    overflow-wrap: normal;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--surface);
@@ -406,6 +420,9 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--line);
     vertical-align: top;
+  }
+  .guide :is(td, th) code {
+    white-space: nowrap;
   }
   .guide tr:last-child td {
     border-bottom: 0;

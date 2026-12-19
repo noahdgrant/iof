@@ -1,7 +1,7 @@
-//! IoF's guides as of this version, and the guides of the plugins a project is granted
-//! (IOF-396 to IOF-399). IoF's guides say nothing of a project, so they are read with no key;
-//! a plugin's guide is read in a project it is granted, with a key. See "Guides" in
-//! `design/server.md`.
+//! IoF's guides and release notes as of this version, and the guides of the plugins a project
+//! is granted (IOF-396 to IOF-399). IoF's guides and release notes say nothing of a project, so
+//! they are read with no key; a plugin's guide is read in a project it is granted, with a key.
+//! See "Guides" in `design/server.md`.
 
 use std::sync::LazyLock;
 
@@ -45,11 +45,12 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/guides", get(list_guides))
         .route("/v1/guides/{name}", get(read_guide))
         .route("/v1/plugin-guides/{plugin}", get(read_plugin_guide))
+        .route("/v1/release-notes", get(read_release_notes))
 }
 
-/// Whether the operator API answers `path` with no key: IoF's own guides.
+/// Whether the operator API answers `path` with no key: IoF's own guides and release notes.
 pub(super) fn open(path: &str) -> bool {
-    path == "/v1/guides" || path.starts_with("/v1/guides/")
+    path == "/v1/guides" || path.starts_with("/v1/guides/") || path == "/v1/release-notes"
 }
 
 /// One guide as a list shows it.
@@ -78,16 +79,21 @@ fn groups() -> Value {
 /// One guide to read: as listed, with its Markdown and that as a tree for a page to show, in
 /// which a link to another guide goes to its page in the web UI.
 fn read(name: &str, whose: Whose, markdown: String) -> Value {
-    let content = iof_guides::tree(&markdown, |destination| {
+    let mut guide = listed(name, whose, &markdown);
+    guide["content"] = content(&markdown);
+    guide["markdown"] = json!(markdown);
+    guide
+}
+
+/// The tree of `markdown` for a page to show, in which a link to another guide goes to its
+/// page in the web UI.
+fn content(markdown: &str) -> Value {
+    json!(iof_guides::tree(markdown, |destination| {
         match iof_guides::linked_guide(destination) {
             Some((guide, fragment)) => format!("/docs/{guide}{fragment}"),
             None => destination.to_owned(),
         }
-    });
-    let mut guide = listed(name, whose, &markdown);
-    guide["markdown"] = json!(markdown);
-    guide["content"] = json!(content);
-    guide
+    }))
 }
 
 /// The guides of the plugins the caller sees: those granted the caller's project, or for an
@@ -195,4 +201,16 @@ async fn read_plugin_guide(
             ))
         })?;
     Ok(Json(read(&plugin, Whose::Plugin(&plugin), markdown)).into_response())
+}
+
+/// `GET /v1/release-notes`: IoF's release notes, as of the version that runs, newest release
+/// first.
+async fn read_release_notes() -> Answer {
+    let markdown = iof_guides::RELEASE_NOTES;
+    Ok(Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "markdown": markdown,
+        "content": content(markdown),
+    }))
+    .into_response())
 }

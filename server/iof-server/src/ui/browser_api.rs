@@ -96,7 +96,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
 async fn operator(State(ui): State<Ui>, request: Request) -> Response {
     let session = match signed_in(&ui, request.headers(), request.uri()).await {
         Ok(session) => session,
-        // IoF's guides are read signed out too (IOF-396).
+        // IoF's guides and release notes are read signed out too (IOF-396).
         Err(_)
             if request.method() == Method::GET
                 && request
