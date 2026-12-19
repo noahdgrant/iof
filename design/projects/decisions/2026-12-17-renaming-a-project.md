@@ -10,7 +10,7 @@
 
 ## Decision
 
-An install admin renames any project, the default one included, with `PUT /v1/projects/{name}/name` `{"name"}`, `iof project rename <from> <to>` or the Projects page. IOF-386 is new. Renaming was a non-goal of the projects design, which this decision changes.
+An install admin renames any project, the default one included, with `PUT /v1/projects/{name}/name` `{"name"}`, `iof project rename <from> <to>` or the project's settings page in the web UI. IOF-386 is new. Renaming was a non-goal of the projects design, which this decision changes.
 
 **The install records which project is the default** (IOF-191), by the project and not by its name: `projects.is_default`, set on one project. A fresh install's default project is still created as `default`, and the migration marks the project of that name in an install that has one. A call, key, page, sign-in or check-in that names no project acts in the default project whatever it is called, and new install admin keys belong to it. In the configuration, `[signer]` and an `[[oidc.map]]` entry with no `project` are the default project's whatever its name, while `[projects.<name>.signer]` and an entry's `project` name a project by its name. So the server refuses at start a signer table of the default project's name, which it can see only once the database is open, in place of refusing `[projects.default.signer]` when it reads the file. `GET /v1/projects`, `iof project list` and the Projects page say which project is the default.
 

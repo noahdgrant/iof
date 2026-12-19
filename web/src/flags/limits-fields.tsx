@@ -12,12 +12,15 @@ import { addRow, BLANK, hardwareTwice, removeRow, setRow, type Draft } from "./l
 /** The label of a form's hardware revisions, which says what none of them means. */
 export const HARDWARE = "Hardware revisions it works on (none: any hardware)";
 
+/** The same label where limits narrow those flags already have, and none leaves theirs as they are. */
+export const HARDWARE_NARROWING = "Hardware revisions to narrow them to (none: each keeps its own)";
+
 /** Why a firmware limit is rarely needed, under the label of a form's firmware rows (IOF-76,
  * IOF-13): a device is sent only the flags its firmware declares. */
 export const FirmwareNote = () => (
   <p className="mb-2 text-xs text-ink-muted">
-    Firmware limits are rarely needed: a device gets a flag only when its firmware declares it. Set one for a version that declares the flag but should
-    not run it, such as one whose code for it has a bug.
+    Firmware limits are rarely needed: a device gets a flag only when its firmware declares it. They leave out a version that declares the flag but
+    should not run it, such as one whose code for it has a bug: list the versions it works on, and that one is not among them.
   </p>
 );
 
@@ -99,19 +102,21 @@ export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) =
   );
 }
 
-/** A fieldset of firmware rows and hardware revisions, headed by `legend`. */
+/** A fieldset of firmware rows and hardware revisions, headed by `legend`. `narrowing` is for
+ * limits that narrow flags' own, where the firmware note would only repeat the form's purpose. */
 export function LimitsFields(props: {
   legend: string;
+  narrowing?: boolean;
   drafts: Draft[];
   hardware: string[];
   onDrafts: (drafts: Draft[]) => void;
   onHardware: (hardware: string[]) => void;
 }) {
-  const { legend, drafts, hardware, onDrafts, onHardware } = props;
+  const { legend, narrowing = false, drafts, hardware, onDrafts, onHardware } = props;
   return (
     <fieldset className="mb-3">
       <legend className="mb-1 text-xs text-ink-muted">{legend}</legend>
-      <FirmwareNote />
+      {!narrowing && <FirmwareNote />}
       {drafts.map((draft, at) => (
         <FirmwareRow
           // Rows hold nothing of their own, so their place tells them apart.
@@ -125,7 +130,7 @@ export function LimitsFields(props: {
       <Button className="mb-2" onClick={() => onDrafts([...drafts, BLANK])}>
         Add firmware
       </Button>
-      <p className="mb-1 text-xs text-ink-muted">{HARDWARE}</p>
+      <p className="mb-1 text-xs text-ink-muted">{narrowing ? HARDWARE_NARROWING : HARDWARE}</p>
       <HardwareRows rows={hardware} onRows={onHardware} />
     </fieldset>
   );

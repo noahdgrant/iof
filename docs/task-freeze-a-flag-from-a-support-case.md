@@ -18,6 +18,6 @@ The flag's page opens on its reach: the heading says who the flag is on for, suc
 
 Press **Freeze**. The dialog says how many devices keep the flag, such as "1 device keeps it", and that no other device gets it while it is frozen. Press **Freeze** in the dialog to confirm.
 
-The flag's page shows it as Frozen beside its name, and its reach says who froze it, such as "Frozen by Ada Admin". The change log records the freeze with how many devices kept the flag.
+The flag's page shows it as Frozen beside its name, and its reach says who froze it, such as "Frozen by Ada Admin". History records the freeze with how many devices kept the flag.
 
 To give the flag to the devices its settings name again, press **Unfreeze** on its page.
