@@ -197,10 +197,10 @@ function fromField(answer: ScheduleTemplateFor | undefined, chosen: string): str
 
 /** Creates a schedule. `everywhere` is whether the person may set a flag for all devices, and
  * `groups` are the only ones they may set one for, if they are limited to some. Others are
- * searched for where the person `reads` them. */
-export function CreateSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean }) {
+ * searched for where the person `reads` them. `flag` fills in the flag it starts with. */
+export function CreateSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean; flag?: string }) {
   const { everywhere, groups, reads, project, csrf, onClose } = props;
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(props.flag ?? "");
   const [groupTyped, setGroup] = useState("");
   const [plan, setPlan] = useState<Typed>(EMPTY);
   const [templateName, setTemplateName] = useState("");

@@ -1197,3 +1197,150 @@ def test_a_flag_field_with_choices_is_set_from_a_list_of_them(app, seeded):
     app.confirm("Save")
     app.made("set_flag_fields", {"fields": {"state": "done"}})
     expect(details).to_contain_text("done")
+
+
+def reach(app):
+    """The bar that says how far the flag reaches and offers the next step."""
+    return app.region("Reach")
+
+
+def stage(app):
+    """The stage of the bar the flag is at."""
+    return reach(app).locator("li[aria-current=step]")
+
+
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/groups/{group}")
+def test_the_reach_bar_offers_a_group_first_to_a_flag_on_for_no_device(app, seeded):
+    app.open_flag("fast-boot")
+    expect(reach(app).get_by_role("heading", level=2)).to_have_text("On for no device yet")
+    expect(stage(app)).to_contain_text("No devices, where it is now")
+    expect(reach(app)).to_contain_text("Next step")
+    # The rollout schedules plugin is off, so no schedule is offered.
+    expect(reach(app).get_by_role("button", name="Create a schedule")).to_have_count(0)
+    app.check("reach-none")
+
+    reach(app).get_by_role("button", name="Turn on for a group", exact=True).click()
+    expect(app.page.get_by_role("dialog", name="Add a group to fast-boot")).to_be_visible()
+    app.dialog().get_by_label("Group").fill("lab")
+    app.confirm("Add group")
+    app.made("set_setting", {"flag": "fast-boot", "scope": "group", "group": "lab", "value": "on"})
+    expect(reach(app).get_by_role("heading", level=2)).to_have_text("On for 1 group")
+    expect(stage(app)).to_contain_text("Some groups, where it is now")
+
+
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/all", "PUT /v1/flags/{name}/state")
+def test_the_reach_bar_walks_a_flag_from_a_group_to_closed_as_kept(app, seeded):
+    app.open_flag("new-ui")
+    bar = reach(app)
+    expect(bar.get_by_role("heading", level=2)).to_have_text("On for 1 group")
+    expect(stage(app)).to_contain_text("1 device on")
+    # With no schedules, a group then a share of every device come next.
+    expect(bar.get_by_role("button")).to_have_text(["Turn on for a group", "Turn on for a percentage"])
+    app.check("reach-groups")
+
+    bar.get_by_role("button", name="Turn on for a percentage").click()
+    expect(app.page.get_by_role("dialog", name="Roll out new-ui")).to_be_visible()
+    app.dialog().get_by_label("Share of all devices, in percent").fill("25")
+    app.confirm("Set to 25%")
+    app.made("set_setting", {"flag": "new-ui", "scope": "all", "value": "25%"})
+    expect(bar.get_by_role("heading", level=2)).to_have_text("On for 25% of devices, and 1 group")
+    expect(stage(app)).to_contain_text("A percentage, where it is now")
+    expect(bar.get_by_role("button", name="Turn on for a percentage")).to_contain_text("now 25%")
+    app.check("reach-percent")
+
+    bar.get_by_role("button", name="Turn on for every device").click()
+    expect(app.page.get_by_role("dialog", name="Turn new-ui on for all devices")).to_be_visible()
+    app.confirm("Turn on")
+    app.made("set_setting", {"flag": "new-ui", "scope": "all", "value": "on"})
+    expect(bar.get_by_role("heading", level=2)).to_have_text("On for every device")
+    # sensor-1 has it on trial still, so it is not yet time to close it.
+    expect(bar).to_contain_text("Once each has confirmed it, close it.")
+    expect(bar.get_by_role("button", name="Close as kept")).to_have_count(0)
+
+    app.server.check_in("sensor-1", ["new-ui", "fast-boot"], {"new-ui": CONFIRMED, "fast-boot": REVERTED})
+    app.page.reload()
+    app.settle()
+    expect(app.page.get_by_role("main").locator("header")).to_contain_text("Rolled out")
+    expect(bar).to_contain_text("It works everywhere it can.")
+    expect(bar.get_by_role("button")).to_have_text(["Close as kept", "Close as dropped"])
+    app.check("reach-every")
+
+    bar.get_by_role("button", name="Close as kept").click()
+    expect(app.page.get_by_role("dialog", name="Close new-ui")).to_be_visible()
+    expect(app.dialog().get_by_label("Keep the behaviour")).to_be_checked()
+    app.confirm("Close as kept")
+    app.made("set_state", {"flag": "new-ui", "from": "active", "state": "kept"})
+
+    expect(bar.get_by_role("heading", level=2)).to_contain_text("Closed as kept, just now")
+    expect(stage(app)).to_contain_text("Closed")
+    expect(bar).to_contain_text("2 devices still run firmware with its check.")
+    expect(bar).not_to_contain_text("Next step")
+    expect(bar.get_by_role("button")).to_have_text(["Reopen", "Disable"])
+    # The bar comes before the closed flag's banner.
+    expect(app.page.get_by_role("main").get_by_role("region").first).to_have_accessible_name("Reach")
+    expect(app.region("Closed: kept")).to_be_visible()
+    app.check("reach-kept")
+
+    bar.get_by_role("button", name="Reopen new-ui").click()
+    expect(app.page.get_by_role("dialog", name="Reopen new-ui")).to_be_visible()
+    app.dialog().get_by_role("button", name="Cancel").click()
+    bar.get_by_role("button", name="Disable new-ui").click()
+    expect(app.page.get_by_role("dialog", name="Disable new-ui")).to_be_visible()
+    app.dialog().get_by_role("button", name="Cancel").click()
+    # The header offers both too.
+    expect(app.button("Reopen")).to_be_visible()
+    expect(app.button("Disable")).to_be_visible()
+
+
+@pytest.mark.changes("PUT /v1/flags/{name}/state")
+def test_the_reach_bar_of_a_flag_closed_as_dropped_offers_only_reopening(app, seeded):
+    app.open_flag("fast-boot")
+    app.button("Close").click()
+    app.dialog().get_by_label("Drop the behaviour").check()
+    app.confirm("Close as dropped")
+
+    bar = reach(app)
+    expect(bar.get_by_role("heading", level=2)).to_contain_text("Closed as dropped")
+    expect(stage(app)).to_contain_text("dropped")
+    expect(bar).not_to_contain_text("Next step")
+    # A flag closed as dropped takes no disabling.
+    expect(bar.get_by_role("button")).to_have_text(["Reopen"])
+    app.check("reach-dropped")
+
+
+def test_the_reach_bar_says_a_flag_is_frozen_or_disabled_and_offers_to_undo_it(app, seeded):
+    seeded.api("PUT", "/v1/flags/new-ui/freeze")
+    app.open_flag("new-ui")
+    bar = reach(app)
+    expect(bar.get_by_role("heading", level=2)).to_have_text("Frozen at 1 group")
+    # The marker stays where the settings reach.
+    expect(stage(app)).to_contain_text("Some groups, where it is now")
+    expect(bar).to_contain_text("Frozen by")
+    expect(bar).to_contain_text("On for the devices that had it, and given to no other, whatever the settings say.")
+    expect(bar.get_by_role("button", name=re.compile("^Turn on"))).to_have_count(0)
+    app.check("reach-frozen")
+    bar.get_by_role("button", name="Unfreeze new-ui").click()
+    expect(app.page.get_by_role("dialog", name="Unfreeze new-ui")).to_be_visible()
+    app.dialog().get_by_role("button", name="Cancel").click()
+    expect(app.button("Unfreeze")).to_be_visible()
+
+    seeded.api("DELETE", "/v1/flags/new-ui/freeze")
+    seeded.api("PUT", "/v1/flags/new-ui/disable")
+    app.page.reload()
+    expect(bar.get_by_role("heading", level=2)).to_have_text("Disabled: off on every device")
+    expect(stage(app)).to_contain_text("Some groups, where it is now")
+    expect(bar).to_contain_text("Disabled by")
+    expect(bar).to_contain_text("Off on every device, whatever its settings say.")
+    expect(bar.get_by_role("button")).to_have_text(["Enable", "Close as dropped"])
+    app.check("reach-disabled")
+    bar.get_by_role("button", name="Enable new-ui").click()
+    expect(app.page.get_by_role("dialog", name="Enable new-ui")).to_be_visible()
+    app.dialog().get_by_role("button", name="Cancel").click()
+    expect(app.button("Enable")).to_be_visible()
+
+
+def test_a_viewer_sees_the_reach_bar_with_no_step(app, seeded):
+    app.open_flag("new-ui", person=VIEWER)
+    bar = reach(app)
+    expect(bar.get_by_role("heading", level=2)).to_have_text("On for 1 group")
+    expect(bar.get_by_role("button")).to_have_count(0)

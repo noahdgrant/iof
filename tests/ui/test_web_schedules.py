@@ -589,3 +589,49 @@ def test_groups_are_searched_for_only_while_a_schedule_is_created(app, schedules
     expect(dialog.get_by_role("option", name="lab", exact=True)).to_have_count(1)
     app.settle()
     assert asked and all("limit=20" in url for url in asked), asked
+
+
+def reach(app):
+    """The bar on a flag's page that says how far it reaches and offers the next step."""
+    return app.page.get_by_role("region", name="Reach", exact=True)
+
+
+def test_the_reach_bar_creates_a_schedule_for_its_flag(app, schedules_on):
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    bar = reach(app)
+    # Lab has it, so widening it in steps comes next.
+    expect(bar.get_by_role("button")).to_have_text(["Create a schedule", "Turn on for a group", "Turn on for a percentage"])
+    bar.get_by_role("button", name="Create a schedule").click()
+    expect(app.page.get_by_role("dialog", name="Create a schedule")).to_be_visible()
+    expect(app.dialog().get_by_label("Flag")).to_have_value("new-ui")
+    app.check("reach-create-schedule")
+    app.dialog().get_by_role("button", name="Cancel").click()
+
+
+def test_the_reach_bar_offers_no_schedule_where_the_plugin_is_off(app, seeded):
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    expect(reach(app).get_by_role("button")).to_have_text(["Turn on for a group", "Turn on for a percentage"])
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_the_reach_bar_says_where_a_running_schedule_is_and_pauses_it(app, schedules_on):
+    steps = [{"percent": 25, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}]
+    schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/create", {"flag": "new-ui", "steps": steps, "confirmed_percent": 90})
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    bar = reach(app)
+    expect(bar.get_by_role("heading", level=2)).to_have_text("On for 25% of devices, and 1 group")
+    expect(bar).to_contain_text(
+        "The schedule is at step 1 of 2 (25%). It goes to 100% once 90% of the devices it is on for have confirmed the flag."
+    )
+    expect(bar).to_contain_text("The schedule raises it. A change by hand pauses the schedule.")
+    expect(bar.get_by_role("button", name="Create a schedule")).to_have_count(0)
+    app.check("reach-schedule")
+
+    bar.get_by_role("button", name="Pause the schedule").click()
+    expect(app.page.get_by_role("dialog", name="Pause the schedule of new-ui")).to_be_visible()
+    app.confirm("Pause")
+    target = {"plugin": "rollout-schedules", "flag": "new-ui", "group": None}
+    assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "pause"})
+    expect(bar).to_contain_text("The schedule is paused at step 1 of 2 (25%)")
+    expect(bar.get_by_role("button", name="Resume the schedule")).to_be_visible()
+    expect(bar.get_by_role("button", name="Pause the schedule")).to_have_count(0)
