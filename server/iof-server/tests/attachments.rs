@@ -739,3 +739,222 @@ async fn one_attachment_of_a_template_is_set_and_taken_off_and_the_rest_stays() 
         .refused(StatusCode::NOT_FOUND, Method::DELETE, path, None)
         .await;
 }
+
+/// A template's attachment it already holds is kept when the template is saved whole, though
+/// its plugin has lost the grant: only a changed one is checked again (IOF-403).
+#[tokio::test]
+async fn a_template_saved_whole_keeps_an_attachment_whose_plugin_lost_the_grant() {
+    let install = probed().await;
+    let (status, _) = template(
+        &install,
+        json!({"name": "noted", "attachments": note("kept")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    install
+        .grant("probe", json!({"projects": [], "role": "operator"}))
+        .await;
+
+    let saved = install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/noted",
+            Some(json!({"description": "Changed", "attachments": note("kept")})),
+        )
+        .await;
+    assert_eq!(saved["description"], "Changed");
+    assert_eq!(saved["attachments"][0]["value"], json!({"text": "kept"}));
+    assert_eq!(saved["attachments"][0]["plugin_on"], false);
+
+    // A changed one needs the grant, and one that breaks the schema is refused still.
+    let body = Some(json!({"attachments": note("changed")}));
+    install
+        .refused(
+            StatusCode::NOT_FOUND,
+            Method::PUT,
+            "/v1/flag-templates/noted",
+            body,
+        )
+        .await;
+}
+
+/// A flag's own attachments go out in an export and come back in an import, and a value of
+/// a flag or a template that its schema does not take is refused at its line (IOF-403).
+#[tokio::test]
+async fn an_export_and_an_import_carry_a_flags_attachments_held_to_their_schema() {
+    let install = probed().await;
+    install
+        .ok(Method::PUT, NOTE, Some(json!({"text": "exported"})))
+        .await;
+    let exported = install.ok(Method::GET, "/v1/export", None).await;
+    let radio = exported["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|flag| flag["name"] == "radio")
+        .unwrap();
+    assert_eq!(
+        radio["attachments"],
+        json!([{"plugin": "probe", "name": "note", "value": {"text": "exported"}}])
+    );
+
+    // Into a new project, the flag comes back with its attachment.
+    install
+        .ok(Method::POST, "/v1/projects", Some(json!({"name": "copy"})))
+        .await;
+    let mut grant = granted();
+    grant["projects"] = json!(["default", "copy"]);
+    install.grant("probe", grant).await;
+    let (status, answer) = install
+        .call(
+            &install.root,
+            "copy",
+            Method::POST,
+            "/v1/import",
+            Some(exported.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, copied) = install
+        .call(&install.root, "copy", Method::GET, "/v1/flags/radio", None)
+        .await;
+    assert_eq!(
+        copied["attachments"][0]["value"],
+        json!({"text": "exported"})
+    );
+
+    // An import changes one it names, and leaves alone one it does not name.
+    let file = json!({"version": 1, "flags": [{"name": "radio", "attachments": [
+        {"plugin": "probe", "name": "note", "value": {"text": "imported"}},
+    ]}, {"name": "other"}]});
+    install.ok(Method::POST, "/v1/import", Some(file)).await;
+    assert_eq!(
+        flag(&install, "radio").await["attachments"][0]["value"],
+        json!({"text": "imported"})
+    );
+    // The import's one entry holds the change.
+    let log = install.log("/v1/change-log?action=import&sort=-id").await;
+    assert!(
+        log[0].3.to_string().contains("set_flag_attachment"),
+        "{log:?}"
+    );
+    let file = json!({"version": 1, "flags": [{"name": "radio"}]});
+    install.ok(Method::POST, "/v1/import", Some(file)).await;
+    assert_eq!(
+        flag(&install, "radio").await["attachments"][0]["value"],
+        json!({"text": "imported"})
+    );
+
+    let wrong = json!([{"plugin": "probe", "name": "note", "value": {"text": 3}}]);
+    for file in [
+        json!({"version": 1, "flags": [{"name": "radio", "attachments": wrong}]}),
+        json!({"version": 1, "templates": [{"name": "t", "attachments": wrong}]}),
+    ] {
+        let (status, answer) = install
+            .send(Method::POST, "/v1/import", Some(file.clone()))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{file}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(
+            error.contains("the attachment \"note\" of the plugin \"probe\", which is refused"),
+            "{error}"
+        );
+    }
+    assert_eq!(
+        flag(&install, "radio").await["attachments"][0]["value"],
+        json!({"text": "imported"})
+    );
+}
+
+/// The routes of one attachment of a template are for whoever manages templates, limited
+/// neither to groups nor to owned flags (IOF-359, IOF-403).
+#[tokio::test]
+async fn only_an_unlimited_template_manager_sets_a_templates_attachment() {
+    let install = probed().await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "lab"})))
+        .await;
+    let (status, _) = template(&install, json!({"name": "noted"})).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let grouped = key(
+        &install,
+        "grouped",
+        json!({"role": "admin", "groups": ["lab"]}),
+    )
+    .await;
+    let own = key(&install, "own", json!({"role": "admin", "own_flags": true})).await;
+    let operator = key(&install, "operator", json!({"role": "operator"})).await;
+    let admin = key(&install, "admin", json!({"role": "admin"})).await;
+    let path = "/v1/flag-templates/noted/attachments/probe/note";
+    let body = Some(json!({"text": "x"}));
+    for token in [&grouped, &own, &operator] {
+        for method in [Method::PUT, Method::DELETE] {
+            let (status, answer) = install
+                .call(token, "default", method, path, body.clone())
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        }
+    }
+    let (status, answer) = install
+        .call(&admin, "default", Method::PUT, path, body)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = install
+        .call(&admin, "default", Method::DELETE, path, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// A template change applied to the flags made from it, a setting set off and limits
+/// narrowed, leaves their attachments as they were (IOF-392, IOF-403).
+#[tokio::test]
+async fn applying_a_template_change_to_its_flags_leaves_their_attachments() {
+    let install = probed().await;
+    let (status, _) = template(
+        &install,
+        json!({"name": "noted", "attachments": note("given")}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    for name in ["one", "two"] {
+        let made = json!({"name": name, "template": "noted"});
+        let (status, answer) = install.send(Method::POST, "/v1/flags", Some(made)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flags/two/attachments/probe/note",
+            Some(json!({"text": "its own"})),
+        )
+        .await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/noted",
+            Some(json!({"settings": {"all_devices": "off"},
+                        "limits": {"firmware": [{"min": "2.0.0"}]},
+                        "attachments": note("changed")})),
+        )
+        .await;
+
+    let chosen = json!({"template": "noted", "state": "active"});
+    let body = json!({"flags": chosen, "value": "off", "skip_set": true});
+    install
+        .ok(Method::POST, "/v1/flag-settings", Some(body))
+        .await;
+    let body = json!({"flags": chosen, "limits": {"firmware": [{"min": "2.0.0"}]}});
+    install
+        .ok(Method::POST, "/v1/flag-limits/narrowing", Some(body))
+        .await;
+
+    for (name, text) in [("one", "given"), ("two", "its own")] {
+        let shown = flag(&install, name).await;
+        assert_eq!(shown["settings"]["all_devices"], "off", "{name}");
+        assert_eq!(
+            shown["attachments"][0]["value"],
+            json!({"text": text}),
+            "{name}"
+        );
+    }
+}

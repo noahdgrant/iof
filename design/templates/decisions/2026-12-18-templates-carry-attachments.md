@@ -10,7 +10,7 @@
 
 ## Decision
 
-A template's body gains `attachments`: a list of `{plugin, name, value}`, each a plugin's attachment ([plugins decision](../../plugins/decisions/2026-12-18-attachments.md)). Saving a template holds each to its schema and asks its plugin to check it, where the plugin is on in the project, and refuses the save with the plugin's reason. A template shows each with its title and whether its plugin is on, and shows `attachments` always, as it shows `fields`.
+A template's body gains `attachments`: a list of `{plugin, name, value}`, each a plugin's attachment ([plugins decision](../../plugins/decisions/2026-12-18-attachments.md)). Saving a template holds each to its schema and asks its plugin to check it, where the plugin is on in the project, and refuses the save with the plugin's reason. One the template already has, unchanged, is held only to its schema, where its plugin still declares it, and is not asked about again: what was taken stays, so a template whose plugin has lost the grant is still saved whole. A template shows each with its title and whether its plugin is on, and shows `attachments` always, as it shows `fields`.
 
 A flag made from a template gets a copy of each in the transaction that makes it, as it gets the template's owners and fields, and with no check: the template's were checked when it was saved, and creating a flag never fails because a plugin is off. Saving a template replaces it whole, attachments too; `PUT` and `DELETE /v1/flag-templates/{name}/attachments/{plugin}/{attachment}` set or remove one, for `iof` and the MCP server, under `flag-templates.manage`. An export writes a template's attachments and an import takes them, refusing one whose plugin is not installed.
 

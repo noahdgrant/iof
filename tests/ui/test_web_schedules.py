@@ -356,7 +356,8 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     dialog = app.dialog()
     dialog.get_by_label("Name").fill("radio-change")
     rollout = dialog.get_by_role("group", name="Rollout")
-    rollout.get_by_label("Schedule template").select_option("slow")
+    # The schedule template is a list once the plugin has listed them, and typed until then.
+    rollout.get_by_role("combobox", name="Schedule template").select_option("slow")
     app.check("template-rollout")
 
     # The plugin checks what is saved: a schedule template removed meanwhile is refused.
@@ -365,7 +366,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     dialog.get_by_role("button", name="Create", exact=True).click()
     expect(dialog.get_by_role("alert")).to_contain_text('the plugin "rollout-schedules" refuses the attachment "rollout"')
     app.check("template-rollout-refused")
-    rollout.get_by_label("Schedule template").select_option("standard")
+    rollout.get_by_role("combobox", name="Schedule template").select_option("standard")
     app.confirm("Create")
     expect(app.page.locator("tbody tr").filter(has_text="radio-change")).to_contain_text("Attachments: Rollout")
 
@@ -378,7 +379,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.check("flag-rollout")
 
     app.button("Edit Rollout").click()
-    dialog.get_by_label("Schedule template").select_option("quick")
+    dialog.get_by_role("combobox", name="Schedule template").select_option("quick")
     app.confirm("Save")
     expect(section).to_contain_text("quick")
     assert app.logged("set_flag_attachment")[1] == {
@@ -392,6 +393,23 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.confirm("Detach")
     expect(section).to_contain_text("Not attached.")
     assert app.logged("remove_flag_attachment")[1]["flag"] == "radio"
+
+    # A plugin that is off keeps its attachments, marked so, on the flag and in the template.
+    rollout_names_schedule_template(schedules_on, "radio", "quick")
+    schedules_on.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": False})
+    app.open("flags/radio")
+    app.heading("radio")
+    expect(section).to_contain_text("Plugin off")
+    expect(section).to_contain_text("quick")
+    expect(app.button("Edit Rollout")).to_have_count(0)
+    app.check("flag-rollout-plugin-off")
+    app.open("flag-templates")
+    app.heading("Flag templates")
+    app.button("radio-change").click()
+    kept = dialog.get_by_role("group", name="Rollout")
+    expect(kept).to_contain_text("Plugin off")
+    expect(kept).to_contain_text("kept as it is")
+    app.check("template-rollout-plugin-off")
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")

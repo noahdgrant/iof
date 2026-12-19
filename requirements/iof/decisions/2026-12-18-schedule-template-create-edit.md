@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [plugin attachments, for the flag field of IOF-388 alone](2026-12-18-plugin-attachments.md) |
 | Date | 2026-12-18 |
 | Author | Claude, for Noah Grant |
 | Design | [rollout schedules design](../../../design/rollout-schedules.md#schedule-templates), [decision](../../../design/rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md) |

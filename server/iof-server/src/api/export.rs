@@ -43,8 +43,9 @@ pub(super) struct State {
     pub templates: BTreeMap<String, Template>,
     /// Whether every new flag must start from one (IOF-360).
     pub templates_required: bool,
-    /// The plugins installed, whose attachments a template may carry (IOF-403).
-    pub plugins: BTreeSet<String>,
+    /// The plugins installed, whose attachments a flag or a template may carry, each with the
+    /// attachments it declares and their schemas (IOF-403).
+    pub plugins: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Clone, Default)]
@@ -86,6 +87,8 @@ pub(super) struct Flag {
     pub fields: Values,
     /// The flag template it was created from, which stays after the template changes or goes.
     pub template: Option<String>,
+    /// What plugins attach to it, in the order of plugin and name (IOF-403).
+    pub attachments: Vec<super::attachments::Attachment>,
 }
 
 impl State {
@@ -193,10 +196,20 @@ impl State {
             state.templates.insert(name, templates::parse(&body)?);
         }
         state.templates_required = templates::required(connection, project).await?;
-        let plugins: Vec<String> = sqlx::query_scalar("SELECT name FROM plugins")
-            .fetch_all(&mut *connection)
-            .await?;
-        state.plugins = plugins.into_iter().collect();
+        let installed = crate::plugins::list(connection)
+            .await
+            .map_err(|error| Error::Internal(error.to_string()))?;
+        state.plugins = installed
+            .into_iter()
+            .map(|plugin| {
+                let declared = plugin
+                    .attachments
+                    .into_iter()
+                    .map(|attachment| (attachment.name, attachment.schema))
+                    .collect();
+                (plugin.name, declared)
+            })
+            .collect();
         for exclusion in crate::standing::list(connection, project).await? {
             state.standing.insert(exclusion.group, exclusion.why);
         }
@@ -221,6 +234,7 @@ impl State {
         .fetch_all(&mut *connection)
         .await?;
         let mut values = fields::values(connection, project, fields::FLAG_VALUES).await?;
+        let mut attached = super::attachments::of_flags(connection, project).await?;
         for (name, description, state, Bit(declared), template) in flags {
             let flag = Flag {
                 template,
@@ -228,6 +242,7 @@ impl State {
                 state,
                 declared,
                 fields: values.remove(&name).unwrap_or_default(),
+                attachments: attached.remove(&name).unwrap_or_default(),
                 ..Flag::default()
             };
             self.flags.insert(name, flag);
@@ -353,6 +368,8 @@ struct WrittenFlag<'a> {
     settings: Option<WrittenSettings<'a>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     fields: &'a Values,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    attachments: &'a [super::attachments::Attachment],
 }
 
 #[derive(Serialize)]
@@ -450,6 +467,7 @@ impl State {
                             devices: at("device"),
                         }),
                         fields: &flag.fields,
+                        attachments: &flag.attachments,
                     }
                 })
                 .collect(),

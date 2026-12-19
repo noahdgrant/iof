@@ -260,14 +260,23 @@ pub(super) fn given(body: Map<String, Value>) -> Result<Template, Error> {
 /// Refuses an attachment of the template `name` that its schema or its plugin does not take,
 /// so that a value a plugin can't use is refused when the template is saved (IOF-403). Call
 /// it with no transaction open.
+/// Refuses an attachment of `template` its schema or its plugin does not take. One `held`,
+/// the template as it was, has unchanged is held to its schema alone, if its plugin still
+/// declares it: its plugin may have lost the grant or refuse it now, and it stays as it was.
 async fn attachments_taken(
     api: &Api,
     caller: &Caller,
     name: &str,
     template: &Template,
+    held: &[Attachment],
 ) -> Result<(), Error> {
     for attachment in &template.attachments {
-        attachments::checked(api, &caller.project, attachment, On::Template(name)).await?;
+        if held.contains(attachment) {
+            let mut connection = api.pool.acquire().await?;
+            attachments::kept(&mut connection, attachment).await?;
+        } else {
+            attachments::checked(api, &caller.project, attachment, On::Template(name)).await?;
+        }
     }
     Ok(())
 }
@@ -313,7 +322,7 @@ async fn create(
     };
     named("flag template", &name)?;
     let template = given(body)?;
-    attachments_taken(&api, &caller, &name, &template).await?;
+    attachments_taken(&api, &caller, &name, &template, &[]).await?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
     fits(&mut transaction, &caller.project, &template).await?;
@@ -350,12 +359,12 @@ async fn set(
     let Path(name) = name?;
     manages(&caller)?;
     let template = given(body)?;
-    {
+    let (before, _) = {
         let mut connection = api.pool.acquire().await?;
-        read(&mut connection, &caller.project, &name).await?;
-    }
+        read(&mut connection, &caller.project, &name).await?
+    };
     // What the template had stays as it was, though its plugin may refuse it now.
-    attachments_taken(&api, &caller, &name, &template).await?;
+    attachments_taken(&api, &caller, &name, &template, &before.attachments).await?;
     let mut transaction = api.begin().await?;
     let (_, created_at) = read(&mut transaction, &caller.project, &name).await?;
     fits(&mut transaction, &caller.project, &template).await?;
@@ -652,6 +661,7 @@ fn made(from: &str, template: &Template) -> moves::Flag {
         settings: settings.collect(),
         fields: template.fields.clone(),
         template: Some(from.to_owned()),
+        attachments: template.attachments.clone(),
     }
 }
 

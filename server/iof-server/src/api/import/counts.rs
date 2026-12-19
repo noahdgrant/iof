@@ -176,7 +176,8 @@ impl Plan {
                 | Write::RequireTemplates
                 | Write::Flag { .. }
                 | Write::Description(_)
-                | Write::FlagValues(_) => {}
+                | Write::FlagValues(_)
+                | Write::Attachment(_) => {}
             }
         }
         // A group the file does not name gains and loses devices by the values it gives them.

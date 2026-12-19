@@ -681,9 +681,9 @@ impl Api {
             }
             templates.extend(query.fetch_all(&mut *transaction).await?);
         }
-        let mut attachments =
-            super::attachments::of_flags(&mut transaction, &caller.project).await?;
-        attachments.retain(|flag, _| flags.contains(flag));
+        let asked: Vec<&str> = flags.iter().map(String::as_str).collect();
+        let attachments =
+            super::attachments::of_named(&mut transaction, &caller.project, &asked).await?;
         drop(transaction);
 
         // A file is refused for its first line that is denied.

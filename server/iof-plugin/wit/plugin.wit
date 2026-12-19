@@ -155,8 +155,8 @@ world plugin {
         /// What the web UI calls its section, on a flag's page and in a template's form.
         title: string,
         /// What the value is, as a JSON Schema in the subset of an action's `input`: an
-        /// `object` at the top, whose properties are options of `iof flag attachment set`
-        /// under the same rules. The server refuses a value that does not match it, and
+        /// `object` at the top, whose properties are options of `iof flag attach`
+        /// and `iof template attach` under the same rules. The server refuses a value that does not match it, and
         /// refuses to install a plugin whose schema uses more.
         schema: string,
     }

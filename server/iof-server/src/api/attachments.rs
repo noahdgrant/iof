@@ -117,11 +117,7 @@ pub(super) async fn checked(
             "no plugin \"{name}\" granted this project has the attachment \"{attachment_name}\""
         )));
     };
-    plugins::schema::matches(&declared.schema, value, "").map_err(|why| {
-        Error::BadRequest(format!(
-            "the attachment \"{attachment_name}\" of the plugin \"{name}\" is refused: {why}"
-        ))
-    })?;
+    schema_taken(&declared.schema, attachment)?;
     if !on_here(plugin, project) {
         return Ok(());
     }
@@ -147,6 +143,35 @@ pub(super) async fn checked(
             "the plugin \"{name}\" refuses the attachment \"{attachment_name}\": {reason}"
         ))),
     }
+}
+
+/// Refuses an attachment a template or an import keeps unchanged only where its schema, if
+/// its plugin still declares it, does not take it. Its plugin need not be granted the
+/// project, nor on, nor asked: what was taken before is kept as it is (IOF-403).
+pub(super) async fn kept(
+    connection: &mut AnyConnection,
+    attachment: &Attachment,
+) -> Result<(), Error> {
+    let plugin = plugins::show(connection, &attachment.plugin).await.ok();
+    let Some(declared) = plugin.as_ref().and_then(|plugin| {
+        plugin
+            .attachments
+            .iter()
+            .find(|declared| declared.name == attachment.name)
+    }) else {
+        return Ok(());
+    };
+    schema_taken(&declared.schema, attachment)
+}
+
+/// Refuses a value its declared schema does not take.
+fn schema_taken(schema: &Value, attachment: &Attachment) -> Result<(), Error> {
+    plugins::schema::matches(schema, &attachment.value, "").map_err(|why| {
+        Error::BadRequest(format!(
+            "the attachment \"{}\" of the plugin \"{}\" is refused: {why}",
+            attachment.name, attachment.plugin
+        ))
+    })
 }
 
 /// Refuses two attachments of one plugin and name in one list.
@@ -188,14 +213,48 @@ pub(super) async fn of_flags(
     Ok(by_flag)
 }
 
+/// The attachments of the flags of `project` that `flags` names, by flag, in the order of
+/// plugin and name. Only those flags' rows are read.
+pub(super) async fn of_named(
+    connection: &mut AnyConnection,
+    project: &str,
+    flags: &[&str],
+) -> Result<std::collections::BTreeMap<String, Vec<Attachment>>, Error> {
+    let mut by_flag: std::collections::BTreeMap<String, Vec<Attachment>> =
+        std::collections::BTreeMap::new();
+    for chunk in flags.chunks(500) {
+        let marks: Vec<String> = (0..chunk.len()).map(|at| format!("${}", at + 2)).collect();
+        let sql = format!(
+            "SELECT flag, plugin, name, value FROM flag_attachments WHERE project = $1 \
+             AND flag IN ({}) ORDER BY flag, plugin, name",
+            marks.join(", ")
+        );
+        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(project);
+        for flag in chunk {
+            query = query.bind(*flag);
+        }
+        let rows: Vec<(String, String, String, String)> = query.fetch_all(&mut *connection).await?;
+        for (flag, plugin, name, value) in rows {
+            let value = serde_json::from_str(&value)
+                .map_err(|error| Error::Internal(format!("cannot read an attachment: {error}")))?;
+            by_flag.entry(flag).or_default().push(Attachment {
+                plugin,
+                name,
+                value,
+            });
+        }
+    }
+    Ok(by_flag)
+}
+
 /// The attachments of one flag.
 pub(super) async fn of_flag(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
 ) -> Result<Vec<Attachment>, Error> {
-    let mut all = of_flags(connection, project).await?;
-    Ok(all.remove(flag).unwrap_or_default())
+    let mut one = of_named(connection, project, &[flag]).await?;
+    Ok(one.remove(flag).unwrap_or_default())
 }
 
 /// Stores `attachments` on `flag`, which has none of them yet, as a flag made from a
@@ -225,6 +284,26 @@ pub(super) async fn write(
         .await?;
     }
     Ok(())
+}
+
+/// Stores `attachment` on `flag`, in place of the value it had of it, if any.
+pub(super) async fn replace(
+    transaction: &mut Transaction<'static, sqlx::Any>,
+    project: &str,
+    flag: &str,
+    attachment: &Attachment,
+) -> Result<(), Error> {
+    sqlx::query(
+        "DELETE FROM flag_attachments WHERE project = $1 AND flag = $2 AND plugin = $3 \
+         AND name = $4",
+    )
+    .bind(project)
+    .bind(flag)
+    .bind(&attachment.plugin)
+    .bind(&attachment.name)
+    .execute(&mut **transaction)
+    .await?;
+    write(transaction, project, flag, std::slice::from_ref(attachment)).await
 }
 
 /// Each attachment the plugins on in the project declare, with its plugin, title and schema,
@@ -282,23 +361,7 @@ async fn set(
     checked(&api, &caller.project, &attachment, On::Flag(&flag)).await?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
-    sqlx::query(
-        "DELETE FROM flag_attachments WHERE project = $1 AND flag = $2 AND plugin = $3 \
-         AND name = $4",
-    )
-    .bind(&caller.project)
-    .bind(&flag)
-    .bind(&attachment.plugin)
-    .bind(&attachment.name)
-    .execute(&mut *transaction)
-    .await?;
-    write(
-        &mut transaction,
-        &caller.project,
-        &flag,
-        std::slice::from_ref(&attachment),
-    )
-    .await?;
+    replace(&mut transaction, &caller.project, &flag, &attachment).await?;
     let detail = json!({"flag": flag, "plugin": attachment.plugin,
                         "attachment": attachment.name, "value": attachment.value});
     api.log(&mut transaction, &caller, "set_flag_attachment", detail)

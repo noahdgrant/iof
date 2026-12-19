@@ -452,6 +452,8 @@ enum Write {
     },
     Description(String),
     FlagValues(Values),
+    /// One plugin's attachment of the flag, in place of any it had (IOF-403).
+    Attachment(super::attachments::Attachment),
     Limits(Limits),
     Setting(&'static str, String, String),
     Disable,
@@ -1097,6 +1099,9 @@ impl Change {
             Write::FlagValues(values) => {
                 fields::write_flag_values(transaction, project, subject, values).await
             }
+            Write::Attachment(attachment) => {
+                super::attachments::replace(transaction, project, subject, attachment).await
+            }
             Write::Limits(limits) => write_limits(transaction, project, subject, limits).await,
             Write::Disable => write_disabled(transaction, caller, subject, now).await,
             Write::Freeze => {
@@ -1126,6 +1131,27 @@ struct Planner<'a> {
 }
 
 impl<'a> Planner<'a> {
+    /// Why `attachment` can't be kept, if it can't: its plugin must be installed, and while
+    /// the plugin declares it, its value must have the shape it declares (IOF-403). An
+    /// import does not ask the plugin: what was exported is taken back as it was.
+    fn attachment_refused(&self, attachment: &super::attachments::Attachment) -> Option<String> {
+        let Some(declared) = self.state.plugins.get(&attachment.plugin) else {
+            return Some(format!(
+                "has the attachment \"{}\" of the plugin \"{}\", which is not installed",
+                attachment.name, attachment.plugin
+            ));
+        };
+        let schema = declared.get(&attachment.name)?;
+        crate::plugins::schema::matches(schema, &attachment.value, "")
+            .err()
+            .map(|why| {
+                format!(
+                    "has the attachment \"{}\" of the plugin \"{}\", which is refused: {why}",
+                    attachment.name, attachment.plugin
+                )
+            })
+    }
+
     fn refuse(&mut self, line: usize, message: impl Into<String>) {
         self.refusals.push(Refusal::new(line, message));
     }
@@ -1509,13 +1535,8 @@ impl<'a> Planner<'a> {
                 }
             }
             for attachment in &value.attachments {
-                if !self.state.plugins.contains(&attachment.plugin) {
-                    let message = format!(
-                        "the flag template \"{template}\" has the attachment \"{}\" of the \
-                         plugin \"{}\", which is not installed",
-                        attachment.name, attachment.plugin
-                    );
-                    self.refuse(name.line, message);
+                if let Some(why) = self.attachment_refused(attachment) {
+                    self.refuse(name.line, format!("the flag template \"{template}\" {why}"));
                     fits = false;
                 }
             }
@@ -1633,6 +1654,7 @@ impl<'a> Planner<'a> {
             // What the file says is compared with what the template gave the flag.
             new.limits = template.limits.clone();
             new.fields = template.fields.clone();
+            new.attachments = template.attachments.clone();
             new.settings = template
                 .settings
                 .targets()
@@ -1685,6 +1707,27 @@ impl<'a> Planner<'a> {
             let does = ("set_flag_fields", detail, Some(json!(from)));
             let write = Write::FlagValues(values);
             self.change(line, name, CREATE, does, write);
+        }
+        if let Some(Lined { line, value }) = &flag.attachments {
+            for attachment in value {
+                if let Some(why) = self.attachment_refused(attachment) {
+                    self.refuse(*line, format!("the flag \"{name}\" {why}"));
+                    continue;
+                }
+                if stored.attachments.contains(attachment) {
+                    continue;
+                }
+                let from = stored
+                    .attachments
+                    .iter()
+                    .find(|had| had.plugin == attachment.plugin && had.name == attachment.name)
+                    .map(|had| had.value.clone());
+                let detail = json!({"flag": name, "plugin": attachment.plugin,
+                                    "attachment": attachment.name, "value": attachment.value});
+                let does = ("set_flag_attachment", detail, from);
+                let write = Write::Attachment(attachment.clone());
+                self.change(*line, name, CREATE, does, write);
+            }
         }
 
         // A flag is reopened before the changes a closed one does not take.

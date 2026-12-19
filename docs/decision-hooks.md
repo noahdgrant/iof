@@ -24,7 +24,7 @@ Answer with a 2xx and one of these:
 
 The reason is shown to whoever tried the change and kept in the change log, so put no secret in it. Anything else, an error status included, counts as no answer. To refuse a change, answer `{"allow": false}`, never a 403.
 
-A flag made from a [flag template](../design/templates.md) has `template` in `data`, the template's name, in every question about it, so the service can hold the flag to that template's rules. Creating a flag from a template that turns it on, or to a percentage above 0, for any device is asked as one `flag.setting_set` question for each such setting, before the flag exists; a denial makes no flag. A template that turns it on for no device is not asked about.
+A flag made from a [flag template](../design/templates.md) has `template` in `data`, the template's name, in every question about it, so the service can hold the flag to that template's rules. A flag that has plugins' [attachments](../design/plugins.md#attachments), or gets them from its template, has `attachments` in `data` too, each `{"plugin", "name", "value"}`, such as the schedule template its rollout names. Creating a flag from a template that turns it on, or to a percentage above 0, for any device is asked as one `flag.setting_set` question for each such setting, before the flag exists; a denial makes no flag. A template that turns it on for no device is not asked about.
 
 IoF may ask the same question twice, with the same `id`.
 

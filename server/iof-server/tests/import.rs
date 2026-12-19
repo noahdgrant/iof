@@ -633,7 +633,7 @@ async fn each_error_is_refused_at_its_line() {
         (
             r#""flags": [{"name": "a", "colour": "red"}]"#,
             "a flag has no \"colour\": it has name, description, template, state, disabled, frozen, limits, \
-             settings, fields",
+             settings, fields, attachments",
         ),
         (
             r#""flags": [{"name": "a", "disabled": false}]"#,

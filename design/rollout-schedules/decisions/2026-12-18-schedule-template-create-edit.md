@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [a flag's rollout, for the plugin's setting alone](2026-12-18-a-flags-rollout.md) |
 | Date | 2026-12-18 |
 | Author | Claude, for Noah Grant |
 | Design | [rollout schedules design](../../rollout-schedules.md#schedule-templates) |
