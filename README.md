@@ -71,7 +71,7 @@ flowchart LR
 
 | Protocol | Start here |
 |---|---|
-| A protocol of your own | [Custom protocol guide](docs/custom-protocol.md) |
+| A protocol of your own | [Guide](docs/custom-protocol.md) |
 | BLE, through a Linux or Zephyr gateway or a phone | [Guide](docs/ble.md) |
 | LwM2M 1.0 and 1.1 | [Guide](docs/lwm2m.md) |
 | MQTT 3.1.1 and 5 | [Guide](docs/mqtt.md) |
