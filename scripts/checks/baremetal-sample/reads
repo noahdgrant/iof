@@ -1,6 +1,7 @@
 # The server these build compiles the web UI's routes. CI leaves them out of this part, as the
 # server part checks them.
-# The server these build holds IoF's guides, docs/*.md. CI leaves them to the server part,
+# The server these build holds IoF's guides, docs/*.md, and release notes, CHANGELOG.md. CI leaves them to the server part,
 # which checks them.
+^CHANGELOG\.md$
 ^docs/[^/]+\.md$
 ^server/iof-server/src/ui(\.rs$|/)

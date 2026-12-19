@@ -419,3 +419,16 @@ fn collect(value: &serde_json::Value, tags: &mut Vec<String>) {
         _ => {}
     }
 }
+
+#[test]
+fn the_release_notes_start_with_this_versions_release() {
+    let first = iof_guides::RELEASE_NOTES
+        .lines()
+        .find(|line| line.starts_with("## "))
+        .expect("the release notes name a release");
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        first.starts_with(&format!("## [{version}]")),
+        "the first release is not {version}: {first}"
+    );
+}

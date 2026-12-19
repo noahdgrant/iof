@@ -1672,6 +1672,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/publishers",
             "POST /v1/publishers",
             "DELETE /v1/publishers/new-radio",
+            "GET /v1/release-notes",
             "GET /v1/stale-flags",
             "GET /v1/standing-exclusions",
             "DELETE /v1/standing-exclusions/lab",
@@ -1713,8 +1714,8 @@ async fn every_documented_route_refuses_a_connector_key_and_no_key() {
             StatusCode::FORBIDDEN,
             "{operation} with a connector key"
         );
-        // IoF's own guides are read with no key: tests/guides.rs.
-        if operation.starts_with("GET /v1/guides") {
+        // IoF's own guides and release notes are read with no key: tests/guides.rs.
+        if operation.starts_with("GET /v1/guides") || operation == "GET /v1/release-notes" {
             continue;
         }
         assert_eq!(none, StatusCode::UNAUTHORIZED, "{operation} with no key");
@@ -2079,6 +2080,13 @@ fn level_table() -> Vec<(
             Method::GET,
             "/v1/plugin-guides/{plugin}",
             "/v1/plugin-guides/p",
+            None,
+            "VMTPS",
+        ),
+        (
+            Method::GET,
+            "/v1/release-notes",
+            "/v1/release-notes",
             None,
             "VMTPS",
         ),
@@ -4832,7 +4840,7 @@ impl Api {
 }
 
 /// A key with no level reaches no route a viewer may call, apart from the list of the
-/// projects it may choose and IoF's guides, which need no key. A plugin's guide is found
+/// projects it may choose and IoF's guides and release notes, which need no key. A plugin's guide is found
 /// as the list finds it, which finds none with no level.
 #[tokio::test]
 async fn a_key_with_no_level_reaches_no_route_a_viewer_may_call() {
@@ -4854,7 +4862,10 @@ async fn a_key_with_no_level_reaches_no_route_a_viewer_may_call() {
             .await
             .call_as(Some(&token), method.clone(), &path, body)
             .await;
-        let open = matches!(route, "/v1/projects" | "/v1/guides" | "/v1/guides/{name}");
+        let open = matches!(
+            route,
+            "/v1/projects" | "/v1/guides" | "/v1/guides/{name}" | "/v1/release-notes"
+        );
         let fits = if open {
             status.is_success()
         } else if route == "/v1/plugin-guides/{plugin}" {

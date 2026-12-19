@@ -218,7 +218,7 @@ pub(crate) fn router_as_hosting(
         .with_state(Api::of(plugins, session))
 }
 
-/// IoF's guides, which the web UI serves to a person who is not signed in, as the operator
+/// IoF's guides and release notes, which the web UI serves to a person who is not signed in, as the operator
 /// API serves them to a caller with no key (IOF-396).
 pub(crate) fn guides_router(plugins: &Plugins) -> Router {
     guides::routes()
@@ -407,7 +407,7 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .unwrap_or("")
         .to_owned();
     let path = request.uri().path();
-    // IoF's guides say nothing of a project, so they are read with no key (IOF-396).
+    // IoF's guides and release notes say nothing of a project, so they are read with no key (IOF-396).
     if token.is_empty() && guides::open(path) {
         return next.run(request).await;
     }

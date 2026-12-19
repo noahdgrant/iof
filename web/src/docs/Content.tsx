@@ -80,7 +80,7 @@ function Shown({ part }: { part: Part }) {
     case "table":
       // A wide table scrolls by itself, not the page.
       return (
-        <div className="table">
+        <div className="table-frame">
           <table>{children}</table>
         </div>
       );

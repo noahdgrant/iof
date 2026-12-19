@@ -1,5 +1,6 @@
 # The server the browser drives, and IoF's guides it holds, docs/*.md, every one of which the
-# Docs page lists. In CI their own parts check a change to them.
+# Docs page lists, and its release notes, CHANGELOG.md. In CI their own parts check a change to them.
+^CHANGELOG\.md$
 ^docs/[^/]+\.md$
 ^protocol/
 ^server/

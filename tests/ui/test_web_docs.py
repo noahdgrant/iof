@@ -1,5 +1,6 @@
 """The Docs page of the web application (design/ui.md, "Guides"): IoF's guides, read by anyone,
-signed in or not, and the guides of the plugins the project is granted (IOF-396, IOF-399)."""
+signed in or not, and the guides of the plugins the project is granted (IOF-396, IOF-399), and
+the release notes beside them (design/ui.md, "Release notes")."""
 import base64
 import re
 import urllib.parse
@@ -153,6 +154,63 @@ def test_a_guide_reads_as_documentation_with_its_contents_links_code_and_diagram
 
     elsewhere = [url for url in asked if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(server.url).netloc]
     assert elsewhere == [], "a guide asked another host"
+
+
+def centred(app, locator):
+    """Whether `locator` is centred in the space beside the rail, to a pixel or two."""
+    box = locator.bounding_box()
+    main = app.page.locator("main").bounding_box()
+    padding = app.page.locator("main").evaluate("main => parseFloat(getComputedStyle(main).paddingLeft)")
+    left, right = box["x"] - main["x"] - padding, main["x"] + main["width"] - padding - (box["x"] + box["width"])
+    return abs(left - right) <= 2
+
+
+def test_a_settings_table_keeps_each_name_on_one_line_on_a_laptop(app, server):
+    app.page.set_viewport_size({"width": 1366, "height": 768})
+    app.sign_in()
+    app.open("docs/firmware")
+    app.heading("What every firmware does with IoF")
+    table = app.page.get_by_role("article").locator("table").filter(has_text="IOF_RECEIVE_BUFFER_SIZE")
+    names = table.locator("tbody td:first-child code")
+    expect(names.first).to_have_text("IOF_RECEIVE_BUFFER_SIZE")
+    # Each name in code is one box on one line: none breaks mid-name.
+    lines = names.evaluate_all("codes => codes.map(code => [code.textContent, code.getClientRects().length])")
+    assert lines and all(count == 1 for _, count in lines), lines
+    # The table needs no scrolling of its own at this width.
+    assert table.evaluate("table => table.parentElement.scrollWidth <= table.parentElement.clientWidth")
+    assert centred(app, app.page.locator(".docs"))
+    app.page.get_by_role("heading", name="Set the settings", exact=True).scroll_into_view_if_needed()
+    app.settle()
+    app.check("settings-table")
+
+
+def first_release(app):
+    """The version the release notes say runs, after checking that its release comes first."""
+    article = app.page.get_by_role("article")
+    expect(article.get_by_role("heading", level=1)).to_have_count(1)
+    line = article.locator("h1 + p")
+    expect(line).to_contain_text("the version this server runs")
+    version = re.search(r"from (\S+), the version", line.inner_text()).group(1)
+    expect(article.locator("h2").first).to_have_text(re.compile(rf"^{re.escape(version)}\b"))
+    return version
+
+
+def test_the_release_notes_open_from_help_with_the_running_versions_release_first(app, server):
+    # Anyone may read them, signed in or not.
+    app.open("release-notes")
+    app.heading("Release notes")
+    expect(app.page.get_by_role("link", name="Sign in")).to_be_visible()
+    first_release(app)
+    app.settle()
+
+    app.sign_in()
+    app.page.get_by_role("navigation", name="Pages").get_by_role("link", name="Release notes", exact=True).click()
+    app.heading("Release notes")
+    expect(app.page).to_have_url(re.compile(r"/release-notes(\?|$)"))
+    first_release(app)
+    assert centred(app, app.page.locator(".docs"))
+    app.settle()
+    app.check("release-notes")
 
 
 def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app, server):

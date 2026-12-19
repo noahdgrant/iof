@@ -6,8 +6,9 @@ license.workspace = true
 repository.workspace = true
 description = "IoF's guides, as of this version, for iof-server and iof to show"
 readme = "../../README.md"
-# `docs` is a link to the repository's guides, which the published crate holds as files.
-include = ["/src/", "/docs/*.md", "/tests/"]
+# `docs` is a link to the repository's guides, and `CHANGELOG.md` to its release notes, which
+# the published crate holds as files.
+include = ["/src/", "/docs/*.md", "/CHANGELOG.md", "/tests/"]
 
 [dependencies]
 pulldown-cmark = { version = "0.13.6", default-features = false }

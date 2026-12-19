@@ -1,7 +1,8 @@
 # Cargo reads the README, which the packages hold, and server/iof-cli/tests/skills.rs the
 # others. In CI the docs and skills parts check them.
-# The server these build holds IoF's guides, docs/*.md. CI leaves them to the server part,
+# The server these build holds IoF's guides, docs/*.md, and release notes, CHANGELOG.md. CI leaves them to the server part,
 # which checks them.
+^CHANGELOG\.md$
 ^README\.md$
 ^docs/[^/]+\.md$
 ^skills/[^/]+/SKILL\.md$

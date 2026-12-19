@@ -8597,6 +8597,31 @@
         }
       }
     },
+    "/v1/release-notes": {
+      "get": {
+        "operationId": "readReleaseNotes",
+        "summary": "Read IoF's release notes",
+        "description": "The release notes of the version the server runs, newest release first. Needs no key.",
+        "security": [
+          {},
+          {
+            "operatorKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseNotes"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/standing-exclusions": {
       "get": {
         "operationId": "listStandingExclusions",
@@ -13339,6 +13364,31 @@
           },
           "children": {
             "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuidePart"
+            }
+          }
+        }
+      },
+      "ReleaseNotes": {
+        "type": "object",
+        "required": [
+          "version",
+          "markdown",
+          "content"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version the server runs, whose release is the first in the notes"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "The release notes in Markdown: the repository's CHANGELOG.md as of the server's version"
+          },
+          "content": {
+            "type": "array",
+            "description": "The release notes as a tree for a page to show, as a guide's content is",
             "items": {
               "$ref": "#/components/schemas/GuidePart"
             }
