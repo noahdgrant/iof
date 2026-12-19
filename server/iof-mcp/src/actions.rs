@@ -14,6 +14,8 @@
 
 use std::collections::HashMap;
 
+use iof_plugin_actions::choices;
+use iof_plugin_actions::schema::{CHOICES_FROM, FLAG};
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{Map, Value, json};
 
@@ -89,43 +91,6 @@ fn shortened(plugin: &str, action: &str) -> String {
     format!("{}{mark}", &name[..kept])
 }
 
-/// One of a string's choices: what is sent, and what a person reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
-    pub value: String,
-    pub label: String,
-}
-
-/// The choices in `answer`, a reading action's, where the `iof-choices` of a string, `from`,
-/// says to find them: the items of its array `list`, each with its text `value` and `label`.
-/// An item with no text value is left out, as is a value given again, and one with no label
-/// is labelled by its value.
-/// `iof plugin act` reads them here too, so the two read an answer one way.
-pub fn choices(from: &Value, answer: &Value) -> Vec<Choice> {
-    let field = |key: &str| from[key].as_str().unwrap_or_default();
-    let text = |item: &Value, key: &str| {
-        item.get(key)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-    };
-    let mut seen = std::collections::HashSet::new();
-    answer
-        .get(field("list"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let value = text(item, field("value"))?;
-            if !seen.insert(value.clone()) {
-                return None;
-            }
-            let label = text(item, field("label")).unwrap_or_else(|| value.clone());
-            Some(Choice { value, label })
-        })
-        .collect()
-}
-
 /// The call of the action `action` of `plugin` with no body, which lists choices.
 fn listing(plugin: &str, action: &str) -> Call {
     Call {
@@ -169,7 +134,7 @@ async fn listed_choices<B: Backend>(
 
 /// The actions a schema names for its strings' choices.
 fn names(schema: &Value, found: &mut Vec<String>) {
-    if let Some(action) = schema["iof-choices"]["action"].as_str() {
+    if let Some(action) = schema[CHOICES_FROM]["action"].as_str() {
         found.push(action.to_owned());
     }
     for property in schema["properties"].as_object().into_iter().flatten() {
@@ -187,7 +152,7 @@ fn offered(schema: &Value, answers: &HashMap<String, Option<Value>>) -> Value {
         return schema.clone();
     };
     let mut kept = keys.clone();
-    if let Some(from) = kept.remove("iof-choices") {
+    if let Some(from) = kept.remove(CHOICES_FROM) {
         let answer = from["action"]
             .as_str()
             .and_then(|action| answers.get(action))
@@ -360,7 +325,7 @@ pub(crate) async fn attached<B: Backend>(
         for on in [On::Flag, On::Template] {
             let (input, _) = on.names();
             let format = match on {
-                On::Flag => json!({"type": "string", "format": "iof-flag"}),
+                On::Flag => json!({"type": "string", "format": FLAG}),
                 On::Template => json!({"type": "string"}),
             };
             let Value::Object(taken) = json!({
@@ -441,29 +406,6 @@ impl Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn choices_are_the_items_of_the_list_the_keyword_names() {
-        let from = json!({"action": "places", "list": "places", "value": "id", "label": "name"});
-        let answer = json!({"places": [{"id": "beta", "name": "Group beta"}, {"id": "lab"},
-            {"id": "", "name": "Nameless"}, {"id": 3}, "loose", {"id": "gamma", "name": ""},
-            {"id": "beta", "name": "Again"}]});
-        let choice = |value: &str, label: &str| Choice {
-            value: value.to_owned(),
-            label: label.to_owned(),
-        };
-        assert_eq!(
-            choices(&from, &answer),
-            [
-                choice("beta", "Group beta"),
-                choice("lab", "lab"),
-                choice("gamma", "gamma")
-            ]
-        );
-        for nothing in [json!(null), json!([]), json!({"places": "x"})] {
-            assert!(choices(&from, &nothing).is_empty());
-        }
-    }
 
     /// The keyword is not handed out, and a string whose choices were read takes them as
     /// its `enum`, with their labels in its description.

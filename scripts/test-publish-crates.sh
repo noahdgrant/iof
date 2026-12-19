@@ -47,6 +47,7 @@ expect() {
 
 all="server cargo publish --locked -p iof-protocol token=t
 server cargo publish --locked -p iof-guides token=t
+server cargo publish --locked -p iof-plugin-actions token=t
 server cargo publish --locked -p iof-mcp token=t
 server cargo publish --locked -p iof-plugin token=t
 server cargo publish --locked --allow-dirty -p iof-server token=t require-ui
@@ -62,7 +63,7 @@ expect "with no token it publishes nothing, says so, and passes" 0 "" \
 expect "an empty token is no token" 0 "" "::notice" 0.2.0 CARGO_REGISTRY_TOKEN=
 expect "it publishes every package, dependencies first" 0 "$all" "" 0.2.0 CARGO_REGISTRY_TOKEN=t
 
-index "iof-guides 0.1.0" "iof-mcp 0.1.0" "iof-plugin 0.1.0" "iof-server 0.1.0" "iof-cli 0.2.0"
+index "iof-guides 0.1.0" "iof-plugin-actions 0.1.0" "iof-mcp 0.1.0" "iof-plugin 0.1.0" "iof-server 0.1.0" "iof-cli 0.2.0"
 expect "it skips a package whose version crates.io has, as when a run is repeated" 0 \
   "server cargo publish --locked -p iof-client token=t
 server cargo publish --locked -p iof-cli token=t
@@ -79,6 +80,7 @@ index
 expect "it stops at the first package that fails" 1 \
   "server cargo publish --locked -p iof-protocol token=t
 server cargo publish --locked -p iof-guides token=t
+server cargo publish --locked -p iof-plugin-actions token=t
 server cargo publish --locked -p iof-mcp token=t
 server cargo publish --locked -p iof-plugin token=t
 server cargo publish --locked --allow-dirty -p iof-server token=t require-ui" "" 0.2.0 CARGO_REGISTRY_TOKEN=t FAIL_ON=iof-server

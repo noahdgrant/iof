@@ -8,6 +8,7 @@ description = "Write a plugin of an IoF server, which runs it in a WebAssembly s
 readme = "README.md"
 
 [dependencies]
+iof-plugin-actions = { version = "0.3.1", path = "../iof-plugin-actions" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 # The Bytecode Alliance's bindings generator for WebAssembly components.

@@ -27,7 +27,6 @@ mod tools;
 
 use tools::Operation;
 
-pub use actions::{Choice, choices};
 #[cfg(feature = "http")]
 pub use http::HttpService;
 /// What a transport tells the backend of a request, such as its HTTP headers.

@@ -233,6 +233,7 @@ impl Plugin for Mine {
             settings: Vec::new(),
             actions: Vec::new(),
             guide: Some(include_str!("../GUIDE.md").into()),
+            attachments: Vec::new(),
         }
     }
 
@@ -262,33 +263,50 @@ impl Plugin for Mine {
 iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
 ```
 
-A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each an `Action` with:
+A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each made with `Action::new(name, description, needs, input)`, which `on_a_flag`, `answers` and `changes_nothing` add to. In Rust you write each schema with the types of `Schema`, such as `Schema::object().required("flag", Schema::flag())`, `Schema::one_of(["slow", "fast"])`, `Schema::integer().one_of([1, 2])` and `.title`, `.description` and `.default` on each, which have only the keywords below, so a schema outside them does not compile; the interface carries it as JSON text, which a plugin in another language writes itself. An action has:
 
 - `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
 - `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller holds `groups.manage` and is limited to no groups, for an action whose result decides which devices a group holds).
-- `input`: a JSON Schema of the body it takes, as a string, with `"type": "object"` at the top. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name", "label": "name"}`: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
-- `result`: a JSON Schema of what it answers, in the same subset, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
-- `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
-- `changes`: `false` for an action that only reads. The web UI runs it with no confirmation and the MCP server marks it read-only. While it runs, the server refuses `host::call` with any method but GET, `host::fetch` with any method but GET or HEAD, writes to storage, `host::emit` and timers, and then refuses the action itself, so don't write in it, not even a cache, and don't send anything another service would act on.
+- `input`: a JSON Schema of the body it takes, with `"type": "object"` at the top: `Schema::object()`. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name", "label": "name"}`, which `Schema::text().choices_from(Listed { .. })` writes: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
+- `result`: a JSON Schema of what it answers, in the same subset, given with `answers`, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
+- `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag` with `on_a_flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
+- `changes`: `false`, with `changes_nothing`, for an action that only reads. The web UI runs it with no confirmation and the MCP server marks it read-only. While it runs, the server refuses `host::call` with any method but GET, `host::fetch` with any method but GET or HEAD, writes to storage, `host::emit` and timers, and then refuses the action itself, so don't write in it, not even a cache, and don't send anything another service would act on.
 
 ```rust
-Action {
-    name: "pause".into(),
-    description: "Pauses a schedule".into(),
-    needs: Access::SettingAFlag,
-    applies_to: Placement::Flag,
-    input: json!({"type": "object", "required": ["flag"], "properties": {
-        "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-        "group": {"type": "string", "format": "iof-group", "title": "Group"},
-    }}).to_string(),
-    result: json!({"type": "object", "properties": {
-        "state": {"type": "string", "title": "State", "enum": ["running", "paused"]},
-    }}).to_string(),
-    changes: true,
-}
+Action::new(
+    "pause",
+    "Pauses a schedule",
+    Access::SettingAFlag,
+    Schema::object()
+        .required("flag", Schema::flag().title("Flag"))
+        .property("group", Schema::group().title("Group")),
+)
+.on_a_flag()
+.answers(Schema::object().property(
+    "state",
+    Schema::one_of(["running", "paused"]).title("State"),
+))
 ```
 
 Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. With nothing more, operators call it in the web UI from your plugin's own page, under Release in the rail and named by your guide's `#` title, or from the flag's page, with `iof plugin act <name> <action> --flag dark-mode` (`--help` lists its options, and one JSON object is the body as it is), as an MCP tool named `<name>__<action>`, or with `POST /v1/plugins/{name}/actions/{action}`; `iof plugin actions` and `GET /v1/plugin-actions` list them. The server checks the body against `input` and the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+
+A plugin may also declare **attachments**: a value of its own that each flag and flag template can hold, such as the schedule template of a flag's rollout. List them in `Description.attachments`, each made with `Attachment::new(name, title, schema)`: a name as an action's, the title the web UI heads its section with, and a schema of an object in the subset of an action's input, `choices_from` included. The server holds a value to the schema, then asks your `Plugin::check_attachment`, which may only read and refuses a value with an error. Operators set one with `iof flag attach <flag> <plugin> <attachment>` or `iof template attach`, in the flag's page and the template's form, or with the MCP tools `<plugin>__<attachment>__flag` and `<plugin>__<attachment>__template`.
+
+```rust
+Attachment::new(
+    "rollout",
+    "Rollout",
+    Schema::object().required(
+        "schedule_template",
+        Schema::text().title("Schedule template").choices_from(Listed {
+            action: "schedule-template-list",
+            list: "schedule_templates",
+            value: "name",
+            label: "name",
+        }),
+    ),
+)
+```
 
 A plugin may also be a project's **field source**: it is asked at each check-in for a device's values of the fields defined as set by a plugin (`iof field new device tier --plugin --must-be-known`), and that check-in's flag set follows the answer. See [a field source](#a-field-source).
 

@@ -71,8 +71,8 @@ pub(super) async fn shown(
         .map(|attachment| {
             let plugin = installed.iter().find(|p| p.name == attachment.plugin);
             let title = plugin
-                .and_then(|p| p.attachments.iter().find(|a| a.name == attachment.name))
-                .map(|declared| declared.title.clone());
+                .and_then(|p| p.attachments.iter().find(|a| a.name() == attachment.name))
+                .map(|declared| declared.title().to_owned());
             json!({
                 "plugin": attachment.plugin,
                 "name": attachment.name,
@@ -110,14 +110,14 @@ pub(super) async fn checked(
             plugin
                 .attachments
                 .iter()
-                .find(|declared| &declared.name == attachment_name)
+                .find(|declared| declared.name() == attachment_name)
         });
     let (Some(plugin), Some(declared)) = (plugin.as_ref(), declared) else {
         return Err(Error::NotFound(format!(
             "no plugin \"{name}\" granted this project has the attachment \"{attachment_name}\""
         )));
     };
-    schema_taken(&declared.schema, attachment)?;
+    schema_taken(declared.schema(), attachment)?;
     if !on_here(plugin, project) {
         return Ok(());
     }
@@ -157,16 +157,16 @@ pub(super) async fn kept(
         plugin
             .attachments
             .iter()
-            .find(|declared| declared.name == attachment.name)
+            .find(|declared| declared.name() == attachment.name)
     }) else {
         return Ok(());
     };
-    schema_taken(&declared.schema, attachment)
+    schema_taken(declared.schema(), attachment)
 }
 
 /// Refuses a value its declared schema does not take.
 fn schema_taken(schema: &Value, attachment: &Attachment) -> Result<(), Error> {
-    plugins::schema::matches(schema, &attachment.value, "").map_err(|why| {
+    iof_plugin_actions::schema::matches(schema, &attachment.value, "").map_err(|why| {
         Error::BadRequest(format!(
             "the attachment \"{}\" of the plugin \"{}\" is refused: {why}",
             attachment.name, attachment.plugin
@@ -322,9 +322,9 @@ async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Call
             plugin.attachments.iter().map(move |attachment| {
                 json!({
                     "plugin": plugin.name,
-                    "name": attachment.name,
-                    "title": attachment.title,
-                    "schema": attachment.schema,
+                    "name": attachment.name(),
+                    "title": attachment.title(),
+                    "schema": attachment.schema(),
                     "plugin_on": on,
                 })
             })

@@ -4,9 +4,20 @@
 //! formats `iof-flag` and `iof-group`, and `iof-choices` on a string, which names a reading
 //! action of the same plugin whose answer lists the string's choices. `{}` is any JSON. The
 //! server refuses to install a plugin whose schema uses more, and refuses a request whose
-//! body does not match its action's input before the plugin is called. See design/plugins.md, "Actions".
+//! body does not match its action's input before the plugin is called. See
+//! design/plugins.md, "Actions". [`crate::Schema`] writes a schema in the subset.
 
 use serde_json::{Map, Value};
+
+/// The format of a string that names a flag of the project, which a form offers a flag
+/// picker for.
+pub const FLAG: &str = "iof-flag";
+
+/// The format of a string that names a device group of the project.
+pub const GROUP: &str = "iof-group";
+
+/// The keyword of a string whose choices a reading action of the same plugin lists.
+pub const CHOICES_FROM: &str = "iof-choices";
 
 /// The most a schema may be, as text.
 pub const LONGEST: usize = 64 * 1024;
@@ -15,7 +26,7 @@ pub const LONGEST: usize = 64 * 1024;
 const DEEPEST: usize = 16;
 
 const TYPES: [&str; 6] = ["object", "string", "integer", "number", "boolean", "array"];
-const FORMATS: [&str; 2] = ["iof-flag", "iof-group"];
+const FORMATS: [&str; 2] = [FLAG, GROUP];
 /// The fields of `iof-choices`: the reading action, the answer's array property, and each
 /// item's value and label properties.
 const CHOICES: [&str; 4] = ["action", "list", "value", "label"];
@@ -29,7 +40,7 @@ const KEYWORDS: [&str; 10] = [
     "description",
     "default",
     "format",
-    "iof-choices",
+    CHOICES_FROM,
 ];
 
 /// The schema `text`, if it is JSON in the subset. `object` asks for an object at the top,
@@ -111,7 +122,7 @@ fn node(schema: &Value, path: &str, depth: usize) -> Result<(), String> {
             ));
         }
     }
-    if let Some(choices) = keys.get("iof-choices") {
+    if let Some(choices) = keys.get(CHOICES_FROM) {
         if kind != Some("string") {
             return Err(format!("{at} has \"iof-choices\" and is not a string"));
         }
@@ -177,7 +188,7 @@ fn node(schema: &Value, path: &str, depth: usize) -> Result<(), String> {
 pub fn choices<'a>(schema: &'a Value, path: &str) -> Vec<(String, &'a str)> {
     let mut found = Vec::new();
     if let Some(action) = schema
-        .get("iof-choices")
+        .get(CHOICES_FROM)
         .and_then(|choices| choices.get("action"))
         .and_then(Value::as_str)
     {
@@ -246,8 +257,8 @@ pub fn matches(schema: &Value, value: &Value, path: &str) -> Result<(), String> 
             "a"
         };
         let what = match schema.get("format").and_then(Value::as_str) {
-            Some("iof-flag") => "a flag's name".to_owned(),
-            Some("iof-group") => "a group's name".to_owned(),
+            Some(FLAG) => "a flag's name".to_owned(),
+            Some(GROUP) => "a group's name".to_owned(),
             _ => format!("{article} {kind}"),
         };
         return Err(format!("{at} is {what}"));

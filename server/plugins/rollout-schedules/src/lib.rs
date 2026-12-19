@@ -17,8 +17,8 @@
 use std::collections::{HashMap, HashSet};
 
 use iof_plugin::{
-    Access, Action, Attachment, Check, Description, Event, Placement, Plugin, Request, StatusLine,
-    host, line,
+    Access, Action, Attachment, Check, Description, Event, Listed, Plugin, Request, Schema,
+    StatusLine, host, line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1081,213 +1081,190 @@ struct Schedules;
 
 impl Plugin for Schedules {
     fn describe() -> Description {
-        let target = json!({
-            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-            "group": {"type": "string", "format": "iof-group", "title": "Group",
-                      "description": "The group the schedule is for. Left out, all devices"},
-        });
-        let steps = json!({
-            "type": "array",
-            "title": "Steps",
-            "description": "Each a percentage of devices and how long to wait at it",
-            "items": {
-                "type": "object",
-                "required": ["percent", "wait_seconds"],
-                "properties": {
-                    "percent": {"type": "integer", "title": "Percent"},
-                    "wait_seconds": {"type": "integer", "title": "Wait (seconds)"},
-                },
-            },
-        });
-        let confirmed = json!({"type": "integer", "title": "Confirmed percent",
-            "description": "The share of a step's devices that must confirm before the next"});
-        let revert_limit = json!({"type": "integer", "title": "Revert limit",
-            "description": "How many devices may revert before the schedule pauses"});
-        let schedule = json!({
-            "type": "object",
-            "properties": {
-                "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-                "group": {"type": "string", "format": "iof-group", "title": "Group"},
-                "state": {"type": "string", "title": "State",
-                          "enum": ["running", "paused", "stopped", "done"]},
-                "step": {"type": "integer", "title": "Step"},
-                "steps": steps,
-                "percent": {"type": "integer", "title": "Percent"},
-                "confirmed_percent": confirmed,
-                "revert_limit": revert_limit,
-                "since": {"type": "integer", "title": "Since",
-                          "description": "When the step was applied, in Unix milliseconds"},
-                "reason": {"type": "string", "title": "Reason"},
-                "waiting": {"type": "string", "title": "Waiting for"},
-                "created_by": {"type": "string", "title": "Created by"},
-                "schedule_template": {"type": "string", "title": "Schedule template"},
-            },
-        });
-        let schedule_template = json!({
-            "type": "object",
-            "required": ["name", "steps", "confirmed_percent"],
-            "properties": {
-                "name": {"type": "string", "title": "Name"},
-                "steps": steps,
-                "confirmed_percent": confirmed,
-                "revert_limit": revert_limit,
-            },
-        });
-        // A name of a schedule template that is there takes its choices from `schedule-template-list`; the plugin
-        // still refuses one it does not hold.
-        let known = |title: &str, description: Option<&str>| {
-            let mut name = json!({"type": "string", "title": title,
-                "iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
-                                "label": "name"}});
-            if let Some(description) = description {
-                name["description"] = json!(description);
-            }
-            name
+        let steps = Schema::array(
+            Schema::object()
+                .required("percent", Schema::integer().title("Percent"))
+                .required("wait_seconds", Schema::integer().title("Wait (seconds)")),
+        )
+        .title("Steps")
+        .description("Each a percentage of devices and how long to wait at it");
+        let confirmed = Schema::integer()
+            .title("Confirmed percent")
+            .description("The share of a step's devices that must confirm before the next");
+        let revert_limit = Schema::integer()
+            .title("Revert limit")
+            .description("How many devices may revert before the schedule pauses");
+        let schedule = Schema::object()
+            .property("flag", Schema::flag().title("Flag"))
+            .property("group", Schema::group().title("Group"))
+            .property(
+                "state",
+                Schema::one_of(["running", "paused", "stopped", "done"]).title("State"),
+            )
+            .property("step", Schema::integer().title("Step"))
+            .property("steps", steps.clone())
+            .property("percent", Schema::integer().title("Percent"))
+            .property("confirmed_percent", confirmed.clone())
+            .property("revert_limit", revert_limit.clone())
+            .property(
+                "since",
+                Schema::integer()
+                    .title("Since")
+                    .description("When the step was applied, in Unix milliseconds"),
+            )
+            .property("reason", Schema::text().title("Reason"))
+            .property("waiting", Schema::text().title("Waiting for"))
+            .property("created_by", Schema::text().title("Created by"))
+            .property(
+                "schedule_template",
+                Schema::text().title("Schedule template"),
+            );
+        let schedule_template = |name: Schema| {
+            Schema::object()
+                .required("name", name)
+                .required("steps", steps.clone())
+                .required("confirmed_percent", confirmed.clone())
+                .property("revert_limit", revert_limit.clone())
         };
-        let mut replacing = schedule_template.clone();
-        replacing["properties"]["name"] = known("Name", None);
-        let of_flag = |more: Value| {
-            let mut properties = target.clone();
-            if let (Some(properties), Some(more)) = (properties.as_object_mut(), more.as_object()) {
-                properties.extend(more.clone());
-            }
-            json!({"type": "object", "required": ["flag"], "properties": properties})
+        let made = schedule_template(Schema::text().title("Name").into());
+        // A name of a schedule template that is there takes its choices from
+        // `schedule-template-list`; the plugin still refuses one it does not hold.
+        let known = |title: &str| {
+            Schema::text().title(title).choices_from(Listed {
+                action: "schedule-template-list",
+                list: "schedule_templates",
+                value: "name",
+                label: "name",
+            })
         };
-        let action =
-            |name: &str, description: &str, needs, applies_to, input: &Value, result| Action {
-                name: name.to_owned(),
-                description: description.to_owned(),
-                needs,
-                applies_to,
-                input: input.to_string(),
-                result: Value::to_string(&result),
-                changes: !["list", "schedule-template-list", "schedule-template-for"]
-                    .contains(&name),
-            };
-        let named = json!({"type": "object", "required": ["name"],
-                           "properties": {"name": known("Name", None)}});
+        let of_flag = || {
+            Schema::object()
+                .required("flag", Schema::flag().title("Flag"))
+                .property(
+                    "group",
+                    Schema::group()
+                        .title("Group")
+                        .description("The group the schedule is for. Left out, all devices"),
+                )
+        };
         Description {
             summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
                       and pauses it when devices revert"
                 .to_owned(),
             settings: Vec::new(),
             actions: vec![
-                action(
+                Action::new(
                     "create",
                     "Gives a flag's percentage rollout a schedule: either steps, \
                      confirmed_percent and an optional revert_limit, or a schedule template, or neither, \
                      for the schedule template the flag's rollout names",
                     Access::SettingAFlag,
-                    Placement::Flag,
-                    &of_flag(json!({
-                        "steps": steps,
-                        "confirmed_percent": confirmed,
-                        "revert_limit": revert_limit,
-                        "schedule_template": known("Schedule template", Some("A schedule template to copy, in place of steps")),
-                    })),
-                    schedule.clone(),
-                ),
-                action(
+                    of_flag()
+                        .property("steps", steps.clone())
+                        .property("confirmed_percent", confirmed.clone())
+                        .property("revert_limit", revert_limit.clone())
+                        .property(
+                            "schedule_template",
+                            known("Schedule template")
+                                .description("A schedule template to copy, in place of steps"),
+                        ),
+                )
+                .on_a_flag()
+                .answers(schedule.clone()),
+                Action::new(
                     "pause",
                     "Pauses a schedule",
                     Access::SettingAFlag,
-                    Placement::Flag,
-                    &of_flag(json!({})),
-                    schedule.clone(),
-                ),
-                action(
+                    of_flag(),
+                )
+                .on_a_flag()
+                .answers(schedule.clone()),
+                Action::new(
                     "resume",
                     "Resumes a paused schedule from the flag as it is now",
                     Access::SettingAFlag,
-                    Placement::Flag,
-                    &of_flag(json!({})),
-                    schedule.clone(),
-                ),
-                action(
+                    of_flag(),
+                )
+                .on_a_flag()
+                .answers(schedule.clone()),
+                Action::new(
                     "stop",
                     "Stops a schedule for good",
                     Access::SettingAFlag,
-                    Placement::Flag,
-                    &of_flag(json!({})),
-                    schedule.clone(),
-                ),
-                action(
+                    of_flag(),
+                )
+                .on_a_flag()
+                .answers(schedule.clone()),
+                Action::new(
                     "list",
                     "Lists the project's schedules, with each one's step and why it waits",
                     Access::Reading,
-                    Placement::Project,
-                    &json!({"type": "object"}),
-                    json!({"type": "object", "required": ["schedules"], "properties": {
-                        "schedules": {"type": "array", "title": "Schedules", "items": schedule},
-                    }}),
-                ),
-                action(
+                    Schema::object(),
+                )
+                .answers(
+                    Schema::object()
+                        .required("schedules", Schema::array(schedule).title("Schedules")),
+                )
+                .changes_nothing(),
+                Action::new(
                     "schedule-template-create",
                     "Creates a schedule template. Names no flag, so it needs setting any flag for all devices",
                     Access::SettingAFlag,
-                    Placement::Project,
-                    &schedule_template,
-                    schedule_template.clone(),
-                ),
-                action(
+                    made.clone(),
+                )
+                .answers(made.clone()),
+                Action::new(
                     "schedule-template-edit",
                     "Edits a schedule template, which changes no schedule created from it",
                     Access::SettingAFlag,
-                    Placement::Project,
-                    &replacing,
-                    schedule_template.clone(),
-                ),
-                action(
+                    schedule_template(known("Name").into()),
+                )
+                .answers(made.clone()),
+                Action::new(
                     "schedule-template-remove",
                     "Removes a schedule template, which stops no schedule created from it",
                     Access::SettingAFlag,
-                    Placement::Project,
-                    &named,
-                    json!({"type": "object", "required": ["name"],
-                           "properties": {"name": {"type": "string", "title": "Name"}}}),
-                ),
-                action(
+                    Schema::object().required("name", known("Name")),
+                )
+                .answers(Schema::object().required("name", Schema::text().title("Name"))),
+                Action::new(
                     "schedule-template-list",
                     "Lists the project's schedule templates",
                     Access::Reading,
-                    Placement::Project,
-                    &json!({"type": "object"}),
-                    json!({"type": "object", "required": ["schedule_templates"], "properties": {
-                        "schedule_templates": {"type": "array", "title": "Schedule templates", "items": schedule_template},
-                    }}),
-                ),
-                action(
+                    Schema::object(),
+                )
+                .answers(Schema::object().required(
+                    "schedule_templates",
+                    Schema::array(made.clone()).title("Schedule templates"),
+                ))
+                .changes_nothing(),
+                Action::new(
                     "schedule-template-for",
                     "Says which schedule template a create of the flag with neither steps nor a schedule template would \
                      use, from the flag's rollout, or why none",
                     Access::Reading,
-                    Placement::Flag,
-                    &json!({"type": "object", "required": ["flag"], "properties": {
-                        "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-                    }}),
-                    json!({"type": "object", "properties": {
-                        "schedule_template": schedule_template,
-                        "reason": {"type": "string", "title": "Why none"},
-                    }}),
-                ),
+                    Schema::object().required("flag", Schema::flag().title("Flag")),
+                )
+                .on_a_flag()
+                .answers(
+                    Schema::object()
+                        .property("schedule_template", made)
+                        .property("reason", Schema::text().title("Why none")),
+                )
+                .changes_nothing(),
             ],
             guide: None,
-            attachments: vec![Attachment {
-                name: ROLLOUT.to_owned(),
-                title: "Rollout".to_owned(),
-                schema: json!({
-                    "type": "object",
-                    "required": ["schedule_template"],
-                    "properties": {
-                        "schedule_template": known(
-                            "Schedule template",
-                            Some("The schedule template a create with neither steps nor a \
-                                  schedule template copies"),
-                        ),
-                    },
-                })
-                .to_string(),
-            }],
+            attachments: vec![Attachment::new(
+                ROLLOUT,
+                "Rollout",
+                Schema::object().required(
+                    "schedule_template",
+                    known("Schedule template").description(
+                        "The schedule template a create with neither steps nor a schedule \
+                         template copies",
+                    ),
+                ),
+            )],
         }
     }
 

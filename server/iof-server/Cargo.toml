@@ -31,6 +31,7 @@ hex = "0.4.3"
 hyper = "1"
 iof-guides = { version = "0.3.1", path = "../iof-guides" }
 iof-mcp = { version = "0.3.1", path = "../iof-mcp", features = ["http"] }
+iof-plugin-actions = { version = "0.3.1", path = "../iof-plugin-actions" }
 iof-protocol = { version = "0.3.1", path = "../iof-protocol" }
 # The codes of the errors that mean the machine is short of files or ports.
 libc = "0.2"

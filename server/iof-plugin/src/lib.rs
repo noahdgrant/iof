@@ -4,6 +4,11 @@
 //!
 //! The server makes a new instance for each call, so nothing kept in memory lasts: use
 //! [`host::storage_set`].
+//!
+//! An action's input and result, and an attachment's value, are written with the types of
+//! [`Schema`], so a description outside the subset the server takes does not compile where
+//! the types can tell (IOF-393, IOF-403). They are `iof-plugin-actions`', which the server, `iof` and
+//! the MCP server read descriptions with.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,10 +26,63 @@ pub mod bindings {
 }
 
 pub use bindings::iof::plugin::host;
-pub use bindings::{
-    Access, Action, Attachment, Decision, Description, Placement, Setting, SettingKind, StatusLine,
-    Supplied,
+pub use bindings::{Decision, Setting, SettingKind, StatusLine, Supplied};
+pub use iof_plugin_actions::{
+    Access, Action, Any, Array, Attachment, Boolean, Chosen, Integer, Listed, Named, Number,
+    Object, OneOf, Placement, Schema, Text,
 };
+
+/// What a plugin says of itself when it is installed and each time it is turned on.
+#[derive(Debug, Clone)]
+pub struct Description {
+    pub summary: String,
+    pub settings: Vec<Setting>,
+    pub actions: Vec<Action>,
+    /// A guide to the plugin, in Markdown, starting with a `#` title.
+    pub guide: Option<String>,
+    /// What it attaches to flags and flag templates, no two of one name.
+    pub attachments: Vec<Attachment>,
+}
+
+impl From<Description> for bindings::Description {
+    fn from(description: Description) -> bindings::Description {
+        bindings::Description {
+            summary: description.summary,
+            settings: description.settings,
+            actions: description.actions.iter().map(action).collect(),
+            guide: description.guide,
+            attachments: description
+                .attachments
+                .iter()
+                .map(|attachment| bindings::Attachment {
+                    name: attachment.name().to_owned(),
+                    title: attachment.title().to_owned(),
+                    schema: attachment.schema().to_string(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// An action as the interface carries it, its schemas as JSON text.
+fn action(action: &Action) -> bindings::Action {
+    bindings::Action {
+        name: action.name().to_owned(),
+        description: action.description().to_owned(),
+        needs: match action.needs() {
+            Access::Reading => bindings::Access::Reading,
+            Access::SettingAFlag => bindings::Access::SettingAFlag,
+            Access::ManagingGroups => bindings::Access::ManagingGroups,
+        },
+        applies_to: match action.applies_to() {
+            Placement::Project => bindings::Placement::Project,
+            Placement::Flag => bindings::Placement::Flag,
+        },
+        input: action.input().to_string(),
+        result: action.result().to_string(),
+        changes: action.changes(),
+    }
+}
 
 /// An event the server sends a plugin, and a question it asks a decision hook.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -156,8 +214,8 @@ fn event(text: &str) -> Result<Event, String> {
 }
 
 impl<T: Plugin> bindings::Guest for T {
-    fn describe() -> Description {
-        <T as Plugin>::describe()
+    fn describe() -> bindings::Description {
+        <T as Plugin>::describe().into()
     }
 
     fn start() -> Result<(), String> {

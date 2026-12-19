@@ -10,8 +10,9 @@
 use std::cell::RefCell;
 
 use iof_plugin::{
-    Access, Action, Attachment, Check, Decision, Description, Event, Placement, Plugin, Question,
-    Request, Setting, SettingKind, StatusLine, Supplied, host, line, setting,
+    Access, Action, Attachment, Check, Chosen, Decision, Description, Event, Listed, Object,
+    Plugin, Question, Request, Schema, Setting, SettingKind, StatusLine, Supplied, host, line,
+    setting,
 };
 use serde_json::json;
 
@@ -28,20 +29,24 @@ const GUIDE: &str = "# The probe plugin\n\n\
     Before\x1b]52;c;cHJvYmU=\x07\tafter\r\n";
 
 /// What each action answers: the request echoed, with what the commands of `on_act` said.
-fn answer() -> String {
-    json!({
-        "type": "object",
-        "required": ["action", "project", "by", "by_kind", "body"],
-        "properties": {
-            "action": {"type": "string", "title": "Action"},
-            "project": {"type": "string", "title": "Project"},
-            "by": {"type": "string", "title": "By"},
-            "by_kind": {"type": "string", "title": "By kind"},
-            "body": {"type": "object", "title": "Body"},
-            "ran": {"type": "array", "title": "Ran", "items": {"type": "string"}},
-        },
+fn answer() -> Object {
+    Schema::object()
+        .required("action", Schema::text().title("Action"))
+        .required("project", Schema::text().title("Project"))
+        .required("by", Schema::text().title("By"))
+        .required("by_kind", Schema::text().title("By kind"))
+        .required("body", Schema::object().title("Body"))
+        .property("ran", Schema::array(Schema::text()).title("Ran"))
+}
+
+/// A place, whose choices `places` lists.
+fn place() -> Chosen {
+    Schema::text().title("Place").choices_from(Listed {
+        action: "places",
+        list: "places",
+        value: "id",
+        label: "name",
     })
-    .to_string()
 }
 
 thread_local! {
@@ -229,122 +234,96 @@ impl Plugin for Probe {
                 text("flag", SettingKind::Boolean),
             ],
             actions: vec![
-                Action {
-                    name: "look".to_owned(),
-                    description: "Says who asked and what, for an operator who reads".to_owned(),
-                    needs: Access::Reading,
-                    applies_to: Placement::Project,
-                    input: json!({"type": "object"}).to_string(),
-                    result: answer(),
-                    changes: false,
-                },
-                Action {
-                    name: "change".to_owned(),
-                    description: "Says who asked and what, for one who may set the flag".to_owned(),
-                    needs: Access::SettingAFlag,
-                    applies_to: Placement::Project,
-                    input: json!({
-                        "type": "object",
-                        "properties": {
-                            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-                            "group": {"type": "string", "format": "iof-group", "title": "Group"},
-                        },
-                    })
-                    .to_string(),
-                    result: answer(),
-                    changes: true,
-                },
-                Action {
-                    name: "tune".to_owned(),
-                    description: "Takes a field of each kind, on a flag's page".to_owned(),
-                    needs: Access::SettingAFlag,
-                    applies_to: Placement::Flag,
-                    input: json!({
-                        "type": "object",
-                        "required": ["flag", "count"],
-                        "properties": {
-                            "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
-                            "group": {"type": "string", "format": "iof-group", "title": "Group"},
-                            "note": {"type": "string", "title": "Note",
-                                     "description": "Any words", "default": "hello"},
-                            "count": {"type": "integer", "title": "Count", "default": 3},
-                            "share": {"type": "number", "title": "Share"},
-                            "loud": {"type": "boolean", "title": "Loud", "default": false},
-                            "speed": {"type": "string", "title": "Speed",
-                                      "enum": ["slow", "fast"], "default": "slow"},
-                            "place": {"type": "string", "title": "Place",
-                                      "iof-choices": {"action": "places", "list": "places",
-                                                      "value": "id", "label": "name"}},
-                            "other": {"type": "string", "format": "iof-flag",
-                                      "title": "Other flag"},
-                            "tags": {"type": "array", "title": "Tags",
-                                     "items": {"type": "string"}},
-                            "steps": {
-                                "type": "array",
-                                "title": "Steps",
-                                "items": {
-                                    "type": "object",
-                                    "required": ["percent"],
-                                    "properties": {
-                                        "percent": {"type": "integer", "title": "Percent"},
-                                        "wait_seconds": {"type": "integer", "title": "Wait"},
-                                    },
-                                },
-                            },
-                        },
-                    })
-                    .to_string(),
-                    result: answer(),
-                    changes: true,
-                },
-                Action {
-                    name: "places".to_owned(),
-                    description: "Lists the places tune takes: the groups the caller is \
-                                  limited to, or everywhere"
-                        .to_owned(),
-                    needs: Access::Reading,
-                    applies_to: Placement::Project,
-                    input: json!({"type": "object"}).to_string(),
-                    result: json!({
-                        "type": "object",
-                        "required": ["places"],
-                        "properties": {"places": {"type": "array", "title": "Places", "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": {"type": "string", "title": "ID"},
-                                "name": {"type": "string", "title": "Name"},
-                            },
-                        }}},
-                    })
-                    .to_string(),
-                    changes: false,
-                },
-                Action {
-                    name: "regroup".to_owned(),
-                    description: "Says who asked and what, for one who manages groups".to_owned(),
-                    needs: Access::ManagingGroups,
-                    applies_to: Placement::Project,
-                    input: json!({"type": "object"}).to_string(),
-                    result: answer(),
-                    changes: true,
-                },
+                Action::new(
+                    "look",
+                    "Says who asked and what, for an operator who reads",
+                    Access::Reading,
+                    Schema::object(),
+                )
+                .answers(answer())
+                .changes_nothing(),
+                Action::new(
+                    "change",
+                    "Says who asked and what, for one who may set the flag",
+                    Access::SettingAFlag,
+                    Schema::object()
+                        .property("flag", Schema::flag().title("Flag"))
+                        .property("group", Schema::group().title("Group")),
+                )
+                .answers(answer()),
+                Action::new(
+                    "tune",
+                    "Takes a field of each kind, on a flag's page",
+                    Access::SettingAFlag,
+                    Schema::object()
+                        .required("flag", Schema::flag().title("Flag"))
+                        .required("count", Schema::integer().title("Count").default(3))
+                        .property("group", Schema::group().title("Group"))
+                        .property(
+                            "note",
+                            Schema::text()
+                                .title("Note")
+                                .description("Any words")
+                                .default("hello"),
+                        )
+                        .property("share", Schema::number().title("Share"))
+                        .property("loud", Schema::boolean().title("Loud").default(false))
+                        .property(
+                            "speed",
+                            Schema::one_of(["slow", "fast"])
+                                .title("Speed")
+                                .default("slow"),
+                        )
+                        .property("place", place())
+                        .property("other", Schema::flag().title("Other flag"))
+                        .property("tags", Schema::array(Schema::text()).title("Tags"))
+                        .property(
+                            "steps",
+                            Schema::array(
+                                Schema::object()
+                                    .required("percent", Schema::integer().title("Percent"))
+                                    .property("wait_seconds", Schema::integer().title("Wait")),
+                            )
+                            .title("Steps"),
+                        ),
+                )
+                .on_a_flag()
+                .answers(answer()),
+                Action::new(
+                    "places",
+                    "Lists the places tune takes: the groups the caller is limited to, or \
+                     everywhere",
+                    Access::Reading,
+                    Schema::object(),
+                )
+                .answers(
+                    Schema::object().required(
+                        "places",
+                        Schema::array(
+                            Schema::object()
+                                .property("id", Schema::text().title("ID"))
+                                .property("name", Schema::text().title("Name")),
+                        )
+                        .title("Places"),
+                    ),
+                )
+                .changes_nothing(),
+                Action::new(
+                    "regroup",
+                    "Says who asked and what, for one who manages groups",
+                    Access::ManagingGroups,
+                    Schema::object(),
+                )
+                .answers(answer()),
             ],
             guide: Some(GUIDE.to_owned()),
-            attachments: vec![Attachment {
-                name: "note".to_owned(),
-                title: "Probe note".to_owned(),
-                schema: json!({
-                    "type": "object",
-                    "required": ["text"],
-                    "properties": {
-                        "text": {"type": "string", "title": "Text"},
-                        "place": {"type": "string", "title": "Place",
-                                  "iof-choices": {"action": "places", "list": "places",
-                                                  "value": "id", "label": "name"}},
-                    },
-                })
-                .to_string(),
-            }],
+            attachments: vec![Attachment::new(
+                "note",
+                "Probe note",
+                Schema::object()
+                    .required("text", Schema::text().title("Text"))
+                    .property("place", place()),
+            )],
         }
     }
 

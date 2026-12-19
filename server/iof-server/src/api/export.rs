@@ -205,7 +205,7 @@ impl State {
                 let declared = plugin
                     .attachments
                     .into_iter()
-                    .map(|attachment| (attachment.name, attachment.schema))
+                    .map(|attachment| (attachment.name().to_owned(), attachment.schema().clone()))
                     .collect();
                 (plugin.name, declared)
             })
