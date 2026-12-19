@@ -128,8 +128,8 @@ impl Rollout {
         answer
     }
 
-    /// Starts a schedule for every device with these steps, as (percent, wait in seconds).
-    async fn start(&self, steps: &[(u64, u64)], confirmed_percent: u64, limit: Option<u64>) {
+    /// Creates a schedule for every device with these steps, as (percent, wait in seconds).
+    async fn create(&self, steps: &[(u64, u64)], confirmed_percent: u64, limit: Option<u64>) {
         let steps: Vec<Value> = steps
             .iter()
             .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
@@ -139,7 +139,7 @@ impl Rollout {
         if let Some(limit) = limit {
             body["revert_limit"] = json!(limit);
         }
-        self.ok("start", body).await;
+        self.ok("create", body).await;
     }
 
     async fn on_flag(&self, action: &str) -> Value {
@@ -210,7 +210,7 @@ const LOOK: i64 = 30_000;
 #[tokio::test]
 async fn a_schedule_takes_each_step_after_its_wait_and_once_the_share_has_confirmed() {
     let r = rollout().await;
-    r.start(&[(50, 60), (100, 0)], 100, None).await;
+    r.create(&[(50, 60), (100, 0)], 100, None).await;
     assert_eq!(r.setting().await, "50%");
     let taken = r.taken_in().await;
     assert!(
@@ -253,7 +253,7 @@ async fn a_schedule_takes_each_step_after_its_wait_and_once_the_share_has_confir
 #[tokio::test]
 async fn the_wait_alone_moves_nothing_and_neither_does_a_share_that_is_not_there() {
     let r = rollout().await;
-    r.start(&[(50, 60), (100, 0)], 75, None).await;
+    r.create(&[(50, 60), (100, 0)], 75, None).await;
     let taken = r.taken_in().await;
     // The wait is long over, and none of the devices has confirmed.
     for _ in 0..10 {
@@ -282,9 +282,9 @@ async fn the_wait_alone_moves_nothing_and_neither_does_a_share_that_is_not_there
 }
 
 #[tokio::test]
-async fn a_step_is_a_change_of_the_plugin_in_the_change_log_and_the_start_is_the_operators() {
+async fn a_step_is_a_change_of_the_plugin_in_the_change_log_and_the_create_is_the_operators() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
     r.pass(LOOK).await;
     assert_eq!(r.setting().await, "100%");
 
@@ -324,10 +324,10 @@ async fn a_group_gets_its_own_schedule_beside_the_one_for_all_devices() {
             Some(json!({"devices": ["d1", "d2"]})),
         )
         .await;
-    r.start(&[(100, 0)], 100, None).await;
+    r.create(&[(100, 0)], 100, None).await;
     let group = json!({"flag": FLAG, "group": "beta",
                        "steps": [{"percent": 100, "wait_seconds": 0}], "confirmed_percent": 100});
-    r.ok("start", group).await;
+    r.ok("create", group).await;
 
     let listed = r.ok("list", json!({})).await;
     assert_eq!(listed["schedules"].as_array().unwrap().len(), 2);
@@ -359,8 +359,8 @@ async fn two_schedules_on_one_flag_each_take_their_steps_and_never_pause_each_ot
     let all = json!({"flag": FLAG, "steps": steps(&[10, 20, 30]), "confirmed_percent": 0});
     let group = json!({"flag": FLAG, "group": "beta", "steps": steps(&[40, 60, 80]),
                        "confirmed_percent": 0});
-    r.ok("start", all).await;
-    r.ok("start", group).await;
+    r.ok("create", all).await;
+    r.ok("create", group).await;
 
     for _ in 0..3 {
         r.pass(LOOK).await;
@@ -385,12 +385,12 @@ async fn a_change_made_while_two_schedules_run_still_pauses_both() {
         .await;
     let steps = json!([{"percent": 10, "wait_seconds": 0}, {"percent": 20, "wait_seconds": 0}]);
     r.ok(
-        "start",
+        "create",
         json!({"flag": FLAG, "steps": steps, "confirmed_percent": 0}),
     )
     .await;
     r.ok(
-        "start",
+        "create",
         json!({"flag": FLAG, "group": "beta", "steps": steps, "confirmed_percent": 0}),
     )
     .await;
@@ -424,13 +424,13 @@ async fn a_key_limited_to_groups_lists_only_the_schedules_of_its_groups() {
     }
     let steps = json!([{"percent": 10, "wait_seconds": 0}]);
     r.ok(
-        "start",
+        "create",
         json!({"flag": FLAG, "steps": steps, "confirmed_percent": 0}),
     )
     .await;
     for group in ["beta", "gamma"] {
         r.ok(
-            "start",
+            "create",
             json!({"flag": FLAG, "group": group, "steps": steps, "confirmed_percent": 0}),
         )
         .await;
@@ -456,7 +456,7 @@ async fn a_key_limited_to_groups_lists_only_the_schedules_of_its_groups() {
 #[tokio::test]
 async fn a_schedule_pauses_when_reverts_pass_its_limit_and_not_before() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 100, Some(1)).await;
+    r.create(&[(50, 0), (100, 0)], 100, Some(1)).await;
     let taken = r.taken_in().await;
     assert!(taken.len() >= 3, "{taken:?}");
 
@@ -486,7 +486,7 @@ async fn a_schedule_pauses_when_reverts_pass_its_limit_and_not_before() {
 #[tokio::test]
 async fn a_schedule_with_no_limit_never_pauses_itself_on_reverts() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 100, None).await;
+    r.create(&[(50, 0), (100, 0)], 100, None).await;
     let taken = r.taken_in().await;
 
     r.report_all(&taken, FlagState::Reverted).await;
@@ -504,7 +504,7 @@ async fn a_schedule_with_no_limit_never_pauses_itself_on_reverts() {
 #[tokio::test]
 async fn an_operator_pauses_resumes_and_stops_a_schedule() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
 
     let paused = r.on_flag("pause").await;
     assert_eq!(paused["state"], "paused");
@@ -531,7 +531,7 @@ async fn an_operator_pauses_resumes_and_stops_a_schedule() {
                 .contains("the schedule is over")
         );
     }
-    r.start(&[(10, 0)], 0, None).await;
+    r.create(&[(10, 0)], 0, None).await;
     r.pass(10 * MINUTE).await;
     assert_eq!(r.setting().await, "10%");
 }
@@ -548,10 +548,10 @@ async fn a_schedule_that_does_not_exist_or_runs_already_is_refused() {
             .contains("there is no schedule")
     );
 
-    r.start(&[(10, 60)], 100, None).await;
+    r.create(&[(10, 60)], 100, None).await;
     let body = json!({"flag": FLAG, "steps": [{"percent": 20, "wait_seconds": 1}],
                       "confirmed_percent": 1});
-    let (status, answer) = r.act(&r.operator, "start", body).await;
+    let (status, answer) = r.act(&r.operator, "create", body).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
         answer["error"]
@@ -589,7 +589,7 @@ async fn a_schedule_is_refused_what_is_not_a_schedule() {
             "more",
         ),
     ] {
-        let (status, answer) = r.act(&r.operator, "start", body).await;
+        let (status, answer) = r.act(&r.operator, "create", body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
         assert!(answer["error"].as_str().unwrap().contains(why), "{answer}");
     }
@@ -601,7 +601,7 @@ async fn a_schedule_is_refused_what_is_not_a_schedule() {
 #[tokio::test]
 async fn disabling_stops_a_schedule_for_good() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
 
     r.install
         .ok(Method::PUT, &format!("/v1/flags/{FLAG}/disable"), None)
@@ -617,7 +617,7 @@ async fn disabling_stops_a_schedule_for_good() {
         "{stopped}"
     );
 
-    // Enabling it does not start it again, and no later step runs.
+    // Enabling it does not create it again, and no later step runs.
     r.install
         .ok(Method::DELETE, &format!("/v1/flags/{FLAG}/disable"), None)
         .await;
@@ -631,7 +631,7 @@ async fn disabling_stops_a_schedule_for_good() {
 #[tokio::test]
 async fn disabling_while_the_plugin_was_off_is_found_when_it_is_on_again() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
 
     r.install.enable("rollout-schedules", false).await;
     r.install
@@ -647,7 +647,7 @@ async fn disabling_while_the_plugin_was_off_is_found_when_it_is_on_again() {
 #[tokio::test]
 async fn deleting_the_flag_stops_its_schedule() {
     let r = rollout().await;
-    r.start(&[(50, 60)], 0, None).await;
+    r.create(&[(50, 60)], 0, None).await;
 
     r.install
         .ok(
@@ -664,10 +664,10 @@ async fn deleting_the_flag_stops_its_schedule() {
 // Closing: IOF-265.
 
 #[tokio::test]
-async fn closing_a_flag_either_way_stops_its_schedule_and_reopening_starts_it_no_more() {
+async fn closing_a_flag_either_way_stops_its_schedule_and_reopening_creates_it_no_more() {
     for outcome in ["kept", "dropped"] {
         let r = rollout().await;
-        r.start(&[(50, 60), (100, 0)], 0, None).await;
+        r.create(&[(50, 60), (100, 0)], 0, None).await;
         // A paused schedule never looks again by itself, so only the event stops it.
         r.ok("pause", json!({"flag": FLAG})).await;
         let path = format!("/v1/flags/{FLAG}/state");
@@ -682,9 +682,9 @@ async fn closing_a_flag_either_way_stops_its_schedule_and_reopening_starts_it_no
             stopped["reason"],
             format!("the flag was closed as {outcome} by root")
         );
-        let start = json!({"flag": FLAG, "steps": [{"percent": 5, "wait_seconds": 0}],
+        let create = json!({"flag": FLAG, "steps": [{"percent": 5, "wait_seconds": 0}],
             "confirmed_percent": 0});
-        let (status, answer) = r.act(&r.operator, "start", start.clone()).await;
+        let (status, answer) = r.act(&r.operator, "create", create.clone()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(answer["error"], format!("the flag is closed as {outcome}"));
 
@@ -693,7 +693,7 @@ async fn closing_a_flag_either_way_stops_its_schedule_and_reopening_starts_it_no
 
         assert_eq!(r.state().await, "stopped", "{outcome}");
         assert_eq!(r.setting().await, "50%", "{outcome}");
-        let (status, answer) = r.act(&r.operator, "start", start).await;
+        let (status, answer) = r.act(&r.operator, "create", create).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
     }
 }
@@ -705,7 +705,7 @@ async fn a_schedule_not_told_of_a_closing_stops_when_it_next_looks() {
     let mut granted = grant();
     granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
-    r.start(&[(50, 60), (100, 0)], 0, None).await;
+    r.create(&[(50, 60), (100, 0)], 0, None).await;
 
     let path = format!("/v1/flags/{FLAG}/state");
     r.install
@@ -725,7 +725,7 @@ async fn a_paused_schedule_not_told_of_a_closing_is_refused_a_resume() {
     let mut granted = grant();
     granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
-    r.start(&[(50, 60), (100, 0)], 0, None).await;
+    r.create(&[(50, 60), (100, 0)], 0, None).await;
     r.ok("pause", json!({"flag": FLAG})).await;
     let path = format!("/v1/flags/{FLAG}/state");
     r.install
@@ -744,7 +744,7 @@ async fn a_paused_schedule_not_told_of_a_closing_is_refused_a_resume() {
 /// The plugin granted the event, and one granted before there were freezes, which finds the
 /// flag frozen the next time it looks.
 #[tokio::test]
-async fn freezing_a_flag_pauses_its_schedule_and_nothing_starts_or_resumes_one_until_it_ends() {
+async fn freezing_a_flag_pauses_its_schedule_and_nothing_creates_or_resumes_one_until_it_ends() {
     let mut earlier = grant();
     earlier["events"] = json!(["flag.disabled"]);
     let freeze = format!("/v1/flags/{FLAG}/freeze");
@@ -753,7 +753,7 @@ async fn freezing_a_flag_pauses_its_schedule_and_nothing_starts_or_resumes_one_u
         (earlier, "the flag was frozen"),
     ] {
         let r = rollout_with(granted).await;
-        r.start(&[(50, 60), (100, 0)], 0, None).await;
+        r.create(&[(50, 60), (100, 0)], 0, None).await;
 
         r.install.ok(Method::PUT, &freeze, None).await;
         r.pass(10 * MINUTE).await;
@@ -770,9 +770,9 @@ async fn freezing_a_flag_pauses_its_schedule_and_nothing_starts_or_resumes_one_u
             (StatusCode::BAD_REQUEST, &json!(refusal))
         );
         r.ok("stop", flag.clone()).await;
-        let start = json!({"flag": FLAG, "steps": [{"percent": 50, "wait_seconds": 60},
+        let create = json!({"flag": FLAG, "steps": [{"percent": 50, "wait_seconds": 60},
             {"percent": 100, "wait_seconds": 0}], "confirmed_percent": 0});
-        let (status, answer) = r.act(&r.operator, "start", start.clone()).await;
+        let (status, answer) = r.act(&r.operator, "create", create.clone()).await;
         assert_eq!(
             (status, &answer["error"]),
             (StatusCode::BAD_REQUEST, &json!(refusal))
@@ -780,7 +780,7 @@ async fn freezing_a_flag_pauses_its_schedule_and_nothing_starts_or_resumes_one_u
 
         // Unfreezing it resumes nothing by itself.
         r.install.ok(Method::DELETE, &freeze, None).await;
-        r.ok("start", start).await;
+        r.ok("create", create).await;
         r.install.ok(Method::PUT, &freeze, None).await;
         r.pass(MINUTE / 2).await;
         r.install.ok(Method::DELETE, &freeze, None).await;
@@ -846,7 +846,7 @@ async fn any_change_to_the_flag_the_schedule_did_not_make_pauses_it_until_a_resu
     ];
 
     for (what, token, path, body) in cases {
-        r.start(&[(50, 0), (100, 0)], 0, None).await;
+        r.create(&[(50, 0), (100, 0)], 0, None).await;
         put(&r, &token, &path, body).await;
         r.install.plugins.run_due().await;
         let paused = r.schedule().await;
@@ -863,7 +863,7 @@ async fn any_change_to_the_flag_the_schedule_did_not_make_pauses_it_until_a_resu
 #[tokio::test]
 async fn a_schedule_never_undoes_a_rollback_and_a_resume_sets_nothing() {
     let r = rollout().await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
     put(
         &r,
         &r.install.root.clone(),
@@ -890,7 +890,7 @@ async fn a_change_by_another_plugin_pauses_a_schedule_too() {
     let probe = json!({
         "projects": ["default"], "role": "admin", "clock": true, "storage_bytes": 65536,
     });
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
     let command =
         format!("call default PUT /v1/flags/{FLAG}/settings/devices/d1 {{\"value\":\"off\"}}");
     r.install
@@ -915,7 +915,7 @@ async fn a_change_is_found_without_the_events_too() {
     let mut no_events = grant();
     no_events["events"] = json!([]);
     let r = rollout_with(no_events).await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
     put(
         &r,
         &r.install.root.clone(),
@@ -983,7 +983,7 @@ const AT_FORTY: &str = "EXISTS (SELECT 1 FROM settings WHERE value = '40%')";
 #[tokio::test]
 async fn a_step_whose_record_was_lost_is_taken_once_and_the_schedule_goes_on() {
     let r = rollout().await;
-    r.start(THREE_STEPS, 0, None).await;
+    r.create(THREE_STEPS, 0, None).await;
     stop_writing(&r, AT_FORTY).await;
     r.pass(LOOK).await;
     assert_eq!(r.setting().await, "40%");
@@ -1001,7 +1001,7 @@ async fn a_step_whose_record_was_lost_is_taken_once_and_the_schedule_goes_on() {
 #[tokio::test]
 async fn a_flag_disabled_after_a_step_whose_record_was_lost_stops_the_schedule_at_that_step() {
     let r = rollout().await;
-    r.start(THREE_STEPS, 0, None).await;
+    r.create(THREE_STEPS, 0, None).await;
     stop_writing(&r, AT_FORTY).await;
     r.pass(LOOK).await;
     r.install
@@ -1018,7 +1018,7 @@ async fn a_flag_disabled_after_a_step_whose_record_was_lost_stops_the_schedule_a
 #[tokio::test]
 async fn a_change_made_after_a_step_whose_record_was_lost_still_pauses_the_schedule() {
     let r = rollout().await;
-    r.start(THREE_STEPS, 0, None).await;
+    r.create(THREE_STEPS, 0, None).await;
     stop_writing(&r, AT_FORTY).await;
     r.pass(LOOK).await;
     let root = r.install.root.clone();
@@ -1041,10 +1041,10 @@ async fn two_schedules(r: &Rollout) {
     r.install
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
-    r.start(THREE_STEPS, 0, None).await;
+    r.create(THREE_STEPS, 0, None).await;
     let steps = json!([{"percent": 60, "wait_seconds": 600}]);
     r.ok(
-        "start",
+        "create",
         json!({"flag": FLAG, "group": "beta", "steps": steps, "confirmed_percent": 0}),
     )
     .await;
@@ -1100,7 +1100,7 @@ async fn a_step_that_was_not_yet_made_when_the_server_stopped_is_made_once() {
 #[tokio::test]
 async fn a_schedule_goes_on_after_the_server_restarts() {
     let r = rollout().await;
-    r.start(&[(50, 60), (100, 0)], 100, None).await;
+    r.create(&[(50, 60), (100, 0)], 100, None).await;
     let taken = r.taken_in().await;
     r.report_all(&taken, FlagState::Confirmed).await;
     r.pass(30_000).await;
@@ -1119,7 +1119,7 @@ async fn a_schedule_goes_on_after_the_server_restarts() {
 #[tokio::test]
 async fn a_schedule_waits_while_the_plugin_is_off_and_goes_on_when_it_is_on() {
     let r = rollout().await;
-    r.start(&[(50, 60), (100, 0)], 0, None).await;
+    r.create(&[(50, 60), (100, 0)], 0, None).await;
 
     r.install.enable("rollout-schedules", false).await;
     r.pass(10 * MINUTE).await;
@@ -1133,13 +1133,13 @@ async fn a_schedule_waits_while_the_plugin_is_off_and_goes_on_when_it_is_on() {
     assert_eq!(r.setting().await, "100%");
 }
 
-/// Renaming the project changes nothing of its schedules and presets, and the plugin is
+/// Renaming the project changes nothing of its schedules and schedule templates, and the plugin is
 /// not started again. A new project of the old name has none of them (IOF-386).
 #[tokio::test]
-async fn a_schedule_and_a_preset_go_on_in_their_project_under_its_new_name() {
+async fn a_schedule_and_a_schedule_template_go_on_in_their_project_under_its_new_name() {
     let r = rollout().await;
-    r.ok("preset-new", standard()).await;
-    r.start(&[(50, 60), (100, 0)], 0, None).await;
+    r.ok("schedule-template-create", standard()).await;
+    r.create(&[(50, 60), (100, 0)], 0, None).await;
     let generation = || async {
         let row: (i64, i64) = sqlx::query_as("SELECT generation, started FROM plugins")
             .fetch_one(&r.install.pool)
@@ -1176,8 +1176,8 @@ async fn a_schedule_and_a_preset_go_on_in_their_project_under_its_new_name() {
     assert_eq!(listed["schedules"][0]["project"], "main", "{listed}");
     assert_eq!(listed["schedules"][0]["state"], "running");
     assert_eq!(
-        in_main(r.operator.clone(), "preset-list").await,
-        json!({"presets": [standard()]})
+        in_main(r.operator.clone(), "schedule-template-list").await,
+        json!({"schedule_templates": [standard()]})
     );
     r.pass(MINUTE).await;
     let (_, flags) = r
@@ -1222,7 +1222,10 @@ async fn a_schedule_and_a_preset_go_on_in_their_project_under_its_new_name() {
         }
     };
     assert_eq!(in_default("list").await, json!({"schedules": []}));
-    assert_eq!(in_default("preset-list").await, json!({"presets": []}));
+    assert_eq!(
+        in_default("schedule-template-list").await,
+        json!({"schedule_templates": []})
+    );
 }
 
 #[tokio::test]
@@ -1240,9 +1243,9 @@ async fn nothing_of_schedules_is_there_until_the_plugin_is_installed_and_on() {
     assert_eq!(listed["plugins"], json!([]));
 }
 
-// Presets: design/rollout-schedules/decisions/2026-12-17-presets.md.
+// Schedule templates: design/rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md.
 
-/// The preset `standard`: two steps, a share that must confirm and a revert limit.
+/// The schedule template `standard`: two steps, a share that must confirm and a revert limit.
 fn standard() -> Value {
     json!({
         "name": "standard",
@@ -1252,20 +1255,20 @@ fn standard() -> Value {
     })
 }
 
-/// Turns on the plugin's setting that names the flag field a start without steps reads,
+/// Turns on the plugin's setting that names the flag field a create without steps reads,
 /// with the field defined.
-async fn preset_field(r: &Rollout) {
+async fn schedule_template_field(r: &Rollout) {
     r.install
         .ok(
             Method::POST,
             "/v1/fields",
-            Some(json!({"on": "flag", "name": "rollout_preset"})),
+            Some(json!({"on": "flag", "name": "rollout_schedule_template"})),
         )
         .await;
     r.install
         .settings(
             "rollout-schedules",
-            json!({"preset_field": "rollout_preset"}),
+            json!({"schedule_template_field": "rollout_schedule_template"}),
         )
         .await;
     r.install.plugins.run_due().await;
@@ -1290,38 +1293,41 @@ impl Rollout {
 }
 
 #[tokio::test]
-async fn a_preset_is_made_listed_changed_and_removed() {
+async fn a_schedule_template_is_created_listed_edited_and_removed() {
     let r = rollout().await;
-    assert_eq!(r.ok("preset-list", json!({})).await, json!({"presets": []}));
-    let made = r.ok("preset-new", standard()).await;
+    assert_eq!(
+        r.ok("schedule-template-list", json!({})).await,
+        json!({"schedule_templates": []})
+    );
+    let made = r.ok("schedule-template-create", standard()).await;
     assert_eq!(made, standard());
     assert_eq!(
-        r.ok("preset-list", json!({})).await,
-        json!({"presets": [standard()]})
+        r.ok("schedule-template-list", json!({})).await,
+        json!({"schedule_templates": [standard()]})
     );
-    // A name is made once, and changed with preset-set.
-    let again = r.refused("preset-new", standard()).await;
+    // A name is created once, and edited with schedule-template-edit.
+    let again = r.refused("schedule-template-create", standard()).await;
     assert!(
-        again.contains("already a preset named \"standard\""),
+        again.contains("already a schedule template named \"standard\""),
         "{again}"
     );
 
     let mut changed = standard();
     changed["steps"] = json!([{"percent": 50, "wait_seconds": 3600}]);
     changed["revert_limit"] = Value::Null;
-    r.ok("preset-set", changed.clone()).await;
-    let listed = r.ok("preset-list", json!({})).await;
-    assert_eq!(listed["presets"][0]["steps"], changed["steps"]);
-    assert_eq!(listed["presets"][0]["revert_limit"], Value::Null);
+    r.ok("schedule-template-edit", changed.clone()).await;
+    let listed = r.ok("schedule-template-list", json!({})).await;
+    assert_eq!(listed["schedule_templates"][0]["steps"], changed["steps"]);
+    assert_eq!(listed["schedule_templates"][0]["revert_limit"], Value::Null);
     let mut other = standard();
     other["name"] = json!("other");
-    let missing = r.refused("preset-set", other).await;
+    let missing = r.refused("schedule-template-edit", other).await;
     assert!(
-        missing.contains("no preset is named \"other\""),
+        missing.contains("no schedule template is named \"other\""),
         "{missing}"
     );
 
-    // What is not a schedule is not a preset either.
+    // What is not a schedule is not a schedule template either.
     for (wrong, says) in [
         (json!({"steps": []}), "at least one step"),
         (
@@ -1329,48 +1335,60 @@ async fn a_preset_is_made_listed_changed_and_removed() {
             "0 to 100",
         ),
         (json!({"confirmed_percent": 101}), "confirmed_percent"),
-        (json!({"name": "a b"}), "a preset's name"),
+        (json!({"name": "a b"}), "a schedule template's name"),
     ] {
         let mut body = standard();
         body["name"] = json!("wrong");
         for (key, value) in wrong.as_object().unwrap() {
             body[key] = value.clone();
         }
-        let refused = r.refused("preset-new", body).await;
+        let refused = r.refused("schedule-template-create", body).await;
         assert!(refused.contains(says), "{refused}");
     }
 
-    r.ok("preset-remove", json!({"name": "standard"})).await;
-    assert_eq!(r.ok("preset-list", json!({})).await, json!({"presets": []}));
-    let gone = r
-        .refused("preset-remove", json!({"name": "standard"}))
+    r.ok("schedule-template-remove", json!({"name": "standard"}))
         .await;
-    assert!(gone.contains("no preset is named \"standard\""), "{gone}");
-    // Presets are no schedules.
+    assert_eq!(
+        r.ok("schedule-template-list", json!({})).await,
+        json!({"schedule_templates": []})
+    );
+    let gone = r
+        .refused("schedule-template-remove", json!({"name": "standard"}))
+        .await;
+    assert!(
+        gone.contains("no schedule template is named \"standard\""),
+        "{gone}"
+    );
+    // Schedule templates are no schedules.
     assert_eq!(r.ok("list", json!({})).await, json!({"schedules": []}));
 }
 
 #[tokio::test]
-async fn a_schedule_started_from_a_preset_keeps_its_steps_when_the_preset_changes() {
+async fn a_schedule_created_from_a_schedule_template_keeps_its_steps_when_the_schedule_template_is_edited()
+ {
     let r = rollout().await;
-    r.ok("preset-new", standard()).await;
-    let started = r
-        .ok("start", json!({"flag": FLAG, "preset": "standard"}))
+    r.ok("schedule-template-create", standard()).await;
+    let created = r
+        .ok(
+            "create",
+            json!({"flag": FLAG, "schedule_template": "standard"}),
+        )
         .await;
-    assert_eq!(started["preset"], "standard");
-    assert_eq!(started["steps"], standard()["steps"]);
-    assert_eq!(started["confirmed_percent"], 90);
-    assert_eq!(started["revert_limit"], 2);
+    assert_eq!(created["schedule_template"], "standard");
+    assert_eq!(created["steps"], standard()["steps"]);
+    assert_eq!(created["confirmed_percent"], 90);
+    assert_eq!(created["revert_limit"], 2);
     assert_eq!(r.setting().await, "10%");
 
-    // Changing or removing the preset changes no schedule started from it.
+    // Editing or removing the schedule template changes no schedule created from it.
     let mut changed = standard();
     changed["steps"] = json!([{"percent": 1, "wait_seconds": 1}]);
-    r.ok("preset-set", changed).await;
-    r.ok("preset-remove", json!({"name": "standard"})).await;
+    r.ok("schedule-template-edit", changed).await;
+    r.ok("schedule-template-remove", json!({"name": "standard"}))
+        .await;
     let schedule = r.schedule().await;
     assert_eq!(schedule["steps"], standard()["steps"]);
-    assert_eq!(schedule["preset"], "standard");
+    assert_eq!(schedule["schedule_template"], "standard");
     r.report_all(&r.taken_in().await, FlagState::Confirmed)
         .await;
     r.pass(MINUTE).await;
@@ -1378,29 +1396,32 @@ async fn a_schedule_started_from_a_preset_keeps_its_steps_when_the_preset_change
 }
 
 #[tokio::test]
-async fn a_start_that_names_a_preset_gives_nothing_of_its_own() {
+async fn a_create_that_names_a_schedule_template_gives_nothing_of_its_own() {
     let r = rollout().await;
-    r.ok("preset-new", standard()).await;
+    r.ok("schedule-template-create", standard()).await;
     for extra in [
         json!({"steps": [{"percent": 50, "wait_seconds": 0}]}),
         json!({"confirmed_percent": 0}),
         json!({"revert_limit": 5}),
     ] {
-        let mut body = json!({"flag": FLAG, "preset": "standard"});
+        let mut body = json!({"flag": FLAG, "schedule_template": "standard"});
         for (key, value) in extra.as_object().unwrap() {
             body[key] = value.clone();
         }
-        let refused = r.refused("start", body).await;
-        assert!(refused.contains("names a preset"), "{refused}");
+        let refused = r.refused("create", body).await;
+        assert!(refused.contains("names a schedule template"), "{refused}");
     }
     let unknown = r
-        .refused("start", json!({"flag": FLAG, "preset": "fast"}))
+        .refused("create", json!({"flag": FLAG, "schedule_template": "fast"}))
         .await;
-    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
-    // Steps given still need their share, as before presets.
+    assert!(
+        unknown.contains("no schedule template is named \"fast\""),
+        "{unknown}"
+    );
+    // Steps given still need their share, as before schedule templates.
     let share = r
         .refused(
-            "start",
+            "create",
             json!({"flag": FLAG, "steps": [{"percent": 50, "wait_seconds": 0}]}),
         )
         .await;
@@ -1410,114 +1431,187 @@ async fn a_start_that_names_a_preset_gives_nothing_of_its_own() {
 }
 
 #[tokio::test]
-async fn a_start_with_neither_steps_nor_a_preset_uses_the_preset_its_flag_field_names() {
+async fn a_create_with_neither_steps_nor_a_schedule_template_uses_the_one_its_flag_field_names() {
     let r = rollout().await;
-    r.ok("preset-new", standard()).await;
+    r.ok("schedule-template-create", standard()).await;
     let bare = json!({"flag": FLAG});
 
     // With no field named in the plugin's settings, no field is read.
-    let unread = r.refused("start", bare.clone()).await;
+    let unread = r.refused("create", bare.clone()).await;
     assert!(
-        unread.contains("give steps or a preset") && unread.contains("preset_field"),
+        unread.contains("give steps or a schedule template")
+            && unread.contains("schedule_template_field"),
         "{unread}"
     );
 
-    preset_field(&r).await;
-    let none = r.refused("start", bare.clone()).await;
+    schedule_template_field(&r).await;
+    let none = r.refused("create", bare.clone()).await;
     assert!(
-        none.contains("has no value for the field \"rollout_preset\""),
+        none.contains("has no value for the field \"rollout_schedule_template\""),
         "{none}"
     );
-    field_value(&r, json!({"rollout_preset": "fast"})).await;
-    let unknown = r.refused("start", bare.clone()).await;
-    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+    field_value(&r, json!({"rollout_schedule_template": "fast"})).await;
+    let unknown = r.refused("create", bare.clone()).await;
+    assert!(
+        unknown.contains("no schedule template is named \"fast\""),
+        "{unknown}"
+    );
     assert_eq!(r.setting().await, Value::Null);
 
-    field_value(&r, json!({"rollout_preset": "standard"})).await;
-    let started = r.ok("start", bare).await;
-    assert_eq!(started["preset"], "standard");
-    assert_eq!(started["steps"], standard()["steps"]);
+    field_value(&r, json!({"rollout_schedule_template": "standard"})).await;
+    let created = r.ok("create", bare).await;
+    assert_eq!(created["schedule_template"], "standard");
+    assert_eq!(created["steps"], standard()["steps"]);
     assert_eq!(r.setting().await, "10%");
 
-    // Steps or a preset given win over the field.
+    // Steps or a schedule template given win over the field.
     let mut slow = standard();
     slow["name"] = json!("slow");
     slow["steps"] = json!([{"percent": 5, "wait_seconds": 600}]);
-    r.ok("preset-new", slow).await;
+    r.ok("schedule-template-create", slow).await;
     r.on_flag("stop").await;
-    let started = r.ok("start", json!({"flag": FLAG, "preset": "slow"})).await;
-    assert_eq!(started["preset"], "slow");
+    let created = r
+        .ok("create", json!({"flag": FLAG, "schedule_template": "slow"}))
+        .await;
+    assert_eq!(created["schedule_template"], "slow");
     assert_eq!(r.setting().await, "5%");
 }
 
 #[tokio::test]
-async fn preset_for_answers_the_preset_a_bare_start_would_use_or_why_none() {
+async fn schedule_template_for_answers_the_schedule_template_a_bare_create_would_use_or_why_none() {
     let r = rollout().await;
-    r.ok("preset-new", standard()).await;
+    r.ok("schedule-template-create", standard()).await;
     let asked = json!({"flag": FLAG});
 
     // With no field named in the plugin's settings, no field is read.
-    let unread = r.ok("preset-for", asked.clone()).await;
+    let unread = r.ok("schedule-template-for", asked.clone()).await;
     assert_eq!(unread["field"], Value::Null);
-    assert_eq!(unread["preset"], Value::Null);
+    assert_eq!(unread["schedule_template"], Value::Null);
     assert!(
-        unread["reason"].as_str().unwrap().contains("preset_field"),
+        unread["reason"]
+            .as_str()
+            .unwrap()
+            .contains("schedule_template_field"),
         "{unread}"
     );
 
-    preset_field(&r).await;
-    let none = r.ok("preset-for", asked.clone()).await;
-    assert_eq!(none["field"], "rollout_preset");
-    assert_eq!(none["preset"], Value::Null);
+    schedule_template_field(&r).await;
+    let none = r.ok("schedule-template-for", asked.clone()).await;
+    assert_eq!(none["field"], "rollout_schedule_template");
+    assert_eq!(none["schedule_template"], Value::Null);
     assert!(
         none["reason"]
             .as_str()
             .unwrap()
-            .contains("has no value for the field \"rollout_preset\""),
+            .contains("has no value for the field \"rollout_schedule_template\""),
         "{none}"
     );
 
-    field_value(&r, json!({"rollout_preset": "fast"})).await;
-    let unknown = r.ok("preset-for", asked.clone()).await;
-    assert_eq!(unknown["preset"], Value::Null);
+    field_value(&r, json!({"rollout_schedule_template": "fast"})).await;
+    let unknown = r.ok("schedule-template-for", asked.clone()).await;
+    assert_eq!(unknown["schedule_template"], Value::Null);
     assert!(
         unknown["reason"]
             .as_str()
             .unwrap()
-            .contains("no preset is named \"fast\""),
+            .contains("no schedule template is named \"fast\""),
         "{unknown}"
     );
 
-    field_value(&r, json!({"rollout_preset": "standard"})).await;
-    let found = r.ok("preset-for", asked.clone()).await;
+    field_value(&r, json!({"rollout_schedule_template": "standard"})).await;
+    let found = r.ok("schedule-template-for", asked.clone()).await;
     assert_eq!(
         found,
-        json!({"field": "rollout_preset", "preset": standard(), "reason": null})
+        json!({"field": "rollout_schedule_template", "schedule_template": standard(), "reason": null})
     );
-    // A start with neither takes the same one.
-    let started = r.ok("start", asked).await;
-    assert_eq!(started["preset"], "standard");
+    // A create with neither takes the same one.
+    let created = r.ok("create", asked).await;
+    assert_eq!(created["schedule_template"], "standard");
 
-    let missing = r.refused("preset-for", json!({"flag": "nothing"})).await;
+    let missing = r
+        .refused("schedule-template-for", json!({"flag": "nothing"}))
+        .await;
     assert!(missing.contains("no flag is named"), "{missing}");
 
     // It changes nothing: a reader asks it, and the change log does not hear of it.
     let viewer = key(&r.install, "eve", "viewer", None).await;
-    let (status, answer) = r.act(&viewer, "preset-for", json!({"flag": FLAG})).await;
+    let (status, answer) = r
+        .act(&viewer, "schedule-template-for", json!({"flag": FLAG}))
+        .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer["preset"]["name"], "standard");
+    assert_eq!(answer["schedule_template"]["name"], "standard");
     let log = r.install.log("/v1/change-log").await;
     assert!(
         !log.iter()
-            .any(|(_, _, _, detail)| detail["action"] == "preset-for"),
+            .any(|(_, _, _, detail)| detail["action"] == "schedule-template-for"),
         "{log:?}"
     );
 }
 
-/// `preset-for` is offered on a flag's page, takes the flag alone and says it changes nothing,
+/// A schedule is created and a schedule template edited, under these names alone: the
+/// actions offered, which the MCP server makes its tools of, are the new ones, and an old
+/// name is no action of the plugin.
+#[tokio::test]
+async fn the_actions_say_create_and_schedule_template_and_the_old_names_are_gone() {
+    let r = rollout().await;
+    let (status, answer) = r
+        .install
+        .call(
+            &r.operator,
+            "default",
+            Method::GET,
+            "/v1/plugin-actions",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let mut named: Vec<&str> = answer["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|action| action["plugin"] == "rollout-schedules")
+        .map(|action| action["name"].as_str().unwrap())
+        .collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        [
+            "create",
+            "list",
+            "pause",
+            "resume",
+            "schedule-template-create",
+            "schedule-template-edit",
+            "schedule-template-for",
+            "schedule-template-list",
+            "schedule-template-remove",
+            "stop",
+        ]
+    );
+    for old in [
+        "start",
+        "preset-new",
+        "preset-set",
+        "preset-remove",
+        "preset-list",
+        "preset-for",
+    ] {
+        let (status, answer) = r.act(&r.operator, old, json!({"flag": FLAG})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{old}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("has the action \"{old}\"")),
+            "{old}: {answer}"
+        );
+    }
+}
+
+/// `schedule-template-for` is offered on a flag's page, takes the flag alone and says it changes nothing,
 /// so the web UI asks it without a confirmation (IOF-393).
 #[tokio::test]
-async fn preset_for_is_described_as_a_flag_action_that_changes_nothing() {
+async fn schedule_template_for_is_described_as_a_flag_action_that_changes_nothing() {
     let r = rollout().await;
     let (status, answer) = r
         .install
@@ -1534,7 +1628,7 @@ async fn preset_for_is_described_as_a_flag_action_that_changes_nothing() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|action| action["name"] == "preset-for")
+        .find(|action| action["name"] == "schedule-template-for")
         .unwrap_or_else(|| panic!("{answer}"));
     assert_eq!(described["applies_to"], "flag");
     assert_eq!(described["changes"], false);
@@ -1551,14 +1645,15 @@ async fn preset_for_is_described_as_a_flag_action_that_changes_nothing() {
         .unwrap()
         .keys()
         .collect();
-    assert_eq!(answered, ["field", "preset", "reason"]);
+    assert_eq!(answered, ["field", "reason", "schedule_template"]);
 }
 
-/// A name of a preset that is there takes its choices from `preset-list`, so each surface
-/// offers the project's presets, and the plugin still refuses one it does not hold: the
+/// A name of a schedule template that is there takes its choices from `schedule-template-list`, so each surface
+/// offers the project's schedule templates, and the plugin still refuses one it does not hold: the
 /// server does not check a value against the choices (IOF-393).
 #[tokio::test]
-async fn a_preset_that_is_there_is_chosen_from_preset_list_and_the_plugin_refuses_others() {
+async fn a_schedule_template_that_is_there_is_chosen_from_schedule_template_list_and_the_plugin_refuses_others()
+ {
     let r = rollout().await;
     let (status, answer) = r
         .install
@@ -1580,28 +1675,36 @@ async fn a_preset_that_is_there_is_chosen_from_preset_list_and_the_plugin_refuse
             .unwrap_or_else(|| panic!("{answer}"))["input"]["properties"][property]["iof-choices"]
             .clone()
     };
-    let listed = json!({"action": "preset-list", "list": "presets", "value": "name",
+    let listed = json!({"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
                         "label": "name"});
-    assert_eq!(choices("start", "preset"), listed);
-    assert_eq!(choices("preset-set", "name"), listed);
-    assert_eq!(choices("preset-remove", "name"), listed);
-    assert_eq!(choices("preset-new", "name"), Value::Null);
+    assert_eq!(choices("create", "schedule_template"), listed);
+    assert_eq!(choices("schedule-template-edit", "name"), listed);
+    assert_eq!(choices("schedule-template-remove", "name"), listed);
+    assert_eq!(choices("schedule-template-create", "name"), Value::Null);
 
-    r.ok("preset-new", standard()).await;
+    r.ok("schedule-template-create", standard()).await;
     assert_eq!(
-        r.ok("preset-list", json!({})).await["presets"][0]["name"],
+        r.ok("schedule-template-list", json!({})).await["schedule_templates"][0]["name"],
         "standard"
     );
     let unknown = r
-        .refused("start", json!({"flag": FLAG, "preset": "fast"}))
+        .refused("create", json!({"flag": FLAG, "schedule_template": "fast"}))
         .await;
-    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
-    let unknown = r.refused("preset-remove", json!({"name": "fast"})).await;
-    assert!(unknown.contains("no preset is named \"fast\""), "{unknown}");
+    assert!(
+        unknown.contains("no schedule template is named \"fast\""),
+        "{unknown}"
+    );
+    let unknown = r
+        .refused("schedule-template-remove", json!({"name": "fast"}))
+        .await;
+    assert!(
+        unknown.contains("no schedule template is named \"fast\""),
+        "{unknown}"
+    );
 }
 
 #[tokio::test]
-async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
+async fn managing_schedule_templates_needs_what_setting_a_flag_for_all_devices_needs() {
     let r = rollout().await;
     r.install
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
@@ -1623,15 +1726,15 @@ async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
         .to_owned();
     for token in [&viewer, &beta, &own] {
         for (action, body) in [
-            ("preset-new", standard()),
-            ("preset-set", standard()),
-            ("preset-remove", json!({"name": "standard"})),
+            ("schedule-template-create", standard()),
+            ("schedule-template-edit", standard()),
+            ("schedule-template-remove", json!({"name": "standard"})),
         ] {
             let (status, answer) = r.act(token, action, body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
         }
     }
-    let (_, answer) = r.act(&beta, "preset-new", standard()).await;
+    let (_, answer) = r.act(&beta, "schedule-template-create", standard()).await;
     assert!(
         answer["error"]
             .as_str()
@@ -1640,13 +1743,15 @@ async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
         "{answer}"
     );
     // Anyone who may read devices reads them, and a connector does not.
-    let (status, _) = r.act(&viewer, "preset-list", json!({})).await;
+    let (status, _) = r.act(&viewer, "schedule-template-list", json!({})).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = r.act(&r.install.connector, "preset-list", json!({})).await;
+    let (status, _) = r
+        .act(&r.install.connector, "schedule-template-list", json!({}))
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // The change log names who made it, with no flag.
-    r.ok("preset-new", standard()).await;
+    r.ok("schedule-template-create", standard()).await;
     let log = r.install.log("/v1/change-log").await;
     let (by, _, _, detail) = log
         .iter()
@@ -1655,7 +1760,7 @@ async fn managing_presets_needs_what_setting_a_flag_for_all_devices_needs() {
     assert_eq!(by, "oli");
     assert_eq!(
         detail,
-        &json!({"plugin": "rollout-schedules", "action": "preset-new", "flag": null, "group": null})
+        &json!({"plugin": "rollout-schedules", "action": "schedule-template-create", "flag": null, "group": null})
     );
 }
 
@@ -1678,7 +1783,7 @@ async fn hook_that(install: &Install, answer: Value) -> MockServer {
 async fn a_step_that_a_decision_hook_denies_does_not_take_effect_and_pauses_the_schedule() {
     let r = rollout().await;
     let hook = hook_that(&r.install, json!({"allow": true})).await;
-    r.start(&[(10, 0), (50, 0)], 0, None).await;
+    r.create(&[(10, 0), (50, 0)], 0, None).await;
     assert_eq!(r.setting().await, "10%");
 
     hook.reset().await;
@@ -1702,7 +1807,7 @@ async fn a_step_that_a_decision_hook_denies_does_not_take_effect_and_pauses_the_
 }
 
 #[tokio::test]
-async fn a_first_step_that_a_decision_hook_denies_starts_no_schedule() {
+async fn a_first_step_that_a_decision_hook_denies_creates_no_schedule() {
     let r = rollout().await;
     hook_that(
         &r.install,
@@ -1712,7 +1817,7 @@ async fn a_first_step_that_a_decision_hook_denies_starts_no_schedule() {
 
     let body = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
                       "confirmed_percent": 0});
-    let (status, answer) = r.act(&r.operator, "start", body).await;
+    let (status, answer) = r.act(&r.operator, "create", body).await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
@@ -1750,7 +1855,7 @@ async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_lim
                        "confirmed_percent": 0});
 
     // A viewer reads the schedules and manages none, and a connector does neither.
-    for action in ["start", "pause", "resume", "stop"] {
+    for action in ["create", "pause", "resume", "stop"] {
         let (status, answer) = r.act(&viewer, action, all.clone()).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
     }
@@ -1759,7 +1864,7 @@ async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_lim
     let (status, _) = r.act(&r.install.connector, "list", json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     // A key limited to a group has the group's schedule and not the one for all devices.
-    let (status, answer) = r.act(&beta, "start", all.clone()).await;
+    let (status, answer) = r.act(&beta, "create", all.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     assert!(
         answer["error"]
@@ -1767,14 +1872,14 @@ async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_lim
             .unwrap()
             .contains("not limited to groups")
     );
-    let (status, answer) = r.act(&beta, "start", group.clone()).await;
+    let (status, answer) = r.act(&beta, "create", group.clone()).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     let (status, _) = r
         .act(&beta, "pause", json!({"flag": FLAG, "group": "beta"}))
         .await;
     assert_eq!(status, StatusCode::OK);
     // A key limited to its own flags has none here.
-    let (status, answer) = r.act(&own, "start", all).await;
+    let (status, answer) = r.act(&own, "create", all).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     assert!(answer["error"].as_str().unwrap().contains(FLAG));
     assert_eq!(r.setting().await, Value::Null);
@@ -1788,7 +1893,7 @@ async fn a_plugin_without_the_role_for_a_step_pauses_instead_of_changing_anythin
 
     let body = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
                       "confirmed_percent": 0});
-    let (status, answer) = r.act(&r.operator, "start", body).await;
+    let (status, answer) = r.act(&r.operator, "create", body).await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(
@@ -1803,7 +1908,7 @@ async fn a_plugin_without_the_role_for_a_step_pauses_instead_of_changing_anythin
 #[tokio::test]
 async fn each_schedules_step_and_why_it_waits_are_in_the_plugins_status() {
     let r = rollout().await;
-    r.start(&[(50, 3600), (100, 0)], 90, None).await;
+    r.create(&[(50, 3600), (100, 0)], 90, None).await;
     r.pass(LOOK).await;
 
     let shown = r.install.show("rollout-schedules").await;
@@ -1826,7 +1931,7 @@ async fn a_schedule_tells_of_its_steps_pauses_and_stops_as_events() {
     let r = rollout().await;
     let listener = json!({"projects": ["default"], "events": ["plugin"], "storage_bytes": 65536});
     r.install.probe("listener", listener, json!({})).await;
-    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.create(&[(50, 0), (100, 0)], 0, None).await;
     r.pass(LOOK).await;
     r.on_flag("pause").await;
     r.on_flag("resume").await;
@@ -1841,7 +1946,7 @@ async fn a_schedule_tells_of_its_steps_pauses_and_stops_as_events() {
     assert_eq!(
         types,
         [
-            "plugin.rollout-schedules.started",
+            "plugin.rollout-schedules.created",
             "plugin.rollout-schedules.step",
             "plugin.rollout-schedules.paused",
             "plugin.rollout-schedules.resumed",

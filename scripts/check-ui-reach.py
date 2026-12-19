@@ -22,7 +22,7 @@ shrinks.
   call of the operation that runs plugin actions, /v1/plugins/{name}/actions/{action}, in a
   file that names the plugin as a string, or, when that call takes its action from a parameter
   of the exported function it is in, as that argument of a call of that function from a file
-  that imports it: the rollout schedules pages call `act(project, csrf, "preset-list", ...)`,
+  that imports it: the rollout schedules pages call `act(project, csrf, "schedule-template-list", ...)`,
   which web/src/schedules/schedule.ts defines. Either call given its action any other way
   fails, naming its file and line. A file that names an action only in words, as the change
   log does, in a type, as schedule.ts does, or in a comparison or a state, does not call it.

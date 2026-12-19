@@ -24,7 +24,7 @@ const ACTIONS = [
   action("tickets", "link", { needs: "setting_a_flag", changes: true }),
   action("only-flags", "tune", { needs: "setting_a_flag", applies_to: "flag" }),
   action("writer", "regroup", { needs: "managing_groups", changes: true }),
-  action("rollout-schedules", "preset-list"),
+  action("rollout-schedules", "schedule-template-list"),
   action("no-guide", "look"),
 ];
 const GUIDES = [guide("tickets", "Ticket sync", "Links flags to tickets."), { name: "zephyr", title: "Zephyr", summary: "", plugin: null }];

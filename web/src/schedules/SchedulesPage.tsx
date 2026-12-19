@@ -15,7 +15,7 @@ import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { MoveSchedule, StartSchedule, type Move } from "./dialogs.tsx";
+import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
 import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
 type Ask = (schedule: Schedule, move: Move) => void;
@@ -99,7 +99,7 @@ function Row({ schedule, session, project, ask }: { schedule: Schedule; session:
         <Steps schedule={schedule} />
         <span className="mt-1 block truncate text-xs text-ink-muted" title={rule(schedule)}>
           {rule(schedule)}
-          {schedule.preset && ` · from the preset ${schedule.preset}`}
+          {schedule.schedule_template && ` · from the schedule template ${schedule.schedule_template}`}
         </span>
       </TableCell>
       <TableCell>
@@ -173,12 +173,12 @@ function List({ session, project, ask }: { session: Session; project: string | u
 export function SchedulesPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const [asked, setAsked] = useState<"start" | { schedule: Schedule; move: Move }>();
+  const [asked, setAsked] = useState<"create" | { schedule: Schedule; move: Move }>();
   const reads = may(session, "devices.read");
   const on = session?.schedules ?? false;
   if (!session) return <PageHeader title="Rollout schedules" />;
   const everywhere = mayEverywhere(session, "flags.set-all");
-  const starts = on && (everywhere || may(session, "flags.set"));
+  const creates = on && (everywhere || may(session, "flags.set"));
   const close = () => setAsked(undefined);
   const context = { project, csrf: session.csrf, onClose: close };
   // A person limited to groups may give a schedule to those groups only, and one without
@@ -189,20 +189,20 @@ export function SchedulesPage() {
       <PageHeader title="Rollout schedules">
         {on && reads && (
           <Button asChild variant="quiet">
-            <Link to="/schedules/presets" search={{ project }} className="no-underline">
-              Presets
+            <Link to="/schedules/templates" search={{ project }} className="no-underline">
+              Schedule templates
             </Link>
           </Button>
         )}
-        {starts && (
-          <ChangeButton offer="Start schedule" variant="primary" onClick={() => setAsked("start")}>
-            Start
+        {creates && (
+          <ChangeButton offer="Create schedule" variant="primary" onClick={() => setAsked("create")}>
+            Create
           </ChangeButton>
         )}
       </PageHeader>
       {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}
       {on && (reads ? <List session={session} project={project} ask={(schedule, move) => setAsked({ schedule, move })} /> : <p>You can't see schedules.</p>)}
-      {asked === "start" && <StartSchedule {...context} everywhere={everywhere} groups={groups} reads={reads} />}
+      {asked === "create" && <CreateSchedule {...context} everywhere={everywhere} groups={groups} reads={reads} />}
       {typeof asked === "object" && <MoveSchedule {...context} {...asked} />}
     </>
   );

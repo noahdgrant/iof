@@ -350,11 +350,11 @@ mod tests {
     /// body is not checked against them: the plugin knows what it holds.
     #[test]
     fn a_string_can_name_the_action_that_lists_its_choices() {
-        let named = json!({"action": "preset-list", "list": "presets", "value": "name",
+        let named = json!({"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
                            "label": "title"});
         let schema = checked(
             &json!({"type": "object", "properties": {
-                "preset": {"type": "string", "iof-choices": named},
+                "schedule_template": {"type": "string", "iof-choices": named},
                 "steps": {"type": "array", "items": {"type": "object", "properties": {
                     "kind": {"type": "string", "iof-choices": named}}}},
             }})
@@ -362,26 +362,29 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(schema["properties"]["preset"]["iof-choices"], named);
+        assert_eq!(
+            schema["properties"]["schedule_template"]["iof-choices"],
+            named
+        );
         assert_eq!(
             choices(&schema, ""),
             [
-                ("preset".to_owned(), "preset-list"),
-                ("steps[].kind".to_owned(), "preset-list"),
+                ("schedule_template".to_owned(), "schedule-template-list"),
+                ("steps[].kind".to_owned(), "schedule-template-list"),
             ]
         );
-        let body = json!({"preset": "not one of them"});
+        let body = json!({"schedule_template": "not one of them"});
         assert_eq!(matches(&schema, &body, ""), Ok(()));
         for (named, said) in [
-            (json!("preset-list"), "not an object"),
-            (json!({"action": "preset-list"}), "not an object"),
+            (json!("schedule-template-list"), "not an object"),
+            (json!({"action": "schedule-template-list"}), "not an object"),
             (
-                json!({"action": "preset-list", "list": "presets", "value": "name",
+                json!({"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
                        "label": ""}),
                 "not an object",
             ),
             (
-                json!({"action": "preset-list", "list": "presets", "value": "name",
+                json!({"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
                        "label": 1}),
                 "not an object",
             ),

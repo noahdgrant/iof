@@ -68,11 +68,12 @@ describe("the form of an action", () => {
   });
 
   it("takes a string's choices from the reading action its schema names, and sends the value", () => {
-    const from = { action: "preset-list", list: "presets", value: "name", label: "name" };
-    const fields = formOf({ type: "object", required: ["preset"], properties: { preset: { type: "string", title: "Preset", "iof-choices": from } } }, "project");
-    expect(fields.map(({ name, field }) => [name, field])).toEqual([["preset", { kind: "choices", from }]]);
-    expect(bodyOf(fields, { preset: " standard " })).toEqual({ body: { preset: "standard" }, wrong: [] });
-    expect(bodyOf(fields, { preset: "" }).wrong).toEqual(["Preset needs a value."]);
+    const from = { action: "schedule-template-list", list: "schedule_templates", value: "name", label: "name" };
+    const properties = { schedule_template: { type: "string" as const, title: "Schedule template", "iof-choices": from } };
+    const fields = formOf({ type: "object", required: ["schedule_template"], properties }, "project");
+    expect(fields.map(({ name, field }) => [name, field])).toEqual([["schedule_template", { kind: "choices", from }]]);
+    expect(bodyOf(fields, { schedule_template: " standard " })).toEqual({ body: { schedule_template: "standard" }, wrong: [] });
+    expect(bodyOf(fields, { schedule_template: "" }).wrong).toEqual(["Schedule template needs a value."]);
   });
 
   it("is empty for an action that takes nothing", () => {

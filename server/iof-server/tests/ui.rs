@@ -893,14 +893,14 @@ impl Ui {
     }
 
     /// Installs the rollout schedules plugin, grants it the default project and turns it
-    /// on, and starts a schedule of `new-radio`.
+    /// on, and creates a schedule of `new-radio`.
     async fn schedules(&self) {
         self.schedules_on().await;
         let steps = json!([{"percent": 10, "wait_seconds": 3600}]);
         let body = json!({"flag": "new-radio", "steps": steps, "confirmed_percent": 90});
         self.api(
             Method::POST,
-            "/v1/plugins/rollout-schedules/actions/start",
+            "/v1/plugins/rollout-schedules/actions/create",
             Some(body),
         )
         .await;

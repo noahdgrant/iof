@@ -3046,7 +3046,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
 // Rollout schedules, the plugin shipped with the server (IOF-210, IOF-213, IOF-236).
 
 #[test]
-fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_on() {
+fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin_on() {
     let server = Server::start();
     let admin = server.install_admin();
     let root = |args: &[&str]| server.as_key(&admin, None, args);
@@ -3098,22 +3098,22 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
     assert_eq!(
         actions,
         [
-            "start",
+            "create",
             "pause",
             "resume",
             "stop",
             "list",
-            "preset-new",
-            "preset-set",
-            "preset-remove",
-            "preset-list",
-            "preset-for"
+            "schedule-template-create",
+            "schedule-template-edit",
+            "schedule-template-remove",
+            "schedule-template-list",
+            "schedule-template-for"
         ]
     );
 
-    let started = answer(server.iof(&[
+    let created = answer(server.iof(&[
         "schedule",
-        "start",
+        "create",
         "new_ui",
         "--step",
         "5:60",
@@ -3128,15 +3128,15 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
     ]));
     assert_eq!(
         (
-            &started["state"],
-            &started["step"],
-            &started["percent"],
-            &started["revert_limit"]
+            &created["state"],
+            &created["step"],
+            &created["percent"],
+            &created["revert_limit"]
         ),
         (&json!("running"), &json!(1), &json!(5), &json!(2))
     );
     assert_eq!(
-        started["steps"][1],
+        created["steps"][1],
         json!({"percent": 25, "wait_seconds": 3600})
     );
     let flags = answer(server.iof(&["flag", "list"]));
@@ -3158,11 +3158,11 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         stderr(&over)
     );
 
-    // A preset, and a start from it.
+    // A schedule template, and a schedule created from it.
     let made = answer(server.iof(&[
         "schedule",
-        "preset",
-        "new",
+        "template",
+        "create",
         "standard",
         "--step",
         "10:86400",
@@ -3174,10 +3174,10 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         "20",
     ]));
     assert_eq!(made["revert_limit"], 20);
-    let changed = answer(server.iof(&[
+    let edited = answer(server.iof(&[
         "schedule",
-        "preset",
-        "set",
+        "template",
+        "edit",
         "standard",
         "--step",
         "10:86400",
@@ -3188,12 +3188,12 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         "--confirmed",
         "90",
     ]));
-    assert_eq!(changed["revert_limit"], Value::Null);
-    let presets = answer(server.iof(&["schedule", "preset", "list"]));
-    assert_eq!(presets["presets"][0]["name"], "standard");
-    // The action's preset is one of those preset-list lists, which its help names, and
+    assert_eq!(edited["revert_limit"], Value::Null);
+    let listed = answer(server.iof(&["schedule", "template", "list"]));
+    assert_eq!(listed["schedule_templates"][0]["name"], "standard");
+    // The action's schedule template is one of those schedule-template-list lists, which its help names, and
     // another is refused with them before anything is sent (IOF-393).
-    let help = server.iof(&["plugin", "act", "rollout-schedules", "start", "--help"]);
+    let help = server.iof(&["plugin", "act", "rollout-schedules", "create", "--help"]);
     assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
     assert!(
         String::from_utf8_lossy(&help.stdout).contains("[possible values: standard]"),
@@ -3204,10 +3204,10 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         "plugin",
         "act",
         "rollout-schedules",
-        "start",
+        "create",
         "--flag",
         "new_ui",
-        "--preset",
+        "--schedule-template",
         "fast",
     ]);
     assert_eq!(other.status.code(), Some(2), "{}", stderr(&other));
@@ -3216,44 +3216,54 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
         "{}",
         stderr(&other)
     );
-    // With no field named in the plugin's settings, a bare start takes no preset, and says why.
-    let picked = answer(server.iof(&["schedule", "preset", "for", "new_ui"]));
-    assert_eq!(picked["preset"], Value::Null);
+    // With no field named in the plugin's settings, a bare create takes no schedule template,
+    // and says why.
+    let picked = answer(server.iof(&["schedule", "template", "for", "new_ui"]));
+    assert_eq!(picked["schedule_template"], Value::Null);
     assert!(
-        picked["reason"].as_str().unwrap().contains("preset_field"),
+        picked["reason"]
+            .as_str()
+            .unwrap()
+            .contains("schedule_template_field"),
         "{picked}"
     );
-    let started = answer(server.iof(&["schedule", "start", "new_ui", "--preset", "standard"]));
+    let created = answer(server.iof(&[
+        "schedule",
+        "create",
+        "new_ui",
+        "--schedule-template",
+        "standard",
+    ]));
     assert_eq!(
         (
-            &started["preset"],
-            &started["percent"],
-            &started["confirmed_percent"]
+            &created["schedule_template"],
+            &created["percent"],
+            &created["confirmed_percent"]
         ),
         (&json!("standard"), &json!(10), &json!(90))
     );
-    assert_eq!(started["steps"].as_array().unwrap().len(), 3);
-    // A preset that is listed goes through to the plugin.
+    assert_eq!(created["steps"].as_array().unwrap().len(), 3);
+    // A schedule template that is listed goes through to the plugin.
     answer(server.iof(&["schedule", "stop", "new_ui"]));
     let acted = answer(server.iof(&[
         "plugin",
         "act",
         "rollout-schedules",
-        "start",
+        "create",
         "--flag",
         "new_ui",
-        "--preset",
+        "--schedule-template",
         "standard",
     ]));
-    assert_eq!(acted["preset"], "standard");
-    let removed = answer(server.iof(&["schedule", "preset", "remove", "standard"]));
+    assert_eq!(acted["schedule_template"], "standard");
+    let removed = answer(server.iof(&["schedule", "template", "remove", "standard"]));
     assert_eq!(removed["name"], "standard");
-    // With neither steps nor a preset, and no field named in the plugin's settings.
+    // With neither steps nor a schedule template, and no field named in the plugin's settings.
     answer(server.iof(&["schedule", "stop", "new_ui"]));
-    let bare = server.iof(&["schedule", "start", "new_ui"]);
+    let bare = server.iof(&["schedule", "create", "new_ui"]);
     assert_eq!(bare.status.code(), Some(1));
     assert!(
-        stderr(&bare).contains("give steps or a preset"),
+        stderr(&bare).contains("give steps or a schedule template"),
         "{}",
         stderr(&bare)
     );
@@ -3262,17 +3272,37 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
 #[test]
 fn a_schedule_command_says_what_it_is_missing() {
     let server = Server::start();
-    let share = server.iof(&["schedule", "start", "new_ui", "--step", "5:60"]);
+    // A schedule is created, and a schedule template is under `template`: the old words
+    // are no commands.
+    for old in [
+        &["schedule", "start", "new_ui"][..],
+        &["schedule", "preset", "list"][..],
+    ] {
+        let gone = server.iof(old);
+        assert_eq!(gone.status.code(), Some(2), "{old:?}");
+        assert!(
+            stderr(&gone).contains("unrecognized subcommand"),
+            "{}",
+            stderr(&gone)
+        );
+    }
+    let share = server.iof(&["schedule", "create", "new_ui", "--step", "5:60"]);
     assert_eq!(share.status.code(), Some(2));
     assert!(stderr(&share).contains("--confirmed"), "{}", stderr(&share));
-    // A preset gives the steps, the share and the revert limit.
+    // A schedule template gives the steps, the share and the revert limit.
     for given in [
         ["--step", "5:60"],
         ["--confirmed", "5"],
         ["--revert-limit", "1"],
     ] {
         let both = server.iof(&[
-            "schedule", "start", "new_ui", "--preset", "standard", given[0], given[1],
+            "schedule",
+            "create",
+            "new_ui",
+            "--schedule-template",
+            "standard",
+            given[0],
+            given[1],
         ]);
         assert_eq!(both.status.code(), Some(2), "{given:?}");
         assert!(
@@ -3281,7 +3311,9 @@ fn a_schedule_command_says_what_it_is_missing() {
             stderr(&both)
         );
     }
-    let no_share = server.iof(&["schedule", "preset", "new", "standard", "--step", "5:60"]);
+    let no_share = server.iof(&[
+        "schedule", "template", "create", "standard", "--step", "5:60",
+    ]);
     assert_eq!(no_share.status.code(), Some(2));
     assert!(
         stderr(&no_share).contains("--confirmed"),
@@ -3291,7 +3323,7 @@ fn a_schedule_command_says_what_it_is_missing() {
     for step in ["5", "x:60", "101:60", "5:-1"] {
         let wrong = server.iof(&[
             "schedule",
-            "start",
+            "create",
             "new_ui",
             "--step",
             step,

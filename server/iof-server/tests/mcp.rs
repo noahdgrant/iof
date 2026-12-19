@@ -1051,11 +1051,38 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
         iof_server::plugins::Options::default(),
     );
     plugins.run_due().await;
+    // A tool for each of the plugin's actions, under the names it describes, and none under
+    // the names they replace.
+    let tools: Vec<String> = client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|tool| tool.name.to_string())
+        .filter(|tool| tool.starts_with("rollout-schedules__"))
+        .collect();
+    let mut tools: Vec<&str> = tools.iter().map(String::as_str).collect();
+    tools.sort_unstable();
+    assert_eq!(
+        tools,
+        [
+            "rollout-schedules__create",
+            "rollout-schedules__list",
+            "rollout-schedules__pause",
+            "rollout-schedules__resume",
+            "rollout-schedules__schedule-template-create",
+            "rollout-schedules__schedule-template-edit",
+            "rollout-schedules__schedule-template-for",
+            "rollout-schedules__schedule-template-list",
+            "rollout-schedules__schedule-template-remove",
+            "rollout-schedules__stop",
+        ]
+    );
     let steps = json!([{"percent": 10, "wait_seconds": 3600}, {"percent": 50, "wait_seconds": 0}]);
-    let start = json!({"flag": "radio", "steps": steps, "confirmed_percent": 100});
+    let create = json!({"flag": "radio", "steps": steps, "confirmed_percent": 100});
     let act =
         |action: &'static str, body: Value| json!({"name": name, "action": action, "body": body});
-    done(&client, "actPlugin", act("start", start)).await;
+    done(&client, "actPlugin", act("create", create)).await;
     let state = async || {
         let listed = done(&client, "actPlugin", act("list", json!({}))).await;
         listed["schedules"][0].clone()

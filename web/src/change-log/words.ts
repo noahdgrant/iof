@@ -115,10 +115,14 @@ const hooksOf = ({ hooks = [] }: Detail): Phrase =>
 
 const reasons = ({ hooks = [] }: Detail) => [...new Set(hooks.map(({ reason }) => reason).filter(Boolean))].join("; ");
 
-const SCHEDULE: Record<string, string> = { start: "started", pause: "paused", resume: "resumed", stop: "stopped" };
+const SCHEDULE: Record<string, string> = { create: "created", pause: "paused", resume: "resumed", stop: "stopped" };
 
-/** What the plugin's actions that name no flag did to its presets. */
-const PRESET: Record<string, string> = { "preset-new": "made", "preset-set": "changed", "preset-remove": "removed" };
+/** What the plugin's actions that name no flag did to its schedule templates. */
+const SCHEDULE_TEMPLATE: Record<string, string> = {
+  "schedule-template-create": "created",
+  "schedule-template-edit": "edited",
+  "schedule-template-remove": "removed",
+};
 
 /** The states a flag had before one was closed as kept or dropped, in the entries of then. */
 const BEFORE: Record<string, string> = { made_default: "made default", deprecated: "deprecated", retired: "retired" };
@@ -327,8 +331,9 @@ export const ACTIONS: Record<Action, Words> = {
   plugin_action: links("Schedule or plugin action", (given) => {
     const { plugin = "", action = "" } = given;
     const ours = plugin === "rollout-schedules";
-    // An action with no flag is about every flag, as a change to a preset is.
-    if (!given.flag) return ours && PRESET[action] ? say`${PRESET[action]} a rollout schedule preset` : say`used ${other(action)} of the plugin ${other(plugin)}`;
+    // An action with no flag is about every flag, as an edit of a schedule template is.
+    if (!given.flag)
+      return ours && SCHEDULE_TEMPLATE[action] ? say`${SCHEDULE_TEMPLATE[action]} a rollout schedule template` : say`used ${other(action)} of the plugin ${other(plugin)}`;
     const done = ours ? SCHEDULE[action] : undefined;
     return done
       ? say`${done} the rollout schedule of ${flagOf(given)} for ${target(given)}`

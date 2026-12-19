@@ -110,11 +110,11 @@ A rollout schedule turns a flag on for a share of the devices, waits, and goes o
 iof flag set new-greeting off
 ```
 
-Then make a preset, a schedule's steps kept under a name, and start a schedule from it. Each step is a percentage of the devices and a wait in seconds. This one turns the flag on for 33% of them, waits ten seconds, then turns it on for all of them. It takes each next step only once every device of the step has confirmed the flag:
+Then create a schedule template, a schedule's steps kept under a name, and create a schedule from it. Each step is a percentage of the devices and a wait in seconds. This one turns the flag on for 33% of them, waits ten seconds, then turns it on for all of them. It takes each next step only once every device of the step has confirmed the flag:
 
 ```sh
-iof schedule preset new quick --step 33:10 --step 100:0 --confirmed 100
-iof schedule start new-greeting --preset quick
+iof schedule template create quick --step 33:10 --step 100:0 --confirmed 100
+iof schedule create new-greeting --schedule-template quick
 ```
 
 The first step's 33% is `linux-2` alone, so it goes first. Its log is in the container:
@@ -153,6 +153,6 @@ docker compose -f samples/quickstart/compose.yaml down
 ## Next
 
 - `iof --help` lists everything else an operator can do, such as groups, single devices and disabling a flag everywhere.
-- [Rollout schedules](plugins.md#rollout-schedules) say what pauses a schedule, and how presets and revert limits work.
+- [Rollout schedules](plugins.md#rollout-schedules) say what pauses a schedule, and how schedule templates and revert limits work.
 - The [Linux sample](../samples/linux/serial/README.md) shows the program's code, and how to build and run each part yourself.
 - The [custom protocol guide](custom-protocol.md) carries IoF over your own device's link.

@@ -6,9 +6,10 @@
 //! plugin's storage, one key for each schedule, and a call reads it first. The server runs
 //! one call of a plugin at a time, so no call reads what another is writing.
 //!
-//! A preset is a named set of steps, share and revert limit that a start can name, kept
-//! under a key of its own beside the schedules. A schedule copies what its preset held when
-//! it starts. See `design/rollout-schedules/decisions/2026-12-17-presets.md`.
+//! A schedule template is a named set of steps, share and revert limit that a new schedule can
+//! name, kept under a key of its own beside the schedules. A schedule copies what its schedule
+//! template held when it is created. See
+//! `design/rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md`.
 //!
 //! A call can end at any point, when the server stops. So a change to a flag is written
 //! down as coming before it is made, and a later call settles whether it was.
@@ -25,8 +26,8 @@ use serde_json::{Value, json};
 mod reader;
 use reader::Reader;
 
-/// The setting that names the flag field whose value is the preset a bare start uses.
-const PRESET_FIELD: &str = "preset_field";
+/// The setting that names the flag field whose value is the schedule template a bare create uses.
+const SCHEDULE_TEMPLATE_FIELD: &str = "schedule_template_field";
 
 /// The one timer: when it is due, the schedules that are running are looked at.
 const TIMER: &str = "tick";
@@ -81,7 +82,9 @@ struct Schedule {
     reason: String,
     /// Why a running schedule is waiting, as of the last time it was looked at.
     note: String,
-    started_by: String,
+    /// Who created it. A schedule kept before it had this name holds none.
+    #[serde(default)]
+    created_by: String,
     /// The setting this schedule last made, such as `25%`.
     applied: String,
     /// Of the flag's settings, limits and whether it is disabled, as the schedule left them. A flag that is not
@@ -90,9 +93,9 @@ struct Schedule {
     /// A change a schedule of the flag was about to make, not yet seen to be made.
     #[serde(default)]
     coming: Option<Coming>,
-    /// The preset the steps were copied from when it started, if any.
+    /// The schedule template the steps were copied from when it was created, if any.
     #[serde(default)]
-    preset: Option<String>,
+    schedule_template: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -141,8 +144,8 @@ impl Schedule {
             "since": self.since,
             "reason": self.reason,
             "waiting": if self.state == State::Running { &self.note } else { "" },
-            "started_by": self.started_by,
-            "preset": self.preset,
+            "created_by": self.created_by,
+            "schedule_template": self.schedule_template,
         })
     }
 }
@@ -216,7 +219,7 @@ fn all() -> Result<Vec<Schedule>, String> {
     for project in host::projects() {
         let keys = host::storage_keys(Some(&project))
             .map_err(|e| format!("cannot read storage: {e:?}"))?;
-        // A schedule's key is a JSON array; a preset's starts with its prefix.
+        // A schedule's key is a JSON array; a schedule template's starts with its prefix.
         for name in keys.iter().filter(|name| name.starts_with('[')) {
             schedules.extend(stored(&project, name)?);
         }
@@ -577,7 +580,7 @@ struct Target {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Start {
+struct Create {
     flag: String,
     #[serde(default)]
     group: Option<String>,
@@ -588,13 +591,13 @@ struct Start {
     #[serde(default)]
     revert_limit: Option<u64>,
     #[serde(default)]
-    preset: Option<String>,
+    schedule_template: Option<String>,
 }
 
-/// A named set of steps, share and revert limit, which a start copies.
+/// A named set of steps, share and revert limit, which a new schedule copies.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Preset {
+struct ScheduleTemplate {
     name: String,
     steps: Vec<Step>,
     confirmed_percent: u8,
@@ -614,26 +617,27 @@ struct OfFlag {
     flag: String,
 }
 
-/// What a preset's key starts with, in its project's keys.
-const PRESET: &str = "preset:";
+/// What a schedule template's key starts with, in its project's keys.
+const SCHEDULE_TEMPLATE: &str = "schedule-template:";
 
-fn preset_key(name: &str) -> String {
-    format!("{PRESET}{name}")
+fn schedule_template_key(name: &str) -> String {
+    format!("{SCHEDULE_TEMPLATE}{name}")
 }
 
-fn preset(project: &str, name: &str) -> Result<Option<Preset>, String> {
-    let Some(bytes) = host::storage_get(Some(project), &preset_key(name))
+fn schedule_template(project: &str, name: &str) -> Result<Option<ScheduleTemplate>, String> {
+    let Some(bytes) = host::storage_get(Some(project), &schedule_template_key(name))
         .map_err(|e| format!("cannot read storage: {e:?}"))?
     else {
         return Ok(None);
     };
     serde_json::from_slice(&bytes)
         .map(Some)
-        .map_err(|error| format!("a stored preset is unreadable: {error}"))
+        .map_err(|error| format!("a stored schedule template is unreadable: {error}"))
 }
 
-fn known_preset(project: &str, name: &str) -> Result<Preset, String> {
-    preset(project, name)?.ok_or_else(|| format!("no preset is named \"{name}\""))
+fn known_schedule_template(project: &str, name: &str) -> Result<ScheduleTemplate, String> {
+    schedule_template(project, name)?
+        .ok_or_else(|| format!("no schedule template is named \"{name}\""))
 }
 
 /// Refuses steps and a share that make no schedule.
@@ -653,35 +657,35 @@ fn checked(steps: &[Step], confirmed_percent: u8) -> Result<(), String> {
     Ok(())
 }
 
-/// What a start asked for, or the preset it names, or the one its flag's field names.
+/// What a create asked for, or the schedule template it names, or the one its flag's field names.
 struct Plan {
     steps: Vec<Step>,
     confirmed_percent: u8,
     revert_limit: Option<u64>,
-    preset: Option<String>,
+    schedule_template: Option<String>,
 }
 
-fn copied(preset: Preset) -> Plan {
+fn copied(schedule_template: ScheduleTemplate) -> Plan {
     Plan {
-        steps: preset.steps,
-        confirmed_percent: preset.confirmed_percent,
-        revert_limit: preset.revert_limit,
-        preset: Some(preset.name),
+        steps: schedule_template.steps,
+        confirmed_percent: schedule_template.confirmed_percent,
+        revert_limit: schedule_template.revert_limit,
+        schedule_template: Some(schedule_template.name),
     }
 }
 
-fn plan(project: &str, asked: &Start, flag: &Value) -> Result<Plan, String> {
-    if let Some(name) = &asked.preset {
+fn plan(project: &str, asked: &Create, flag: &Value) -> Result<Plan, String> {
+    if let Some(name) = &asked.schedule_template {
         if asked.steps.is_some()
             || asked.confirmed_percent.is_some()
             || asked.revert_limit.is_some()
         {
             return Err(format!(
-                "a start that names a preset gives no steps, confirmed_percent or revert_limit: \
+                "a create that names a schedule template gives no steps, confirmed_percent or revert_limit: \
                  \"{name}\" gives them all"
             ));
         }
-        return Ok(copied(known_preset(project, name)?));
+        return Ok(copied(known_schedule_template(project, name)?));
     }
     if let Some(steps) = &asked.steps {
         let confirmed_percent = asked.confirmed_percent.ok_or_else(|| {
@@ -693,58 +697,60 @@ fn plan(project: &str, asked: &Start, flag: &Value) -> Result<Plan, String> {
             steps: steps.clone(),
             confirmed_percent,
             revert_limit: asked.revert_limit,
-            preset: None,
+            schedule_template: None,
         });
     }
     if asked.confirmed_percent.is_some() || asked.revert_limit.is_some() {
         return Err("give steps with confirmed_percent and revert_limit".to_owned());
     }
-    match field_preset(project, flag)?.found {
-        Ok(preset) => Ok(copied(preset)),
-        Err(why) => Err(format!("give steps or a preset: {why}")),
+    match field_schedule_template(project, flag)?.found {
+        Ok(schedule_template) => Ok(copied(schedule_template)),
+        Err(why) => Err(format!("give steps or a schedule template: {why}")),
     }
 }
 
-/// The preset the flag's field names, which a start with neither steps nor a preset uses.
-/// `start` and `preset-for` both find it here, so they cannot disagree.
-struct FieldPreset {
+/// The schedule template the flag's field names, which a create with neither steps nor a schedule template uses.
+/// `create` and `schedule-template-for` both find it here, so they cannot disagree.
+struct FieldScheduleTemplate {
     /// The field the plugin's setting names, if it names one.
     field: Option<String>,
-    /// The preset, or why there is none.
-    found: Result<Preset, String>,
+    /// The schedule template, or why there is none.
+    found: Result<ScheduleTemplate, String>,
 }
 
-fn field_preset(project: &str, flag: &Value) -> Result<FieldPreset, String> {
-    let Some(field) = setting(PRESET_FIELD).filter(|field| !field.is_empty()) else {
-        return Ok(FieldPreset {
+fn field_schedule_template(project: &str, flag: &Value) -> Result<FieldScheduleTemplate, String> {
+    let Some(field) = setting(SCHEDULE_TEMPLATE_FIELD).filter(|field| !field.is_empty()) else {
+        return Ok(FieldScheduleTemplate {
             field: None,
             found: Err(format!(
-                "no flag field names one, since the plugin's setting {PRESET_FIELD} is not given"
+                "no flag field names one, since the plugin's setting {SCHEDULE_TEMPLATE_FIELD} is not given"
             )),
         });
     };
     let found = match flag["fields"][&field].as_str() {
         None => Err(format!("the flag has no value for the field \"{field}\"")),
-        Some(name) => preset(project, name)?.ok_or_else(|| {
-            format!("the field \"{field}\" names \"{name}\", and no preset is named \"{name}\"")
+        Some(name) => schedule_template(project, name)?.ok_or_else(|| {
+            format!("the field \"{field}\" names \"{name}\", and no schedule template is named \"{name}\"")
         }),
     };
-    Ok(FieldPreset {
+    Ok(FieldScheduleTemplate {
         field: Some(field),
         found,
     })
 }
 
-/// The preset a start of the flag with neither steps nor a preset would use, or none and why.
-fn preset_for(request: &Request) -> Result<Value, String> {
+/// The schedule template a create of the flag with neither steps nor a schedule template would use, or none and why.
+fn schedule_template_for(request: &Request) -> Result<Value, String> {
     let OfFlag { flag } = body(request)?;
     let Some(read) = Reader::default().flag(&request.project, &flag)? else {
         return Err(format!("no flag is named \"{flag}\""));
     };
-    let FieldPreset { field, found } = field_preset(&request.project, &read)?;
+    let FieldScheduleTemplate { field, found } = field_schedule_template(&request.project, &read)?;
     Ok(match found {
-        Ok(preset) => json!({"field": field, "preset": preset, "reason": null}),
-        Err(why) => json!({"field": field, "preset": null, "reason": why}),
+        Ok(schedule_template) => {
+            json!({"field": field, "schedule_template": schedule_template, "reason": null})
+        }
+        Err(why) => json!({"field": field, "schedule_template": null, "reason": why}),
     })
 }
 
@@ -770,8 +776,8 @@ fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
     Ok(schedule)
 }
 
-fn start(request: &Request) -> Result<Value, String> {
-    let asked: Start = body(request)?;
+fn create(request: &Request) -> Result<Value, String> {
+    let asked: Create = body(request)?;
     if let (Some(steps), Some(confirmed_percent)) = (&asked.steps, asked.confirmed_percent) {
         checked(steps, confirmed_percent)?;
     }
@@ -838,15 +844,15 @@ fn start(request: &Request) -> Result<Value, String> {
         since: now,
         reason: String::new(),
         note: "the first step is applied".to_owned(),
-        started_by: request.by.clone(),
+        created_by: request.by.clone(),
         applied: format!("{first}%"),
         fingerprint: after,
         coming: None,
-        preset: plan.preset,
+        schedule_template: plan.schedule_template,
     };
     save(&schedule)?;
     rearm(&all()?, now)?;
-    tell(vec![told(&schedule, "started", &request.by)]);
+    tell(vec![told(&schedule, "created", &request.by)]);
     Ok(schedule.shown())
 }
 
@@ -938,52 +944,59 @@ fn list(request: &Request) -> Result<Value, String> {
     Ok(json!({"schedules": schedules}))
 }
 
-fn preset_written(request: &Request, new: bool) -> Result<Value, String> {
-    let asked: Preset = body(request)?;
+fn schedule_template_written(request: &Request, new: bool) -> Result<Value, String> {
+    let asked: ScheduleTemplate = body(request)?;
     if !valid_name(&asked.name) {
-        return Err("a preset's name is one or more ASCII letters, digits, '-' and '_'".to_owned());
+        return Err(
+            "a schedule template's name is one or more ASCII letters, digits, '-' and '_'"
+                .to_owned(),
+        );
     }
     checked(&asked.steps, asked.confirmed_percent)?;
-    let held = preset(&request.project, &asked.name)?;
+    let held = schedule_template(&request.project, &asked.name)?;
     match (new, held.is_some()) {
         (true, true) => {
             return Err(format!(
-                "there is already a preset named \"{}\": change it with preset-set",
+                "there is already a schedule template named \"{}\": edit it with schedule-template-edit",
                 asked.name
             ));
         }
-        (false, false) => return Err(format!("no preset is named \"{}\"", asked.name)),
+        (false, false) => return Err(format!("no schedule template is named \"{}\"", asked.name)),
         _ => {}
     }
     let bytes = serde_json::to_vec(&asked).map_err(|error| error.to_string())?;
-    host::storage_set(Some(&request.project), &preset_key(&asked.name), &bytes)
-        .map_err(|e| format!("cannot keep the preset: {e:?}"))?;
+    host::storage_set(
+        Some(&request.project),
+        &schedule_template_key(&asked.name),
+        &bytes,
+    )
+    .map_err(|e| format!("cannot keep the schedule template: {e:?}"))?;
     serde_json::to_value(&asked).map_err(|error| error.to_string())
 }
 
-fn preset_removed(request: &Request) -> Result<Value, String> {
+fn schedule_template_removed(request: &Request) -> Result<Value, String> {
     let Named { name } = body(request)?;
-    known_preset(&request.project, &name)?;
-    host::storage_delete(Some(&request.project), &preset_key(&name))
-        .map_err(|e| format!("cannot remove the preset: {e:?}"))?;
+    known_schedule_template(&request.project, &name)?;
+    host::storage_delete(Some(&request.project), &schedule_template_key(&name))
+        .map_err(|e| format!("cannot remove the schedule template: {e:?}"))?;
     Ok(json!({"name": name}))
 }
 
-fn presets(request: &Request) -> Result<Value, String> {
+fn schedule_templates(request: &Request) -> Result<Value, String> {
     let keys = host::storage_keys(Some(&request.project))
         .map_err(|e| format!("cannot read storage: {e:?}"))?;
     let mut listed = Vec::new();
-    for name in keys.iter().filter(|key| key.starts_with(PRESET)) {
+    for name in keys.iter().filter(|key| key.starts_with(SCHEDULE_TEMPLATE)) {
         if let Some(bytes) = host::storage_get(Some(&request.project), name)
             .map_err(|e| format!("cannot read storage: {e:?}"))?
         {
-            let preset: Preset = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("a stored preset is unreadable: {error}"))?;
-            listed.push(preset);
+            let schedule_template: ScheduleTemplate = serde_json::from_slice(&bytes)
+                .map_err(|error| format!("a stored schedule template is unreadable: {error}"))?;
+            listed.push(schedule_template);
         }
     }
     listed.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(json!({"presets": listed}))
+    Ok(json!({"schedule_templates": listed}))
 }
 
 /// A name that reads the same in a URL, a shell and a form.
@@ -1022,7 +1035,7 @@ fn heard(event: &Event) -> Result<(), String> {
                 stop(schedule, reason, by, &mut events);
             }
             "flag.state_set" => {
-                // Reopening a flag starts no schedule again.
+                // Reopening a flag creates no schedule again.
                 let Some(state) = closed(&event.data["state"]) else {
                     continue;
                 };
@@ -1100,11 +1113,11 @@ impl Plugin for Schedules {
                           "description": "When the step was applied, in Unix milliseconds"},
                 "reason": {"type": "string", "title": "Reason"},
                 "waiting": {"type": "string", "title": "Waiting for"},
-                "started_by": {"type": "string", "title": "Started by"},
-                "preset": {"type": "string", "title": "Preset"},
+                "created_by": {"type": "string", "title": "Created by"},
+                "schedule_template": {"type": "string", "title": "Schedule template"},
             },
         });
-        let preset = json!({
+        let schedule_template = json!({
             "type": "object",
             "required": ["name", "steps", "confirmed_percent"],
             "properties": {
@@ -1114,18 +1127,18 @@ impl Plugin for Schedules {
                 "revert_limit": revert_limit,
             },
         });
-        // A name of a preset that is there takes its choices from `preset-list`; the plugin
+        // A name of a schedule template that is there takes its choices from `schedule-template-list`; the plugin
         // still refuses one it does not hold.
         let known = |title: &str, description: Option<&str>| {
             let mut name = json!({"type": "string", "title": title,
-                "iof-choices": {"action": "preset-list", "list": "presets", "value": "name",
+                "iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name",
                                 "label": "name"}});
             if let Some(description) = description {
                 name["description"] = json!(description);
             }
             name
         };
-        let mut replacing = preset.clone();
+        let mut replacing = schedule_template.clone();
         replacing["properties"]["name"] = known("Name", None);
         let of_flag = |more: Value| {
             let mut properties = target.clone();
@@ -1142,7 +1155,8 @@ impl Plugin for Schedules {
                 applies_to,
                 input: input.to_string(),
                 result: Value::to_string(&result),
-                changes: !["list", "preset-list", "preset-for"].contains(&name),
+                changes: !["list", "schedule-template-list", "schedule-template-for"]
+                    .contains(&name),
             };
         let named = json!({"type": "object", "required": ["name"],
                            "properties": {"name": known("Name", None)}});
@@ -1151,25 +1165,26 @@ impl Plugin for Schedules {
                       and pauses it when devices revert"
                 .to_owned(),
             settings: vec![Setting {
-                name: PRESET_FIELD.to_owned(),
-                description: "The flag field whose value names the preset of a start that gives \
-                              neither steps nor a preset. Without it no field is read"
-                    .to_owned(),
+                name: SCHEDULE_TEMPLATE_FIELD.to_owned(),
+                description:
+                    "The flag field whose value names the schedule template of a create that gives \
+                              neither steps nor a schedule template. Without it no field is read"
+                        .to_owned(),
                 kind: SettingKind::Text,
             }],
             actions: vec![
                 action(
-                    "start",
+                    "create",
                     "Gives a flag's percentage rollout a schedule: either steps, \
-                     confirmed_percent and an optional revert_limit, or a preset, or neither, \
-                     for the preset the flag's field names",
+                     confirmed_percent and an optional revert_limit, or a schedule template, or neither, \
+                     for the schedule template the flag's field names",
                     Access::SettingAFlag,
                     Placement::Flag,
                     &of_flag(json!({
                         "steps": steps,
                         "confirmed_percent": confirmed,
                         "revert_limit": revert_limit,
-                        "preset": known("Preset", Some("A preset to copy, in place of steps")),
+                        "schedule_template": known("Schedule template", Some("A schedule template to copy, in place of steps")),
                     })),
                     schedule.clone(),
                 ),
@@ -1208,24 +1223,24 @@ impl Plugin for Schedules {
                     }}),
                 ),
                 action(
-                    "preset-new",
-                    "Makes a preset. Names no flag, so it needs setting any flag for all devices",
+                    "schedule-template-create",
+                    "Creates a schedule template. Names no flag, so it needs setting any flag for all devices",
                     Access::SettingAFlag,
                     Placement::Project,
-                    &preset,
-                    preset.clone(),
+                    &schedule_template,
+                    schedule_template.clone(),
                 ),
                 action(
-                    "preset-set",
-                    "Replaces a preset, which changes no schedule started from it",
+                    "schedule-template-edit",
+                    "Edits a schedule template, which changes no schedule created from it",
                     Access::SettingAFlag,
                     Placement::Project,
                     &replacing,
-                    preset.clone(),
+                    schedule_template.clone(),
                 ),
                 action(
-                    "preset-remove",
-                    "Removes a preset, which stops no schedule started from it",
+                    "schedule-template-remove",
+                    "Removes a schedule template, which stops no schedule created from it",
                     Access::SettingAFlag,
                     Placement::Project,
                     &named,
@@ -1233,18 +1248,18 @@ impl Plugin for Schedules {
                            "properties": {"name": {"type": "string", "title": "Name"}}}),
                 ),
                 action(
-                    "preset-list",
-                    "Lists the project's presets",
+                    "schedule-template-list",
+                    "Lists the project's schedule templates",
                     Access::Reading,
                     Placement::Project,
                     &json!({"type": "object"}),
-                    json!({"type": "object", "required": ["presets"], "properties": {
-                        "presets": {"type": "array", "title": "Presets", "items": preset},
+                    json!({"type": "object", "required": ["schedule_templates"], "properties": {
+                        "schedule_templates": {"type": "array", "title": "Schedule templates", "items": schedule_template},
                     }}),
                 ),
                 action(
-                    "preset-for",
-                    "Says which preset a start of the flag with neither steps nor a preset would \
+                    "schedule-template-for",
+                    "Says which schedule template a create of the flag with neither steps nor a schedule template would \
                      use, from the flag's field, or why none",
                     Access::Reading,
                     Placement::Flag,
@@ -1254,7 +1269,7 @@ impl Plugin for Schedules {
                     json!({"type": "object", "properties": {
                         "field": {"type": "string", "title": "Field",
                                   "description": "The flag field the plugin's setting names"},
-                        "preset": preset,
+                        "schedule_template": schedule_template,
                         "reason": {"type": "string", "title": "Why none"},
                     }}),
                 ),
@@ -1280,16 +1295,16 @@ impl Plugin for Schedules {
 
     fn act(request: Request) -> Result<String, String> {
         let answer = match request.action.as_str() {
-            "start" => start(&request)?,
+            "create" => create(&request)?,
             "pause" => pause_by(&request)?,
             "resume" => resume(&request)?,
             "stop" => stop_by(&request)?,
             "list" => list(&request)?,
-            "preset-new" => preset_written(&request, true)?,
-            "preset-set" => preset_written(&request, false)?,
-            "preset-remove" => preset_removed(&request)?,
-            "preset-list" => presets(&request)?,
-            "preset-for" => preset_for(&request)?,
+            "schedule-template-create" => schedule_template_written(&request, true)?,
+            "schedule-template-edit" => schedule_template_written(&request, false)?,
+            "schedule-template-remove" => schedule_template_removed(&request)?,
+            "schedule-template-list" => schedule_templates(&request)?,
+            "schedule-template-for" => schedule_template_for(&request)?,
             other => return Err(format!("there is no action \"{other}\"")),
         };
         Ok(answer.to_string())
