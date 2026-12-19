@@ -29,6 +29,11 @@ describe("the notice of a bundled package", () => {
     expect(notice(fakePackage("MIT"))).toContain("Permission is hereby granted, free of charge");
   });
 
+  it("holds the notices of the code a package bundles from others", () => {
+    const directory = fakePackage("MIT", { LICENSE: "The MIT text", THIRD_PARTY_NOTICES: "d3 is used under the ISC License" });
+    expect(notice(directory)).toBe("pkg 1.2.3 (MIT)\n\nThe MIT text\n\nd3 is used under the ISC License\n");
+  });
+
   it("refuses a licence that is not allowed", () => {
     expect(() => notice(fakePackage("GPL-3.0"))).toThrow('pkg 1.2.3 is licensed "GPL-3.0"');
   });

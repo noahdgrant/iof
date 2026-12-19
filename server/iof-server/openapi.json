@@ -13297,6 +13297,10 @@
             "type": "integer",
             "description": "The first number of a numbered list"
           },
+          "lang": {
+            "type": "string",
+            "description": "The language a fenced code block's fence names, on its code, such as sh or mermaid"
+          },
           "children": {
             "type": "array",
             "items": {

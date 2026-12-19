@@ -91,13 +91,17 @@ fn read(name: &str, whose: Whose, markdown: String) -> Value {
 }
 
 /// The guides of the plugins the caller sees: those granted the caller's project, or for an
-/// install admin those of every installed plugin.
+/// install admin those of every installed plugin, each without its comments, as IoF's are.
 async fn plugin_guides(api: &Api, caller: &Caller) -> Result<Vec<(String, String)>, Error> {
     let mut connection = api.pool.acquire().await?;
     let project = (!caller.install_admin).then_some(caller.project.as_str());
-    crate::plugins::guides(&mut connection, project)
+    let guides = crate::plugins::guides(&mut connection, project)
         .await
-        .map_err(|error| Error::Internal(error.to_string()))
+        .map_err(|error| Error::Internal(error.to_string()))?;
+    Ok(guides
+        .into_iter()
+        .map(|(plugin, markdown)| (plugin, iof_guides::without_comments(&markdown)))
+        .collect())
 }
 
 #[derive(Deserialize)]

@@ -1,8 +1,9 @@
 /** IoF's guides, as of the server's version, and the guides of the plugins the project is
- * granted: listed, searched and read (IOF-396, IOF-399). Anyone may read IoF's; a plugin's is
+ * granted: listed, searched and read, a long guide with its contents beside it (IOF-396,
+ * IOF-399). Anyone may read IoF's; a plugin's is
  * listed for a person signed in (design/ui.md, "Guides"). */
 import { Link, useParams, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import type { components } from "../api/schema";
 import { Breadcrumb, PageHeader, PageHeading, SectionHeading } from "../components/page-heading.tsx";
@@ -11,6 +12,7 @@ import { cn } from "../lib/cn.ts";
 import { useProject } from "../lib/project.ts";
 import { Content } from "./Content.tsx";
 import { Group, type GuideGroup, kind } from "./groups.tsx";
+import { contents, type Entry, reading, showsContents } from "./parts.ts";
 import { useGuide, useGuides, usePluginGuide } from "./reads.ts";
 
 type Listed = components["schemas"]["GuideListed"];
@@ -228,10 +230,73 @@ export function DocsPage() {
   );
 }
 
-/** A guide, at the part its link named. */
+/** Where, from the top of the window, a heading has to pass for its section to be the one
+ * being read. */
+const READING_LINE = 120;
+
+/** The heading of the section being read, as the window scrolls. */
+function useReading(entries: Entry[], listed: boolean) {
+  const [current, setCurrent] = useState<string>();
+  useEffect(() => {
+    if (!listed) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const tops = entries.flatMap(({ id }) => {
+        const heading = document.getElementById(id);
+        return heading ? [{ id, top: heading.getBoundingClientRect().top }] : [];
+      });
+      // At the end of a page that scrolls, the last section is the one being read.
+      const height = document.documentElement.scrollHeight;
+      const atEnd = height > window.innerHeight && window.innerHeight + window.scrollY >= height - 2;
+      setCurrent(reading(tops, READING_LINE, atEnd));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener("scroll", later, { passive: true });
+    window.addEventListener("resize", later);
+    return () => {
+      window.removeEventListener("scroll", later);
+      window.removeEventListener("resize", later);
+      cancelAnimationFrame(frame);
+    };
+  }, [entries, listed]);
+  return current;
+}
+
+/** The contents of a long guide, beside it, marking the section being read. */
+function OnThisPage({ entries, current, top }: { entries: Entry[]; current: string | undefined; top: string | undefined }) {
+  return (
+    <nav className="toc" aria-labelledby="on-this-page">
+      <h2 id="on-this-page">On this page</h2>
+      <ol>
+        {entries.map((entry) => (
+          <li key={entry.id} className={entry.level === 3 ? "sub" : undefined}>
+            <a href={`#${entry.id}`} aria-current={entry.id === current ? "location" : undefined}>
+              {entry.text}
+            </a>
+          </li>
+        ))}
+      </ol>
+      {top && (
+        <p className="top">
+          <a href={`#${top}`}>Back to top</a>
+        </p>
+      )}
+    </nav>
+  );
+}
+
+/** A guide, at the part its link named, with its contents beside it when it is long. */
 function Shown({ guide }: { guide: Guide }) {
   const hash = useRouterState({ select: (state) => state.location.hash });
   const article = useRef<HTMLElement>(null);
+  const entries = useMemo(() => contents(guide.content), [guide.content]);
+  const listed = showsContents(entries);
+  const current = useReading(entries, listed);
+  const title = guide.content.find((part) => typeof part === "object" && part.tag === "h1");
 
   useEffect(() => {
     document.title = `${guide.title} · IoF`;
@@ -243,9 +308,12 @@ function Shown({ guide }: { guide: Guide }) {
 
   // Its first heading is the page's.
   return (
-    <article ref={article} className="guide max-w-3xl">
-      <Content parts={guide.content} />
-    </article>
+    <div className={listed ? "reader listed" : "reader"}>
+      <article ref={article} className="guide">
+        <Content parts={guide.content} />
+      </article>
+      {listed && <OnThisPage entries={entries} current={current} top={typeof title === "object" ? title.id : undefined} />}
+    </div>
   );
 }
 

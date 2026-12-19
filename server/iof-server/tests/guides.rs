@@ -120,6 +120,18 @@ async fn a_link_between_two_guides_goes_to_the_other_guides_page() {
 }
 
 #[tokio::test]
+async fn a_code_block_says_its_language_as_the_api_document_says() {
+    let install = Install::new().await;
+    let (_, read) = open(&install, "/v1/guides/quickstart").await;
+    let content = read["content"].to_string();
+    assert!(content.contains(r#""lang":"mermaid""#), "{content}");
+    assert!(content.contains(r#""lang":"sh""#), "{content}");
+    let document: Value = serde_json::from_str(iof_server::api::OPENAPI).unwrap();
+    let lang = &document["components"]["schemas"]["GuideNode"]["properties"]["lang"];
+    assert_eq!(lang["type"], "string", "{lang}");
+}
+
+#[tokio::test]
 async fn a_search_finds_a_guide_by_words_in_its_body() {
     let install = Install::new().await;
     let (status, found) = open(&install, "/v1/guides?q=nvs_flash%20SDKCONFIG").await;
