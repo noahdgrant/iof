@@ -1,0 +1,138 @@
+"""The Tasks of design/ui.md and the Tasks column of its Pages table hold to the task tests
+(test_web_tasks.py): each task there has its test with the same budget, each test is of a task
+there, and each page says which task it serves or why none does yet."""
+import re
+
+import pytest
+
+import test_web_tasks
+from server import REPOSITORY
+
+DESIGN = REPOSITORY / "design/ui.md"
+NO_TASK = "No task yet: "
+
+
+def table(text, heading):
+    """The rows of the first table under `heading`, from its header to the first blank line,
+    each a list of its cells without the header and the line under it. A cell may hold no |.
+    A line of the table that is not a row fails."""
+    section = text.split(f"\n### {heading}\n", 1)[1].split("\n### ", 1)[0]
+    lines = section.splitlines()
+    start = next(at for at, line in enumerate(lines) if line.lstrip().startswith("|"))
+    rows = []
+    for line in lines[start:]:
+        if not line.strip():
+            break
+        row = line.strip()
+        assert row.startswith("|") and row.endswith("|"), f"a line of the table under {heading} is not a row: {line}"
+        rows.append([cell.strip() for cell in row.strip("|").split("|")])
+    return rows[2:]
+
+
+def paths(cell):
+    """The pages a cell names, each in backticks."""
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def task_tests():
+    """Each task test by its name, with the task it is marked with."""
+    return {name: test.task for name, test in vars(test_web_tasks).items() if name.startswith("test_") and hasattr(test, "task")}
+
+
+def problems(text, tests):
+    """What in the design `text` does not hold to `tests`, the task tests by their name."""
+    rows = table(text, "Tasks")
+    tasks = {name: (test.strip("`"), int(pages), paths(through)) for name, test, pages, through in rows}
+    found = []
+    for name in sorted({row[0] for row in rows if [each[0] for each in rows].count(row[0]) > 1}):
+        found.append(f"the task {name!r} has more than one row")
+    for name, (test, pages, through) in tasks.items():
+        if len(through) > pages:
+            found.append(f"the task {name!r} passes through {len(through)} pages, past its budget of {pages}")
+        if test not in tests:
+            found.append(f"the task {name!r} names the test {test}, which there is not")
+        elif tests[test].name != name:
+            found.append(f"the test {test} is of the task {tests[test].name!r}, not {name!r}")
+        elif tests[test].pages != pages:
+            found.append(f"the task {name!r} has a budget of {pages} pages, and its test {tests[test].pages}")
+        elif list(tests[test].through) != through:
+            found.append(f"the task {name!r} passes through {', '.join(through)}, and its test {', '.join(tests[test].through)}")
+    for test, task in tests.items():
+        if task.name not in tasks:
+            found.append(f"the test {test} is of the task {task.name!r}, which the Tasks table lacks")
+    for page, *_, serves in table(text, "Pages"):
+        named = [] if serves.startswith(NO_TASK) else [each.strip() for each in serves.split(";") if each.strip()]
+        if not named and not serves.removeprefix(NO_TASK).strip():
+            found.append(f"the page {page} serves no task and gives no reason")
+        for name in named:
+            if name not in tasks:
+                found.append(f"the page {page} names the task {name!r}, which the Tasks table lacks")
+            elif not set(paths(page)) & set(tasks[name][2]):
+                found.append(f"the page {page} names the task {name!r}, which does not pass through it")
+        for name, (_, _, through) in tasks.items():
+            if set(paths(page)) & set(through) and name not in named:
+                found.append(f"the task {name!r} passes through the page {page}, which does not name it")
+    return found
+
+
+def test_the_tasks_and_pages_of_the_design_hold_to_the_task_tests():
+    assert problems(DESIGN.read_text(), task_tests()) == []
+
+
+def test_a_page_that_serves_no_task_and_gives_no_reason_fails():
+    text = DESIGN.read_text().replace("| `/projects` |", "| `/beta` | Something new | | |\n| `/projects` |", 1)
+    assert problems(text, task_tests()) == ["the page `/beta` serves no task and gives no reason"]
+
+
+def test_a_task_whose_test_is_gone_fails():
+    tests = task_tests()
+    del tests["test_freeze_a_flag_from_a_support_case"]
+    assert problems(DESIGN.read_text(), tests) == [
+        "the task 'Freeze a flag from a support case' names the test test_freeze_a_flag_from_a_support_case, which there is not"
+    ]
+
+
+def test_a_budget_unlike_its_tests_fails():
+    text = DESIGN.read_text().replace("| `test_freeze_a_flag_from_a_support_case` | 2 |", "| `test_freeze_a_flag_from_a_support_case` | 3 |", 1)
+    assert problems(text, task_tests()) == ["the task 'Freeze a flag from a support case' has a budget of 3 pages, and its test 2"]
+
+
+def test_a_page_a_task_passes_through_names_it():
+    text = DESIGN.read_text()
+    row = next(line for line in text.splitlines() if line.startswith("| `/flag-templates` |"))
+    text = text.replace(row, row.replace("Turn a template's flags off for a group; ", ""), 1)
+    assert problems(text, task_tests()) == [
+        "the task \"Turn a template's flags off for a group\" passes through the page `/flag-templates`, which does not name it"
+    ]
+
+
+def test_pages_unlike_its_tests_fail():
+    text = DESIGN.read_text().replace("| 2 | `/flags`, `/flag-templates` |", "| 2 | `/flag-templates`, `/flags` |", 1)
+    assert problems(text, task_tests()) == [
+        "the task \"Turn a template's flags off for a group\" passes through /flag-templates, /flags, and its test /flags, /flag-templates"
+    ]
+
+
+def test_more_pages_than_the_budget_fail():
+    text = DESIGN.read_text().replace(
+        "| 2 | `/flags`, `/flags/{name}` |\n| Turn", "| 2 | `/flags`, `/flags/{name}`, `/change-log` |\n| Turn", 1
+    )
+    assert "the task 'Freeze a flag from a support case' passes through 3 pages, past its budget of 2" in problems(text, task_tests())
+
+
+def test_a_task_with_two_rows_fails():
+    text = DESIGN.read_text()
+    row = next(line for line in text.splitlines() if line.startswith("| Freeze a flag from a support case |"))
+    text = text.replace(row, f"{row}\n{row}", 1)
+    assert problems(text, task_tests()) == ["the task 'Freeze a flag from a support case' has more than one row"]
+
+
+def test_a_line_of_a_table_that_is_no_row_fails():
+    text = DESIGN.read_text().replace("| `/projects` |", "`/beta` is new\n| `/projects` |", 1)
+    with pytest.raises(AssertionError, match="a line of the table under Pages is not a row: `/beta` is new"):
+        problems(text, task_tests())
+
+
+def test_an_indented_row_is_read():
+    text = DESIGN.read_text().replace("| `/projects` |", "  | `/beta` | Something new | | |\n| `/projects` |", 1)
+    assert problems(text, task_tests()) == ["the page `/beta` serves no task and gives no reason"]
