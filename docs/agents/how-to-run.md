@@ -6,6 +6,8 @@ How to run and verify the repository. Read by `ns-verify`.
 
 Each part of the checks says what it needs and how to run it alone in `scripts/checks/<part>/how-to-run.md`. A part without that file fails the checks. `scripts/check.sh --list` names the parts, and the **Checks** entry in [AGENTS.md](../../AGENTS.md) says how a run goes. These hold for every part:
 
+- **A full run** goes in the background: follow `.check.log` and wait for it, and never start another while one runs. `.nightshift/check` runs only the parts the work in progress affects.
+- **After changing a PR's base**, close and reopen the PR or push to it, so its checks run for the new base; `Closes a unit` fails until then.
 - `scripts/check.sh <part>...` runs only the parts named. Every run first runs `scripts/test-changed-parts.sh`, `scripts/check-ci-installs.py` and `scripts/check-old-words.sh`, which need `git` and `python3`. The run itself needs bash, `flock` and the usual GNU tools.
 - **A file with no pattern**: the `docs` part fails on a file of the working tree, untracked ones included, that no part's `paths`, sample's `check-paths` or `scripts/checks/shared-paths.txt` matches, and names it. `scripts/changed-parts.sh --unlisted` runs that check alone.
 - **A pattern the code shows is missing**: the `docs` part also fails when the code shows a file a part reads reading a file the part's patterns do not match, and names the file, the part and the pattern to add, in the part's `paths` or the sample's `check-paths`. `python3 scripts/check-path-edges.py` runs that check alone, and its header says which edges it reads from the code, such as Cargo path dependencies and Dockerfile `COPY` lines.
@@ -21,6 +23,10 @@ Each part of the checks says what it needs and how to run it alone in `scripts/c
 - **`cddl` and `cargo-deny`**: `cargo install <tool> --version <version> --locked`, at the version the jobs' workflows (`.github/workflows/check-*.yml`) install.
 
 No part needs a board. The [hardware tests](../hardware-tests.md) are not parts: each is a script that takes the Raspberry Pi's `ssh` destination as its first argument. The scripts read no variable for it. Where the machine's environment sets `IOF_RIG` to that destination, pass it: `scripts/test-board.sh "$IOF_RIG"`.
+
+## Add or move a file, a check or a CI job
+
+A check is a directory under `scripts/checks/`. The header of `scripts/checks/lib.sh` says how it declares itself, `scripts/checks/shared-paths.txt` says which files belong to no part, and `scripts/changed-parts.sh` says what a change runs. The `docs` part fails on a file with no pattern and names where its pattern belongs.
 
 ## Build and run the change
 
