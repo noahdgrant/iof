@@ -1,6 +1,6 @@
 [package]
 name = "iof-cli"
-version = "0.3.1"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -18,11 +18,11 @@ clap = { version = "4.6.10", features = ["derive", "env", "string"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hex = "0.4.3"
 hmac = "0.13.0"
-iof-client = { version = "0.3.1", path = "../iof-client" }
-iof-guides = { version = "0.3.1", path = "../iof-guides" }
-iof-mcp = { version = "0.3.1", path = "../iof-mcp", features = ["stdio"] }
-iof-plugin-actions = { version = "0.3.1", path = "../iof-plugin-actions" }
-iof-protocol = { version = "0.3.1", path = "../iof-protocol" }
+iof-client = { version = "0.4.0", path = "../iof-client" }
+iof-guides = { version = "0.4.0", path = "../iof-guides" }
+iof-mcp = { version = "0.4.0", path = "../iof-mcp", features = ["stdio"] }
+iof-plugin-actions = { version = "0.4.0", path = "../iof-plugin-actions" }
+iof-protocol = { version = "0.4.0", path = "../iof-protocol" }
 percent-encoding = "2.3.2"
 ring = "0.17.14"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
@@ -33,7 +33,7 @@ tokio = { version = "1.54.1", features = ["rt", "time"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
-iof-server = { version = "0.3.1", path = "../iof-server" }
+iof-server = { version = "0.4.0", path = "../iof-server" }
 # The database, the test plugins and the local HTTPS source the server's tests use too.
 iof-server-test-support = { path = "../iof-server-test-support" }
 tempfile = "3.27.0"

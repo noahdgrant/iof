@@ -1,5 +1,86 @@
 # Changelog
 
+## [0.4.0](https://github.com/noahdgrant/iof/compare/v0.3.1...v0.4.0) (2026-12-19)
+
+
+### Features
+
+* **ci:** the GitLab flag sync example updates one merge request note instead of adding one each run ([#619](https://github.com/noahdgrant/iof/issues/619)) ([bb721a0](https://github.com/noahdgrant/iof/commit/bb721a05138fc3526650ea12e5130060c7044684)), closes [#549](https://github.com/noahdgrant/iof/issues/549)
+* **cli:** convert from AWS IoT Device Shadow ([#581](https://github.com/noahdgrant/iof/issues/581)) ([eb3c37a](https://github.com/noahdgrant/iof/commit/eb3c37a3a83117ced2e395a98e0dde914d70e6f9))
+* **cli:** convert from Azure IoT Hub device twins ([#584](https://github.com/noahdgrant/iof/issues/584)) ([61f8cbc](https://github.com/noahdgrant/iof/commit/61f8cbc9dda101c2481d24a5a945ec09c1745c9a))
+* **cli:** convert from balena ([#582](https://github.com/noahdgrant/iof/issues/582)) ([35be6b4](https://github.com/noahdgrant/iof/commit/35be6b458f92232c6d35cb411d65918dcae94881))
+* **cli:** convert from ConfigCat ([#594](https://github.com/noahdgrant/iof/issues/594)) ([3fb9850](https://github.com/noahdgrant/iof/commit/3fb98502e03930b5afdf38060ff95d6a6894da3a))
+* **cli:** convert from Firebase Remote Config ([#592](https://github.com/noahdgrant/iof/issues/592)) ([789abf5](https://github.com/noahdgrant/iof/commit/789abf545f697b03b4784f815b9beb81eb2967fd))
+* **cli:** convert from Flagsmith ([#593](https://github.com/noahdgrant/iof/issues/593)) ([31bf139](https://github.com/noahdgrant/iof/commit/31bf139c7b6d5c9fe1d8b04ac769b429303755d6))
+* **cli:** convert from Golioth ([#596](https://github.com/noahdgrant/iof/issues/596)) ([5ee7b1e](https://github.com/noahdgrant/iof/commit/5ee7b1e9fed30736f0f4d49ab2d7998f284313e2))
+* **cli:** convert from GrowthBook ([#598](https://github.com/noahdgrant/iof/issues/598)) ([6fa00aa](https://github.com/noahdgrant/iof/commit/6fa00aac9858877064c704b606f31bc7aec4b71d))
+* **cli:** convert from LaunchDarkly ([#597](https://github.com/noahdgrant/iof/issues/597)) ([07e2299](https://github.com/noahdgrant/iof/commit/07e2299ebc3f037b390332a5c06822066b524d7c))
+* **cli:** convert from OpenFeature flagd ([#580](https://github.com/noahdgrant/iof/issues/580)) ([2826f94](https://github.com/noahdgrant/iof/commit/2826f948f8d06e85cffc7e6d51db5906a66d65fe))
+* **cli:** convert from Particle ([#595](https://github.com/noahdgrant/iof/issues/595)) ([8cc5d1e](https://github.com/noahdgrant/iof/commit/8cc5d1e7f3f44eb134d94ab70fc91dc4d7f369b5))
+* **cli:** convert from Unleash ([#583](https://github.com/noahdgrant/iof/issues/583)) ([cea11b7](https://github.com/noahdgrant/iof/commit/cea11b73c2f99137cd0d6de9d4e69ee7f643d286))
+* **cli:** iof convert, its report, and a converter from a generic CSV and JSON format ([#579](https://github.com/noahdgrant/iof/issues/579)) ([3f1cae7](https://github.com/noahdgrant/iof/commit/3f1cae7dd2a1281cbad022dfbffe634b91ccd4cb))
+* **cli:** set a flag's setting on many flags at once, chosen as narrowing chooses them ([#606](https://github.com/noahdgrant/iof/issues/606)) ([aab7f90](https://github.com/noahdgrant/iof/commit/aab7f9074543d1ce851d7705fb8e8ddbf73b7755)), closes [#604](https://github.com/noahdgrant/iof/issues/604)
+* **demo:** a fleet of 24 simulated devices, listed once and started side by side (IOF-163, IOF-166) ([#687](https://github.com/noahdgrant/iof/issues/687)) ([199878c](https://github.com/noahdgrant/iof/commit/199878c4cb6dc32f0a3edeca33c3bbb3524425bc))
+* **demo:** rename iof-try to iof-demo, with eight devices, a flag in each state, a device field, a flag field and the rollout schedules plugin (IOF-163, IOF-166) ([#682](https://github.com/noahdgrant/iof/issues/682)) ([be31612](https://github.com/noahdgrant/iof/commit/be31612c9434b769c5398431ee7853e60cd41038))
+* **docs:** read IoF's guides in the web UI, with iof docs and through the MCP server ([#628](https://github.com/noahdgrant/iof/issues/628)) ([ab79d71](https://github.com/noahdgrant/iof/commit/ab79d71e84a0ebd8b5fc66e069bca12e6b060b76))
+* **plugins:** an action's input can take its choices from one of the plugin's reading actions (IOF-393, IOF-161) ([#651](https://github.com/noahdgrant/iof/issues/651)) ([9324e58](https://github.com/noahdgrant/iof/commit/9324e58b4e5aa61787e23a72138b7a7eff880436))
+* **plugins:** named rollout schedule presets, picked by a flag field ([#610](https://github.com/noahdgrant/iof/issues/610)) ([0fcc58b](https://github.com/noahdgrant/iof/commit/0fcc58bb74206e0d97431c9a2f329f1ccf280622)), closes [#602](https://github.com/noahdgrant/iof/issues/602)
+* **plugins:** plugin actions describe their input, placement and result, so iof, the web UI and the MCP server offer them ([#626](https://github.com/noahdgrant/iof/issues/626)) ([89b3065](https://github.com/noahdgrant/iof/commit/89b30651c0a7a4bb073350da50a75e3c52e58946)), closes [#616](https://github.com/noahdgrant/iof/issues/616)
+* **plugins:** plugins attach typed data to flags and flag templates, a flag's rollout the first (IOF-403, IOF-388) ([#665](https://github.com/noahdgrant/iof/issues/665)) ([8e62a22](https://github.com/noahdgrant/iof/commit/8e62a22504b67fb495c3ff2c06d8df1da2ef70cd))
+* **plugins:** preset-for, and a presets page under Rollout schedules ([#627](https://github.com/noahdgrant/iof/issues/627)) ([68dc002](https://github.com/noahdgrant/iof/commit/68dc002a7bce2c137deb009132ffe13396765b1f)), closes [#615](https://github.com/noahdgrant/iof/issues/615)
+* **protocol:** firmware limits of any number of dotted numbers ([#586](https://github.com/noahdgrant/iof/issues/586)) ([bd3c61f](https://github.com/noahdgrant/iof/commit/bd3c61fb0125e2fb1713e5c202167fd60562bd5e))
+* **server:** a group condition that a value starts with one of a list of prefixes ([#590](https://github.com/noahdgrant/iof/issues/590)) ([630175d](https://github.com/noahdgrant/iof/commit/630175dc99b557938be65936aae3d9e067899ac2)), closes [#574](https://github.com/noahdgrant/iof/issues/574)
+* **server:** a move's preview says what keeps each device it turns on off now ([#609](https://github.com/noahdgrant/iof/issues/609)) ([6b8bf8f](https://github.com/noahdgrant/iof/commit/6b8bf8f7a3e2e225d28494d56229c33d9390aadf)), closes [#600](https://github.com/noahdgrant/iof/issues/600)
+* **server:** choices for a field's values (IOF-400, IOF-401) ([#655](https://github.com/noahdgrant/iof/issues/655)) ([b0cc820](https://github.com/noahdgrant/iof/commit/b0cc820fc9fcbddee1401ab61e3e9256376a69de))
+* **server:** choices for a field's values (IOF-401, IOF-402) ([b0cc820](https://github.com/noahdgrant/iof/commit/b0cc820fc9fcbddee1401ab61e3e9256376a69de))
+* **server:** compare versions of any number of dotted numbers in group conditions ([#587](https://github.com/noahdgrant/iof/issues/587)) ([40bbdac](https://github.com/noahdgrant/iof/commit/40bbdacc2384b1c56e71c90d4dcdd5fce3459049))
+* **server:** let a plugin supply a device's field values during its check-in ([#630](https://github.com/noahdgrant/iof/issues/630)) ([c9a8776](https://github.com/noahdgrant/iof/commit/c9a877637aeb11ed832a42589751636162e9a10a))
+* **server:** rename a project ([#608](https://github.com/noahdgrant/iof/issues/608)) ([4a204a3](https://github.com/noahdgrant/iof/commit/4a204a35b9a8a9704ca53a853ff29d8a3f6d1aa8)), closes [#601](https://github.com/noahdgrant/iof/issues/601)
+* **server:** send device.first_check_in when a check-in first records a device ([#629](https://github.com/noahdgrant/iof/issues/629)) ([dc6ea6d](https://github.com/noahdgrant/iof/commit/dc6ea6d2661de76dde766711a3687b6cbb18c6fb))
+* **server:** standing exclusions keep a group's devices off every flag (IOF-9, IOF-265, IOF-400) ([#654](https://github.com/noahdgrant/iof/issues/654)) ([4e4ce71](https://github.com/noahdgrant/iof/commit/4e4ce71078787b4af61679f284c8a232b95dc7d9))
+* **ui:** a bar on a flag's page that shows how far it reaches and offers the next step (IOF-59, IOF-319, IOF-230) ([#666](https://github.com/noahdgrant/iof/issues/666)) ([5522ef2](https://github.com/noahdgrant/iof/commit/5522ef28e78bce9627d18bd2de4983d5dd50bcec))
+* **ui:** a Standards page for each project (IOF-404, IOF-400, IOF-206, IOF-388) ([#668](https://github.com/noahdgrant/iof/issues/668)) ([7d3fb5e](https://github.com/noahdgrant/iof/commit/7d3fb5e64ab1951bfba88aaa528b227e95cf850e))
+* **ui:** a wider, centred Docs page, and release notes under Help (IOF-59, IOF-396) ([#683](https://github.com/noahdgrant/iof/issues/683)) ([eb2a67f](https://github.com/noahdgrant/iof/commit/eb2a67f18217144392d1e1b3e80c1b3558930d14))
+* **ui:** apply a template change that only turns flags off to the open flags made from it ([#607](https://github.com/noahdgrant/iof/issues/607)) ([ff667f0](https://github.com/noahdgrant/iof/commit/ff667f08343af10a463adc659f1b0e4246196de2)), closes [#605](https://github.com/noahdgrant/iof/issues/605)
+* **ui:** group the guides on the Docs page, in iof docs and over MCP (IOF-396 to IOF-398) ([#652](https://github.com/noahdgrant/iof/issues/652)) ([a1a79a1](https://github.com/noahdgrant/iof/commit/a1a79a17dc8980b1b0e2e7f34b1c57350d904e53))
+* **ui:** render guides as polished documentation (IOF-396, IOF-399) ([#663](https://github.com/noahdgrant/iof/issues/663)) ([bc02000](https://github.com/noahdgrant/iof/commit/bc02000f5524654be6f650179d79cf56a7f0ae2f)), closes [#637](https://github.com/noahdgrant/iof/issues/637)
+
+
+### Bug Fixes
+
+* **ci:** the docs check holds a decision's links to what they were when it was written ([#686](https://github.com/noahdgrant/iof/issues/686)) ([9ad5451](https://github.com/noahdgrant/iof/commit/9ad545150d2872e4c0ca1556d77fec94f84ba44c))
+* **ci:** ui-reach counts an action only where a call gives it as a string, and fails on actions it cannot read ([ff28195](https://github.com/noahdgrant/iof/commit/ff28195cd14071845865797d9a47be1394dd93a0))
+* **ci:** ui-reach counts an action only where a call gives it, and fails on actions it cannot read ([#625](https://github.com/noahdgrant/iof/issues/625)) ([ff28195](https://github.com/noahdgrant/iof/commit/ff28195cd14071845865797d9a47be1394dd93a0))
+* **cli:** give balena's converter the devices field, so main compiles ([#589](https://github.com/noahdgrant/iof/issues/589)) ([f82c593](https://github.com/noahdgrant/iof/commit/f82c5931d818e03931a3a519a56cbc1ba43aff8f)), closes [#588](https://github.com/noahdgrant/iof/issues/588)
+* **server:** a group's percentage leaves a device it does not take in to its other groups ([#585](https://github.com/noahdgrant/iof/issues/585)) ([17d7315](https://github.com/noahdgrant/iof/commit/17d73152091f685a92623d929303abca2c76ff7f))
+* **server:** an import asks decision hooks about a flag its group members or field values turn on ([#599](https://github.com/noahdgrant/iof/issues/599)) ([5ac0c1d](https://github.com/noahdgrant/iof/commit/5ac0c1d5f6e8c233d5cc1aec77b4c0b83f4fda1d))
+* **server:** renaming a project a plugin is granted needs nothing from the plugin, and loses nothing ([#621](https://github.com/noahdgrant/iof/issues/621)) ([ba49fd3](https://github.com/noahdgrant/iof/commit/ba49fd3edf7c42a588b85a26c80426a4894c5284)), closes [#618](https://github.com/noahdgrant/iof/issues/618)
+* **ui:** History for the change log, and clearer wording on Groups, Standards, templates, flag fields and every limits form (IOF-59, IOF-386, IOF-76, IOF-13) ([#681](https://github.com/noahdgrant/iof/issues/681)) ([cd7ddf5](https://github.com/noahdgrant/iof/commit/cd7ddf594639c897dda5ed59f0af3020930ecd86))
+* **ui:** open a template by its name, and show more of a flag's devices ([#603](https://github.com/noahdgrant/iof/issues/603)) ([10d2e15](https://github.com/noahdgrant/iof/commit/10d2e15c140f7d924b8adab54c343c23b66539fc))
+* **ui:** the browser tests set hardware revisions as rows ([#659](https://github.com/noahdgrant/iof/issues/659)) ([39fa24a](https://github.com/noahdgrant/iof/commit/39fa24a8d81a9b239b028613f48c4f218206f8f7))
+* **ui:** the reach bar tells someone offered no step who takes them, not what to do next ([#674](https://github.com/noahdgrant/iof/issues/674)) ([b15e64b](https://github.com/noahdgrant/iof/commit/b15e64b9c67738a169157d1443ab7d24d50c5865))
+
+
+### Code Refactoring
+
+* **plugins:** one crate owns a plugin action's description, used by the server, MCP, iof and plugins (IOF-393, IOF-403) ([#667](https://github.com/noahdgrant/iof/issues/667)) ([01cc32b](https://github.com/noahdgrant/iof/commit/01cc32bde960f651fbff7889d9853c2b90208366))
+* **plugins:** rollout schedules say schedule template, create and edit (IOF-387, IOF-388) ([#660](https://github.com/noahdgrant/iof/issues/660)) ([1b0c622](https://github.com/noahdgrant/iof/commit/1b0c622008b9352d50208ba91a22f1a7c48e4fd6))
+* **server:** four access levels (viewer, member, project admin, system admin) in place of custom roles and limits (IOF-233, IOF-158 to IOF-162, IOF-171 to IOF-175, IOF-239) ([#672](https://github.com/noahdgrant/iof/issues/672)) ([774c159](https://github.com/noahdgrant/iof/commit/774c15996b069dcfbaa3e8c80ec3cbd70cf2b60a))
+* **ui:** device fields under Fleet, and flag fields as a Details section (IOF-59, IOF-225, IOF-230) ([#664](https://github.com/noahdgrant/iof/issues/664)) ([57c6023](https://github.com/noahdgrant/iof/commit/57c60230902f0992280ee047642675ef98816464))
+* **ui:** hardware revisions as a row each with Add, like firmware versions ([#657](https://github.com/noahdgrant/iof/issues/657)) ([a355a92](https://github.com/noahdgrant/iof/commit/a355a92617cbd3f60eb14bbc72dde6ef7d72acd4))
+* **ui:** offer a plugin's project actions where the plugin is, and remove the Plugin actions page (IOF-230, IOF-393) ([#662](https://github.com/noahdgrant/iof/issues/662)) ([99b3e07](https://github.com/noahdgrant/iof/commit/99b3e073488d9fc0de69de78934dc168999d8289))
+* **ui:** one set of verbs for every action, held by a check (IOF-406, IOF-43, IOF-44, IOF-59, IOF-227, IOF-230) ([1761304](https://github.com/noahdgrant/iof/commit/17613043ed897cd36b7771ba5648ea33cc90c3c1))
+* **ui:** one set of verbs for every action, held by a check (IOF-406) ([#669](https://github.com/noahdgrant/iof/issues/669)) ([1761304](https://github.com/noahdgrant/iof/commit/17613043ed897cd36b7771ba5648ea33cc90c3c1))
+
+
+### Documentation
+
+* a guide for each task test, in Get started (IOF-59, IOF-230, IOF-396) ([#671](https://github.com/noahdgrant/iof/issues/671)) ([c3331b8](https://github.com/noahdgrant/iof/commit/c3331b846d6dd766edc44b7d7aa928692915c547))
+* **lifecycle:** the GitLab flag sync file changes its earlier note ([#622](https://github.com/noahdgrant/iof/issues/622)) ([dd57a35](https://github.com/noahdgrant/iof/commit/dd57a35b2258a96e84df77e88838cf2df78f985a)), closes [#623](https://github.com/noahdgrant/iof/issues/623)
+* prefix conditions, dotted versions, and group percentages that leave a device to its other groups ([#578](https://github.com/noahdgrant/iof/issues/578)) ([71f2704](https://github.com/noahdgrant/iof/commit/71f2704853f9da8cea574223e02e845f5883b201)), closes [#573](https://github.com/noahdgrant/iof/issues/573)
+* **quickstart:** go on to a revert, a retry and a rollout schedule ([#661](https://github.com/noahdgrant/iof/issues/661)) ([19e4830](https://github.com/noahdgrant/iof/commit/19e48302025613d742d5480643cf5f001eea9ae2))
+* **requirements:** converters from other flag tools, in the iof tool ([#569](https://github.com/noahdgrant/iof/issues/569)) ([e457be8](https://github.com/noahdgrant/iof/commit/e457be8251ff5fd290510403d23f28205b4631e3))
+
 ## [0.3.1](https://github.com/noahdgrant/iof/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
