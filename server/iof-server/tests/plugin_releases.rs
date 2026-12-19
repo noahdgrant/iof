@@ -124,14 +124,14 @@ impl World {
     }
 
     async fn updated(&self, name: &str, body: Value) -> Value {
-        let path = format!("/v1/plugins/{name}/update");
+        let path = format!("/v1/plugins/{name}/upgrade");
         self.install.ok(Method::POST, &path, Some(body)).await
     }
 
     /// Why updating was refused, with the plugin seen to be as it was.
     async fn update_refusal(&self, name: &str, body: Value) -> String {
         let before = self.install.show(name).await;
-        let path = format!("/v1/plugins/{name}/update");
+        let path = format!("/v1/plugins/{name}/upgrade");
         let said = self
             .install
             .refused(StatusCode::BAD_REQUEST, Method::POST, &path, Some(body))
@@ -343,7 +343,7 @@ async fn an_update_takes_the_highest_version_and_keeps_what_the_admin_set() {
         .await
         .unwrap();
     assert_eq!(stored, 1);
-    let entry = &logged(install, "update_plugin").await[0];
+    let entry = &logged(install, "upgrade_plugin").await[0];
     assert_eq!(entry["source"], "github:acme/watch@1.10.0");
     assert_eq!(entry["sha256"], sha256(&newer()));
     assert_eq!(entry["version"], "1.10.0");
@@ -662,17 +662,30 @@ async fn only_a_release_install_is_updated_and_only_by_an_install_admin() {
         .refused(
             StatusCode::NOT_FOUND,
             Method::POST,
-            "/v1/plugins/nothing/update",
+            "/v1/plugins/nothing/upgrade",
             Some(json!({})),
         )
         .await;
+    // The route was named with a verb the web UI design's list replaces (IOF-406), and has
+    // no alias.
+    let (status, _) = world
+        .install
+        .call(
+            &world.install.root,
+            "default",
+            Method::POST,
+            "/v1/plugins/probe/update",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = world
         .install
         .call(
             &world.install.connector,
             "default",
             Method::POST,
-            "/v1/plugins/probe/update",
+            "/v1/plugins/probe/upgrade",
             Some(json!({})),
         )
         .await;
@@ -695,7 +708,7 @@ async fn a_plugin_changed_while_its_update_is_checked_is_left_alone() {
         .refused(
             StatusCode::BAD_REQUEST,
             Method::POST,
-            "/v1/plugins/probe/update",
+            "/v1/plugins/probe/upgrade",
             Some(json!({})),
         )
         .await;
@@ -773,7 +786,7 @@ async fn github_lists_every_page_of_releases_but_drafts_and_pre_releases() {
     install.ok(Method::POST, "/v1/plugins", Some(body)).await;
 
     let after = install
-        .ok(Method::POST, "/v1/plugins/probe/update", Some(json!({})))
+        .ok(Method::POST, "/v1/plugins/probe/upgrade", Some(json!({})))
         .await;
 
     assert_eq!(after["version"], "1.0.0");

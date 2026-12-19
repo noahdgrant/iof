@@ -50,8 +50,8 @@ It prints one JSON object on stdout:
 Give the CI a key of its own, with a custom role that holds only the permission to create a flag. Sync needs nothing else: reading the project's flags and templates needs no permission, and limits given at creation need none beyond `flags.create`. As an admin:
 
 ```sh
-iof role new flag-creator flags.create
-iof key new firmware-ci flag-creator
+iof role create flag-creator flags.create
+iof key create firmware-ci flag-creator
 ```
 
 The second command prints the key once. Store it as a secret of the firmware repository, `IOF_KEY` here. A key with this role can't turn a flag on, change one or delete one, so a leaked key can only add flags that are off. Revoke it with `iof key revoke` when the repository no longer needs it.

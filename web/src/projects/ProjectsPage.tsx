@@ -66,7 +66,7 @@ function RenameProject({ csrf, onClose, from, isDefault }: Pick<Context, "csrf" 
       // A page of the project under its old name would find nothing.
       goTo={shown === from ? () => navigate({ to: "/projects", search: { project: name } }) : undefined}
     >
-      <Labelled label="New name">
+      <Labelled label="Name">
         <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
       </Labelled>
       <p className="text-ink-muted">

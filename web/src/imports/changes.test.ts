@@ -276,7 +276,7 @@ it("says what a file does to fields, groups and templates beside flags", () => {
     { action: "create_field", line: 2, on: "device", name: "region", connector: true, makes_groups: true, max_groups: 5 },
     { action: "create_group", line: 3, group: "region=north", made_by: "region" },
     { action: "create_flag_template", line: 4, name: "radio", description: "Behind a ticket" },
-    { action: "set_flag_template", line: 5, name: "starter" },
+    { action: "edit_flag_template", line: 5, name: "starter" },
     { action: "set_flag_template_requirement", line: 6, required: true },
   ];
   const shown = sections({ changes, warnings: [] } as unknown as Imported, NONE);

@@ -57,7 +57,7 @@ def tape(commands, greeting, state):
         'Sleep 3s',
     ]
     for command in commands:
-        new = re.fullmatch(r'iof flag new (\S+)', command)
+        new = re.fullmatch(r'iof flag create (\S+)', command)
         if command.startswith('iof device show '):
             command += REPORT_LINES
             wait, pause = screen(f'"state": "{state}"'), '5s'

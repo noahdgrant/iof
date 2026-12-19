@@ -200,7 +200,7 @@ fn flag_new_prints_the_created_flag() {
     let server = Server::start();
     let flag = server.ok(&[
         "flag",
-        "new",
+        "create",
         "dark-mode",
         "--description",
         "A darker screen",
@@ -214,10 +214,10 @@ fn flag_new_prints_the_created_flag() {
 #[test]
 fn template_commands_and_a_flag_created_from_a_template() {
     let server = Server::start();
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "create", "beta"]);
     let made = server.ok(&[
         "template",
-        "new",
+        "create",
         "radio",
         "--description",
         "Behind a ticket",
@@ -256,7 +256,7 @@ fn template_commands_and_a_flag_created_from_a_template() {
     assert_eq!(flag["limits"]["hardware"], json!(["B"]));
     let flag = server.ok(&[
         "flag",
-        "new",
+        "create",
         "other",
         "--template",
         "radio",
@@ -268,7 +268,7 @@ fn template_commands_and_a_flag_created_from_a_template() {
     // Limits given with a template narrow its limits (IOF-368, IOF-369, IOF-373).
     let flag = server.ok(&[
         "flag",
-        "new",
+        "create",
         "limited",
         "--template",
         "radio",
@@ -285,14 +285,14 @@ fn template_commands_and_a_flag_created_from_a_template() {
         flag["limits"],
         json!({"firmware": [{"min": "2.1.0", "max": "2.4.0"}], "hardware": ["B"]})
     );
-    let flag = server.ok(&["flag", "new", "plain", "--firmware", "nightly-7"]);
+    let flag = server.ok(&["flag", "create", "plain", "--firmware", "nightly-7"]);
     assert_eq!(
         flag["limits"],
         json!({"firmware": [{"exact": "nightly-7"}], "hardware": []})
     );
     let output = server.iof(&[
         "flag",
-        "new",
+        "create",
         "nowhere",
         "--template",
         "radio",
@@ -307,7 +307,7 @@ fn template_commands_and_a_flag_created_from_a_template() {
     );
 
     let twice = ["--group", "beta=on", "--group", "beta=off"];
-    let output = server.iof(&[["template", "new", "two"].as_slice(), &twice].concat());
+    let output = server.iof(&[["template", "create", "two"].as_slice(), &twice].concat());
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(
         stderr(&output).contains(r#"give the group "beta" once"#),
@@ -315,19 +315,19 @@ fn template_commands_and_a_flag_created_from_a_template() {
         stderr(&output)
     );
 
-    let output = server.iof(&["template", "set", "radio"]);
+    let output = server.iof(&["template", "edit", "radio"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    let output = server.iof(&["template", "remove", "radio"]);
+    let output = server.iof(&["template", "delete", "radio"]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert_eq!(server.ok(&["template", "show", "radio"]), shown);
 
-    let changed = server.ok(&["template", "set", "radio", "--group", "beta=off"]);
+    let changed = server.ok(&["template", "edit", "radio", "--group", "beta=off"]);
     assert_eq!(changed["settings"]["groups"], json!({"beta": "off"}));
     assert_eq!(changed["description"], "");
-    let emptied = server.ok(&["template", "set", "radio", "--yes"]);
+    let emptied = server.ok(&["template", "edit", "radio", "--yes"]);
     assert_eq!(emptied["settings"]["groups"], json!({}));
     assert_eq!(
-        server.ok(&["template", "remove", "radio", "--yes"]),
+        server.ok(&["template", "delete", "radio", "--yes"]),
         Value::Null
     );
     assert_eq!(server.ok(&["template", "list"]), json!({"templates": []}));
@@ -348,7 +348,7 @@ fn templates_can_be_required_for_every_new_flag() {
         stderr(&output)
     );
 
-    server.ok(&["template", "new", "radio"]);
+    server.ok(&["template", "create", "radio"]);
     assert_eq!(
         server.ok(&["template", "require"]),
         json!({"required": true})
@@ -374,9 +374,9 @@ fn templates_can_be_required_for_every_new_flag() {
 #[test]
 fn flag_new_refuses_a_name_with_a_used_identifier_naming_both() {
     let server = Server::start();
-    server.ok(&["flag", "new", "costarring"]);
+    server.ok(&["flag", "create", "costarring"]);
 
-    let output = server.iof(&["flag", "new", "liquid"]);
+    let output = server.iof(&["flag", "create", "liquid"]);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
@@ -400,7 +400,7 @@ fn flag_folder(files: &[&str]) -> tempfile::TempDir {
 fn flag_check_fails_on_unknown_flags_and_warns_of_closed_ones_which_strict_fails_too() {
     let server = Server::start();
     for name in ["active-one", "kept-one", "gone-one"] {
-        server.ok(&["flag", "new", name]);
+        server.ok(&["flag", "create", name]);
     }
     server.warned(&["flag", "close", "kept-one", "--kept"]);
     server.warned(&["flag", "close", "gone-one", "--dropped"]);
@@ -497,7 +497,7 @@ fn flag_rows(server: &Server) -> Vec<(String, String, String, Value)> {
 fn flag_sync_creates_only_new_flags_off_warns_of_closed_ones_and_lists_undeclared_ones() {
     let server = Server::start();
     for name in ["active-one", "kept-one", "old-one"] {
-        server.ok(&["flag", "new", name, "--description", "Made by hand"]);
+        server.ok(&["flag", "create", name, "--description", "Made by hand"]);
     }
     server.ok(&["flag", "set", "active-one", "on"]);
     server.warned(&["flag", "close", "kept-one", "--kept"]);
@@ -570,8 +570,8 @@ fn flag_sync_creates_only_new_flags_off_warns_of_closed_ones_and_lists_undeclare
 #[test]
 fn flag_sync_needs_only_the_permission_to_create_a_flag() {
     let server = Server::start();
-    server.ok(&["role", "new", "flag-creator", "flags.create"]);
-    let created = server.ok(&["key", "new", "firmware-ci", "flag-creator"]);
+    server.ok(&["role", "create", "flag-creator", "flags.create"]);
+    let created = server.ok(&["key", "create", "firmware-ci", "flag-creator"]);
     let key = created["key"].as_str().unwrap();
     let folder = flag_folder(&["new-one.live"]);
 
@@ -593,7 +593,7 @@ fn flag_sync_starts_from_a_template_and_gives_a_minimum_firmware() {
     let server = Server::start();
     server.ok(&[
         "template",
-        "new",
+        "create",
         "radio",
         "--hardware",
         "B",
@@ -667,7 +667,7 @@ fn flag_sync_creates_nothing_when_anything_is_wrong() {
 #[test]
 fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "set", "dark-mode", "on", "--device", "d1"]);
     server.declares("d1", "1.0.0", &["dark-mode"]);
     server.declares("d2", "1.1.0", &["dark-mode"]);
@@ -742,7 +742,7 @@ fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
 #[test]
 fn flag_delete_says_to_close_it_and_needs_yes_and_force_for_a_declared_flag() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     let says = "deletes flag \"dark-mode\" with its settings, limits and retries, which is for one \
                 made by mistake; `iof flag close` finishes with a flag and keeps its record";
     let unconfirmed = server.iof(&["flag", "delete", "dark-mode"]);
@@ -788,7 +788,7 @@ fn flag_delete_says_to_close_it_and_needs_yes_and_force_for_a_declared_flag() {
 fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
     let server = Server::start();
     for name in ["on-most", "on-few", "made", "gone"] {
-        server.ok(&["flag", "new", name]);
+        server.ok(&["flag", "create", name]);
     }
     server.warned(&["flag", "close", "made", "--kept"]);
     server.warned(&["flag", "close", "gone", "--dropped"]);
@@ -879,8 +879,8 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
 #[test]
 fn flag_show_and_flag_status_read_one_flag_and_its_devices() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["flag", "new", "night-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["flag", "create", "night-mode"]);
     server.ok(&["flag", "set", "night-mode", "on"]);
 
     let shown = server.ok(&["flag", "show", "night-mode"]);
@@ -902,7 +902,7 @@ fn flag_show_and_flag_status_read_one_flag_and_its_devices() {
 #[test]
 fn flag_delete_with_yes_deletes_the_flag() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.warned(&["flag", "delete", "dark-mode"]);
     assert_eq!(
         server.last(),
@@ -916,7 +916,7 @@ fn flag_delete_with_yes_deletes_the_flag() {
 #[test]
 fn flag_limit_replaces_the_limits() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     let args = [
         "flag",
         "limit",
@@ -954,7 +954,7 @@ fn flag_limit_replaces_the_limits() {
 #[test]
 fn flag_limit_with_none_removes_the_limits() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "limit", "dark-mode"]);
     assert_eq!(
         server.last(),
@@ -968,7 +968,7 @@ fn flag_limit_with_none_removes_the_limits() {
 #[test]
 fn flag_limit_refuses_a_range_without_two_dots_or_ends() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     for range in ["2.1.0", ".."] {
         let output = server.iof(&["flag", "limit", "dark-mode", "--firmware-range", range]);
         assert_eq!(output.status.code(), Some(2), "{range}");
@@ -985,7 +985,7 @@ fn flag_limit_refuses_a_range_without_two_dots_or_ends() {
 fn flag_limit_narrow_narrows_the_flags_chosen_after_a_dry_run() {
     let server = Server::start();
     for flag in ["radio-a", "radio-b", "screen"] {
-        server.ok(&["flag", "new", flag]);
+        server.ok(&["flag", "create", flag]);
     }
     let narrowed = |effect: Option<Value>| {
         let flags: Vec<Value> = ["radio-a", "radio-b"]
@@ -1036,9 +1036,9 @@ fn flag_limit_narrow_narrows_the_flags_chosen_after_a_dry_run() {
 #[test]
 fn flag_set_on_many_flags_sets_the_flags_chosen_after_a_dry_run() {
     let server = Server::start();
-    server.ok(&["group", "new", "vip-devices"]);
+    server.ok(&["group", "create", "vip-devices"]);
     for flag in ["radio-a", "radio-b", "screen"] {
-        server.ok(&["flag", "new", flag]);
+        server.ok(&["flag", "create", flag]);
     }
     server.ok(&["flag", "set", "radio-b", "on", "--group", "vip-devices"]);
     let args = [
@@ -1086,8 +1086,8 @@ fn flag_set_on_many_flags_sets_the_flags_chosen_after_a_dry_run() {
 #[test]
 fn flag_limit_without_narrow_takes_one_flag_and_no_selector() {
     let server = Server::start();
-    server.ok(&["flag", "new", "a"]);
-    server.ok(&["flag", "new", "b"]);
+    server.ok(&["flag", "create", "a"]);
+    server.ok(&["flag", "create", "b"]);
     for args in [&["flag", "limit"][..], &["flag", "limit", "a", "b"]] {
         let output = server.iof(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -1104,8 +1104,8 @@ fn flag_limit_without_narrow_takes_one_flag_and_no_selector() {
 #[test]
 fn flag_set_sets_all_devices_a_group_or_a_device() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["group", "create", "beta"]);
     assert_eq!(server.ok(&["flag", "set", "dark-mode", "on"]), Value::Null);
     server.ok(&["flag", "set", "dark-mode", "off", "--group", "beta"]);
     server.ok(&["flag", "set", "dark-mode", "unset", "--device", "sensor-17"]);
@@ -1133,8 +1133,8 @@ fn flag_set_sets_all_devices_a_group_or_a_device() {
 #[test]
 fn flag_set_sets_a_percentage_and_flag_list_shows_how_many_devices_are_in() {
     let server = Server::start();
-    server.ok(&["flag", "new", "new_ui"]);
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["flag", "create", "new_ui"]);
+    server.ok(&["group", "create", "beta"]);
     // Their buckets of new_ui are 29 and 66.
     server.device("d1");
     server.device("d6");
@@ -1168,7 +1168,7 @@ fn flag_set_sets_a_percentage_and_flag_list_shows_how_many_devices_are_in() {
 #[test]
 fn group_add_remove_and_devices_change_and_list_a_groups_devices() {
     let server = Server::start();
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "create", "beta"]);
     server.device("d1");
     let added = server.ok(&["group", "add", "beta", "d1", "unseen", "d1"]);
     assert_eq!(added, json!({"added": 2, "removed": 0}));
@@ -1203,7 +1203,7 @@ fn group_add_remove_and_devices_change_and_list_a_groups_devices() {
 #[test]
 fn flag_set_refuses_a_percentage_for_one_device() {
     let server = Server::start();
-    server.ok(&["flag", "new", "new_ui"]);
+    server.ok(&["flag", "create", "new_ui"]);
 
     let output = server.iof(&["flag", "set", "new_ui", "5%", "--device", "d1"]);
 
@@ -1255,7 +1255,7 @@ fn flag_set_refuses_a_group_and_a_device_together() {
 #[test]
 fn flag_disable_and_enable() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "set", "dark-mode", "on"]);
     assert_eq!(server.ok(&["flag", "disable", "dark-mode"]), Value::Null);
     assert_eq!(
@@ -1278,7 +1278,7 @@ fn flag_disable_and_enable() {
 #[test]
 fn flag_freeze_and_unfreeze_say_what_they_do_to_devices() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "set", "dark-mode", "on", "--device", "d1"]);
     server.declares("d1", "1.0.0", &["dark-mode"]);
     let before = server.last();
@@ -1331,7 +1331,7 @@ fn flag_freeze_and_unfreeze_say_what_they_do_to_devices() {
 #[test]
 fn flag_enable_without_yes_changes_nothing() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "disable", "dark-mode"]);
     let output = server.iof(&["flag", "enable", "dark-mode"]);
     assert_eq!(output.status.code(), Some(2));
@@ -1349,8 +1349,8 @@ fn flag_enable_without_yes_changes_nothing() {
 #[test]
 fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["group", "create", "beta"]);
     server.ok(&["group", "set", "beta", "sensor-17", "sensor-18"]);
     server.device("pump-3");
     let before = (server.ok(&["flag", "list"]), server.last());
@@ -1413,7 +1413,7 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
 #[test]
 fn a_dry_run_of_a_change_that_would_be_refused_is_refused() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     let output = server.iof(&["flag", "enable", "dark-mode", "--dry-run"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -1566,7 +1566,7 @@ fn import_refuses_a_file_whole_naming_its_line() {
 #[test]
 fn export_prints_a_file_that_import_reads_from_standard_input() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     let exported = server.iof(&["export"]);
     assert_eq!(exported.status.code(), Some(0));
     let text = String::from_utf8(exported.stdout).unwrap();
@@ -1591,7 +1591,7 @@ fn export_prints_a_file_that_import_reads_from_standard_input() {
 #[test]
 fn flag_retry_on_every_device_or_one() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     assert_eq!(
         server.ok(&["flag", "retry", "dark-mode"]),
         json!({"retried": 0})
@@ -1617,7 +1617,7 @@ fn flag_retry_on_every_device_or_one() {
 fn group_new_and_set() {
     let server = Server::start();
     assert_eq!(
-        server.ok(&["group", "new", "beta"]),
+        server.ok(&["group", "create", "beta"]),
         json!({"name": "beta", "created_at": NOW})
     );
     assert_eq!(
@@ -1659,7 +1659,7 @@ fn device_list_show_report_and_remove() {
     );
 
     assert_eq!(
-        server.ok(&["device", "remove", "sensor-17", "--yes"]),
+        server.ok(&["device", "delete", "sensor-17", "--yes"]),
         Value::Null
     );
     assert_eq!(server.ok(&["device", "list"]), json!({"devices": []}));
@@ -1669,7 +1669,7 @@ fn device_list_show_report_and_remove() {
 fn device_remove_without_yes_changes_nothing() {
     let server = Server::start();
     server.device("sensor-17");
-    let output = server.iof(&["device", "remove", "sensor-17"]);
+    let output = server.iof(&["device", "delete", "sensor-17"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
@@ -1685,7 +1685,7 @@ fn device_remove_without_yes_changes_nothing() {
 #[test]
 fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     let server = Server::start();
-    let created = server.ok(&["key", "new", "bob", "operator"]);
+    let created = server.ok(&["key", "create", "bob", "operator"]);
     assert_eq!(created["name"], "bob");
     assert_eq!(created["kind"], "operator");
     assert_eq!(created["role"], "operator");
@@ -1720,17 +1720,17 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
         )
     );
 
-    let connector = server.ok(&["key", "new", "bridge", "connector"]);
+    let connector = server.ok(&["key", "create", "bridge", "connector"]);
     assert_eq!(connector["kind"], "connector");
 }
 
 #[test]
 fn key_new_with_groups_then_list_and_set_change_its_access() {
     let server = Server::start();
-    server.ok(&["group", "new", "lab"]);
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "create", "lab"]);
+    server.ok(&["group", "create", "beta"]);
 
-    let created = server.ok(&["key", "new", "bob", "viewer", "--group", "lab"]);
+    let created = server.ok(&["key", "create", "bob", "viewer", "--group", "lab"]);
     let id = created["id"].as_i64().unwrap();
     assert_eq!(
         (
@@ -1778,8 +1778,8 @@ fn key_new_with_groups_then_list_and_set_change_its_access() {
 #[test]
 fn flag_list_and_group_list_print_what_the_server_holds() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["group", "create", "beta"]);
     server.ok(&["group", "set", "beta", "sensor-17"]);
     server.ok(&["flag", "set", "dark-mode", "on", "--group", "beta"]);
 
@@ -1817,7 +1817,7 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
 #[test]
 fn person_list_and_set_change_a_persons_access() {
     let server = Server::start();
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "create", "beta"]);
     let id = server.runtime.block_on(async {
         let identity = iof_server::oidc::Identity {
             subject: "sub-ann".to_owned(),
@@ -1870,14 +1870,14 @@ fn person_list_and_set_change_a_persons_access() {
 fn a_connector_key_with_a_group_is_a_usage_mistake() {
     let server = Server::start();
 
-    let output = server.iof(&["key", "new", "bridge", "connector", "--group", "lab"]);
+    let output = server.iof(&["key", "create", "bridge", "connector", "--group", "lab"]);
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
         "iof: a connector key has no role and no limits, so it takes no --group or --own-flags\n"
     );
-    let output = server.iof(&["key", "new", "bridge", "connector", "--own-flags"]);
+    let output = server.iof(&["key", "create", "bridge", "connector", "--own-flags"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         server.ok(&["key", "list"])["keys"]
@@ -1891,10 +1891,10 @@ fn a_connector_key_with_a_group_is_a_usage_mistake() {
 #[test]
 fn a_refusal_says_what_the_call_needed_with_exit_1() {
     let server = Server::start();
-    let viewer = server.ok(&["key", "new", "vera", "viewer"]);
+    let viewer = server.ok(&["key", "create", "vera", "viewer"]);
 
     let output = Command::new(env!("CARGO_BIN_EXE_iof"))
-        .args(["flag", "new", "dark-mode"])
+        .args(["flag", "create", "dark-mode"])
         .env_clear()
         .env("IOF_SERVER", &server.url)
         .env("IOF_KEY", viewer["key"].as_str().unwrap())
@@ -1921,7 +1921,7 @@ fn api_show_prints_the_openapi_document() {
 #[test]
 fn a_name_is_sent_as_one_path_segment() {
     let server = Server::start();
-    server.ok(&["flag", "new", "a/b ?#"]);
+    server.ok(&["flag", "create", "a/b ?#"]);
     server.ok(&["flag", "disable", "a/b ?#"]);
     assert_eq!(
         server.last(),
@@ -1935,18 +1935,18 @@ fn a_name_is_sent_as_one_path_segment() {
 #[test]
 fn a_dot_name_cannot_run_and_reaches_no_other_route() {
     let server = Server::start();
-    server.ok(&["flag", "new", "disable"]);
+    server.ok(&["flag", "create", "disable"]);
     server.ok(&["flag", "disable", "disable"]);
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.ok(&["flag", "disable", "dark-mode"]);
-    server.ok(&["flag", "new", ".."]);
-    server.ok(&["flag", "new", "."]);
+    server.ok(&["flag", "create", ".."]);
+    server.ok(&["flag", "create", "."]);
     // A URL drops a tab, line feed or carriage return, so these names become dots, or another
     // flag's name, in it.
-    server.ok(&["flag", "new", ".\t."]);
-    server.ok(&["flag", "new", "..\n"]);
-    server.ok(&["flag", "new", "\r."]);
-    server.ok(&["flag", "new", "dark\t-mode"]);
+    server.ok(&["flag", "create", ".\t."]);
+    server.ok(&["flag", "create", "..\n"]);
+    server.ok(&["flag", "create", "\r."]);
+    server.ok(&["flag", "create", "dark\t-mode"]);
     server.device("d1");
     let before = server.log();
     for args in [
@@ -2079,7 +2079,7 @@ fn key_revoke_with_a_non_numeric_id_is_a_usage_mistake() {
 fn role_commands_make_change_list_and_remove_a_role() {
     let server = Server::start();
     assert_eq!(
-        server.ok(&["role", "new", "rollout", "flags.set", "devices.read"]),
+        server.ok(&["role", "create", "rollout", "flags.set", "devices.read"]),
         json!({
             "name": "rollout",
             "built_in": false,
@@ -2087,7 +2087,7 @@ fn role_commands_make_change_list_and_remove_a_role() {
         })
     );
     assert_eq!(
-        server.ok(&["role", "set", "rollout", "flags.retry"]),
+        server.ok(&["role", "edit", "rollout", "flags.retry"]),
         Value::Null
     );
     assert_eq!(
@@ -2095,11 +2095,11 @@ fn role_commands_make_change_list_and_remove_a_role() {
         json!({"name": "rollout", "built_in": false, "permissions": ["flags.retry"]})
     );
     assert_eq!(
-        server.ok(&["key", "new", "bob", "rollout"])["role"],
+        server.ok(&["key", "create", "bob", "rollout"])["role"],
         "rollout"
     );
 
-    let output = server.iof(&["role", "remove", "rollout"]);
+    let output = server.iof(&["role", "delete", "rollout"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
@@ -2107,7 +2107,7 @@ fn role_commands_make_change_list_and_remove_a_role() {
     );
     server.ok(&["key", "revoke", "2", "--yes"]);
     assert_eq!(
-        server.ok(&["role", "remove", "rollout", "--yes"]),
+        server.ok(&["role", "delete", "rollout", "--yes"]),
         Value::Null
     );
     assert_eq!(
@@ -2119,7 +2119,7 @@ fn role_commands_make_change_list_and_remove_a_role() {
 #[test]
 fn team_edit_keeps_the_provider_link_unless_told_otherwise() {
     let server = Server::start();
-    server.ok(&["team", "new", "radio", "--provider-group", "radio-devs"]);
+    server.ok(&["team", "create", "radio", "--provider-group", "radio-devs"]);
     let ann = server.signed_in("Ann", &["radio-devs"]);
     let listed = |name: &str, provider_group: Value, members: Value| {
         json!({"teams": [{
@@ -2138,7 +2138,7 @@ fn team_edit_keeps_the_provider_link_unless_told_otherwise() {
     assert_eq!(
         server.last(),
         (
-            "update_team".to_owned(),
+            "edit_team".to_owned(),
             json!({"id": 1, "name": "modem", "provider_group": "radio-devs"})
         )
     );
@@ -2177,8 +2177,8 @@ fn team_edit_keeps_the_provider_link_unless_told_otherwise() {
 #[test]
 fn a_person_is_a_team_member_and_a_flag_owner() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["team", "new", "radio"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["team", "create", "radio"]);
     let ann = server.signed_in("Ann", &[]);
 
     server.ok(&["team", "set", "1", "--person", &ann.to_string()]);
@@ -2201,8 +2201,8 @@ fn a_person_is_a_team_member_and_a_flag_owner() {
 #[test]
 fn team_commands_and_flag_ownership() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    let team = server.ok(&["team", "new", "radio", "--provider-group", "radio-devs"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    let team = server.ok(&["team", "create", "radio", "--provider-group", "radio-devs"]);
     assert_eq!(
         team,
         json!({"id": 1, "name": "radio", "provider_group": "radio-devs", "members": []})
@@ -2237,17 +2237,17 @@ fn team_commands_and_flag_ownership() {
         json!([{"kind": "team", "id": 1, "name": "modem"}])
     );
 
-    let output = server.iof(&["team", "remove", "1"]);
+    let output = server.iof(&["team", "delete", "1"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
         "iof: this removes team 1 with its members and its ownership of flags; run it again with --yes to do it\n"
     );
-    let output = server.iof(&["team", "remove", "1", "--yes"]);
+    let output = server.iof(&["team", "delete", "1", "--yes"]);
     assert_eq!(output.status.code(), Some(1));
 
     server.ok(&["flag", "own", "dark-mode", "key", "1"]);
-    assert_eq!(server.ok(&["team", "remove", "1", "--yes"]), Value::Null);
+    assert_eq!(server.ok(&["team", "delete", "1", "--yes"]), Value::Null);
     assert_eq!(server.ok(&["team", "list"]), json!({"teams": []}));
 }
 
@@ -2292,10 +2292,10 @@ fn the_option_and_the_environment_choose_the_project() {
     let server = Server::start();
     let root = server.install_admin();
     let root = |project, args: &[&str]| answer(server.as_key(&root, project, args));
-    server.ok(&["flag", "new", "new_ui"]);
+    server.ok(&["flag", "create", "new_ui"]);
 
-    let created = root(None, &["project", "new", "lab"]);
-    root(None, &["flag", "new", "new_ui", "--project", "lab"]);
+    let created = root(None, &["project", "create", "lab"]);
+    root(None, &["flag", "create", "new_ui", "--project", "lab"]);
     root(Some("lab"), &["flag", "disable", "new_ui"]);
 
     assert_eq!(created, json!({"name": "lab", "created_at": NOW}));
@@ -2319,8 +2319,8 @@ fn an_install_admin_renames_a_project_from_the_command_line() {
     let server = Server::start();
     let key = server.install_admin();
     let root = |project, args: &[&str]| answer(server.as_key(&key, project, args));
-    root(None, &["project", "new", "demo"]);
-    root(None, &["flag", "new", "new_ui", "--project", "demo"]);
+    root(None, &["project", "create", "demo"]);
+    root(None, &["flag", "create", "new_ui", "--project", "demo"]);
 
     let renamed = root(None, &["project", "rename", "demo", "prod"]);
 
@@ -2341,16 +2341,16 @@ fn an_install_admin_renames_a_project_from_the_command_line() {
 fn a_key_of_one_project_is_refused_another_with_exit_1() {
     let server = Server::start();
     let root = server.install_admin();
-    answer(server.as_key(&root, None, &["project", "new", "lab"]));
+    answer(server.as_key(&root, None, &["project", "create", "lab"]));
 
     for args in [
         vec!["flag", "list", "--project", "lab"],
-        vec!["flag", "new", "sneaky", "--project", "lab"],
-        vec!["project", "new", "mine"],
+        vec!["flag", "create", "sneaky", "--project", "lab"],
+        vec!["project", "create", "mine"],
         vec!["project", "rename", "lab", "mine"],
         vec!["install-log", "show"],
         vec!["install-admin", "add", "1"],
-        vec!["key", "new", "ops", "install-admin"],
+        vec!["key", "create", "ops", "install-admin"],
     ] {
         let output = server.iof(&args);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2368,7 +2368,7 @@ fn install_admins_and_the_install_log_are_managed_from_the_command_line() {
     let run = |args: &[&str]| answer(server.as_key(&root, None, args));
 
     run(&["install-admin", "add", &ann]);
-    let key = run(&["key", "new", "ops", "install-admin"]);
+    let key = run(&["key", "create", "ops", "install-admin"]);
     let refused = server.as_key(&root, None, &["install-admin", "remove", &ann]);
     run(&["install-admin", "remove", &ann, "--yes"]);
 
@@ -2396,7 +2396,7 @@ fn install_admins_and_the_install_log_are_managed_from_the_command_line() {
 fn an_install_admin_key_takes_no_limits() {
     let server = Server::start();
 
-    let output = server.iof(&["key", "new", "ops", "install-admin", "--own-flags"]);
+    let output = server.iof(&["key", "create", "ops", "install-admin", "--own-flags"]);
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
@@ -2409,16 +2409,21 @@ fn an_install_admin_key_takes_no_limits() {
 fn webhook_commands_register_change_list_and_remove_an_endpoint() {
     let server = Server::start();
 
-    let made = server.ok(&["webhook", "new", "https://hooks.example/a", "flag.disabled"]);
+    let made = server.ok(&[
+        "webhook",
+        "create",
+        "https://hooks.example/a",
+        "flag.disabled",
+    ]);
     server.ok(&[
         "webhook",
-        "set",
+        "edit",
         "1",
         "https://hooks.example/b",
         "flag.created",
         "flag.disabled",
     ]);
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
 
     assert!(made["secret"].as_str().unwrap().starts_with("whsec_"));
     assert_eq!(
@@ -2434,14 +2439,14 @@ fn webhook_commands_register_change_list_and_remove_an_endpoint() {
     assert_eq!(deliveries["deliveries"][0]["type"], "flag.created");
     assert_eq!(deliveries["deliveries"][0]["state"], "pending");
 
-    let kept = server.iof(&["webhook", "remove", "1"]);
+    let kept = server.iof(&["webhook", "delete", "1"]);
     assert_eq!(kept.status.code(), Some(2));
     assert_eq!(
         stderr(&kept),
         "iof: this removes webhook 1 with its secret and its deliveries; run it again with \
          --yes to do it\n"
     );
-    assert_eq!(server.ok(&["webhook", "remove", "1", "--yes"]), Value::Null);
+    assert_eq!(server.ok(&["webhook", "delete", "1", "--yes"]), Value::Null);
     assert_eq!(server.ok(&["webhook", "list"]), json!({"webhooks": []}));
 }
 
@@ -2449,7 +2454,12 @@ fn webhook_commands_register_change_list_and_remove_an_endpoint() {
 fn a_webhook_the_server_refuses_exits_1_with_its_reason() {
     let server = Server::start();
 
-    let refused = server.iof(&["webhook", "new", "http://hooks.example/a", "flag.disabled"]);
+    let refused = server.iof(&[
+        "webhook",
+        "create",
+        "http://hooks.example/a",
+        "flag.disabled",
+    ]);
 
     assert_eq!(refused.status.code(), Some(1));
     assert!(
@@ -2482,7 +2492,7 @@ fn delivery_list_shows_what_was_delivered_and_what_failed() {
             .unwrap();
         }
     });
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.runtime.block_on(async {
         let settings = iof_server::config::Webhooks {
             timeout: std::time::Duration::from_secs(60),
@@ -2524,14 +2534,14 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
 
     let made = server.ok(&[
         "decision-hook",
-        "new",
+        "create",
         "https://decide.example/a",
         "2000",
         "deny",
     ]);
     server.ok(&[
         "decision-hook",
-        "set",
+        "edit",
         "1",
         "https://decide.example/b",
         "500",
@@ -2549,7 +2559,7 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
             "created_at": NOW,
         }]})
     );
-    let kept = server.iof(&["decision-hook", "remove", "1"]);
+    let kept = server.iof(&["decision-hook", "delete", "1"]);
     assert_eq!(kept.status.code(), Some(2));
     assert_eq!(
         stderr(&kept),
@@ -2557,7 +2567,7 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
          with --yes to do it\n"
     );
     assert_eq!(
-        server.ok(&["decision-hook", "remove", "1", "--yes"]),
+        server.ok(&["decision-hook", "delete", "1", "--yes"]),
         Value::Null
     );
     assert_eq!(server.ok(&["decision-hook", "list"]), json!({"hooks": []}));
@@ -2566,11 +2576,11 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
 #[test]
 fn a_change_a_hook_does_not_let_through_exits_1_with_its_reason() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     // Nothing listens on port 1.
     server.ok(&[
         "decision-hook",
-        "new",
+        "create",
         "https://127.0.0.1:1/decide",
         "5000",
         "deny",
@@ -2593,15 +2603,15 @@ fn a_change_a_hook_does_not_let_through_exits_1_with_its_reason() {
 #[test]
 fn field_commands_define_set_match_show_and_remove() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     server.device("pump-3");
-    server.ok(&["group", "new", "north"]);
+    server.ok(&["group", "create", "north"]);
 
     assert_eq!(
-        server.ok(&["field", "new", "device", "site"]),
+        server.ok(&["field", "create", "device", "site"]),
         json!({"on": "device", "name": "site"})
     );
-    server.ok(&["field", "new", "flag", "ticket"]);
+    server.ok(&["field", "create", "flag", "ticket"]);
     assert_eq!(
         server.ok(&["field", "list"]),
         json!({"device": ["site"], "flag": ["ticket"]})
@@ -2637,7 +2647,7 @@ fn field_commands_define_set_match_show_and_remove() {
             json!({"device": "pump-3", "fields": {}})
         )
     );
-    server.ok(&["field", "remove", "flag", "ticket", "--yes"]);
+    server.ok(&["field", "delete", "flag", "ticket", "--yes"]);
     assert_eq!(server.last().0, "delete_field");
 }
 
@@ -2645,11 +2655,11 @@ fn field_commands_define_set_match_show_and_remove() {
 fn a_field_command_that_does_not_fit_changes_nothing() {
     let server = Server::start();
     server.device("pump-3");
-    server.ok(&["field", "new", "device", "site"]);
+    server.ok(&["field", "create", "device", "site"]);
 
     for (args, why) in [
         (
-            &["field", "remove", "device", "site"][..],
+            &["field", "delete", "device", "site"][..],
             "iof: this removes the device field \"site\" and its value on every device; \
              run it again with --yes to do it\n",
         ),
@@ -2692,11 +2702,11 @@ fn a_field_command_that_does_not_fit_changes_nothing() {
 fn group_match_takes_conditions_any_of_them_and_a_field_marked_as_a_version() {
     let server = Server::start();
     server.device("pump-3");
-    server.ok(&["group", "new", "north"]);
-    server.ok(&["field", "new", "device", "site"]);
+    server.ok(&["group", "create", "north"]);
+    server.ok(&["field", "create", "device", "site"]);
 
     assert_eq!(
-        server.ok(&["field", "new", "device", "modem", "--as-version"]),
+        server.ok(&["field", "create", "device", "modem", "--as-version"]),
         json!({"on": "device", "name": "modem", "version": true})
     );
     assert_eq!(
@@ -2735,7 +2745,7 @@ fn group_match_takes_conditions_any_of_them_and_a_field_marked_as_a_version() {
 
     for (args, why, code) in [
         (
-            &["field", "new", "flag", "release", "--as-version"][..],
+            &["field", "create", "flag", "release", "--as-version"][..],
             "iof: only a device field is marked as a version\n",
             2,
         ),
@@ -2754,7 +2764,7 @@ fn group_match_takes_conditions_any_of_them_and_a_field_marked_as_a_version() {
 #[test]
 fn group_match_takes_a_prefix_compared_as_text_case_included() {
     let server = Server::start();
-    server.ok(&["field", "new", "device", "database"]);
+    server.ok(&["field", "create", "device", "database"]);
     for (device, database) in [
         ("pump-1", Some("ups_eu")),
         ("pump-2", Some("ups_")),
@@ -2769,7 +2779,7 @@ fn group_match_takes_a_prefix_compared_as_text_case_included() {
             server.ok(&["device", "fields", device, &format!("database={database}")]);
         }
     }
-    server.ok(&["group", "new", "ups"]);
+    server.ok(&["group", "create", "ups"]);
 
     for (conditions, devices) in [
         (&["database^=ups_"][..], json!(["pump-1", "pump-2"])),
@@ -2909,14 +2919,14 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
         (&json!("off"), &json!([]))
     );
 
-    let unconfirmed = run(&["plugin", "remove", "watch"]);
+    let unconfirmed = run(&["plugin", "delete", "watch"]);
     assert_eq!(unconfirmed.status.code(), Some(2));
     assert!(
         stderr(&unconfirmed).contains("run it again with --yes"),
         "{}",
         stderr(&unconfirmed)
     );
-    done(&["plugin", "remove", "watch", "--yes"]);
+    done(&["plugin", "delete", "watch", "--yes"]);
     assert_eq!(answer(run(&["plugin", "list"])), json!({"plugins": []}));
 }
 
@@ -2952,7 +2962,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
     let server = Server::start();
     let admin = server.install_admin();
     let root = |args: &[&str]| server.as_key(&admin, None, args);
-    server.ok(&["flag", "new", "radio"]);
+    server.ok(&["flag", "create", "radio"]);
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("probe.wasm");
     std::fs::write(&file, component("probe")).unwrap();
@@ -3051,7 +3061,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
     let server = Server::start();
     let admin = server.install_admin();
     let root = |args: &[&str]| server.as_key(&admin, None, args);
-    server.ok(&["flag", "new", "new_ui"]);
+    server.ok(&["flag", "create", "new_ui"]);
 
     // Nothing of schedules is there until the plugin is installed and on.
     let missing = server.iof(&["schedule", "list"]);
@@ -3106,7 +3116,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
             "list",
             "schedule-template-create",
             "schedule-template-edit",
-            "schedule-template-remove",
+            "schedule-template-delete",
             "schedule-template-list",
             "schedule-template-for"
         ]
@@ -3288,7 +3298,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
     );
 
     // A flag template takes one the same way, and keeps it through a set of its other parts.
-    answer(server.iof(&["template", "new", "staged"]));
+    answer(server.iof(&["template", "create", "staged"]));
     let staged = answer(server.iof(&[
         "template",
         "attach",
@@ -3299,7 +3309,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         "standard",
     ]));
     assert_eq!(staged["attachments"][0]["title"], "Rollout");
-    let set = answer(server.iof(&["template", "set", "staged", "--description", "Staged"]));
+    let set = answer(server.iof(&["template", "edit", "staged", "--description", "Staged"]));
     assert_eq!(
         set["attachments"][0]["value"],
         json!({"schedule_template": "standard"})
@@ -3355,7 +3365,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         "standard",
     ]));
     assert_eq!(acted["schedule_template"], "standard");
-    let removed = answer(server.iof(&["schedule", "template", "remove", "standard"]));
+    let removed = answer(server.iof(&["schedule", "template", "delete", "standard"]));
     assert_eq!(removed["name"], "standard");
     // With neither steps nor a schedule template, and no field named in the plugin's settings.
     answer(server.iof(&["schedule", "stop", "new_ui"]));
@@ -3528,11 +3538,11 @@ fn plugin_commands_install_from_a_url_and_trust_publishers_by_fingerprint() {
             "github:acme: unreachable: write a release as",
         ),
         (
-            vec!["plugin", "update", "signed"],
+            vec!["plugin", "upgrade", "signed"],
             "only a plugin installed from a repository's release is updated",
         ),
         (
-            vec!["plugin", "update", "signed", "--publisher", "abcd"],
+            vec!["plugin", "upgrade", "signed", "--publisher", "abcd"],
             "no trusted publisher has the fingerprint abcd",
         ),
     ] {
@@ -3598,7 +3608,7 @@ fn a_field_devices_report_is_defined_and_listed() {
     let server = Server::start();
 
     assert_eq!(
-        server.ok(&["field", "new", "device", "channel", "--reported"]),
+        server.ok(&["field", "create", "device", "channel", "--reported"]),
         json!({"on": "device", "name": "channel", "reported": true})
     );
     assert_eq!(
@@ -3606,7 +3616,7 @@ fn a_field_devices_report_is_defined_and_listed() {
         json!({"device": ["channel"], "flag": [], "reported": ["channel"]})
     );
 
-    let output = server.iof(&["field", "new", "flag", "release", "--reported"]);
+    let output = server.iof(&["field", "create", "flag", "release", "--reported"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
@@ -3620,7 +3630,7 @@ fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() {
     server.device("d1");
 
     assert_eq!(
-        server.ok(&["field", "new", "device", "tier", "--must-be-known"]),
+        server.ok(&["field", "create", "device", "tier", "--must-be-known"]),
         json!({"on": "device", "name": "tier", "must_be_known": true})
     );
     assert_eq!(
@@ -3632,7 +3642,7 @@ fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() {
         json!(["tier"])
     );
 
-    let output = server.iof(&["field", "new", "flag", "owner", "--must-be-known"]);
+    let output = server.iof(&["field", "create", "flag", "owner", "--must-be-known"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(stderr(&output), "iof: only a device field must be known\n");
 }
@@ -3644,7 +3654,7 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
     assert_eq!(
         server.ok(&[
             "field",
-            "new",
+            "create",
             "device",
             "region",
             "--connector",
@@ -3655,7 +3665,7 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
     assert_eq!(
         server.ok(&[
             "field",
-            "new",
+            "create",
             "device",
             "tier",
             "--connector",
@@ -3669,7 +3679,7 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
                "must_be_known": ["tier"]})
     );
 
-    let output = server.iof(&["field", "new", "device", "site", "--connector"]);
+    let output = server.iof(&["field", "create", "device", "site", "--connector"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
@@ -3678,7 +3688,7 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
     );
     let output = server.iof(&[
         "field",
-        "new",
+        "create",
         "flag",
         "owner",
         "--connector",
@@ -3698,7 +3708,7 @@ fn a_field_a_plugin_sets_is_defined_saying_whether_it_must_be_known() {
     assert_eq!(
         server.ok(&[
             "field",
-            "new",
+            "create",
             "device",
             "tier",
             "--plugin",
@@ -3710,7 +3720,7 @@ fn a_field_a_plugin_sets_is_defined_saying_whether_it_must_be_known() {
     );
     assert_eq!(server.ok(&["field", "list"])["plugin"], json!(["tier"]));
 
-    let output = server.iof(&["field", "new", "device", "site", "--plugin"]);
+    let output = server.iof(&["field", "create", "device", "site", "--plugin"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
@@ -3719,7 +3729,7 @@ fn a_field_a_plugin_sets_is_defined_saying_whether_it_must_be_known() {
     );
     let output = server.iof(&[
         "field",
-        "new",
+        "create",
         "device",
         "site",
         "--plugin",
@@ -3736,7 +3746,7 @@ fn a_field_is_marked_as_one_that_makes_groups_and_a_group_is_deleted() {
     assert_eq!(
         server.ok(&[
             "field",
-            "new",
+            "create",
             "device",
             "site",
             "--connector",
@@ -3750,7 +3760,7 @@ fn a_field_is_marked_as_one_that_makes_groups_and_a_group_is_deleted() {
     );
     server.ok(&[
         "field",
-        "new",
+        "create",
         "device",
         "tier",
         "--connector",
@@ -3769,10 +3779,10 @@ fn a_field_is_marked_as_one_that_makes_groups_and_a_group_is_deleted() {
         server.ok(&["field", "list"])["makes_groups"],
         json!({"site": {"max_groups": 20}})
     );
-    let output = server.iof(&["field", "new", "device", "zone", "--makes-groups"]);
+    let output = server.iof(&["field", "create", "device", "zone", "--makes-groups"]);
     assert_eq!(output.status.code(), Some(2));
 
-    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "create", "beta"]);
     let output = server.iof(&["group", "delete", "beta"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
@@ -3810,7 +3820,7 @@ fn printed_pages(server: &Server, args: &[&str], list: &str, key: &str) -> Vec<V
 fn flag_list_searches_filters_sorts_and_pages() {
     let server = Server::start();
     for name in ["ui-a", "ui-b", "ui-c", "other"] {
-        server.ok(&["flag", "new", name]);
+        server.ok(&["flag", "create", name]);
     }
     server.ok(&["flag", "disable", "ui-b"]);
     let args = [
@@ -3843,9 +3853,9 @@ fn flag_list_searches_filters_sorts_and_pages() {
 #[test]
 fn device_list_searches_filters_sorts_and_pages() {
     let server = Server::start();
-    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "create", "lab"]);
     server.ok(&["group", "set", "lab", "sensor-1", "sensor-2"]);
-    server.ok(&["field", "new", "device", "site"]);
+    server.ok(&["field", "create", "device", "site"]);
     for id in ["sensor-1", "sensor-2", "pump-1"] {
         server.device(id);
     }
@@ -3883,13 +3893,13 @@ fn device_list_searches_filters_sorts_and_pages() {
 fn each_flag_filter_narrows_the_list() {
     let server = Server::start();
     for name in ["new", "shipped", "gone"] {
-        server.ok(&["flag", "new", name]);
+        server.ok(&["flag", "create", name]);
     }
     server.warned(&["flag", "close", "shipped", "--kept"]);
     server.warned(&["flag", "close", "gone", "--dropped"]);
     server.ok(&["flag", "disable", "shipped"]);
     server.ok(&["flag", "freeze", "new"]);
-    server.ok(&["team", "new", "radio"]);
+    server.ok(&["team", "create", "radio"]);
     let ann = server.signed_in("Ann", &[]).to_string();
     server.ok(&["flag", "own", "gone", "team", "1"]);
     server.ok(&["flag", "own", "shipped", "person", &ann]);
@@ -3976,11 +3986,11 @@ fn each_device_filter_narrows_the_list() {
         .await
         .unwrap();
     });
-    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "create", "lab"]);
     server.ok(&["group", "set", "lab", "d-reverted"]);
-    server.ok(&["field", "new", "device", "site"]);
+    server.ok(&["field", "create", "device", "site"]);
     server.ok(&["device", "fields", "d-refused", "site=north"]);
-    server.ok(&["flag", "new", "radio"]);
+    server.ok(&["flag", "create", "radio"]);
     server.ok(&["flag", "freeze", "radio"]);
     let keeps = "INSERT INTO frozen_devices SELECT project, flag, number, 'd-ok' FROM frozen_flags";
     server
@@ -4026,7 +4036,7 @@ fn each_device_filter_narrows_the_list() {
         "on-trial",
     ]);
     assert_eq!(answer["devices"], json!([]));
-    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "create", "dark-mode"]);
     assert_eq!(
         server.ok(&["flag", "reverts", "dark-mode"]),
         json!({
@@ -4042,10 +4052,10 @@ fn each_device_filter_narrows_the_list() {
 fn group_key_and_person_lists_search_sort_and_page() {
     let server = Server::start();
     for name in ["lab-a", "lab-b", "other"] {
-        server.ok(&["group", "new", name]);
+        server.ok(&["group", "create", name]);
     }
     for name in ["ci-a", "ci-b"] {
-        server.ok(&["key", "new", name, "viewer"]);
+        server.ok(&["key", "create", name, "viewer"]);
     }
     for name in ["Ann", "Bo", "Joanna"] {
         server.signed_in(name, &[]);
@@ -4084,8 +4094,8 @@ fn group_key_and_person_lists_search_sort_and_page() {
 #[test]
 fn change_log_show_searches_filters_sorts_and_pages() {
     let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    server.ok(&["group", "new", "lab"]);
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.ok(&["group", "create", "lab"]);
     server.ok(&["flag", "disable", "dark-mode"]);
 
     let cases: &[(&[&str], &[&str])] = &[
@@ -4284,7 +4294,7 @@ fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server()
         "{found}"
     );
 
-    root(&["plugin", "remove", "probe", "--yes"]);
+    root(&["plugin", "delete", "probe", "--yes"]);
     let (_, listed, _) = docs(&reach, &[]);
     assert!(!listed.contains("plugins' guides"), "{listed}");
     let (code, _, said) = docs(&reach, &["probe"]);
@@ -4297,12 +4307,12 @@ fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server()
 fn standing_exclusion_add_and_remove_say_what_they_do_to_devices_and_need_yes() {
     let server = Server::start();
     for flag in ["dark-mode", "night-mode"] {
-        server.ok(&["flag", "new", flag]);
+        server.ok(&["flag", "create", flag]);
         server.ok(&["flag", "set", flag, "on"]);
     }
     server.declares("d1", "1.0.0", &["dark-mode", "night-mode"]);
     server.warned(&["flag", "close", "night-mode", "--kept"]);
-    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "create", "lab"]);
     server.ok(&["group", "set", "lab", "d1"]);
     let why = "the lab runs no new behaviour";
     let add = ["standing-exclusion", "add", "lab", "--why", why];
@@ -4399,7 +4409,7 @@ fn standing_exclusion_add_and_remove_say_what_they_do_to_devices_and_need_yes() 
 #[test]
 fn standing_exclusion_add_needs_a_note_of_why() {
     let server = Server::start();
-    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "create", "lab"]);
     let output = server.iof(&["standing-exclusion", "add", "lab", "--yes"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("--why"), "{}", stderr(&output));
@@ -4412,8 +4422,8 @@ fn standing_exclusion_add_needs_a_note_of_why() {
 #[test]
 fn standing_exclusion_add_by_a_key_that_is_not_an_admins_is_refused_with_exit_1() {
     let server = Server::start();
-    server.ok(&["group", "new", "lab"]);
-    let operator = server.ok(&["key", "new", "olga", "operator"]);
+    server.ok(&["group", "create", "lab"]);
+    let operator = server.ok(&["key", "create", "olga", "operator"]);
     let key = operator["key"].as_str().unwrap();
 
     for args in [
@@ -4458,11 +4468,11 @@ fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why()
 
     assert_eq!(
         server.ok(&[
-            "field", "new", "device", "tier", "--choice", "standard", "--choice", "vip",
+            "field", "create", "device", "tier", "--choice", "standard", "--choice", "vip",
         ]),
         json!({"on": "device", "name": "tier", "choices": ["standard", "vip"]})
     );
-    server.ok(&["field", "new", "flag", "state"]);
+    server.ok(&["field", "create", "flag", "state"]);
     assert_eq!(
         server.ok(&["field", "choices", "flag", "state", "open", "done"]),
         Value::Null
@@ -4507,7 +4517,7 @@ fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why()
     }
     let output = server.iof(&[
         "field",
-        "new",
+        "create",
         "device",
         "channel",
         "--reported",

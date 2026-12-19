@@ -147,7 +147,7 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
     app.make("Enable")
     app.made("enable_flag", {"flag": "new-ui"})
 
-    app.ask("rollout fast", "Change rollout of fast-boot")
+    app.ask("rollout fast", "Edit rollout of fast-boot")
     app.retype(app.dialog().get_by_label("Share of all devices, in percent"), "25")
     app.make("Set to 25%", says="IoF knows now. About 25% of devices that check in later get it.")
     app.made("set_setting", {"flag": "fast-boot", "scope": "all", "value": "25%"})
@@ -163,7 +163,7 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     app.ask("turn off", "Turn off for all devices")
     app.make("Turn off")
     app.made("set_setting", {**every, "value": "off"})
-    app.ask("share", "Change the share of all devices")
+    app.ask("share", "Edit the share of all devices")
     app.retype(app.dialog().get_by_label("Share of all devices, in percent"), "60")
     # Lab decides for sensor-1, so 60% picks among sensor-2 alone, whose place is above it.
     app.make("Set to 60%", says="Picks 0 of the 1 remaining device IoF knows now.")
@@ -349,16 +349,16 @@ def test_webhooks_and_decision_hooks_are_registered_and_changed(app, seeded):
     app.press_row()
     app.heading("hooks.example.net")
     app.settle()
-    app.ask("remove", "Remove")
-    app.make("Remove")
+    app.ask("delete", "Delete")
+    app.make("Delete")
     app.made("delete_webhook", {"id": made["id"]})
 
     app.server.api("POST", "/v1/decision-hooks", {"url": url, "timeout_ms": 2000, "on_no_answer": "deny"})
     app.choose("decision", "Decision hooks")
     app.heading("Decision hooks")
     expect(app.row(url)).to_be_visible()
-    app.ask("remove hooks", f"Remove {url}")
-    app.make("Remove")
+    app.ask("delete hooks", f"Delete {url}")
+    app.make("Delete")
     assert app.logged("delete_decision_hook")[0] == "Ada Admin"
     app.ask("register", "Register decision hook")
 
@@ -382,16 +382,16 @@ def test_a_plugin_is_changed_by_an_install_admin(app, seeded, component):
     app.settle()
     app.find("")
     expect(app.choices("On this page")).to_have_text(
-        ["Turn on", "Remove", "Edit grant", "Edit settings", "Edit limits"]
+        ["Turn on", "Delete", "Edit grant", "Edit settings", "Edit limits"]
     )
     app.press("Enter")
     expect(app.dialog().get_by_role("button", name="Turn on")).to_be_visible()
     app.press("Escape")
     expect(app.page.locator("dialog")).to_have_count(0)
-    app.ask("remove", "Remove")
-    app.make("Remove")
+    app.ask("delete", "Delete")
+    app.make("Delete")
     app.heading("Plugins")
-    assert app.installed_log("remove_plugin")[0] == "Ada Admin"
+    assert app.installed_log("delete_plugin")[0] == "Ada Admin"
 
 
 
@@ -483,7 +483,7 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
     app.find("")
     expect(app.choices("On this page")).to_have_text(
         ["Close", "Freeze", "Disable", "Edit limits", "Add device", "Add group"]
-        + ["Change the share of all devices"]
+        + ["Edit the share of all devices"]
         + ["Turn on for all devices", "Turn off for all devices", "Add owner", "Edit details", "Delete"]
     )
     # As in the rail, schedules are left out where their plugin is not on.
@@ -912,7 +912,7 @@ def test_the_search_key_goes_to_the_list_the_person_is_in(app, seeded):
     app.press("/")
     expect(app.page.get_by_label("Search").nth(0)).to_be_focused()
     app.press("Escape")
-    app.tab_to(app.button("Change ci-script"))
+    app.tab_to(app.button("Actions for ci-script"))
     app.press("/")
     expect(app.page.get_by_label("Search").nth(1)).to_be_focused()
 

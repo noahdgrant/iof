@@ -10,6 +10,10 @@ use std::{env, fs, io};
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-env-changed=IOF_REQUIRE_UI");
     println!("cargo:rerun-if-changed=web-dist");
+    // sqlx::migrate! embeds the migrations, and a rerun-if-changed of its own leaves them out
+    // of what cargo watches unless they are named.
+    println!("cargo:rerun-if-changed=migrations");
+    println!("cargo:rerun-if-changed=migrations-postgres");
     let application = PathBuf::from(variable("CARGO_MANIFEST_DIR")).join("web-dist/app");
     let mut files = Vec::new();
     if application.join("index.html").is_file() {

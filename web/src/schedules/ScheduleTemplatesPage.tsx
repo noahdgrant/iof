@@ -49,8 +49,8 @@ function ScheduleTemplateTable({ scheduleTemplates, ask }: { scheduleTemplates: 
                   <ChangeButton offer="Edit schedule template" of={scheduleTemplate.name} aria-label={`Edit ${scheduleTemplate.name}`} onClick={() => ask({ edit: scheduleTemplate })}>
                     Edit
                   </ChangeButton>
-                  <ChangeButton offer="Remove schedule template" of={scheduleTemplate.name} variant="warning" aria-label={`Remove ${scheduleTemplate.name}`} onClick={() => ask({ remove: scheduleTemplate })}>
-                    Remove
+                  <ChangeButton offer="Delete schedule template" of={scheduleTemplate.name} variant="warning" aria-label={`Delete ${scheduleTemplate.name}`} onClick={() => ask({ remove: scheduleTemplate })}>
+                    Delete
                   </ChangeButton>
                 </TableCell>
               )}

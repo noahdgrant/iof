@@ -72,12 +72,12 @@ EOF
   [ -s "$dir/url" ] || fail "iof-server did not say where it serves: $(cat "$dir/iof-server.log")"
 
   # The firmware's CI has a key whose role may only create flags (docs/ci.md).
-  admin role new flag-creator flags.create >/dev/null
-  admin key new firmware-ci flag-creator | jq -r .key >"$dir/ci-key"
+  admin role create flag-creator flags.create >/dev/null
+  admin key create firmware-ci flag-creator | jq -r .key >"$dir/ci-key"
   # A flag the firmware has had, one closed as kept that it still declares, and one it no
   # longer declares.
   for flag in shipped kept-one old-one; do
-    admin flag new "$flag" --description "Made by hand" >/dev/null
+    admin flag create "$flag" --description "Made by hand" >/dev/null
   done
   admin flag set shipped on >/dev/null
   admin flag close kept-one --kept --yes 2>/dev/null

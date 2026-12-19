@@ -111,7 +111,7 @@ impl Server {
             connector: String::new(),
             _dir: dir,
         };
-        let key = server.iof(&["key", "new", "link", "connector"]);
+        let key = server.iof(&["key", "create", "link", "connector"]);
         server.connector = serde_json::from_str::<Value>(&key).unwrap()["key"]
             .as_str()
             .unwrap()
@@ -187,7 +187,7 @@ impl Link {
     fn new() -> Self {
         let serial = serial();
         let server = Server::start();
-        server.iof(&["flag", "new", "fast-boot"]);
+        server.iof(&["flag", "create", "fast-boot"]);
         server.iof(&["flag", "set", "fast-boot", "off"]);
         let device = Device::new();
         device.start().unwrap();

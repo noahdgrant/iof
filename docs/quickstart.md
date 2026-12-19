@@ -46,7 +46,7 @@ Back in the first terminal, make `iof` run the command-line tool inside the cont
 <!-- guide-test: then expect_greeting "greeting: hello, this is the new greeting" -->
 ```sh
 iof() { docker compose -f samples/quickstart/compose.yaml exec -T quickstart iof "$@"; }
-iof flag new new-greeting
+iof flag create new-greeting
 iof flag set new-greeting on
 ```
 

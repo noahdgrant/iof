@@ -24,6 +24,9 @@ scripts/test-check-tools.sh
 scripts/test-check-docs.sh
 # The check of a name that was changed, which scripts/check.sh runs whatever the parts.
 scripts/test-check-old-words.sh
+# The documents name buttons and iof's commands with the verbs of design/ui.md, "One set of
+# verbs" (IOF-406); the verbs part checks the web UI's labels and tests the script.
+python3 scripts/check-verbs.py --documents
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md

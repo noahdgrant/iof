@@ -163,10 +163,10 @@ A key or a person that is an install admin carries `"install_admin": true` where
 | Command | Does |
 |---|---|
 | `iof --project <name> ...` | Any command, in that project; `IOF_PROJECT` sets it too |
-| `iof project list`, `iof project new <name>`, `iof project rename <from> <to>` | Projects |
+| `iof project list`, `iof project create <name>`, `iof project rename <from> <to>` | Projects |
 | `iof install-log show` | The install's change log |
 | `iof install-admin add <person>`, `iof install-admin remove <person> --yes` | Who manages the install |
-| `iof key new <name> install-admin` | An install admin key. No custom role can be named `install-admin`, as none can be named `connector` |
+| `iof key create <name> install-admin` | An install admin key. No custom role can be named `install-admin`, as none can be named `connector` |
 
 ### In the web UI
 

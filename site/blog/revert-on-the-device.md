@@ -66,7 +66,7 @@ We follow `new-filter` on one device.
 ### You turn it on
 
 ```sh
-iof flag new new-filter
+iof flag create new-filter
 iof flag set new-filter on
 ```
 

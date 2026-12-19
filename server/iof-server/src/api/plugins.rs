@@ -35,7 +35,7 @@ pub(super) fn routes() -> Router<Api> {
             get(list).post(install).layer(DefaultBodyLimit::disable()),
         )
         .route("/v1/plugins/{name}", get(show).delete(remove))
-        .route("/v1/plugins/{name}/update", post(update))
+        .route("/v1/plugins/{name}/upgrade", post(upgrade))
         .route("/v1/plugins/{name}/enabled", put(set_enabled))
         .route("/v1/plugins/{name}/grant", put(set_grant))
         .route("/v1/plugins/{name}/limits", put(set_limits))
@@ -198,7 +198,7 @@ struct NewVersion {
     publisher: Option<String>,
 }
 
-async fn update(
+async fn upgrade(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,

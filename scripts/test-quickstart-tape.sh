@@ -21,7 +21,7 @@ docker compose -f q.yaml logs --follow
 <!-- guide-test: then expect_greeting "colour: blue" -->
 ```sh
 iof() { docker compose -f q.yaml exec -T q iof "$@"; }
-iof flag new paint
+iof flag create paint
 iof flag list
 iof flag set paint on
 ```
@@ -44,7 +44,7 @@ grep -E '^(Type|Wait)' "$work/out/quickstart.tape" >"$work/typed"
 diff "$work/typed" - <<'EOF' || fail "the tape does not type and wait for what the guide says"
 Type `tmux attach -t recording`
 Wait+Screen /── you/
-Type `iof flag new paint`
+Type `iof flag create paint`
 Wait+Screen /"name": "paint"/
 Type `iof flag list`
 Type `iof flag set paint on`

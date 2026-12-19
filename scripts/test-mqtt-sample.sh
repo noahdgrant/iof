@@ -92,7 +92,7 @@ step() { # step <what> <command...>
 run="$out/run"
 mkdir "$run"
 start_server "$run"
-"$iof" flag new status-led >/dev/null
+"$iof" flag create status-led >/dev/null
 "$iof" flag set status-led off >/dev/null
 port="$(free_port SOCK_STREAM)"
 start_broker "$run" "$port"

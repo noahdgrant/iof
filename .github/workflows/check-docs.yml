@@ -1,7 +1,7 @@
 name: Docs and CI scripts
 
-# The documents, how CI installs, and whether the web UI reaches every operator action (the
-# docs, ci and ui-reach parts).
+# The documents, how CI installs, whether the web UI reaches every operator action, and the
+# verbs of its labels (the docs, ci, ui-reach and verbs parts).
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 

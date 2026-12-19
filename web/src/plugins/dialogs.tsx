@@ -56,10 +56,10 @@ export function RemovePlugin({ plugin, project, csrf, onClose }: Props) {
   const hook = plugin.enabled && (plugin.grant as Grant).decision_hook;
   return (
     <ChangeDialog
-      title={`Remove ${plugin.name}`}
+      title={`Delete ${plugin.name}`}
       project={undefined}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
       change={() => operator(undefined).DELETE("/v1/plugins/{name}", at(plugin, csrf))}
       // Its page is gone with it, so the list takes its place.
@@ -79,11 +79,11 @@ export function UpdatePlugin({ plugin, csrf, onClose }: Props) {
   const others = publishers.data?.filter(({ fingerprint }) => fingerprint !== plugin.signed_by?.fingerprint) ?? [];
   return (
     <ChangeDialog
-      title={`Update ${plugin.name}`}
+      title={`Upgrade ${plugin.name}`}
       project={undefined}
       onClose={onClose}
-      label="Update"
-      change={() => operator(undefined).POST("/v1/plugins/{name}/update", { ...at(plugin, csrf), body: publisher ? { publisher } : {} })}
+      label="Upgrade"
+      change={() => operator(undefined).POST("/v1/plugins/{name}/upgrade", { ...at(plugin, csrf), body: publisher ? { publisher } : {} })}
     >
       <p>
         Takes the newest release after version {plugin.version} of{" "}

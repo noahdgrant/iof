@@ -522,11 +522,11 @@ async fn templates_are_made_read_changed_used_and_removed() {
 
     let changed = server
         .client
-        .set_template("radio", &TemplateParts::default())
+        .edit_template("radio", &TemplateParts::default())
         .await
         .unwrap();
     assert_eq!(changed.settings.all_devices, None);
-    assert_eq!(server.client.remove_template("radio").await, Ok(()));
+    assert_eq!(server.client.delete_template("radio").await, Ok(()));
     assert_eq!(
         server.client.templates().await,
         Ok(Templates { templates: vec![] })
@@ -562,7 +562,7 @@ async fn requiring_a_template_is_asked_set_and_refused_for_a_project_with_none()
         Err(Error::BadRequest(_))
     ));
     assert!(matches!(
-        server.client.remove_template("radio").await,
+        server.client.delete_template("radio").await,
         Err(Error::Conflict(_))
     ));
     server
@@ -1552,7 +1552,7 @@ async fn devices_device_request_report_and_remove_device() {
     device.full_report_requested = true;
     assert_eq!(server.client.device("sensor-17").await, Ok(device));
 
-    assert_eq!(server.client.remove_device("sensor-17").await, Ok(()));
+    assert_eq!(server.client.delete_device("sensor-17").await, Ok(()));
     assert_eq!(
         server.client.devices().await,
         Ok(Devices { devices: vec![] })
@@ -2114,7 +2114,7 @@ async fn roles_are_made_changed_listed_and_removed() {
     assert_eq!(
         server
             .client
-            .set_role("rollout", &["flags.retry".to_owned()])
+            .edit_role("rollout", &["flags.retry".to_owned()])
             .await,
         Ok(())
     );
@@ -2138,12 +2138,12 @@ async fn roles_are_made_changed_listed_and_removed() {
         .await
         .unwrap();
     assert_eq!(key.role.as_deref(), Some("rollout"));
-    let error = server.client.remove_role("rollout").await.unwrap_err();
+    let error = server.client.delete_role("rollout").await.unwrap_err();
     assert!(matches!(error, Error::Conflict(_)), "{error:?}");
 
     server.client.revoke_key(key.id).await.unwrap();
 
-    assert_eq!(server.client.remove_role("rollout").await, Ok(()));
+    assert_eq!(server.client.delete_role("rollout").await, Ok(()));
     assert_eq!(
         server.last().await,
         log("delete_role", json!({"name": "rollout"}))
@@ -2200,7 +2200,7 @@ async fn teams_are_made_renamed_given_members_listed_and_removed() {
     assert_eq!(
         server
             .client
-            .update_team(made.id, "modem", TeamLink::Unlink)
+            .edit_team(made.id, "modem", TeamLink::Unlink)
             .await,
         Ok(())
     );
@@ -2237,7 +2237,7 @@ async fn teams_are_made_renamed_given_members_listed_and_removed() {
         })
     );
 
-    assert_eq!(server.client.remove_team(made.id).await, Ok(()));
+    assert_eq!(server.client.delete_team(made.id).await, Ok(()));
     assert_eq!(server.client.teams().await, Ok(Teams { teams: vec![] }));
 }
 
@@ -2398,7 +2398,7 @@ async fn webhooks_are_registered_changed_listed_and_removed_through_the_client()
         .await
         .unwrap();
     client
-        .set_webhook(
+        .edit_webhook(
             made.id,
             "https://hooks.example/b",
             &["flag.created".to_owned()],
@@ -2408,7 +2408,7 @@ async fn webhooks_are_registered_changed_listed_and_removed_through_the_client()
     client.create_flag("dark-mode", "").await.unwrap();
     let listed = client.webhooks().await.unwrap();
     let deliveries = client.webhook_deliveries(made.id).await.unwrap().deliveries;
-    client.remove_webhook(made.id).await.unwrap();
+    client.delete_webhook(made.id).await.unwrap();
 
     assert!(made.secret.starts_with("whsec_"));
     assert_eq!(made.events, ["flag.disabled"]);
@@ -2456,11 +2456,11 @@ async fn decision_hooks_are_registered_changed_listed_and_removed_through_the_cl
         .await
         .unwrap();
     client
-        .set_decision_hook(made.id, "https://decide.example/b", 500, OnNoAnswer::Allow)
+        .edit_decision_hook(made.id, "https://decide.example/b", 500, OnNoAnswer::Allow)
         .await
         .unwrap();
     let listed = client.decision_hooks().await.unwrap();
-    client.remove_decision_hook(made.id).await.unwrap();
+    client.delete_decision_hook(made.id).await.unwrap();
 
     assert!(made.secret.starts_with("whsec_"));
     assert_eq!(
@@ -2631,7 +2631,7 @@ async fn fields_are_defined_set_matched_and_removed() {
         Ok(())
     );
     assert_eq!(
-        client.remove_field(FieldTarget::Device, "site").await,
+        client.delete_field(FieldTarget::Device, "site").await,
         Ok(())
     );
     assert_eq!(
@@ -2899,7 +2899,7 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
         name: "watch".to_owned(),
     }));
 
-    admin.remove_plugin("watch").await.unwrap();
+    admin.delete_plugin("watch").await.unwrap();
     assert_eq!(admin.plugins().await.unwrap().plugins, []);
 }
 
@@ -2944,7 +2944,7 @@ async fn publishers_are_trusted_and_removed_and_a_source_is_refused_through_the_
         .await
         .unwrap_err();
     assert!(refused.to_string().contains("bad signature"), "{refused}");
-    let refused = admin.update_plugin("nothing", None).await.unwrap_err();
+    let refused = admin.upgrade_plugin("nothing", None).await.unwrap_err();
     assert!(
         refused
             .to_string()
@@ -3133,9 +3133,9 @@ async fn a_field_that_makes_groups_is_marked_listed_and_its_groups_removed_throu
     .unwrap();
     let groups = client.groups().await.unwrap().groups;
     assert_eq!(groups[0].made_by.as_deref(), Some("site"));
-    client.remove_group("site=oslo").await.unwrap();
+    client.delete_group("site=oslo").await.unwrap();
     assert!(client.groups().await.unwrap().groups.is_empty());
-    let refused = client.remove_group("site=oslo").await;
+    let refused = client.delete_group("site=oslo").await;
     let message = "no group is named \"site=oslo\"";
     assert_eq!(refused, Err(Error::NotFound(message.to_owned())));
 }

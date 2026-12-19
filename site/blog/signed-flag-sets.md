@@ -110,9 +110,9 @@ A **connector key** reaches the check-in call and nothing else. Taking over a co
 Every other key and person has one **role**, a named set of permissions. `viewer`, `operator` and `admin` are built in, and you can make your own. Two limits narrow a key further: to some device groups, and to the flags it owns. For example, a key for a script that rolls out one team's flag to test devices:
 
 ```sh
-iof group new beta
-iof role new rollout devices.read flags.set flags.retry
-iof key new ci rollout --group beta --own-flags
+iof group create beta
+iof role create rollout devices.read flags.set flags.retry
+iof key create ci rollout --group beta --own-flags
 iof flag own new-filter key 3   # 3 stands for the ID of the key just made
 ```
 

@@ -20,7 +20,7 @@ The words used here (flag set, report, integrator, connector, device server, che
 - Where the device server keeps its secrets, for the connector key. An operator makes the key, as in [step 1 of the guide][docs/connector.md#1-get-a-connector-key]:
 
 ```sh
-iof key new my-connector connector
+iof key create my-connector connector
 ```
 
 - What the device server knows of a device that the device does not, such as a customer's tier, and whether the operator wants to target by it. The connector sends it as `fields` with the check-in, for fields an operator defines with `--connector`: every value each time, and no `fields` at all when it can't find them out, never `{}`. The guide's [step 2][docs/connector.md#2-make-the-check-in-call] has the rules.

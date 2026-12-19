@@ -19,13 +19,13 @@ use crate::teams::{self, Party};
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/roles", get(list_roles).post(create_role))
-        .route("/v1/roles/{name}", put(set_role).delete(delete_role))
+        .route("/v1/roles/{name}", put(edit_role).delete(delete_role))
         .route(
             "/v1/flags/{name}/owners/{kind}/{id}",
             put(add_owner).delete(remove_owner),
         )
         .route("/v1/teams", get(list_teams).post(create_team))
-        .route("/v1/teams/{id}", put(update_team).delete(delete_team))
+        .route("/v1/teams/{id}", put(edit_team).delete(delete_team))
         .route("/v1/teams/{id}/members", put(set_members))
 }
 
@@ -118,7 +118,7 @@ struct NewPermissions {
     permissions: Vec<Permission>,
 }
 
-async fn set_role(
+async fn edit_role(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
@@ -132,7 +132,7 @@ async fn set_role(
         .await
         .map_err(role_error)?;
     let detail = json!({"name": name, "permissions": permissions});
-    api.log(&mut transaction, &caller, "set_role", detail)
+    api.log(&mut transaction, &caller, "edit_role", detail)
         .await?;
     transaction.commit().await?;
     no_content()
@@ -277,7 +277,7 @@ async fn create_team(
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
-async fn update_team(
+async fn edit_team(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
@@ -295,7 +295,7 @@ async fn update_team(
         .await
         .map_err(team_error)?;
     let detail = json!({"id": id, "name": team.name, "provider_group": provider_group});
-    api.log(&mut transaction, &caller, "update_team", detail)
+    api.log(&mut transaction, &caller, "edit_team", detail)
         .await?;
     transaction.commit().await?;
     no_content()

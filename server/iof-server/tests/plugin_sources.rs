@@ -620,7 +620,7 @@ async fn a_configured_entry_takes_the_place_of_what_it_installed() {
     assert_eq!(shown["source"], second);
     assert_eq!(shown["grant"]["projects"], json!(["default"]));
     assert_eq!(count(&install).await, 1);
-    let update = &logged(&install, "update_plugin").await[0];
+    let update = &logged(&install, "upgrade_plugin").await[0];
     assert_eq!(update["source"], second);
     assert_eq!(update["publisher_fingerprint"], acme.fingerprint);
 }

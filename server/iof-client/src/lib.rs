@@ -965,7 +965,7 @@ pub struct RoleDetail {
     pub permissions: Vec<String>,
 }
 
-/// What [`Client::update_team`] does to a team's link to a provider group.
+/// What [`Client::edit_team`] does to a team's link to a provider group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TeamLink<'a> {
     Keep,
@@ -2235,7 +2235,7 @@ impl Client {
     }
 
     /// Replaces the whole template. No flag made from it changes.
-    pub async fn set_template(
+    pub async fn edit_template(
         &self,
         name: &str,
         parts: &TemplateParts,
@@ -2247,7 +2247,7 @@ impl Client {
 
     /// Deletes a flag template. The flags made from it keep what they were given. The last
     /// one of a project that requires a template is refused with [`Error::Conflict`].
-    pub async fn remove_template(&self, name: &str) -> Result<(), Error> {
+    pub async fn delete_template(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["flag-templates", name], None)
             .await
     }
@@ -2478,7 +2478,7 @@ impl Client {
 
     /// Removes a group. Refused while a flag has a setting for it, or a key or person is
     /// limited to it.
-    pub async fn remove_group(&self, name: &str) -> Result<(), Error> {
+    pub async fn delete_group(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["groups", name], None).await
     }
 
@@ -2731,7 +2731,7 @@ impl Client {
     }
 
     /// Removes a custom field and its values, as a project's admin.
-    pub async fn remove_field(&self, on: FieldTarget, name: &str) -> Result<(), Error> {
+    pub async fn delete_field(&self, on: FieldTarget, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["fields", on.as_str(), name], None)
             .await
     }
@@ -2861,7 +2861,7 @@ impl Client {
     }
 
     /// Removes a device with its settings and group membership.
-    pub async fn remove_device(&self, id: &str) -> Result<(), Error> {
+    pub async fn delete_device(&self, id: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["devices", id], None).await
     }
 
@@ -2960,13 +2960,13 @@ impl Client {
     }
 
     /// Replaces a custom role's permissions.
-    pub async fn set_role(&self, name: &str, permissions: &[String]) -> Result<(), Error> {
+    pub async fn edit_role(&self, name: &str, permissions: &[String]) -> Result<(), Error> {
         let body = json!({"permissions": permissions});
         self.done(Method::PUT, &["roles", name], Some(body)).await
     }
 
     /// Deletes a custom role that nothing uses.
-    pub async fn remove_role(&self, name: &str) -> Result<(), Error> {
+    pub async fn delete_role(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["roles", name], None).await
     }
 
@@ -3000,7 +3000,7 @@ impl Client {
     }
 
     /// Renames the team, and keeps, sets or removes its link.
-    pub async fn update_team(&self, id: i64, name: &str, link: TeamLink<'_>) -> Result<(), Error> {
+    pub async fn edit_team(&self, id: i64, name: &str, link: TeamLink<'_>) -> Result<(), Error> {
         let body = match link {
             TeamLink::Keep => json!({"name": name}),
             TeamLink::To(group) => json!({"name": name, "provider_group": group}),
@@ -3011,7 +3011,7 @@ impl Client {
     }
 
     /// Deletes a team that is no flag's only owner.
-    pub async fn remove_team(&self, id: i64) -> Result<(), Error> {
+    pub async fn delete_team(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["teams", &id.to_string()], None)
             .await
     }
@@ -3044,14 +3044,14 @@ impl Client {
     }
 
     /// Replaces an endpoint's URL and events, keeping its secret.
-    pub async fn set_webhook(&self, id: i64, url: &str, events: &[String]) -> Result<(), Error> {
+    pub async fn edit_webhook(&self, id: i64, url: &str, events: &[String]) -> Result<(), Error> {
         let body = json!({"url": url, "events": events});
         self.done(Method::PUT, &["webhooks", &id.to_string()], Some(body))
             .await
     }
 
     /// Removes an endpoint with its deliveries.
-    pub async fn remove_webhook(&self, id: i64) -> Result<(), Error> {
+    pub async fn delete_webhook(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["webhooks", &id.to_string()], None)
             .await
     }
@@ -3085,7 +3085,7 @@ impl Client {
     }
 
     /// Replaces a hook's URL, timeout and rule, keeping its secret.
-    pub async fn set_decision_hook(
+    pub async fn edit_decision_hook(
         &self,
         id: i64,
         url: &str,
@@ -3102,7 +3102,7 @@ impl Client {
     }
 
     /// Removes a hook, which is then asked about nothing.
-    pub async fn remove_decision_hook(&self, id: i64) -> Result<(), Error> {
+    pub async fn delete_decision_hook(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["decision-hooks", &id.to_string()], None)
             .await
     }
@@ -3194,15 +3194,15 @@ impl Client {
         self.answer(Method::POST, &["plugins"], Some(body)).await
     }
 
-    /// Updates a plugin installed from a repository to its newest release. `publisher` is
+    /// Upgrades a plugin installed from a repository to its newest release. `publisher` is
     /// the fingerprint of another trusted publisher the new version may be signed by.
-    pub async fn update_plugin(
+    pub async fn upgrade_plugin(
         &self,
         name: &str,
         publisher: Option<&str>,
     ) -> Result<Plugin, Error> {
         let body = json!({"publisher": publisher});
-        self.answer(Method::POST, &["plugins", name, "update"], Some(body))
+        self.answer(Method::POST, &["plugins", name, "upgrade"], Some(body))
             .await
     }
 
@@ -3230,7 +3230,7 @@ impl Client {
     }
 
     /// Removes a plugin with its storage.
-    pub async fn remove_plugin(&self, name: &str) -> Result<(), Error> {
+    pub async fn delete_plugin(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["plugins", name], None).await
     }
 

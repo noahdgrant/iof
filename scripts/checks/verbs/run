@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The web UI's labels start with the verbs of design/ui.md, "One set of verbs" (IOF-406). CI
+# runs it in the Docs and CI scripts job in .github/workflows/check-docs.yml. The docs part
+# checks the documents' verbs with the same script.
+set -euo pipefail
+python3 scripts/check-verbs.py --labels
+scripts/test-check-verbs.sh

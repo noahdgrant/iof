@@ -362,4 +362,4 @@ def test_a_group_a_field_made_shows_it_and_is_deleted(app, seeded):
     app.confirm("Delete")
     app.heading("Groups")
     expect(app.names()).to_have_text(["lab"])
-    assert app.logged("remove_group") == ("Ada Admin", {"group": "site=oslo"})
+    assert app.logged("delete_group") == ("Ada Admin", {"group": "site=oslo"})

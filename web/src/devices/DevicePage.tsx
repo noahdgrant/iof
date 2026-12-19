@@ -212,8 +212,8 @@ export function DevicePage() {
           </ChangeButton>
         )}
         {may(session, "devices.remove") && (
-          <ChangeButton offer="Remove" variant="warning" onClick={() => setAsked("remove")}>
-            Remove
+          <ChangeButton offer="Delete" variant="warning" onClick={() => setAsked("remove")}>
+            Delete
           </ChangeButton>
         )}
       </header>

@@ -65,9 +65,9 @@ That broker lets anyone on your network publish to any topic. The device still t
 Then make the flag the firmware declares, and a key for the connector:
 
 ```sh
-iof flag new status-led
+iof flag create status-led
 iof flag set status-led off
-iof key new mqtt connector
+iof key create mqtt connector
 ```
 
 The last command prints the connector's key, once. Keep it for the next step.

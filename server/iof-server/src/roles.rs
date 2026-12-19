@@ -173,7 +173,7 @@ pub struct Listed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     EmptyName,
-    /// A custom role would be named `connector` or `install-admin`, which `iof key new`
+    /// A custom role would be named `connector` or `install-admin`, which `iof key create`
     /// reads as a kind.
     ReservedName(String),
     NameInUse(String),

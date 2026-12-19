@@ -88,7 +88,7 @@ def test_a_confirmation_counts_the_devices_a_change_turns_on_and_off(app, fleet)
     picked = previewed["picked"]
     assert picked["devices"] == 10
     assert previewed["effect"]["turns_on"] == picked["in"]
-    app.button("Change the share of all devices, now 0%").click()
+    app.button("Edit the share of all devices, now 0%").click()
     dialog.get_by_label("Share of all devices, in percent").fill("10")
     says = f"Picks {picked['in']} of the 10 remaining devices IoF knows now. {LATER}"
     expect(dialog).to_contain_text(says)

@@ -1,6 +1,6 @@
 //! The command tree: every command explains itself, and no flag is required.
 
-use clap::CommandFactory;
+use clap::{CommandFactory, Parser};
 
 use iof_cli::Cli;
 
@@ -41,7 +41,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag show",
             "iof flag status",
             "iof flag reverts",
-            "iof flag new",
+            "iof flag create",
             "iof flag delete",
             "iof flag limit",
             "iof flag set",
@@ -63,16 +63,16 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag fields",
             "iof template list",
             "iof template show",
-            "iof template new",
-            "iof template set",
-            "iof template remove",
+            "iof template create",
+            "iof template edit",
+            "iof template delete",
             "iof template attach",
             "iof template detach",
             "iof template requirement",
             "iof template require",
             "iof template unrequire",
             "iof group list",
-            "iof group new",
+            "iof group create",
             "iof group set",
             "iof group add",
             "iof group remove",
@@ -84,43 +84,43 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof standing-exclusion remove",
             "iof device list",
             "iof device show",
-            "iof device remove",
+            "iof device delete",
             "iof device report",
             "iof device fields",
             "iof field list",
-            "iof field new",
+            "iof field create",
             "iof field choices",
             "iof field make-groups",
-            "iof field remove",
-            "iof key new",
+            "iof field delete",
+            "iof key create",
             "iof key list",
             "iof key set",
             "iof key revoke",
             "iof person list",
             "iof person set",
             "iof role list",
-            "iof role new",
-            "iof role set",
-            "iof role remove",
+            "iof role create",
+            "iof role edit",
+            "iof role delete",
             "iof team list",
-            "iof team new",
+            "iof team create",
             "iof team edit",
             "iof team set",
-            "iof team remove",
+            "iof team delete",
             "iof webhook list",
-            "iof webhook new",
-            "iof webhook set",
-            "iof webhook remove",
+            "iof webhook create",
+            "iof webhook edit",
+            "iof webhook delete",
             "iof delivery list",
             "iof decision-hook list",
-            "iof decision-hook new",
-            "iof decision-hook set",
-            "iof decision-hook remove",
+            "iof decision-hook create",
+            "iof decision-hook edit",
+            "iof decision-hook delete",
             "iof plugin list",
             "iof plugin show",
             "iof plugin install",
-            "iof plugin update",
-            "iof plugin remove",
+            "iof plugin upgrade",
+            "iof plugin delete",
             "iof plugin enable",
             "iof plugin disable",
             "iof plugin grant",
@@ -139,14 +139,14 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof schedule template list",
             "iof schedule template create",
             "iof schedule template edit",
-            "iof schedule template remove",
+            "iof schedule template delete",
             "iof schedule template for",
             "iof change-log show",
             "iof import",
             "iof export",
             "iof docs search",
             "iof project list",
-            "iof project new",
+            "iof project create",
             "iof project rename",
             "iof install-admin add",
             "iof install-admin remove",
@@ -195,4 +195,64 @@ fn the_help_states_each_exit_code() {
              \x20    server, or a change the server may have applied before its answer failed"
         )
     );
+}
+
+/// The verbs of the web UI design's "One set of verbs" (IOF-406): no command is named with a
+/// verb the list replaces, and the old names are unknown commands, with no alias.
+#[test]
+fn no_command_has_a_replaced_verb() {
+    let mut found = Vec::new();
+    leaves(&Cli::command(), "iof".to_owned(), &mut found);
+    for (path, command) in &found {
+        for word in path.split(' ') {
+            assert!(
+                !["new", "update", "change", "start"].contains(&word),
+                "{path} is named with a verb the list replaces"
+            );
+        }
+        assert!(
+            command.get_all_aliases().next().is_none(),
+            "{path} has an alias"
+        );
+    }
+    let created = Cli::try_parse_from(["iof", "flag", "create", "dark-mode"]);
+    assert!(created.is_ok(), "{:?}", created.err());
+    for old in [
+        "flag new",
+        "template remove",
+        "template set",
+        "role set",
+        "webhook remove",
+        "plugin update",
+        "device remove",
+        "project new",
+    ] {
+        let words = ["iof"].into_iter().chain(old.split(' ')).chain(["x"]);
+        let error = Cli::try_parse_from(words)
+            .err()
+            .unwrap_or_else(|| panic!("iof {old} still parses"));
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::InvalidSubcommand,
+            "iof {old}"
+        );
+    }
+    let help = Cli::command().render_long_help().to_string().to_lowercase();
+    for word in help.split(|c: char| !c.is_ascii_alphabetic()) {
+        assert!(
+            !["new", "update", "start"].contains(&word),
+            "iof --help says {word}"
+        );
+    }
+    for (path, command) in &found {
+        let about = command
+            .get_about()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        let verb = about.split(' ').next().unwrap_or_default();
+        assert!(
+            !["New", "Update", "Change", "Start"].contains(&verb),
+            "{path}: {about}"
+        );
+    }
 }

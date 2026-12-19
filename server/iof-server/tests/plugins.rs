@@ -281,7 +281,7 @@ async fn every_change_to_a_plugin_is_in_the_installs_log() {
             "set_plugin_settings",
             "set_plugin_limits",
             "set_plugin_enabled",
-            "remove_plugin",
+            "delete_plugin",
         ]
     );
     assert!(
@@ -1261,7 +1261,7 @@ async fn the_configuration_file_installs_and_turns_plugins_on_and_off() {
         [
             "install_plugin",
             "set_plugin_enabled",
-            "update_plugin",
+            "upgrade_plugin",
             "set_plugin_limits",
             "set_plugin_enabled",
         ]

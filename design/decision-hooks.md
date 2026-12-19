@@ -140,7 +140,7 @@ The request reads what it needs, ends its transaction, asks, and starts another.
 | `PUT /v1/decision-hooks/{id}` | Replaces the three; the secret stays |
 | `DELETE /v1/decision-hooks/{id}` | Removes it |
 
-Each needs the admin role in the project, not limited to groups (IOF-221, IOF-240). No permission grants it. The three fields are required. `on_no_answer` is `allow` or `deny`, and `timeout_ms` is above 0 and under the server's `request_timeout_seconds`, or the request would be given up before the rule could apply. The server warns at start when a registered hook no longer fits under it. A project has one hook for each URL. The change log records `create_decision_hook`, `set_decision_hook` and `delete_decision_hook`, with the URL's origin only.
+Each needs the admin role in the project, not limited to groups (IOF-221, IOF-240). No permission grants it. The three fields are required. `on_no_answer` is `allow` or `deny`, and `timeout_ms` is above 0 and under the server's `request_timeout_seconds`, or the request would be given up before the rule could apply. The server warns at start when a registered hook no longer fits under it. A project has one hook for each URL. The change log records `create_decision_hook`, `edit_decision_hook` and `delete_decision_hook`, with the URL's origin only.
 
 A URL is `https`, or `http` where the configuration says so. Decision hooks have no off switch: one that is registered is asked.
 

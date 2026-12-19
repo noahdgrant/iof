@@ -116,7 +116,7 @@ async fn update(
     .await
     .map_err(webhook_error)?;
     let detail = json!({"id": id, "url": webhooks::origin(&endpoint.url), "events": events});
-    api.log(&mut transaction, &caller, "set_webhook", detail)
+    api.log(&mut transaction, &caller, "edit_webhook", detail)
         .await?;
     transaction.commit().await?;
     no_content()

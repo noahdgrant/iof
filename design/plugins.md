@@ -225,7 +225,7 @@ Each route but the action and attachment routes needs an install admin and ignor
 | `PUT`, `DELETE /v1/flags/{name}/attachments/{plugin}/{attachment}` | Set or remove a flag's attachment: whoever may set the flag's field values |
 | `PUT`, `DELETE /v1/flag-templates/{name}/attachments/{plugin}/{attachment}` | Set or remove a flag template's attachment: whoever manages flag templates |
 
-The install's change log gains `install_plugin`, `update_plugin`, `remove_plugin`, `set_plugin_enabled`, `set_plugin_grant`, `set_plugin_limits`, `set_plugin_settings` and `set_plugin_maximum`. Entries the configuration file made name `configuration`.
+The install's change log gains `install_plugin`, `upgrade_plugin`, `delete_plugin`, `set_plugin_enabled`, `set_plugin_grant`, `set_plugin_limits`, `set_plugin_settings` and `set_plugin_maximum`. Entries the configuration file made name `configuration`.
 
 `iof plugin` has `list`, `show`, `install`, `remove`, `enable`, `disable`, `grant`, `limit`, `set`, `actions` and `act`; `install` and `limit` take `--memory` and `--call-timeout` and no numbers otherwise. The web UI pages are in the [web UI design](ui.md), and a plugin's page there shows the limits in force, what the plugin asks for and what its calls used; the install form takes the same overrides, left empty for the declared limits.
 

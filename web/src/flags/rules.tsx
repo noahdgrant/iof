@@ -572,8 +572,8 @@ export function Rules(props: {
           <span>Turn on for</span>
           {may.setAll ? (
             <ChangeButton
-              offer="Change the share of all devices"
-              aria-label={`Change the share of all devices, now ${share}%`}
+              offer="Edit the share of all devices"
+              aria-label={`Edit the share of all devices, now ${share}%`}
               className="min-w-20 justify-between gap-3"
               onClick={() => ask({ kind: "rollout" })}
             >

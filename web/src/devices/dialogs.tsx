@@ -33,10 +33,10 @@ export function RemoveDevice({ device, project, csrf, onClose }: Context & { dev
   const own = device?.flags.filter((flag) => flag.level === "device").map((flag) => flag.name) ?? [];
   return (
     <ChangeDialog
-      title={device ? `Remove ${device.id}` : "Remove a device"}
+      title={device ? `Delete ${device.id}` : "Delete a device"}
       project={project}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
       ready={id !== ""}
       change={() => operator(project).DELETE("/v1/devices/{id}", { params: { path: { id } }, headers: { "X-IoF-CSRF": csrf } })}

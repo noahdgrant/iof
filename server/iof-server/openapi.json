@@ -119,7 +119,7 @@
       },
       "post": {
         "operationId": "createFlagTemplate",
-        "summary": "Make a flag template",
+        "summary": "Create a flag template",
         "description": "Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
         "parameters": [
           {
@@ -272,7 +272,7 @@
         ]
       },
       "put": {
-        "operationId": "setFlagTemplate",
+        "operationId": "editFlagTemplate",
         "summary": "Replace a flag template",
         "description": "The whole template is replaced: a part left out is gone. No flag made from it changes. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
         "requestBody": {
@@ -3452,7 +3452,7 @@
         "description": "A device it lets out of a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them."
       },
       "patch": {
-        "operationId": "changeGroupDevices",
+        "operationId": "editGroupDevices",
         "summary": "Add devices to the group's list and remove others",
         "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one. Removing a device from a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for it.",
         "parameters": [
@@ -3836,8 +3836,8 @@
         }
       },
       "delete": {
-        "operationId": "removeDevice",
-        "summary": "Remove the device, its settings and its group membership",
+        "operationId": "deleteDevice",
+        "summary": "Delete the device, its settings and its group membership",
         "description": "Change log entries that name it stay. Removing its own settings can turn a flag on, and the project's decision hooks are then asked first.",
         "parameters": [
           {
@@ -4807,7 +4807,7 @@
       },
       "post": {
         "operationId": "createRole",
-        "summary": "Make a custom role",
+        "summary": "Create a custom role",
         "requestBody": {
           "required": true,
           "content": {
@@ -4906,7 +4906,7 @@
     },
     "/v1/roles/{name}": {
       "put": {
-        "operationId": "setRole",
+        "operationId": "editRole",
         "summary": "Replace a custom role's permissions",
         "parameters": [
           {
@@ -5313,7 +5313,7 @@
       },
       "post": {
         "operationId": "createTeam",
-        "summary": "Make a team",
+        "summary": "Create a team",
         "requestBody": {
           "required": true,
           "content": {
@@ -5412,7 +5412,7 @@
     },
     "/v1/teams/{id}": {
       "put": {
-        "operationId": "updateTeam",
+        "operationId": "editTeam",
         "summary": "Rename a team, and keep, set or remove its link to a provider group",
         "parameters": [
           {
@@ -6281,7 +6281,7 @@
     "/v1/fields/{on}/{name}": {
       "delete": {
         "operationId": "deleteField",
-        "summary": "Remove a field and its values, as a project's admin",
+        "summary": "Delete a field and its values, as a project's admin",
         "parameters": [
           {
             "name": "on",
@@ -6801,7 +6801,7 @@
     },
     "/v1/webhooks/{id}": {
       "put": {
-        "operationId": "updateWebhook",
+        "operationId": "editWebhook",
         "summary": "Replace a webhook's URL and events; its secret stays",
         "parameters": [
           {
@@ -6903,7 +6903,7 @@
       },
       "delete": {
         "operationId": "deleteWebhook",
-        "summary": "Remove a webhook and what is queued for it",
+        "summary": "Delete a webhook and what is queued for it",
         "parameters": [
           {
             "name": "id",
@@ -7176,7 +7176,7 @@
     },
     "/v1/decision-hooks/{id}": {
       "put": {
-        "operationId": "updateDecisionHook",
+        "operationId": "editDecisionHook",
         "summary": "Replace a decision hook's URL, timeout and rule; its secret stays",
         "parameters": [
           {
@@ -7260,7 +7260,7 @@
       },
       "delete": {
         "operationId": "deleteDecisionHook",
-        "summary": "Remove a decision hook, which is then asked about nothing",
+        "summary": "Delete a decision hook, which is then asked about nothing",
         "parameters": [
           {
             "name": "id",
@@ -7697,8 +7697,8 @@
         }
       },
       "delete": {
-        "operationId": "removePlugin",
-        "summary": "Remove a plugin with its storage",
+        "operationId": "deletePlugin",
+        "summary": "Delete a plugin with its storage",
         "description": "The IoF-Project header is ignored.",
         "parameters": [
           {
@@ -7748,10 +7748,10 @@
         }
       }
     },
-    "/v1/plugins/{name}/update": {
+    "/v1/plugins/{name}/upgrade": {
       "post": {
-        "operationId": "updatePlugin",
-        "summary": "Update a plugin installed from a repository to its newest release, as an install admin",
+        "operationId": "upgradePlugin",
+        "summary": "Upgrade a plugin installed from a repository to its newest release, as an install admin",
         "description": "The new component passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. Its grant, whether it is on, its storage, the settings it still describes and the limits an install admin gave are kept. The IoF-Project header is ignored.",
         "parameters": [
           {
@@ -8655,8 +8655,8 @@
     },
     "/v1/groups/{group}": {
       "delete": {
-        "operationId": "removeGroup",
-        "summary": "Remove a group, with its devices or conditions",
+        "operationId": "deleteGroup",
+        "summary": "Delete a group, with its devices or conditions",
         "description": "Refused while a flag has a setting or percentage for the group, or a key or person is limited to it. A group a field made is made again at the next check-in that brings its value.",
         "parameters": [
           {
@@ -9530,7 +9530,7 @@
       "put": {
         "operationId": "setFlagTemplateAttachment",
         "summary": "Set one of a plugin's attachments of the flag template",
-        "description": "The body is the value, refused as a flag's is. The rest of the template stays as it is, and no flag made from it changes. Needs what changing the template needs, and is logged as `set_flag_template`.",
+        "description": "The body is the value, refused as a flag's is. The rest of the template stays as it is, and no flag made from it changes. Needs what changing the template needs, and is logged as `edit_flag_template`.",
         "parameters": [
           {
             "name": "name",
@@ -10559,7 +10559,7 @@
               "set_group_devices",
               "add_standing_exclusion",
               "create_flag_template",
-              "set_flag_template",
+              "edit_flag_template",
               "create_flag",
               "set_description",
               "set_flag_fields",
@@ -11637,32 +11637,32 @@
               "set_group_devices",
               "add_group_devices",
               "remove_group_devices",
-              "remove_group",
+              "delete_group",
               "make_group",
-              "remove_device",
+              "delete_device",
               "request_full_report",
               "create_key",
               "revoke_key",
               "set_key_access",
               "set_person_access",
               "create_role",
-              "set_role",
+              "edit_role",
               "delete_role",
               "add_owner",
               "remove_owner",
               "create_team",
-              "update_team",
+              "edit_team",
               "delete_team",
               "create_flag_template",
-              "set_flag_template",
+              "edit_flag_template",
               "delete_flag_template",
               "set_flag_template_requirement",
               "set_team_members",
               "create_webhook",
-              "set_webhook",
+              "edit_webhook",
               "delete_webhook",
               "create_decision_hook",
-              "set_decision_hook",
+              "edit_decision_hook",
               "delete_decision_hook",
               "create_field",
               "delete_field",
@@ -11683,8 +11683,8 @@
               "rename_project",
               "set_install_admin",
               "install_plugin",
-              "update_plugin",
-              "remove_plugin",
+              "upgrade_plugin",
+              "delete_plugin",
               "set_plugin_enabled",
               "set_plugin_grant",
               "set_plugin_limits",

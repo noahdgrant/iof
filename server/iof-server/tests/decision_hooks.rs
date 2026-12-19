@@ -724,7 +724,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
                 json!({"id": id, "url": server.uri(), "timeout_ms": 5000, "on_no_answer": "deny"})
             ),
             (
-                "set_decision_hook".to_owned(),
+                "edit_decision_hook".to_owned(),
                 json!({"id": id, "url": server.uri(), "timeout_ms": 250, "on_no_answer": "allow"})
             ),
             (

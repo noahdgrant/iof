@@ -86,7 +86,7 @@ function ChoiceList({ choices, onChange, example, note }: { choices: string[]; o
       )}
       <div className="flex flex-wrap gap-1.5">
         <input
-          aria-label="New choice"
+          aria-label="Choice to add"
           autoComplete="off"
           spellCheck={false}
           placeholder={example}

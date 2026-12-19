@@ -420,12 +420,12 @@ export function SaveScheduleTemplate(props: Context & { scheduleTemplate?: Sched
 export function RemoveScheduleTemplate({ scheduleTemplate, project, csrf, onClose }: Context & { scheduleTemplate: ScheduleTemplate }) {
   return (
     <ChangeDialog
-      title={`Remove the schedule template ${scheduleTemplate.name}`}
+      title={`Delete the schedule template ${scheduleTemplate.name}`}
       project={project}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
-      change={() => act(project, csrf, "schedule-template-remove", { name: scheduleTemplate.name })}
+      change={() => act(project, csrf, "schedule-template-delete", { name: scheduleTemplate.name })}
     >
       <p>A new schedule can no longer name it. A schedule created from it goes on with the steps it was created with.</p>
     </ChangeDialog>

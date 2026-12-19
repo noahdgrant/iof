@@ -202,7 +202,7 @@ condition_case() {
   deadline=$((SECONDS + case_limit))
   until_by "$deadline" device_says "$dir" 'flag=off report=none' ||
     failed "$dir" "condition: the first report was not delivered within ${case_limit}s"
-  "$iof" flag new soaked >/dev/null
+  "$iof" flag create soaked >/dev/null
   "$iof" flag set soaked on >/dev/null
   "$iof" flag set e2e-flag on >/dev/null
   until_by "$deadline" both_confirmed "$dir" ||

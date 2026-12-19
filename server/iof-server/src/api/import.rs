@@ -1558,7 +1558,7 @@ impl<'a> Planner<'a> {
             let (action, from) = match stored {
                 None => ("create_flag_template", None),
                 Some(was) => (
-                    "set_flag_template",
+                    "edit_flag_template",
                     Some(templates::recorded(template, was)),
                 ),
             };

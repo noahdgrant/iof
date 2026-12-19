@@ -36,7 +36,7 @@ function Row({ hook, ask }: { hook: DecisionHook; ask: (ask: Ask) => void }) {
           of={hook.url}
           changes={[
             { label: "Edit", onSelect: () => ask({ kind: "edit", hook }) },
-            { label: "Remove", danger: true, onSelect: () => ask({ kind: "remove", hook }) },
+            { label: "Delete", danger: true, onSelect: () => ask({ kind: "remove", hook }) },
           ]}
         />
       </TableCell>

@@ -1480,7 +1480,7 @@ async fn each_change_is_logged_with_who_and_when() {
             Method::DELETE,
             "/v1/devices/d1",
             None,
-            json!({"action": "remove_device", "detail": {"device": "d1"}}),
+            json!({"action": "delete_device", "detail": {"device": "d1"}}),
         ),
         (
             "alice",
@@ -1673,7 +1673,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/plugins/new-radio/grant",
             "PUT /v1/plugins/new-radio/limits",
             "PUT /v1/plugins/new-radio/settings",
-            "POST /v1/plugins/new-radio/update",
+            "POST /v1/plugins/new-radio/upgrade",
             "GET /v1/project",
             "GET /v1/projects",
             "POST /v1/projects",
@@ -1838,6 +1838,72 @@ fn the_openapi_document_names_every_action_the_change_logs_hold() {
 
     let logged: BTreeSet<&str> = logged.iter().map(String::as_str).collect();
     assert_eq!(logged, named);
+}
+
+/// The operations and the change log's entries are named with the verbs of the web UI
+/// design's "One set of verbs" (IOF-406): what a list holds is added and removed, a thing with
+/// a page of its own is created, edited and deleted, and no name starts with a verb the list
+/// replaces.
+#[test]
+fn the_openapi_document_names_nothing_with_a_replaced_verb() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let operations: Vec<&str> = document["paths"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|methods| methods.as_object().unwrap().values())
+        .filter_map(|operation| operation["operationId"].as_str())
+        .collect();
+    let actions: Vec<&str> = document["components"]["schemas"]["LogEntry"]["properties"]["action"]
+        ["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| action.as_str().unwrap())
+        .collect();
+    for old in [
+        "removeDevice",
+        "removeGroup",
+        "removePlugin",
+        "changeGroupDevices",
+        "setFlagTemplate",
+        "setRole",
+        "updateDecisionHook",
+        "updatePlugin",
+        "updateTeam",
+        "updateWebhook",
+    ] {
+        assert!(!operations.contains(&old), "{old}");
+    }
+    for old in [
+        "remove_device",
+        "remove_group",
+        "remove_plugin",
+        "update_plugin",
+        "update_team",
+        "set_webhook",
+        "set_decision_hook",
+        "set_role",
+        "set_flag_template",
+    ] {
+        assert!(!actions.contains(&old), "{old}");
+    }
+    for operation in &operations {
+        for verb in ["new", "update", "start"] {
+            assert!(!operation.starts_with(verb), "{operation}");
+        }
+    }
+    for action in &actions {
+        for verb in ["new_", "update_", "start_", "change_"] {
+            assert!(!action.starts_with(verb), "{action}");
+        }
+    }
+    assert!(
+        !document["paths"]
+            .as_object()
+            .unwrap()
+            .contains_key("/v1/plugins/{name}/update")
+    );
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
@@ -2096,8 +2162,8 @@ fn role_table() -> Vec<(
         ),
         (
             Method::POST,
-            "/v1/plugins/{name}/update",
-            "/v1/plugins/p/update",
+            "/v1/plugins/{name}/upgrade",
+            "/v1/plugins/p/upgrade",
             Some(json!({})),
             "",
         ),
@@ -4974,7 +5040,7 @@ async fn an_edit_to_a_role_applies_at_once_to_its_keys_and_is_logged() {
     .await;
 
     let logged = api.last_logged().await;
-    assert_eq!(logged["action"], "set_role");
+    assert_eq!(logged["action"], "edit_role");
     assert_eq!(
         logged["detail"],
         json!({"name": "rollout", "permissions": ["devices.read", "flags.disable"]})
@@ -5748,7 +5814,7 @@ async fn teams_are_made_renamed_and_given_members_and_logged() {
         StatusCode::NO_CONTENT,
     )
     .await;
-    assert_eq!(api.last_logged().await["action"], "update_team");
+    assert_eq!(api.last_logged().await["action"], "edit_team");
     api.expect(
         Method::PUT,
         "/v1/teams/1/members",

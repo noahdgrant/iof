@@ -76,7 +76,7 @@ stop() {
 run="$out/run"
 mkdir "$run"
 start_server "$run"
-"$iof" flag new new-greeting >/dev/null
+"$iof" flag create new-greeting >/dev/null
 # A link a run that was killed left behind is replaced.
 ln -s /nowhere "$run/tty"
 start_sample() {
@@ -146,10 +146,10 @@ EOF
 pids+=($!)
 wait_for "$other/iof-server.log" serving "$!"
 # The key `iof-server init` made is an install admin's, so it works in every project.
-"$iof" project new lab >/dev/null
-lab_key="$("$iof" --project lab key new serial connector |
+"$iof" project create lab >/dev/null
+lab_key="$("$iof" --project lab key create serial connector |
   python3 -I -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-"$iof" --project lab flag new new-greeting >/dev/null
+"$iof" --project lab flag create new-greeting >/dev/null
 "$iof" --project lab flag set new-greeting on >/dev/null
 "$sample" --pty linux-1 "$other/state" "$other/retained" "$other/tty" >"$other/sample.log" 2>&1 &
 sample_pid=$!

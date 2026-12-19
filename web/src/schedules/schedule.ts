@@ -70,7 +70,7 @@ export const act = <Answer = unknown>(
     | "schedule-template-list"
     | "schedule-template-create"
     | "schedule-template-edit"
-    | "schedule-template-remove"
+    | "schedule-template-delete"
     | "schedule-template-for",
   body: object,
 ) =>

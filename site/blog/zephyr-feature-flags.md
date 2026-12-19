@@ -191,7 +191,7 @@ You need three things on the other side:
 Create the flag under the name your header declares, and turn it on for all devices:
 
 ```sh
-iof flag new new-greeting
+iof flag create new-greeting
 iof flag set new-greeting on
 ```
 

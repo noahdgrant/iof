@@ -2138,7 +2138,7 @@ async fn an_export_names_each_flags_template_and_a_round_trip_keeps_it() {
     let answer: Value = serde_json::from_str(&answer).unwrap();
     let replaced = answer["changes"].as_array().unwrap().iter();
     let replaced: Vec<&Value> = replaced
-        .filter(|change| change["action"] == "set_flag_template")
+        .filter(|change| change["action"] == "edit_flag_template")
         .collect();
     assert_eq!(replaced.len(), 1, "{answer}");
     assert_eq!(

@@ -194,17 +194,17 @@ def test_standing_exclusions_are_read_by_anyone_and_changed_only_without_a_limit
     expect(exclusions).to_contain_text("Bench rigs run test firmware")
     app.settle()
     expect(app.button("Add")).to_have_count(0)
-    expect(app.button("Change lab")).to_have_count(0)
+    expect(app.button("Actions for lab")).to_have_count(0)
 
     app.limit(VIEWER, {"role": "admin", "groups": ["lab"], "own_flags": False})
     expect(exclusions).to_contain_text("Bench rigs run test firmware")
     app.settle()
     expect(app.button("Add")).to_have_count(0)
-    expect(app.button("Change lab")).to_have_count(0)
+    expect(app.button("Actions for lab")).to_have_count(0)
 
     app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
     expect(app.button("Add")).to_have_count(1)
-    expect(app.button("Change lab")).to_have_count(1)
+    expect(app.button("Actions for lab")).to_have_count(1)
 
 
 def flag_field(app, name):
@@ -231,7 +231,7 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     app.button("Create flag field").click()
     dialog.get_by_label("Name").fill("ticket_state")
     for choice in ["pending", "approved"]:
-        dialog.get_by_label("New choice").fill(choice)
+        dialog.get_by_label("Choice to add").fill(choice)
         dialog.get_by_role("button", name="Add choice").click()
     app.check("create-flag-field")
     app.confirm("Create")
@@ -247,7 +247,7 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     app.button("Edit ticket_state").click()
     expect(dialog.get_by_role("heading", name="Edit ticket_state")).to_be_visible()
     dialog.get_by_role("button", name="Remove pending").click()
-    dialog.get_by_label("New choice").fill("rejected")
+    dialog.get_by_label("Choice to add").fill("rejected")
     dialog.get_by_role("button", name="Add choice").click()
     app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/flag/ticket_state/choices", 409)
     dialog.get_by_role("button", name="Save").click()
@@ -256,7 +256,7 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     dialog.get_by_role("button", name="Cancel").click()
 
     app.button("Edit ticket_state").click()
-    dialog.get_by_label("New choice").fill("rejected")
+    dialog.get_by_label("Choice to add").fill("rejected")
     dialog.get_by_role("button", name="Add choice").click()
     app.confirm("Save")
     assert detail(app, "set_field_choices") == {"on": "flag", "name": "ticket_state", "choices": ["pending", "approved", "rejected"]}

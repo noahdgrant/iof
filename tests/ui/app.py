@@ -112,7 +112,7 @@ class App:
 
     def change(self, name, change):
         """Asks for a `change` from the menu at the end of the row of `name`."""
-        self.button(f"Change {name}").click()
+        self.button(f"Actions for {name}").click()
         self.page.get_by_role("menuitem", name=change, exact=True).click()
         expect(self.dialog()).to_be_visible()
 

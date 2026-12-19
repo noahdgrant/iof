@@ -105,7 +105,7 @@ def test_a_key_is_made_shown_once_limited_and_revoked(app, staffed):
     by, detail = app.logged("set_key_access")
     assert (by, detail["role"], detail["groups"], detail["own_flags"]) == ("Ada Admin", "viewer", ["lab"], True)
     # Closing the dialog leaves the keyboard where it was.
-    expect(app.button("Change nightly")).to_be_focused()
+    expect(app.button("Actions for nightly")).to_be_focused()
 
     app.change("nightly", "Revoke")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
@@ -161,7 +161,7 @@ def test_a_persons_access_is_set(app, staffed):
     by, detail = app.logged("set_person_access")
     assert (by, detail["role"], detail["groups"]) == ("Ada Admin", "operator", ["lab", "north"])
     # A project's admin makes nobody an install admin.
-    app.button("Change Vic Viewer").click()
+    app.button("Actions for Vic Viewer").click()
     expect(app.page.get_by_role("menuitem")).to_have_text(["Set access"])
 
 
@@ -182,7 +182,7 @@ def test_an_install_admin_makes_people_and_keys_manage_the_install(app, staffed)
     assert (by, action, detail["id"], detail["install_admin"]) == ("Ada Admin", "set_install_admin", vic, True)
 
     # Their role is not set in a project.
-    app.button("Change Vic Viewer").click()
+    app.button("Actions for Vic Viewer").click()
     expect(app.page.get_by_role("menuitem")).to_have_text(["Remove install admin"])
     app.page.get_by_role("menuitem").click()
     app.confirm("Remove")

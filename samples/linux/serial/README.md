@@ -89,7 +89,7 @@ The arguments are the device ID, the folder the agent keeps its flags in, the fi
 Back in the first terminal, once the program runs. Give the connector a key of its own:
 
 ```sh
-export IOF_CONNECTOR_KEY="$(iof key new serial connector |
+export IOF_CONNECTOR_KEY="$(iof key create serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
 connectors/serial/serial_connector.py --port ~/iof-try/tty --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
@@ -101,7 +101,7 @@ connectors/serial/serial_connector.py --port ~/iof-try/tty --baud 115200 \
 Create the flag with the name the program declares, then look for the device. It appears once it has checked in:
 
 ```sh
-iof flag new new-greeting
+iof flag create new-greeting
 iof device list
 ```
 

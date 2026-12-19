@@ -29,7 +29,7 @@ Both messages are opaque bytes to a connector. It never reads, changes, stores o
 An operator creates one connector key for each connector, as in step 8 of the [install guide](install.md). The key is printed once, as the `key` of the answer:
 
 ```sh
-IOF_CONNECTOR_KEY="$(iof key new my-connector connector | sed -n 's/.*"key": "\([^"]*\)".*/\1/p')"
+IOF_CONNECTOR_KEY="$(iof key create my-connector connector | sed -n 's/.*"key": "\([^"]*\)".*/\1/p')"
 ```
 
 Keep it where your device server keeps its secrets, never in the code or a log. It lets its holder read any device's flag set and send reports in any device's name, and it works on the check-in call alone: IoF refuses it on every other route, and a connector sends it on no other request.
@@ -46,7 +46,7 @@ Content-Type: application/json
 
 - `{device_id}` is the device ID the firmware gives the IoF agent, percent-encoded. Your device server knows the device by its own name for it, such as the LwM2M endpoint name; mapping that name to the device ID is the connector's job. When the two differ, IoF answers 400, because the report names another device. Serve no device whose ID is empty, `.` or `..`: a proxy would read that path as another route.
 - `report` carries the report the device sent, in base64 with padding (RFC 4648, section 4). When the device made contact with no report, leave it out.
-- `fields` carries what your device server knows about the device and the device does not, such as a customer's tier, for the project's device fields defined as set by the connector (`iof field new device tier --connector --must-be-known`). That check-in's flag set follows them. Leave it out with no other member, and the body is `{}`.
+- `fields` carries what your device server knows about the device and the device does not, such as a customer's tier, for the project's device fields defined as set by the connector (`iof field create device tier --connector --must-be-known`). That check-in's flag set follows them. Leave it out with no other member, and the body is `{}`.
 
   - Send every value you know each time: they replace every value the connector set for the device before, so a field you leave out has no value, and `{}` clears them all.
   - When you can't find them out, such as when your own database is down, leave `fields` out. The device keeps the values it has. Never send `{}` for "I don't know".
