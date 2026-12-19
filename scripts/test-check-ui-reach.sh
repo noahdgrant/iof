@@ -142,6 +142,22 @@ reads "actions in a comment of describe()" 'fn describe() -> Description {
 reads "actions in the words of describe()" 'fn describe() -> Description {
     Description { summary: "Pauses, as its other actions, do. actions are kept: actions: flag".into(), actions: Vec::new() }
 }'
+# built <case> <describe()>: the check reads the actions of the probe plugin as built.
+built() {
+  local before
+  before="$(cat "$work/server/plugins/probe/src/lib.rs")"
+  file server/plugins/probe/src/lib.rs "$2"
+  check "$1" 0 "the web UI reaches every operation and plugin action but"
+  file server/plugins/probe/src/lib.rs "$before"
+}
+built "actions built with Action::new and its methods" 'fn describe() -> Description { Description { actions: vec![
+    Action::new("look", "Says, (then) [lists]", Access::Reading, Schema::object())
+        .answers(Schema::object().property("a", Schema::text()))
+        .changes_nothing(),
+    Action::new("tune", "Tunes", Access::SettingAFlag, Schema::object()).on_a_flag(),
+] } }'
+unreadable "an action built and then more" 'fn describe() -> Description { Description { actions: vec![Action::new("look", "x").answers(a()) + more()] } }'
+unreadable "an action built from a name in a variable" 'fn describe() -> Description { Description { actions: vec![Action::new(name, "x")] } }'
 unreadable "actions changed after they are built" 'fn describe() -> Description { let mut d = Description { actions: Vec::new() }; d.actions.push(action("look")); d }'
 unreadable "actions from a const" 'fn describe() -> Description { Description { actions: ACTIONS.to_vec() } }'
 unreadable "actions from a helper" 'fn describe() -> Description { Description { actions: vec![action("look"), change()] } }'

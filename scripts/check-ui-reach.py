@@ -14,8 +14,9 @@ shrinks.
   path as a string, as `operator(project).GET("/v1/flags", ...)` does.
 - A plugin action is a name in the `actions` field a plugin under server/plugins/ builds in its
   describe(), the plugin being named for its folder, comments and #[cfg(test)] items left out:
-  `Vec::new()`, or `vec![...]` of items each `action("<name>", ...)` or
-  `Action { name: "<name>"..., ... }`. Any other way of making them, or a describe() that
+  `Vec::new()`, or `vec![...]` of items each `action("<name>", ...)`,
+  `Action { name: "<name>"..., ... }` or `Action::new("<name>", ...)` followed by nothing but
+  calls of its methods, such as `.on_a_flag()`. Any other way of making them, or a describe() that
   changes `.actions` after it builds them, it cannot read, and exits 2 naming the plugin.
 - A plugin action is called with its name as a string. The web application reaches an action
   when a source file under web/src that is not a test gives it as a string: as the action of a
@@ -60,6 +61,8 @@ TESTS = re.compile(r'#\[cfg\(test\)\]')
 # One item of `actions: vec![...]`: a helper that makes an action, or an action's own fields.
 HELPER = re.compile(r'^action\(\s*"([^"\\]+)"')
 STRUCT = re.compile(r'^Action\s*\{')
+BUILT = re.compile(r'^Action::new\(\s*"([^"\\]+)"')
+METHOD = re.compile(r'\s*\.\s*[a-z_][a-z0-9_]*\s*\(')
 OWN_NAME = re.compile(r'^name\s*:\s*"([^"\\]+)"')
 CLOSING = {'(': ')', '[': ']', '{': '}'}
 # The path of the operation that runs a plugin's action.
@@ -146,6 +149,16 @@ def action_name(item):
     helper = HELPER.match(item)
     if helper:
         return helper[1]
+    built = BUILT.match(item)
+    if built:
+        # Action::new("<name>", ...) and then only calls of its methods.
+        at = closing(item, len('Action::new(')) + 1
+        while at < len(item.rstrip()):
+            method = METHOD.match(item, at)
+            if not method:
+                return None
+            at = closing(item, method.end()) + 1
+        return built[1]
     struct = STRUCT.match(item)
     if not struct:
         return None
@@ -239,10 +252,12 @@ def declared(plugin, body):
             names = [action_name(item) for item in items(body[start:closing(body, start)])]
             if None in names:
                 fail(f'cannot read the actions of plugin {plugin}: each item of `actions: vec![...]` '
-                     'must be action("<name>", ...) or Action { name: "<name>"..., ... }')
+                     'must be action("<name>", ...), Action { name: "<name>"..., ... } or '
+                     'Action::new("<name>", ...) and its methods')
         else:
             fail(f'cannot read the actions of plugin {plugin}: `actions:` must be Vec::new() or '
-                 'vec![...] of action("<name>", ...) and Action { name: "<name>"..., ... }')
+                 'vec![...] of action("<name>", ...), Action { name: "<name>"..., ... } and '
+                 'Action::new("<name>", ...) with its methods')
         found = (found or []) + names
     return found
 

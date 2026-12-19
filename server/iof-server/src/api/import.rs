@@ -1142,7 +1142,7 @@ impl<'a> Planner<'a> {
             ));
         };
         let schema = declared.get(&attachment.name)?;
-        crate::plugins::schema::matches(schema, &attachment.value, "")
+        iof_plugin_actions::schema::matches(schema, &attachment.value, "")
             .err()
             .map(|why| {
                 format!(

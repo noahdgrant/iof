@@ -29,13 +29,15 @@ use crate::roles::{self, Role};
 use crate::signer::Signings;
 use crate::webhooks::{self, Registration};
 
+pub use iof_plugin_actions::{Access, Action, Attachment, Placement};
+use iof_plugin_actions::{NAMES, WrittenAction, WrittenAttachment, shown, valid_name};
+
 pub mod forge;
 pub mod github;
 mod host;
 mod needs;
 pub mod publishers;
 mod sandbox;
-pub mod schema;
 pub mod source;
 
 pub use needs::Needs;
@@ -50,15 +52,6 @@ const TICK: Duration = Duration::from_secs(1);
 /// How much of why a plugin failed, and of what it says of itself, is kept.
 const LONGEST: usize = 2000;
 const MOST_STATUS_LINES: usize = 100;
-
-/// `text` fit to show in a terminal or a page: no control character but a new line, and at
-/// most `most` characters.
-fn shown(text: &str, most: usize) -> String {
-    text.chars()
-        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
-        .take(most)
-        .collect()
-}
 
 /// What a plugin is held to: what it declared, unless an install admin overrode it
 /// (IOF-241). Both are above 0.
@@ -164,242 +157,24 @@ pub struct SettingField {
     pub kind: SettingKind,
 }
 
-/// What an operator must be allowed to do to call an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Access {
-    Reading,
-    SettingAFlag,
-    /// `groups.manage`, limited to no groups.
-    ManagingGroups,
-}
-
-/// Where an action is offered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Placement {
-    /// The project: the plugin's page.
-    Project,
-    /// One flag, which its input's `flag` names: a section of that flag's page.
-    Flag,
-}
-
-/// Whether `name` can name a plugin or an action: ASCII letters, digits, `-` and `_`, with
-/// no `_` at either end and no `__`, so that the MCP server's `<plugin>__<action>` names
-/// one action of one plugin (IOF-393).
-fn valid_name(name: &str) -> bool {
-    projects::valid_name(name)
-        && !name.starts_with('_')
-        && !name.ends_with('_')
-        && !name.contains("__")
-}
-
-/// What a name of a plugin or an action may be, for a refusal.
-const NAMES: &str = "use ASCII letters, digits, \"-\" and \"_\", with no \"_\" at either end \
-                     and no \"__\"";
-
-/// Refuses an input whose property names `iof plugin act` can't take as options: each is a
-/// name, none starts with `-` or `_`, which would make an option of `--` and more, none is
-/// `help`, and no two are the same once `_` is `-` (IOF-393).
-fn optional(input: &Value) -> Result<(), String> {
-    let Some(properties) = input.get("properties").and_then(Value::as_object) else {
-        return Ok(());
-    };
-    let mut options = HashSet::new();
-    for name in properties.keys() {
-        if !projects::valid_name(name) {
-            return Err(format!(
-                "the property {:?}, which is not a name: use ASCII letters, digits, \"-\" and \
-                 \"_\"",
-                shown(name, 100)
-            ));
-        }
-        let option = name.replace('_', "-");
-        if option.starts_with('-') {
-            return Err(format!(
-                "the property {name:?}, whose option starts with \"-\" once \"_\" is \"-\""
-            ));
-        }
-        if ["help", "project", "server"].contains(&name.as_str()) {
-            return Err(format!(
-                "the property {name:?}, which iof keeps for its own option --{name}"
-            ));
-        }
-        if !options.insert(option) {
-            return Err(format!(
-                "the property {name:?}, which is another's once \"_\" is \"-\", as iof's \
-                 options are"
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The action a plugin described, once its input and result are seen to be in the subset
-/// of [`schema`], and an action for one flag to take that flag (IOF-393).
-fn described_action(action: sandbox::Action) -> Result<ActionField, Error> {
-    let refused = |why: String| {
-        Error::Component(format!(
-            "it describes the action {:?} with {why}",
-            shown(&action.name, 100)
-        ))
-    };
-    let input = schema::checked(&action.input, true)
-        .map_err(|why| refused(format!("an input that is not a schema IoF reads: {why}")))?;
-    optional(&input).map_err(|why| refused(format!("an input with {why}")))?;
-    let result = schema::checked(&action.result, false)
-        .map_err(|why| refused(format!("a result that is not a schema IoF reads: {why}")))?;
-    let applies_to = match action.applies_to {
-        sandbox::Placement::Project => Placement::Project,
-        sandbox::Placement::Flag => Placement::Flag,
-    };
-    let takes_a_flag = input["properties"]["flag"]["format"] == "iof-flag"
-        && input["required"]
-            .as_array()
-            .is_some_and(|required| required.contains(&json!("flag")));
-    if applies_to == Placement::Flag && !takes_a_flag {
-        return Err(refused(
-            "a place on a flag's page and an input whose required \"flag\" is not of the \
-             format iof-flag"
-                .to_owned(),
-        ));
-    }
-    Ok(ActionField {
-        description: shown(&action.description, LONGEST),
+/// An action as the sandbox read it from the plugin, for [`iof_plugin_actions::checked`].
+fn written_action(action: sandbox::Action) -> WrittenAction {
+    WrittenAction {
+        name: action.name,
+        description: action.description,
         needs: match action.needs {
             sandbox::Access::Reading => Access::Reading,
             sandbox::Access::SettingAFlag => Access::SettingAFlag,
             sandbox::Access::ManagingGroups => Access::ManagingGroups,
         },
-        applies_to,
-        input,
-        result,
+        applies_to: match action.applies_to {
+            sandbox::Placement::Project => Placement::Project,
+            sandbox::Placement::Flag => Placement::Flag,
+        },
+        input: action.input,
+        result: action.result,
         changes: action.changes,
-        name: action.name,
-    })
-}
-
-/// Refuses actions whose input or result names, for a string's choices, an action of the
-/// plugin that is missing, does not need only reading, says it changes something or needs
-/// an input property, so that each surface can run it with no body to list the choices
-/// (IOF-393).
-fn choices_named(actions: &[ActionField], attachments: &[AttachmentField]) -> Result<(), Error> {
-    let schemas = actions
-        .iter()
-        .flat_map(|action| {
-            [&action.input, &action.result].map(|schema| ("action", &action.name, schema))
-        })
-        .chain(
-            attachments
-                .iter()
-                .map(|attachment| ("attachment", &attachment.name, &attachment.schema)),
-        );
-    for (kind, of, schema) in schemas {
-        for (path, name) in schema::choices(schema, "") {
-            let refused = |why: &str| {
-                Error::Component(format!(
-                    "it describes the {kind} {:?}, whose {:?} takes its choices from {:?}, \
-                     {why}",
-                    shown(of, 100),
-                    shown(&path, 100),
-                    shown(name, 100)
-                ))
-            };
-            let Some(listing) = actions.iter().find(|listing| listing.name == name) else {
-                return Err(refused("which it does not describe"));
-            };
-            if listing.needs != Access::Reading {
-                return Err(refused("which needs more than reading"));
-            }
-            if listing.changes {
-                return Err(refused("which says it changes something"));
-            }
-            if listing.input["required"]
-                .as_array()
-                .is_some_and(|required| !required.is_empty())
-            {
-                return Err(refused("which needs an input property"));
-            }
-        }
     }
-    Ok(())
-}
-
-/// The attachment a plugin described, once its name is seen to be one and its schema to be
-/// in the subset of an action's input, with properties `iof` can take as options (IOF-403).
-fn described_attachment(attachment: sandbox::Attachment) -> Result<AttachmentField, Error> {
-    let refused = |why: String| {
-        Error::Component(format!(
-            "it describes the attachment {:?} with {why}",
-            shown(&attachment.name, 100)
-        ))
-    };
-    if !valid_name(&attachment.name) {
-        return Err(Error::Component(format!(
-            "it describes the attachment {:?}, which cannot name an attachment: {NAMES}",
-            shown(&attachment.name, 100)
-        )));
-    }
-    let schema = schema::checked(&attachment.schema, true)
-        .map_err(|why| refused(format!("a schema that is not one IoF reads: {why}")))?;
-    optional(&schema).map_err(|why| refused(format!("a schema with {why}")))?;
-    let title = shown(&attachment.title, 100);
-    if title.trim().is_empty() {
-        return Err(refused("no title".to_owned()));
-    }
-    Ok(AttachmentField {
-        name: attachment.name,
-        title,
-        schema,
-    })
-}
-
-/// One action a plugin describes, which operators call. A plugin built for an interface
-/// before 0.4.0 described no more than its name, description and needs: its action takes
-/// any object and answers any JSON, and is said to change something, though such a plugin
-/// does not run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ActionField {
-    pub name: String,
-    pub description: String,
-    pub needs: Access,
-    #[serde(default = "project")]
-    pub applies_to: Placement,
-    /// A JSON Schema of the request's body, in the subset of [`schema`].
-    #[serde(default = "any_object")]
-    pub input: Value,
-    /// A JSON Schema of the answer, in the same subset.
-    #[serde(default = "any")]
-    pub result: Value,
-    /// Whether it changes anything. One that does not is refused what would.
-    #[serde(default = "changes")]
-    pub changes: bool,
-}
-
-fn project() -> Placement {
-    Placement::Project
-}
-
-fn any_object() -> Value {
-    json!({"type": "object"})
-}
-
-fn any() -> Value {
-    json!({})
-}
-
-fn changes() -> bool {
-    true
-}
-
-/// Data a plugin attaches to flags and flag templates (IOF-403): its name, its title and
-/// the JSON Schema of its value, in the subset of an action's input. See design/plugins.md,
-/// "Attachments".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachmentField {
-    pub name: String,
-    pub title: String,
-    pub schema: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,12 +182,12 @@ pub struct Description {
     pub summary: String,
     pub settings: Vec<SettingField>,
     #[serde(default)]
-    pub actions: Vec<ActionField>,
+    pub actions: Vec<Action>,
     /// Its guide, in Markdown (IOF-399).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<String>,
     #[serde(default)]
-    pub attachments: Vec<AttachmentField>,
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -459,9 +234,9 @@ pub struct Installed {
     /// The settings it describes, and those it was given.
     pub settings_schema: Vec<SettingField>,
     /// The actions it describes, which operators call.
-    pub actions: Vec<ActionField>,
+    pub actions: Vec<Action>,
     /// What it attaches to flags and flag templates.
-    pub attachments: Vec<AttachmentField>,
+    pub attachments: Vec<Attachment>,
     pub settings: BTreeMap<String, String>,
     pub status: Vec<StatusLine>,
     pub installed_at: i64,
@@ -2262,41 +2037,18 @@ impl Plugins {
                 })
             })
             .collect::<Result<_, _>>()?;
-        let mut named = HashSet::new();
-        let actions = described
-            .actions
-            .into_iter()
-            .map(|action| {
-                if !valid_name(&action.name) {
-                    return Err(Error::Component(format!(
-                        "it describes the action {:?}, which cannot name an action: {NAMES}",
-                        shown(&action.name, 100)
-                    )));
-                }
-                if !named.insert(action.name.clone()) {
-                    return Err(Error::Component(format!(
-                        "it describes the action {:?}, which is not a name of its own",
-                        shown(&action.name, 100)
-                    )));
-                }
-                described_action(action)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut attached = HashSet::new();
+        let actions = described.actions.into_iter().map(written_action).collect();
         let attachments = described
             .attachments
             .into_iter()
-            .map(|attachment| {
-                if !attached.insert(attachment.name.clone()) {
-                    return Err(Error::Component(format!(
-                        "it describes the attachment {:?}, which is not a name of its own",
-                        shown(&attachment.name, 100)
-                    )));
-                }
-                described_attachment(attachment)
+            .map(|attachment| WrittenAttachment {
+                name: attachment.name,
+                title: attachment.title,
+                schema: attachment.schema,
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        choices_named(&actions, &attachments)?;
+            .collect();
+        let (actions, attachments) =
+            iof_plugin_actions::checked(actions, attachments).map_err(Error::Component)?;
         let sha256 = fingerprint(&component);
         self.compiled().insert(sha256.clone(), compiled);
         Ok(Inspected {
@@ -3253,173 +3005,6 @@ fn sandbox_limits(limits: Limits) -> sandbox::Limits {
 mod tests {
     use super::*;
 
-    fn described(applies_to: sandbox::Placement, input: Value, result: &str) -> sandbox::Action {
-        sandbox::Action {
-            name: "tune".to_owned(),
-            description: "Tunes".to_owned(),
-            needs: sandbox::Access::SettingAFlag,
-            applies_to,
-            input: input.to_string(),
-            result: result.to_owned(),
-            changes: false,
-        }
-    }
-
-    /// An action is installed only with an input and a result IoF reads, and one for a flag
-    /// only when it takes that flag (IOF-393).
-    #[test]
-    fn an_action_is_described_in_the_subset_and_one_for_a_flag_takes_it() {
-        let flag = json!({"type": "object", "required": ["flag"],
-                          "properties": {"flag": {"type": "string", "format": "iof-flag"}}});
-        let kept =
-            described_action(described(sandbox::Placement::Flag, flag.clone(), "{}")).unwrap();
-        assert_eq!(kept.applies_to, Placement::Flag);
-        assert_eq!(kept.input, flag);
-        assert!(!kept.changes);
-        for (applies_to, input, result, said) in [
-            (
-                sandbox::Placement::Project,
-                json!({"type": "string"}),
-                "{}",
-                "an input",
-            ),
-            (
-                sandbox::Placement::Project,
-                json!({"type": "object"}),
-                "{\"$ref\":\"x\"}",
-                "a result",
-            ),
-            (
-                sandbox::Placement::Flag,
-                json!({"type": "object"}),
-                "{}",
-                "a flag's page",
-            ),
-            (
-                sandbox::Placement::Flag,
-                json!({"type": "object", "properties": {"flag": {"type": "string",
-                       "format": "iof-flag"}}}),
-                "{}",
-                "a flag's page",
-            ),
-        ] {
-            let refused = described_action(described(applies_to, input, result)).unwrap_err();
-            assert!(refused.to_string().contains(said), "{refused}");
-        }
-    }
-
-    /// A string's choices come from a reading action of the same plugin that changes
-    /// nothing and needs no input property (IOF-393).
-    #[test]
-    fn a_strings_choices_come_from_a_reading_action_that_needs_no_input() {
-        let lister = |needs, changes, input: Value| ActionField {
-            name: "kinds".to_owned(),
-            description: String::new(),
-            needs,
-            applies_to: Placement::Project,
-            input,
-            result: json!({}),
-            changes,
-        };
-        let naming = |name: &str| ActionField {
-            name: "pick".to_owned(),
-            description: String::new(),
-            needs: Access::SettingAFlag,
-            applies_to: Placement::Project,
-            input: json!({"type": "object", "properties": {"kind": {"type": "string",
-                "iof-choices": {"action": name, "list": "kinds", "value": "id",
-                                "label": "name"}}}}),
-            result: json!({}),
-            changes: true,
-        };
-        let any = json!({"type": "object"});
-        let reads = lister(Access::Reading, false, any.clone());
-        assert!(choices_named(&[naming("kinds"), reads.clone()], &[]).is_ok());
-        let optional = json!({"type": "object", "properties": {"n": {"type": "integer"}}});
-        assert!(
-            choices_named(
-                &[naming("kinds"), lister(Access::Reading, false, optional)],
-                &[]
-            )
-            .is_ok()
-        );
-        let flag = json!({"type": "object", "required": ["flag"],
-                          "properties": {"flag": {"type": "string", "format": "iof-flag"}}});
-        for (actions, said) in [
-            (
-                vec![naming("other"), reads.clone()],
-                "which it does not describe",
-            ),
-            (
-                vec![
-                    naming("kinds"),
-                    lister(Access::SettingAFlag, false, any.clone()),
-                ],
-                "which needs more than reading",
-            ),
-            (
-                vec![naming("kinds"), lister(Access::Reading, true, any.clone())],
-                "which says it changes something",
-            ),
-            (
-                vec![naming("kinds"), lister(Access::Reading, false, flag)],
-                "which needs an input property",
-            ),
-            (vec![naming("pick")], "which needs more than reading"),
-        ] {
-            let refused = choices_named(&actions, &[]).unwrap_err().to_string();
-            assert!(refused.contains(said), "{refused}");
-            assert!(refused.contains("\"kind\""), "{refused}");
-        }
-    }
-
-    /// A plugin's and an action's names have no `_` at an end and no `__`, so that
-    /// `<plugin>__<action>` names one action of one plugin (IOF-393).
-    #[test]
-    fn a_name_joined_to_another_by_two_underscores_names_one_pair() {
-        for name in ["watch", "rollout-schedules", "a_b", "a-", "-a", "A1"] {
-            assert!(valid_name(name), "{name}");
-        }
-        for name in ["", "a_", "_a", "a__b", "_", "a b", "a.b"] {
-            assert!(!valid_name(name), "{name}");
-        }
-    }
-
-    /// An input's properties are each an option of `iof plugin act`: a name, not `help`,
-    /// `project` or `server`, and
-    /// no two the same once `_` is `-` (IOF-393).
-    #[test]
-    fn an_input_whose_properties_iof_cannot_take_as_options_is_refused() {
-        let input = |properties: Value| json!({"type": "object", "properties": properties});
-        let kept = described_action(described(
-            sandbox::Placement::Project,
-            input(json!({"note": {"type": "string"}, "wait_seconds": {"type": "integer"}})),
-            "{}",
-        ));
-        assert!(kept.is_ok());
-        for (properties, said) in [
-            (json!({"help": {"type": "string"}}), "\"help\""),
-            (json!({"project": {"type": "string"}}), "--project"),
-            (json!({"server": {"type": "string"}}), "--server"),
-            (
-                json!({"a_b": {"type": "string"}, "a-b": {"type": "string"}}),
-                "once \"_\" is \"-\"",
-            ),
-            (json!({"a b": {"type": "string"}}), "not a name"),
-            (json!({"": {"type": "string"}}), "not a name"),
-            (json!({"_x": {"type": "string"}}), "starts with \"-\""),
-            (json!({"-x": {"type": "string"}}), "starts with \"-\""),
-        ] {
-            let refused = described_action(described(
-                sandbox::Placement::Project,
-                input(properties),
-                "{}",
-            ))
-            .unwrap_err();
-            assert!(refused.to_string().contains(said), "{refused}");
-        }
-    }
-
     /// A database that does not give the plugin says nothing of it, so its rule is not used.
     #[tokio::test]
     async fn a_hook_plugin_that_cannot_be_read_was_not_asked() {
@@ -3457,11 +3042,5 @@ mod tests {
         ] {
             assert_eq!(host_entry(text), parsed, "{text:?}");
         }
-    }
-
-    #[test]
-    fn what_a_plugin_says_is_cut_short_and_keeps_no_control_character() {
-        assert_eq!(shown("a\u{1b}[2Jb\nc\td", 100), "a [2Jb\nc d");
-        assert_eq!(shown(&"é".repeat(10), 4), "éééé");
     }
 }

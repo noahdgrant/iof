@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use clap::builder::{PossibleValue, PossibleValuesParser};
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use iof_plugin_actions::schema::{CHOICES_FROM, FLAG, GROUP};
 use serde_json::{Map, Value};
 
 use crate::Error;
@@ -40,7 +41,7 @@ pub(crate) fn choice_actions(described: &Value) -> Vec<String> {
         } else {
             schema
         };
-        if let Some(action) = item["iof-choices"]["action"].as_str()
+        if let Some(action) = item[CHOICES_FROM]["action"].as_str()
             && !found.iter().any(|named| named == action)
         {
             found.push(action.to_owned());
@@ -96,8 +97,8 @@ fn properties(input: &Value) -> Vec<(&String, &Value, bool)> {
 /// What a value of `schema` is, for help.
 fn kind(schema: &Value) -> &'static str {
     match (schema["type"].as_str(), schema["format"].as_str()) {
-        (_, Some("iof-flag")) => "FLAG",
-        (_, Some("iof-group")) => "GROUP",
+        (_, Some(FLAG)) => "FLAG",
+        (_, Some(GROUP)) => "GROUP",
         (Some("string"), _) => "TEXT",
         (Some("integer"), _) => "INTEGER",
         (Some("number"), _) => "NUMBER",
@@ -162,11 +163,11 @@ fn command(described: &Value, answers: &HashMap<String, Value>) -> Command {
         });
         if let Some(choices) = choices {
             arg = arg.value_parser(PossibleValuesParser::new(choices));
-        } else if let Some(from) = item.get("iof-choices") {
+        } else if let Some(from) = item.get(CHOICES_FROM) {
             let listed = from["action"]
                 .as_str()
                 .and_then(|action| answers.get(action))
-                .map(|answer| iof_mcp::choices(from, answer))
+                .map(|answer| iof_plugin_actions::choices(from, answer))
                 .unwrap_or_default();
             if !listed.is_empty() {
                 let values = listed.into_iter().map(|choice| {

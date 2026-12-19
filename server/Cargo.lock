@@ -1626,6 +1626,7 @@ dependencies = [
  "iof-client",
  "iof-guides",
  "iof-mcp",
+ "iof-plugin-actions",
  "iof-protocol",
  "iof-server",
  "iof-server-test-support",
@@ -1691,6 +1692,7 @@ name = "iof-mcp"
 version = "0.3.1"
 dependencies = [
  "iof-guides",
+ "iof-plugin-actions",
  "rmcp",
  "serde_json",
  "tokio",
@@ -1700,9 +1702,18 @@ dependencies = [
 name = "iof-plugin"
 version = "0.3.1"
 dependencies = [
+ "iof-plugin-actions",
  "serde",
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "iof-plugin-actions"
+version = "0.3.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1728,6 +1739,7 @@ dependencies = [
  "hyper",
  "iof-guides",
  "iof-mcp",
+ "iof-plugin-actions",
  "iof-protocol",
  "iof-server-test-support",
  "libc",

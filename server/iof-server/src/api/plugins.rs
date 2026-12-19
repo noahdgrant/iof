@@ -430,7 +430,7 @@ async fn act(
     let described = plugin
         .actions
         .iter()
-        .find(|described| described.name == action);
+        .find(|described| described.name() == action);
     let Some(described) = on_here.then_some(described).flatten() else {
         return Err(Error::NotFound(format!(
             "no plugin \"{name}\" that is on in this project has the action \"{action}\""
@@ -446,8 +446,8 @@ async fn act(
         )));
     }
     // Before the plugin sees it, and before the access it needs is read from it (IOF-394).
-    plugins::schema::matches(&described.input, &body, "").map_err(Error::BadRequest)?;
-    let target = match described.needs {
+    iof_plugin_actions::schema::matches(described.input(), &body, "").map_err(Error::BadRequest)?;
+    let target = match described.needs() {
         Access::Reading => {
             allowed(roles::permission(&caller, Permission::DevicesRead))?;
             None
@@ -526,7 +526,7 @@ async fn act(
     });
     let answer = api
         .plugins
-        .act(plugin.id, request.to_string(), described.changes)
+        .act(plugin.id, request.to_string(), described.changes())
         .await
         .map_err(Error::Conflict)?;
     let answer = answer.map_err(Error::BadRequest)?;
