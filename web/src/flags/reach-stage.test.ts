@@ -251,6 +251,32 @@ describe("the steps a person may take", () => {
     expect(steps(reachOf(flag({}, { state: "kept" }), viewer))).toEqual({ primary: undefined, more: [] });
   });
 
+  it("tells someone offered no step who takes them, not what to do next", () => {
+    for (const settings of [{}, { groups: { lab: "on" } }, { all_devices: "25%" }, { all_devices: "on" }]) {
+      expect(reachOf(flag(settings), viewer).why).toBe("Its owners and admins decide what happens to it.");
+    }
+    expect(reachOf(flag({}), everything).why).toBe("Start small: a group whose devices someone watches.");
+  });
+
+  it("tells them so on a frozen or disabled flag and under a running schedule, and keeps what holds it", () => {
+    const at = { by: "Ada Admin", at: 0 } as unknown as NonNullable<Flag["frozen"]>;
+    const frozen = reachOf(flag({ all_devices: "10%" }, { frozen: at }), viewer);
+    expect(frozen.why).toBe("Its owners and admins decide what happens to it.");
+    expect(frozen.held?.kind).toBe("frozen");
+    const disabled = reachOf(flag({ groups: { lab: "on" } }, { disabled: at }), viewer);
+    expect(disabled.why).toBe("Its owners and admins decide what happens to it.");
+    expect(disabled.held?.kind).toBe("disabled");
+    const scheduled = reachOf(flag({ all_devices: "25%" }), { ...viewer, schedules: { creates: false, live: schedule() } });
+    expect(scheduled.why).toBe("Its owners and admins decide what happens to it.");
+    expect(scheduled.schedule).toBeDefined();
+  });
+
+  it("tells them how many devices still run a closed flag's check", () => {
+    expect(reachOf(flag({ all_devices: "on" }, { state: "kept" }), { ...viewer, declaring: 2 }).why).toBe(
+      "2 devices still run firmware with its check. Nothing is left to do here until they update.",
+    );
+  });
+
   it.each([
     ["groups only", { ...NONE, addGroup: true, setGroup: () => true }, {}, "Turn on for a group", []],
     ["devices only", { ...NONE, setDevice: true }, {}, "Turn on for a device", []],

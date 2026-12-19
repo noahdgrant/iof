@@ -821,6 +821,8 @@ def test_a_member_changes_the_flags_they_own_and_nothing_of_another(app, seeded)
     app.heading("fast-boot")
     expect(app.region("Owners")).to_be_visible()
     expect(changes(app)).to_have_count(0)
+    # Nor are they told what to do next, only who does it.
+    expect(reach(app)).to_contain_text("Its owners and admins decide what happens to it.")
     app.check("member-other-flag")
     app.settle()
 
@@ -1230,3 +1232,4 @@ def test_a_viewer_sees_the_reach_bar_with_no_step(app, seeded):
     bar = reach(app)
     expect(bar.get_by_role("heading", level=2)).to_have_text("On for 1 group")
     expect(bar.get_by_role("button")).to_have_count(0)
+    expect(bar).to_contain_text("Its owners and admins decide what happens to it.")
