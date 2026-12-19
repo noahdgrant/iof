@@ -9294,6 +9294,427 @@
           }
         }
       }
+    },
+    "/v1/plugin-attachments": {
+      "get": {
+        "operationId": "listPluginAttachments",
+        "summary": "Every attachment the plugins granted the project declare, with its schema",
+        "description": "The attachments of each plugin granted the project, ordered by plugin and as each plugin declares them, each with whether its plugin is on. Any operator of the project may read it. The web UI makes a section of each, `iof flag attach` and `iof template attach` take its schema's properties as options, and the MCP server offers it as a tool.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "attachments"
+                  ],
+                  "properties": {
+                    "attachments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DeclaredAttachment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "It is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flags/{name}/attachments/{plugin}/{attachment}": {
+      "put": {
+        "operationId": "setFlagAttachment",
+        "summary": "Set one of a plugin's attachments of the flag",
+        "description": "The body is the value. It is refused when it does not match the attachment's schema, and, while the plugin is on, when the plugin's check refuses it, with the plugin's reason. Needs what setting the flag's field values needs: `flags.create`, not limited to groups, and on owned flags only for a caller limited to its own. Tells webhooks `flag.attachment_set`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's name, as the plugin declares it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The value, as the attachment's schema says"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The value does not match the attachment's schema, or the plugin refuses it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has the name, or no plugin granted the project has the attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plugin failed while it checked the value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeFlagAttachment",
+        "summary": "Take one of a plugin's attachments off the flag",
+        "description": "Whether or not the plugin is on. Needs what setting it needs. Tells webhooks `flag.attachment_set`, with a null value.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's name, as the plugin declares it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "404": {
+            "description": "No flag has the name, or it has no such attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flag-templates/{name}/attachments/{plugin}/{attachment}": {
+      "put": {
+        "operationId": "setFlagTemplateAttachment",
+        "summary": "Set one of a plugin's attachments of the flag template",
+        "description": "The body is the value, refused as a flag's is. The rest of the template stays as it is, and no flag made from it changes. Needs what changing the template needs, and is logged as `set_flag_template`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's name, as the plugin declares it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The value, as the attachment's schema says"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The flag template as it now is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The value does not match the attachment's schema, or the plugin refuses it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag template has the name, or no plugin granted the project has the attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plugin failed while it checked the value, or an owner the template names is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeFlagTemplateAttachment",
+        "summary": "Take one of a plugin's attachments off the flag template",
+        "description": "Whether or not the plugin is on. No flag made from the template changes.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "The attachment's name, as the plugin declares it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The flag template as it now is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplate"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag template has the name, or it has no such attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10574,6 +10995,13 @@
           },
           "settings": {
             "$ref": "#/components/schemas/FlagTemplateSettings"
+          },
+          "attachments": {
+            "type": "array",
+            "description": "What plugins attach to each flag made from it, which it gets a copy of, no two of one plugin and name. Each is checked against its schema and by its plugin when the template is saved",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
           }
         },
         "additionalProperties": false
@@ -10637,7 +11065,8 @@
           "limits",
           "owners",
           "fields",
-          "settings"
+          "settings",
+          "attachments"
         ],
         "properties": {
           "name": {
@@ -10663,6 +11092,12 @@
           },
           "settings": {
             "$ref": "#/components/schemas/FlagTemplateSettings"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShownAttachment"
+            }
           }
         }
       },
@@ -11235,6 +11670,8 @@
               "set_field_choices",
               "set_device_fields",
               "set_flag_fields",
+              "set_flag_attachment",
+              "remove_flag_attachment",
               "set_group_match",
               "import",
               "narrow_limits",
@@ -11528,6 +11965,20 @@
           "fields": {
             "$ref": "#/components/schemas/Fields",
             "description": "The flag's custom field values, left out when it has none"
+          },
+          "attachments": {
+            "type": "array",
+            "description": "What plugins attach to the flag, left out of a flag with none. `GET /v1/flags/{name}` shows each with its title and whether its plugin is on; a listing shows each as it is stored",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ShownAttachment"
+                },
+                {
+                  "$ref": "#/components/schemas/Attachment"
+                }
+              ]
+            }
           }
         }
       },
@@ -12105,6 +12556,7 @@
           "flag.frozen",
           "flag.unfrozen",
           "flag.state_set",
+          "flag.attachment_set",
           "device.flag_confirmed",
           "device.flag_reverted",
           "device.set_refused",
@@ -12621,7 +13073,8 @@
           "actions",
           "source",
           "version",
-          "signed_by"
+          "signed_by",
+          "attachments"
         ],
         "properties": {
           "id": {
@@ -12838,6 +13291,29 @@
                 "type": "null"
               }
             ]
+          },
+          "attachments": {
+            "type": "array",
+            "description": "What it attaches to flags and flag templates",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "title",
+                "schema"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       },
@@ -13499,6 +13975,91 @@
           }
         },
         "additionalProperties": false
+      },
+      "Attachment": {
+        "type": "object",
+        "description": "Data a plugin attaches to a flag or a flag template, kept as it was given (IOF-403). See design/plugins.md, \"Attachments\"",
+        "required": [
+          "plugin",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string",
+            "description": "The plugin's name"
+          },
+          "name": {
+            "type": "string",
+            "description": "The attachment's name, as the plugin declares it"
+          },
+          "value": {
+            "description": "The value, which matched the attachment's schema and the plugin's check when it was set"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ShownAttachment": {
+        "type": "object",
+        "description": "An attachment as it is shown on a flag or a flag template",
+        "required": [
+          "plugin",
+          "name",
+          "value",
+          "title",
+          "plugin_on"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {},
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title the plugin declares, or null when it declares the attachment no more"
+          },
+          "plugin_on": {
+            "type": "boolean",
+            "description": "Whether the plugin is on in the project: installed, on, not failed and granted it. One that is not keeps its attachments, does not check them and still has them copied from a template"
+          }
+        }
+      },
+      "DeclaredAttachment": {
+        "type": "object",
+        "description": "An attachment a plugin declares, with what its value is",
+        "required": [
+          "plugin",
+          "name",
+          "title",
+          "schema",
+          "plugin_on"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the web UI calls its section"
+          },
+          "schema": {
+            "type": "object",
+            "description": "A JSON Schema of the value, in the subset of a plugin action's input"
+          },
+          "plugin_on": {
+            "type": "boolean",
+            "description": "Whether the plugin is on in the project and checks a value it is given"
+          }
+        }
       }
     },
     "parameters": {

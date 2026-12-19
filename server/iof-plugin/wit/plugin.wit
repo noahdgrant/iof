@@ -1,10 +1,10 @@
-// The IoF plugin interface, version 0.4.0 (IOF-196). A plugin is a WebAssembly component
+// The IoF plugin interface, version 0.5.0 (IOF-196, IOF-403). A plugin is a WebAssembly component
 // of the world `plugin`. See docs/plugins.md and design/plugins.md.
 //
 // The server makes a new instance for each call it makes, so nothing a plugin keeps in
 // memory lasts to the next: what must last goes in its storage.
 
-package iof:plugin@0.4.0;
+package iof:plugin@0.5.0;
 
 /// What the server offers a plugin. Each function is held to the plugin's grant, and one
 /// the grant does not cover answers `not-granted`.
@@ -144,6 +144,23 @@ world plugin {
         changes: bool,
     }
 
+    /// Data the plugin attaches to flags and flag templates, such as the schedule template
+    /// a flag's rollout copies. The server keeps each value as it was given and shows it on
+    /// the flag or the template, and a flag made from a template gets a copy. It learns
+    /// nothing of what the value means.
+    record attachment {
+        /// As an action's name: ASCII letters, digits, `-` and `_`, with no `_` at either end
+        /// and no `__`.
+        name: string,
+        /// What the web UI calls its section, on a flag's page and in a template's form.
+        title: string,
+        /// What the value is, as a JSON Schema in the subset of an action's `input`: an
+        /// `object` at the top, whose properties are options of `iof flag attachment set`
+        /// under the same rules. The server refuses a value that does not match it, and
+        /// refuses to install a plugin whose schema uses more.
+        schema: string,
+    }
+
     record description {
         summary: string,
         settings: list<setting>,
@@ -153,6 +170,8 @@ world plugin {
         /// HTML in it is shown as written, and a picture as a link. A link to `<name>.md` is
         /// a link to IoF's guide of that name.
         guide: option<string>,
+        /// What it attaches to flags and flag templates, no two of one name.
+        attachments: list<attachment>,
     }
 
     /// What a field source answers about a device.
@@ -205,12 +224,21 @@ world plugin {
     export supply: func(question: string) -> result<supplied, string>;
 
     /// An operator asks for one of the plugin's actions. `request` is the JSON
-    /// `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the list of
+    /// `{"action", "plugin", "project", "by", "by_kind", "groups", "body"}`, where `plugin` is
+    /// the name the plugin is installed under, as a flag's attachments name it, `groups` is the list of
     /// device groups the operator is limited to, or null, and `body` is the operator's
     /// JSON, and the answer is the JSON the operator gets. The server has already held the
     /// operator to the action's `needs`. An error is a refusal the operator is told of, and
     /// does not stop the plugin.
     export act: func(request: string) -> result<string, string>;
+
+    /// Asked before one of the plugin's attachments is set on a flag or a flag template, once
+    /// the value is seen to match the attachment's schema. `request` is the JSON
+    /// `{"attachment", "project", "flag", "template", "value"}`, where one of `flag` and
+    /// `template` names what it is set on and the other is null. An error refuses the value,
+    /// for that reason, and does not stop the plugin. It may only read. A plugin that is off
+    /// or has failed is not asked, and its attachments are kept as they are.
+    export check-attachment: func(request: string) -> result<_, string>;
 
     /// What to show of the plugin. Asked after `start`, `on-event` and `on-timer`.
     export status: func() -> list<status-line>;

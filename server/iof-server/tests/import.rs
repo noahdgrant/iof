@@ -2267,7 +2267,7 @@ async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
     install.refuses(&file(&[away]), 2, reason).await;
     let wrong = r#""templates": [{"name": "t", "colour": "red"}]"#;
     let reason = "unknown field `colour`, expected one of `description`, `limits`, `owners`, \
-                  `fields`, `settings`";
+                  `fields`, `settings`, `attachments`";
     install.refuses(&file(&[wrong]), 2, reason).await;
 
     let fields = r#""fields": [

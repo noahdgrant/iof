@@ -60,6 +60,7 @@ interface Detail {
   choices?: string[];
   url?: string;
   plugin?: string;
+  attachment?: string;
   action?: string;
   enabled?: boolean;
   require_plugin_signatures?: boolean;
@@ -198,6 +199,8 @@ export const ACTIONS: Record<Action, Words> = {
     (given) => say`removed the ${given.kind ?? ""} ${named(given)} from the owners of ${flagOf({ flag: given.flag })}`,
   ),
   set_flag_fields: flags("Flag's fields set", (given) => fields([flagOf(given)], given)),
+  set_flag_attachment: flags("Flag's attachment set", (given) => say`set the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} of ${flagOf(given)}`),
+  remove_flag_attachment: flags("Flag's attachment removed", (given) => say`detached the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} from ${flagOf(given)}`),
   import: flags("File imported", ({ flags: [name] = [], changes }) => {
     if (changes === undefined) return say`imported a file`;
     // The log of one flag holds only what the file changed of that flag.

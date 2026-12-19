@@ -445,9 +445,10 @@ enum Write {
     GroupMatch(Vec<Condition>, bool),
     Flag {
         description: String,
-        /// The flag template it starts from, and the owners that gives it.
+        /// The flag template it starts from, and the owners and attachments that gives it.
         template: Option<String>,
         owners: Vec<Party>,
+        attachments: Vec<super::attachments::Attachment>,
     },
     Description(String),
     FlagValues(Values),
@@ -1066,6 +1067,7 @@ impl Change {
                 description,
                 template,
                 owners,
+                attachments,
             } => {
                 write_flag(transaction, caller, subject, description, now).await?;
                 if let Some(template) = template {
@@ -1081,7 +1083,7 @@ impl Change {
                         .await
                         .map_err(super::ownership::team_error)?;
                 }
-                Ok(())
+                super::attachments::write(transaction, project, subject, attachments).await
             }
             Write::Description(description) => {
                 sqlx::query("UPDATE flags SET description = $1 WHERE project = $2 AND name = $3")
@@ -1506,6 +1508,17 @@ impl<'a> Planner<'a> {
                     fits = false;
                 }
             }
+            for attachment in &value.attachments {
+                if !self.state.plugins.contains(&attachment.plugin) {
+                    let message = format!(
+                        "the flag template \"{template}\" has the attachment \"{}\" of the \
+                         plugin \"{}\", which is not installed",
+                        attachment.name, attachment.plugin
+                    );
+                    self.refuse(name.line, message);
+                    fits = false;
+                }
+            }
             for (field, given) in &value.fields {
                 let chosen = self.choices(Target::Flag, field);
                 if let Some(refused) =
@@ -1630,17 +1643,23 @@ impl<'a> Planner<'a> {
             let description = new.description.clone();
             let mut detail = json!({"flag": name, "name": name, "description": description});
             let mut owners = Vec::new();
+            let mut attachments = Vec::new();
             if let Some((from, template)) = template {
                 detail["template"] = json!(from);
                 if !template.owners.is_empty() {
                     detail["owners"] = json!(template.owners);
                 }
+                if !template.attachments.is_empty() {
+                    detail["attachments"] = json!(template.attachments);
+                }
                 owners.clone_from(&template.owners);
+                attachments.clone_from(&template.attachments);
             }
             let write = Write::Flag {
                 description,
                 template: template.map(|(from, _)| from.to_owned()),
                 owners,
+                attachments,
             };
             let does = ("create_flag", detail, None);
             let line = flag.name.line;

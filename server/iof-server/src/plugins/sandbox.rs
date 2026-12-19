@@ -237,6 +237,7 @@ pub(super) enum Export {
     Decide(String),
     Supply(String),
     Act(String),
+    CheckAttachment(String),
 }
 
 /// What a call that did not fail gave.
@@ -248,6 +249,8 @@ pub(super) enum Output {
     Supplied(Supplied),
     /// `act` answered, or refused, and this is what `status` then said.
     Acted(Result<String, String>, Vec<StatusLine>),
+    /// `check-attachment` took the value, or refused it for this reason.
+    Checked(Result<(), String>),
 }
 
 /// What one call used, whether or not it went well.
@@ -396,6 +399,10 @@ async fn invoke(
             let answer = plugin.call_act(&mut *store, &request).await?;
             let status = plugin.call_status(&mut *store).await?;
             return Ok(Ok(Output::Acted(answer, status)));
+        }
+        Export::CheckAttachment(request) => {
+            let checked = plugin.call_check_attachment(&mut *store, &request).await?;
+            return Ok(Ok(Output::Checked(checked)));
         }
         Export::Start => plugin.call_start(&mut *store).await?,
         Export::Event(event) => plugin.call_on_event(&mut *store, &event).await?,

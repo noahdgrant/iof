@@ -517,6 +517,7 @@ async fn act(
     drop(transaction);
     let request = json!({
         "action": action,
+        "plugin": name,
         "project": caller.project,
         "by": caller.name,
         "by_kind": caller.holder.as_str(),

@@ -45,6 +45,8 @@ export function gives(template: Template): string[] {
   const all = settings.all_devices;
   if (all) said.push(`All devices: ${all}`);
   for (const [group, value] of Object.entries(settings.groups ?? {})) said.push(`Group ${group}: ${value}`);
+  const attached = template.attachments ?? [];
+  if (attached.length > 0) said.push(`Attachments: ${attached.map(({ name, title }) => title ?? name).join(", ")}`);
   return said;
 }
 

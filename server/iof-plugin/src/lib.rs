@@ -22,7 +22,8 @@ pub mod bindings {
 
 pub use bindings::iof::plugin::host;
 pub use bindings::{
-    Access, Action, Decision, Description, Placement, Setting, SettingKind, StatusLine, Supplied,
+    Access, Action, Attachment, Decision, Description, Placement, Setting, SettingKind, StatusLine,
+    Supplied,
 };
 
 /// An event the server sends a plugin, and a question it asks a decision hook.
@@ -44,6 +45,8 @@ pub struct Event {
 pub struct Request {
     /// The name of the action, as the plugin described it.
     pub action: String,
+    /// The name the plugin is installed under, as a flag's attachments name it.
+    pub plugin: String,
     pub project: String,
     /// Who asked, and whether a person or a key.
     pub by: String,
@@ -71,6 +74,23 @@ pub struct Question {
     /// When the plugin last answered values for the device, in Unix milliseconds, or `None`
     /// when it never has.
     pub supplied_at: Option<i64>,
+}
+
+/// One of the plugin's attachments about to be set on a flag or a flag template, which
+/// [`Plugin::check_attachment`] may refuse.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Check {
+    /// The attachment's name, as the plugin described it.
+    pub attachment: String,
+    pub project: String,
+    /// The flag it is set on, or `None` when it is set on a template.
+    #[serde(default)]
+    pub flag: Option<String>,
+    /// The template it is set on, or `None` when it is set on a flag.
+    #[serde(default)]
+    pub template: Option<String>,
+    /// The value, which matches the attachment's schema.
+    pub value: Value,
 }
 
 /// What a plugin does. Only `describe` has to be written. An error from `start`,
@@ -118,6 +138,14 @@ pub trait Plugin {
         Err("this plugin has no actions".to_owned())
     }
 
+    /// Asked before one of the plugin's attachments is set on a flag or a template. An
+    /// error refuses the value, for that reason. It may only read. One that does not write
+    /// this takes every value its schema takes.
+    fn check_attachment(check: Check) -> Result<(), String> {
+        let _ = check;
+        Ok(())
+    }
+
     fn status() -> Vec<StatusLine> {
         Vec::new()
     }
@@ -160,6 +188,12 @@ impl<T: Plugin> bindings::Guest for T {
         <T as Plugin>::act(request)
     }
 
+    fn check_attachment(request: String) -> Result<(), String> {
+        let check = serde_json::from_str(&request)
+            .map_err(|error| format!("the server sent no check: {error}"))?;
+        <T as Plugin>::check_attachment(check)
+    }
+
     fn status() -> Vec<StatusLine> {
         <T as Plugin>::status()
     }
@@ -197,7 +231,7 @@ macro_rules! export {
                 "{\"name\":\"",
                 $name,
                 // The version of wit/plugin.wit, as `the_declared_interface_is_the_wits` holds.
-                "\",\"interface\":\"0.4.0\",\"memory_bytes\":",
+                "\",\"interface\":\"0.5.0\",\"memory_bytes\":",
                 $memory,
                 ",\"call_timeout_ms\":",
                 $timeout,

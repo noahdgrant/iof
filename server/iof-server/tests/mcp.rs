@@ -964,9 +964,20 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("readPluginGuide", json!({"plugin": "q"})).await;
     let listed = run("listPluginActions", json!({})).await;
     assert_eq!(listed["actions"][2]["name"], "tune", "{listed}");
+    let declared = run("listPluginAttachments", json!({})).await;
+    assert_eq!(declared["attachments"][0]["name"], "note", "{declared}");
+    let note = |name: &str| {
+        json!({"name": name, "plugin": "q", "attachment": "note",
+                                   "body": {"text": "hello"}})
+    };
+    run("setFlagAttachment", note("g2")).await;
+    let named = |name: &str| json!({"name": name, "plugin": "q", "attachment": "note"});
+    run("removeFlagAttachment", named("g2")).await;
     let template = json!({"name": "radio", "description": "A radio change"});
     run("createFlagTemplate", json!({"body": template})).await;
     run("listFlagTemplates", json!({})).await;
+    run("setFlagTemplateAttachment", note("radio")).await;
+    run("removeFlagTemplateAttachment", named("radio")).await;
     run(
         "setFlagTemplate",
         json!({"name": "radio", "body": {"description": "Changed"}}),
@@ -1070,6 +1081,8 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
             "rollout-schedules__list",
             "rollout-schedules__pause",
             "rollout-schedules__resume",
+            "rollout-schedules__rollout__flag",
+            "rollout-schedules__rollout__template",
             "rollout-schedules__schedule-template-create",
             "rollout-schedules__schedule-template-edit",
             "rollout-schedules__schedule-template-for",
@@ -1345,5 +1358,78 @@ async fn a_tool_sets_a_fields_choices_and_a_value_outside_them_is_refused() {
     assert_eq!(
         refusal["error"],
         "\"later\" is not one of the choices of the field \"state\": \"open\", \"done\""
+    );
+}
+
+/// IOF-403: each attachment a plugin on in the project declares is a tool for a flag and one
+/// for a flag template, with the attachment's schema as its value, and the plugin's refusal
+/// comes back through the tool as the API gives it.
+#[tokio::test]
+async fn an_attachment_is_set_through_its_tool_and_a_refused_value_says_why() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let client = server.connect(&root, None).await;
+    let component = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        support::component("probe"),
+    );
+    let installed = json!({"name": "watch", "component": component,
+                           "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
+    done(&client, "installPlugin", json!({"body": installed})).await;
+    let grant = json!({"projects": ["default"], "role": "operator"});
+    let granted = json!({"name": "watch", "body": grant});
+    done(&client, "setPluginGrant", granted).await;
+    let enabled = json!({"name": "watch", "body": {"enabled": true}});
+    done(&client, "setPluginEnabled", enabled).await;
+    done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
+    let client = server.connect(&server.admin, None).await;
+
+    let tools = client.list_all_tools().await.unwrap();
+    let tool = |name: &str| {
+        tools
+            .iter()
+            .find(|tool| tool.name == name)
+            .map(|tool| Value::Object((*tool.input_schema).clone()))
+            .unwrap()
+    };
+    let input = tool("watch__note__flag");
+    assert_eq!(input["required"], json!(["flag", "value"]));
+    assert_eq!(input["properties"]["flag"]["format"], "iof-flag");
+    assert_eq!(input["properties"]["value"]["required"], json!(["text"]));
+    assert_eq!(
+        input["properties"]["value"]["properties"]["place"]["enum"],
+        json!(["everywhere"])
+    );
+    assert_eq!(
+        tool("watch__note__template")["required"],
+        json!(["template", "value"])
+    );
+
+    let note = json!({"text": "hello", "place": "everywhere"});
+    done(
+        &client,
+        "watch__note__flag",
+        json!({"flag": "radio", "value": note}),
+    )
+    .await;
+    assert_eq!(
+        done(&client, "showFlag", json!({"name": "radio"})).await["attachments"][0]["value"],
+        note
+    );
+
+    let refusal = refused(
+        &client,
+        "watch__note__flag",
+        json!({"flag": "radio", "value": {"text": "refuse"}}),
+    )
+    .await;
+    assert_eq!(refusal["status"], 400);
+    assert_eq!(
+        refusal["error"],
+        "the plugin \"watch\" refuses the attachment \"note\": the probe refuses the note of radio"
     );
 }

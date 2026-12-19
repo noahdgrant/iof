@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
+use super::attachments::{self, Attachment, On};
 use super::fields::{self, Target, Values};
 use super::hooks::{Needs, Proposed, Reach};
 use super::listing::Page;
@@ -36,6 +37,10 @@ pub(super) fn routes() -> Router<Api> {
         )
         .route("/v1/flag-templates/{name}/preview", post(preview))
         .route(
+            "/v1/flag-templates/{name}/attachments/{plugin}/{attachment}",
+            axum::routing::put(attach).delete(detach),
+        )
+        .route(
             "/v1/flag-template-requirement",
             get(show_required).put(set_required),
         )
@@ -56,6 +61,9 @@ pub(super) struct Template {
     pub fields: Values,
     #[serde(default)]
     pub settings: Settings,
+    /// What plugins attach to each flag made from it, which it gets a copy of (IOF-403).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
 }
 
 /// The settings a template gives, each `on`, `off` or a percentage.
@@ -178,6 +186,8 @@ async fn shown(
         "hardware": template.limits.hardware,
     });
     shown["owners"] = json!(owners);
+    shown["attachments"] =
+        json!(attachments::shown(connection, &caller.project, &template.attachments).await?);
     shown["name"] = json!(name);
     shown["created_at"] = json!(created_at);
     Ok(shown)
@@ -243,7 +253,23 @@ pub(super) fn given(body: Map<String, Value>) -> Result<Template, Error> {
     let mut template: Template = serde_json::from_value(Value::Object(body))
         .map_err(|error| Error::BadRequest(error.to_string()))?;
     template.settings = std::mem::take(&mut template.settings).stored()?;
+    attachments::distinct(&template.attachments)?;
     Ok(template)
+}
+
+/// Refuses an attachment of the template `name` that its schema or its plugin does not take,
+/// so that a value a plugin can't use is refused when the template is saved (IOF-403). Call
+/// it with no transaction open.
+async fn attachments_taken(
+    api: &Api,
+    caller: &Caller,
+    name: &str,
+    template: &Template,
+) -> Result<(), Error> {
+    for attachment in &template.attachments {
+        attachments::checked(api, &caller.project, attachment, On::Template(name)).await?;
+    }
+    Ok(())
 }
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
@@ -287,6 +313,7 @@ async fn create(
     };
     named("flag template", &name)?;
     let template = given(body)?;
+    attachments_taken(&api, &caller, &name, &template).await?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
     fits(&mut transaction, &caller.project, &template).await?;
@@ -323,6 +350,12 @@ async fn set(
     let Path(name) = name?;
     manages(&caller)?;
     let template = given(body)?;
+    {
+        let mut connection = api.pool.acquire().await?;
+        read(&mut connection, &caller.project, &name).await?;
+    }
+    // What the template had stays as it was, though its plugin may refuse it now.
+    attachments_taken(&api, &caller, &name, &template).await?;
     let mut transaction = api.begin().await?;
     let (_, created_at) = read(&mut transaction, &caller.project, &name).await?;
     fits(&mut transaction, &caller.project, &template).await?;
@@ -336,6 +369,82 @@ async fn set(
     api.log(&mut transaction, &caller, "set_flag_template", detail)
         .await?;
     let shown = shown(&mut transaction, &caller, &name, template, created_at).await?;
+    transaction.commit().await?;
+    Ok(Json(shown).into_response())
+}
+
+/// Sets one attachment of the template, after its schema and its plugin take it, and leaves
+/// the rest of the template as it is (IOF-403).
+async fn attach(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+    Body(value): Body<Value>,
+) -> Answer {
+    let Path((name, plugin, attachment)) = path?;
+    manages(&caller)?;
+    let attachment = Attachment {
+        plugin,
+        name: attachment,
+        value,
+    };
+    {
+        let mut connection = api.pool.acquire().await?;
+        read(&mut connection, &caller.project, &name).await?;
+    }
+    attachments::checked(&api, &caller.project, &attachment, On::Template(&name)).await?;
+    changed(&api, &caller, &name, |template| {
+        template
+            .attachments
+            .retain(|held| (&held.plugin, &held.name) != (&attachment.plugin, &attachment.name));
+        template.attachments.push(attachment);
+        template
+            .attachments
+            .sort_by(|a, b| (&a.plugin, &a.name).cmp(&(&b.plugin, &b.name)));
+        Ok(())
+    })
+    .await
+}
+
+/// Takes one attachment off the template, whether or not its plugin is on.
+async fn detach(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+) -> Answer {
+    let Path((name, plugin, attachment)) = path?;
+    manages(&caller)?;
+    changed(&api, &caller, &name, |template| {
+        let before = template.attachments.len();
+        template
+            .attachments
+            .retain(|held| (&held.plugin, &held.name) != (&plugin, &attachment));
+        if template.attachments.len() == before {
+            return Err(Error::NotFound(format!(
+                "the flag template \"{name}\" has no attachment \"{attachment}\" of the plugin \
+                 \"{plugin}\""
+            )));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Changes the template `name` as `change` does, logged as a set of the whole template.
+async fn changed(
+    api: &Api,
+    caller: &Caller,
+    name: &str,
+    change: impl FnOnce(&mut Template) -> Result<(), Error>,
+) -> Answer {
+    let mut transaction = api.begin().await?;
+    let (mut template, created_at) = read(&mut transaction, &caller.project, name).await?;
+    change(&mut template)?;
+    write(&mut transaction, &caller.project, name, &template, true, 0).await?;
+    let detail = recorded(name, &template);
+    api.log(&mut transaction, caller, "set_flag_template", detail)
+        .await?;
+    let shown = shown(&mut transaction, caller, name, template, created_at).await?;
     transaction.commit().await?;
     Ok(Json(shown).into_response())
 }
@@ -505,12 +614,16 @@ async fn may_use(
 
 /// The settings of the template as changes to the flag not yet made, so that the hooks are
 /// asked about those that turn a device on (IOF-357).
-fn proposed(flag: &str, from: &str, settings: &Settings) -> Vec<Proposed> {
-    settings
+fn proposed(flag: &str, from: &str, template: &Template) -> Vec<Proposed> {
+    template
+        .settings
         .targets()
         .map(|(scope, group, value)| {
             let mut detail =
                 json!({"flag": flag, "scope": scope, "value": value, "template": from});
+            if !template.attachments.is_empty() {
+                detail["attachments"] = json!(template.attachments);
+            }
             if scope == "group" {
                 detail["group"] = json!(group);
             }
@@ -658,7 +771,7 @@ pub(super) async fn create_flags(
         let mut asking = Vec::new();
         for flag in flags {
             may_use(&mut transaction, &caller, &flag.name, from, &template).await?;
-            asking.extend(proposed(&flag.name, from, &template.settings));
+            asking.extend(proposed(&flag.name, from, &template));
         }
         // The same for every flag, so a refusal names the first.
         let first = flags.first().map_or(from, |flag| flag.name.as_str());
@@ -709,6 +822,8 @@ pub(super) async fn create_flags(
                 .map_err(super::ownership::team_error)?;
         }
         fields::write_flag_values(&mut transaction, &project, flag, &template.fields).await?;
+        // A copy, whether or not each plugin is on: creating a flag never waits on one.
+        attachments::write(&mut transaction, &project, flag, &template.attachments).await?;
         for (scope, group, value) in template.settings.targets() {
             let target = (scope, group);
             write_setting(&mut transaction, &project, flag, target, Some(value)).await?;

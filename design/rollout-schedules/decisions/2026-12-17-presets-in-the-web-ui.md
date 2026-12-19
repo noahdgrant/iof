@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [a flag's rollout](2026-12-18-a-flags-rollout.md) |
 | Date | 2026-12-17 |
 | Author | Claude, for Noah Grant |
 | Design | [rollout schedules design](../../rollout-schedules.md#presets) |

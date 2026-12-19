@@ -79,6 +79,8 @@ pub struct Server<B> {
     operations: Arc<[Operation]>,
     /// The API lists plugins' actions, so each is a tool.
     lists_actions: bool,
+    /// Whether the API lists the plugins' attachments, which a server before them does not.
+    lists_attachments: bool,
     backend: Arc<B>,
 }
 
@@ -87,6 +89,7 @@ impl<B> Clone for Server<B> {
         Self {
             operations: self.operations.clone(),
             lists_actions: self.lists_actions,
+            lists_attachments: self.lists_attachments,
             backend: self.backend.clone(),
         }
     }
@@ -97,12 +100,17 @@ impl<B: Backend> Server<B> {
     /// sentence naming what in the document can't be made into a tool.
     pub fn new(openapi: &Value, backend: B) -> Result<Self, String> {
         let operations: Arc<[Operation]> = tools::operations(openapi)?.into();
-        let lists_actions = operations
-            .iter()
-            .any(|operation| operation.tool.name == actions::LISTING);
+        let lists = |name: &str| {
+            operations
+                .iter()
+                .any(|operation| operation.tool.name == name)
+        };
+        let lists_actions = lists(actions::LISTING);
+        let lists_attachments = lists(actions::ATTACHMENTS);
         Ok(Self {
             operations,
             lists_actions,
+            lists_attachments,
             backend: Arc::new(backend),
         })
     }
@@ -141,10 +149,24 @@ impl<B: Backend> Server<B> {
     /// The plugins' actions in the connection's project, if the API lists them, with their
     /// strings' choices read where `choices` asks, as the tools are listed.
     async fn actions(&self, request: &Request, choices: bool) -> Vec<actions::Action> {
-        if !self.lists_actions {
-            return Vec::new();
+        let mut tools = Vec::new();
+        if self.lists_actions {
+            tools.extend(actions::listed(&*self.backend, request, choices).await);
         }
-        actions::listed(&*self.backend, request, choices).await
+        if self.lists_attachments {
+            let attached = actions::attached(&*self.backend, request, choices).await;
+            // An action's tool keeps its name.
+            let kept: Vec<actions::Action> = attached
+                .into_iter()
+                .filter(|attaching| {
+                    !tools
+                        .iter()
+                        .any(|action| action.tool.name == attaching.tool.name)
+                })
+                .collect();
+            tools.extend(kept);
+        }
+        tools
     }
 }
 

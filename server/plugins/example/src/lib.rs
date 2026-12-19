@@ -85,6 +85,7 @@ impl Plugin for Example {
             ],
             actions: Vec::new(),
             guide: None,
+            attachments: Vec::new(),
         }
     }
 

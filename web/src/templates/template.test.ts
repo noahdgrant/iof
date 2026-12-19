@@ -11,6 +11,7 @@ const template = (given: Partial<Template>): Template => ({
   owners: [],
   fields: {},
   settings: { all_devices: null, groups: {} },
+  attachments: [],
   ...given,
 });
 

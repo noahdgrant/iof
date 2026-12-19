@@ -270,6 +270,7 @@ async fn a_template_with_every_part_and_one_with_none_is_made_read_changed_and_d
         "owners": [{"kind": "team", "id": team, "name": "radio"}],
         "fields": {"ticket": "UI-12"},
         "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+        "attachments": [],
     });
     let empty = json!({
         "name": "bare",
@@ -279,6 +280,7 @@ async fn a_template_with_every_part_and_one_with_none_is_made_read_changed_and_d
         "owners": [],
         "fields": {},
         "settings": {"all_devices": null, "groups": {}},
+        "attachments": [],
     });
     assert_eq!(full, shown);
     assert_eq!(bare, empty);
@@ -311,6 +313,7 @@ async fn a_template_with_every_part_and_one_with_none_is_made_read_changed_and_d
             "owners": [],
             "fields": {},
             "settings": {"all_devices": null, "groups": {}},
+            "attachments": [],
         })
     );
     assert_eq!(

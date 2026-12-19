@@ -5,6 +5,8 @@ import { X } from "lucide-react";
 import { useState } from "react";
 
 import { operator, type Session } from "../api/client.ts";
+import { offeredOf, useDeclaredAttachments } from "../attachments/attachments.ts";
+import { attachmentsOf, heldOf, TemplateAttachments, type Held } from "../attachments/TemplateAttachments.tsx";
 import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
@@ -175,6 +177,11 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
   const [all, setAll] = useState<Serve>(begun.all);
   const [groups, setGroups] = useState<GroupRow[]>(begun.groups);
   const defined = useFields(project);
+  // Saving replaces the template whole, so its attachments are held once the plugins' are read.
+  const declared = useDeclaredAttachments(project);
+  const [held, setHeld] = useState<Held[]>();
+  if (!held && declared.data) setHeld(offeredOf(declared.data, from?.attachments ?? []).map(heldOf));
+  const attached = held && attachmentsOf(held);
   // One the template has a value of is there too, though it was removed since.
   const names = defined.data && [...new Set([...defined.data.flag, ...Object.keys(begun.fields)])];
   const limits = limitsOf(drafts, hardware);
@@ -188,7 +195,9 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
     allDevices !== undefined &&
     named.every((group) => group !== "") &&
     groupValues.every((value) => typeof value === "string") &&
-    twice === undefined;
+    twice === undefined &&
+    attached !== undefined &&
+    attached.wrong.length === 0;
   const parts = (): Parts => ({
     description: description.trim(),
     limits: limits!,
@@ -198,6 +207,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
       all_devices: allDevices ?? null,
       groups: Object.fromEntries(named.map((group, at) => [group, groupValues[at] as string])),
     },
+    attachments: attached!.attachments,
   });
   const headers = { "X-IoF-CSRF": csrf };
   return (
@@ -208,7 +218,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
       className="max-h-[92vh] w-[min(640px,94%)] overflow-y-auto"
       label={template ? "Save" : "Create"}
       ready={filled}
-      refused={twice ? `The group ${twice} has two settings.` : defined.error?.message}
+      refused={twice ? `The group ${twice} has two settings.` : (attached?.wrong.join(" ") || defined.error?.message || declared.error?.message)}
       replaces={template && last}
       onReload={onReload}
       aside={
@@ -314,6 +324,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
       </fieldset>
 
       {names && <TemplateDetails project={project} names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
+      {held && held.length > 0 && <TemplateAttachments held={held} onChange={setHeld} project={project} session={session} />}
     </ChangeDialog>
   );
 }

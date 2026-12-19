@@ -1564,7 +1564,8 @@ fn documented() -> Vec<(Method, String)> {
             .replace("{kind}", "key")
             .replace("{on}", "device")
             .replace("{action}", "start")
-            .replace("{plugin}", "new-radio");
+            .replace("{plugin}", "new-radio")
+            .replace("{attachment}", "start");
         for method in item.as_object().unwrap().keys() {
             operations.push((
                 method.to_uppercase().parse::<Method>().unwrap(),
@@ -1614,11 +1615,15 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/flag-templates/new-radio",
             "GET /v1/flag-templates/new-radio",
             "PUT /v1/flag-templates/new-radio",
+            "DELETE /v1/flag-templates/new-radio/attachments/new-radio/start",
+            "PUT /v1/flag-templates/new-radio/attachments/new-radio/start",
             "POST /v1/flag-templates/new-radio/preview",
             "GET /v1/flags",
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
             "GET /v1/flags/new-radio",
+            "DELETE /v1/flags/new-radio/attachments/new-radio/start",
+            "PUT /v1/flags/new-radio/attachments/new-radio/start",
             "DELETE /v1/flags/new-radio/disable",
             "PUT /v1/flags/new-radio/disable",
             "PUT /v1/flags/new-radio/fields",
@@ -1657,6 +1662,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/people/1/access",
             "PUT /v1/people/1/install-admin",
             "GET /v1/plugin-actions",
+            "GET /v1/plugin-attachments",
             "GET /v1/plugin-guides/new-radio",
             "GET /v1/plugins",
             "POST /v1/plugins",
@@ -2055,6 +2061,13 @@ fn role_table() -> Vec<(
             Method::GET,
             "/v1/plugin-actions",
             "/v1/plugin-actions",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/plugin-attachments",
+            "/v1/plugin-attachments",
             None,
             "VOAvoa",
         ),
@@ -2690,6 +2703,34 @@ fn role_table() -> Vec<(
         ),
         (
             Method::PUT,
+            "/v1/flags/{name}/attachments/{plugin}/{attachment}",
+            "/v1/flags/new-radio/attachments/watch/note",
+            Some(json!({})),
+            "OA",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flags/{name}/attachments/{plugin}/{attachment}",
+            "/v1/flags/new-radio/attachments/watch/note",
+            None,
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flag-templates/{name}/attachments/{plugin}/{attachment}",
+            "/v1/flag-templates/radio/attachments/watch/note",
+            Some(json!({})),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flag-templates/{name}/attachments/{plugin}/{attachment}",
+            "/v1/flag-templates/radio/attachments/watch/note",
+            None,
+            "A",
+        ),
+        (
+            Method::PUT,
             "/v1/groups/{group}/match",
             "/v1/groups/lab/match",
             Some(json!({"match": {}})),
@@ -2860,7 +2901,11 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
     for (method, route, path, body, allows) in role_table() {
         // What an action needs is what the plugin says it needs: tests/plugins.rs. Whose
         // plugins' guides a caller reads: tests/guides.rs.
-        if route.contains("/actions/") || route.starts_with("/v1/plugin-guides/") {
+        // Who sets an attachment: tests/attachments.rs.
+        if route.contains("/actions/")
+            || route.contains("/attachments/")
+            || route.starts_with("/v1/plugin-guides/")
+        {
             continue;
         }
         for (letter, caller) in CALLERS {
@@ -4649,7 +4694,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
             return None;
         }
         "/v1/project" | "/v1/projects" if get => return None,
-        "/v1/plugin-actions" => return None,
+        "/v1/plugin-actions" | "/v1/plugin-attachments" => return None,
         // No permission reaches these: they are for install admins (IOF-239).
         "/v1/projects"
         | "/v1/projects/{name}/name"
@@ -4688,7 +4733,10 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         | "/v1/groups/{group}/devices"
         | "/v1/groups/{group}/match" => "groups.manage",
         "/v1/devices/{id}/fields" => "groups.manage",
-        "/v1/flags/{name}/fields" => "flags.create",
+        "/v1/flags/{name}/fields" | "/v1/flags/{name}/attachments/{plugin}/{attachment}" => {
+            "flags.create"
+        }
+        "/v1/flag-templates/{name}/attachments/{plugin}/{attachment}" => "flag-templates.manage",
         "/v1/fields" if get => return None,
         "/v1/flag-templates" | "/v1/flag-templates/{name}" | "/v1/flag-template-requirement"
             if get =>
@@ -4827,7 +4875,10 @@ async fn a_custom_role_gets_exactly_its_permissions() {
         let (_, token) = base.key("one", json!({"role": "one"})).await;
         for (method, route, path, mut body, _) in role_table() {
             // The fixture has no plugin, so no plugin's guide: tests/guides.rs.
-            if route.contains("/actions/") || route.starts_with("/v1/plugin-guides/") {
+            if route.contains("/actions/")
+                || route.contains("/attachments/")
+                || route.starts_with("/v1/plugin-guides/")
+            {
                 continue;
             }
             // The keys and people the table hands out get the empty role, so that only

@@ -4,5 +4,7 @@
 # `plugin <plugin>: <reason>`, in byte order (design/ui.md, "Every operator action").
 operation createFlags: for scripts that make many flags in one change; the web UI makes them one at a time
 operation getOpenApi: the API's own document, for tools and scripts that call the API
+operation removeFlagTemplateAttachment: the web UI saves a template whole, its attachments with it; one attachment at a time is for iof and the MCP server
+operation setFlagTemplateAttachment: the web UI saves a template whole, its attachments with it; one attachment at a time is for iof and the MCP server
 operation setGroupDevices: replaces a group's whole list of devices, for scripts that keep it from a file; the web UI adds and removes devices
 operation showFlagTemplate: the web UI reads every template whole from the list of them

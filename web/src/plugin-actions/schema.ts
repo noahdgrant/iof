@@ -120,6 +120,17 @@ export function formOf(input: Schema, placement: Placement): Named[] {
   return placement === "flag" ? fields.filter(({ name }) => name !== "flag") : fields;
 }
 
+/** A plugin's attachment as one field of a form, under the title the plugin declares, starting
+ * from the value it has, if any. Left blank, nothing is attached. */
+export function attachmentOf(name: string, title: string, schema: Schema, value: unknown): Named {
+  const field = fieldOf(schema);
+  return { name, label: title, help: schema.description, required: false, defaulted: false, field, initial: initialOf(field, value) };
+}
+
+/** An attachment's value as its form holds it: none where it is left blank, and what is wrong
+ * with what is typed. */
+export const attachedOf = (named: Named, draft: Draft | undefined): { value?: unknown; wrong: string[] } => valueOf(named, draft);
+
 /** What each field of a form holds before anything is typed. */
 export const draftOf = (fields: Named[]): Record<string, Draft> => Object.fromEntries(fields.map(({ name, initial }) => [name, initial]));
 

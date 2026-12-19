@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits, ManySetting, NewFlag,
-    OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook, Reported, Scope, Setting,
-    StaleCriteria, StandingChange, TeamLink, TemplateParts, TemplateSettings,
-    publisher_fingerprint,
+    Access, Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields,
+    FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits,
+    ManySetting, NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook,
+    Reported, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
+    TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -491,6 +491,44 @@ pub enum FlagVerb {
         /// The key's, person's or team's ID
         id: i64,
     },
+    /// List the attachments the plugins granted the project declare, each with its title,
+    /// its schema and whether its plugin is on
+    #[command(after_help = "Example:\n  iof flag attachments")]
+    Attachments,
+    /// Set one of a plugin's attachments of the flag, from options its schema makes. The
+    /// plugin checks the value while it is on
+    #[command(
+        disable_help_flag = true,
+        after_help = "Example:\n  iof flag attach dark-mode rollout-schedules rollout \
+                      --schedule-template standard\n\n`iof flag attachments` lists the \
+                      attachments, and `iof flag attach <name> <plugin> <attachment> --help` the \
+                      options of one."
+    )]
+    Attach {
+        /// Print help: the options of the attachment, when a plugin and an attachment are
+        /// named
+        #[arg(short, long)]
+        help: bool,
+        #[arg(required_unless_present = "help")]
+        name: Option<String>,
+        /// The plugin that declares it
+        #[arg(required_unless_present = "help")]
+        plugin: Option<String>,
+        /// The attachment, as `iof flag attachments` lists it
+        #[arg(required_unless_present = "help")]
+        attachment: Option<String>,
+        /// The value as options its schema makes, such as --schedule-template standard, or
+        /// as one JSON object
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        inputs: Vec<String>,
+    },
+    /// Take one of a plugin's attachments off the flag
+    #[command(after_help = "Example:\n  iof flag detach dark-mode rollout-schedules rollout")]
+    Detach {
+        name: String,
+        plugin: String,
+        attachment: String,
+    },
     /// Replace the flag's custom field values. With none and --yes, they are removed
     #[command(after_help = "Example:\n  iof flag fields dark-mode ticket=UI-12")]
     Fields {
@@ -667,8 +705,9 @@ pub enum TemplateVerb {
         #[command(flatten)]
         parts: TemplateArgs,
     },
-    /// Replace the whole flag template: a part left out is gone. No flag made from it
-    /// changes. With no part and --yes, it gives a new flag nothing
+    /// Replace the whole flag template: a part left out is gone, but for its attachments,
+    /// which `iof template attach` and `detach` change. No flag made from it changes. With
+    /// no part and --yes, it gives a new flag nothing
     #[command(after_help = "Example:\n  iof template set radio --group beta=10%")]
     Set {
         name: String,
@@ -685,6 +724,39 @@ pub enum TemplateVerb {
         /// Confirm the removal
         #[arg(long)]
         yes: bool,
+    },
+    /// Set one of a plugin's attachments of the flag template, from options its schema
+    /// makes, and leave the rest of the template as it is. No flag made from it changes
+    #[command(
+        disable_help_flag = true,
+        after_help = "Example:\n  iof template attach radio rollout-schedules rollout \
+                      --schedule-template standard\n\n`iof flag attachments` lists the \
+                      attachments."
+    )]
+    Attach {
+        /// Print help: the options of the attachment, when a plugin and an attachment are
+        /// named
+        #[arg(short, long)]
+        help: bool,
+        #[arg(required_unless_present = "help")]
+        name: Option<String>,
+        /// The plugin that declares it
+        #[arg(required_unless_present = "help")]
+        plugin: Option<String>,
+        /// The attachment, as `iof flag attachments` lists it
+        #[arg(required_unless_present = "help")]
+        attachment: Option<String>,
+        /// The value as options its schema makes, such as --schedule-template standard, or
+        /// as one JSON object
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        inputs: Vec<String>,
+    },
+    /// Take one of a plugin's attachments off the flag template
+    #[command(after_help = "Example:\n  iof template detach radio rollout-schedules rollout")]
+    Detach {
+        name: String,
+        plugin: String,
+        attachment: String,
     },
     /// Show whether every new flag must be created from a flag template
     #[command(after_help = "Example:\n  iof template requirement")]
@@ -744,6 +816,7 @@ impl TemplateArgs {
                 all_devices: self.all_devices,
                 groups,
             },
+            attachments: Vec::new(),
         })
     }
 }
@@ -1556,8 +1629,8 @@ pub enum ScheduleVerb {
                       iof schedule create dark-mode\n\n\
                       `--schedule-template` copies a schedule template's steps, share and revert \
                       limit. With neither steps nor a schedule template, the schedule template is the \
-                      one the flag's field names, where the plugin's setting schedule_template_field \
-                      names that field."
+                      one the flag's rollout names, which `iof flag attach <flag> \
+                      rollout-schedules rollout --schedule-template <name>` sets."
     )]
     Create {
         flag: String,
@@ -1624,7 +1697,7 @@ pub enum ScheduleTemplateVerb {
     #[command(after_help = "Example:\n  iof schedule template remove standard")]
     Remove { name: String },
     /// Say which schedule template `iof schedule create <flag>` would take from the flag's
-    /// field, or why none
+    /// rollout, or why none
     #[command(after_help = "Example:\n  iof schedule template for dark-mode")]
     For { flag: String },
 }
@@ -2027,6 +2100,50 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error
         }
         // With no plugin or no action, `--help` is the command's own.
         Noun::Plugin(PluginVerb::Act { .. }) => return Ok(own_help(command)),
+        Noun::Flag(FlagVerb::Attach {
+            help,
+            name: Some(name),
+            plugin: Some(plugin),
+            attachment: Some(attachment),
+            inputs,
+        })
+        | Noun::Template(TemplateVerb::Attach {
+            help,
+            name: Some(name),
+            plugin: Some(plugin),
+            attachment: Some(attachment),
+            inputs,
+        }) => {
+            let on_flag = matches!(command, Noun::Flag(_));
+            let mut inputs = inputs.clone();
+            if *help {
+                inputs.push("--help".to_owned());
+            }
+            let called = format!(
+                "iof {} attach {name} {plugin} {attachment}",
+                if on_flag { "flag" } else { "template" }
+            );
+            let value =
+                match attachment_asked(&client, &called, plugin, attachment, &inputs).await? {
+                    act::Asked::Help(help) => return Ok(Some(help)),
+                    act::Asked::Body(value) => value,
+                };
+            if on_flag {
+                client
+                    .set_flag_attachment(name, plugin, attachment, &value)
+                    .await?;
+                None
+            } else {
+                printed(
+                    client
+                        .set_template_attachment(name, plugin, attachment, &value)
+                        .await?,
+                )?
+            }
+        }
+        Noun::Flag(FlagVerb::Attach { .. }) | Noun::Template(TemplateVerb::Attach { .. }) => {
+            return Ok(own_help(command));
+        }
         command => answer(&client, command).await?,
     };
     let Some(answer) = answer else {
@@ -2053,6 +2170,31 @@ pub fn own_help(command: &Noun) -> Option<String> {
                 .find_subcommand_mut("plugin")?
                 .find_subcommand_mut("act")?;
             Some(act.render_long_help().to_string())
+        }
+        Noun::Flag(FlagVerb::Attach {
+            help: true,
+            name,
+            plugin,
+            attachment,
+            ..
+        })
+        | Noun::Template(TemplateVerb::Attach {
+            help: true,
+            name,
+            plugin,
+            attachment,
+            ..
+        }) if name.is_none() || plugin.is_none() || attachment.is_none() => {
+            let noun = if matches!(command, Noun::Flag(_)) {
+                "flag"
+            } else {
+                "template"
+            };
+            let mut cli = Cli::command();
+            let attach = cli
+                .find_subcommand_mut(noun)?
+                .find_subcommand_mut("attach")?;
+            Some(attach.render_long_help().to_string())
         }
         _ => None,
     }
@@ -2092,6 +2234,49 @@ async fn plugin_action_asked(
         }
     }
     act::asked(described, inputs, &answers)
+}
+
+/// What the inputs of `iof flag attach` and `iof template attach` ask: a JSON object is the
+/// value as it is, and options are read as the attachment's schema describes, which the
+/// server lists (IOF-403).
+async fn attachment_asked(
+    client: &Client,
+    called: &str,
+    plugin: &str,
+    attachment: &str,
+    inputs: &[String],
+) -> Result<act::Asked, Error> {
+    if let [only] = inputs
+        && only.trim_start().starts_with('{')
+    {
+        return act::asked(&Value::Null, inputs, &HashMap::new());
+    }
+    let listed = client.plugin_attachments().await?;
+    let declared = listed["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|declared| declared["plugin"] == plugin && declared["name"] == attachment)
+        .ok_or_else(|| {
+            Error::CannotRun(format!(
+                "no plugin \"{plugin}\" granted this project has the attachment \
+                 \"{attachment}\": iof flag attachments lists them"
+            ))
+        })?;
+    let described = json!({
+        "plugin": plugin,
+        "name": attachment,
+        "description": declared["title"],
+        "input": declared["schema"],
+        "command": called,
+    });
+    let mut answers = HashMap::new();
+    for listing in act::choice_actions(&described) {
+        if let Ok(answer) = client.plugin_action(plugin, &listing, &json!({})).await {
+            answers.insert(listing, answer);
+        }
+    }
+    act::asked(&described, inputs, &answers)
 }
 
 /// Prints what the file would change at once, and gives the rest of the same JSON object:
@@ -2394,6 +2579,18 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.remove_owner(name, owner.party(*id)).await?;
                 Ok(None)
             }
+            FlagVerb::Attachments => printed(client.plugin_attachments().await?),
+            FlagVerb::Attach { .. } => Ok(None),
+            FlagVerb::Detach {
+                name,
+                plugin,
+                attachment,
+            } => {
+                client
+                    .remove_flag_attachment(name, plugin, attachment)
+                    .await?;
+                Ok(None)
+            }
             FlagVerb::Fields { name, fields, yes } => {
                 confirmed(
                     *yes || !fields.is_empty(),
@@ -2410,11 +2607,22 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 printed(client.create_template(name, &parts.parts()?).await?)
             }
             TemplateVerb::Set { name, parts, yes } => {
-                let parts = parts.parts()?;
+                let mut parts = parts.parts()?;
                 confirmed(
                     *yes || parts != TemplateParts::default(),
                     format!("removes every part of the flag template \"{name}\""),
                 )?;
+                parts.attachments = client
+                    .template(name)
+                    .await?
+                    .attachments
+                    .into_iter()
+                    .map(|shown| Attachment {
+                        plugin: shown.plugin,
+                        name: shown.name,
+                        value: shown.value,
+                    })
+                    .collect();
                 printed(client.set_template(name, &parts).await?)
             }
             TemplateVerb::Remove { name, yes } => {
@@ -2422,6 +2630,16 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.remove_template(name).await?;
                 Ok(None)
             }
+            TemplateVerb::Attach { .. } => Ok(None),
+            TemplateVerb::Detach {
+                name,
+                plugin,
+                attachment,
+            } => printed(
+                client
+                    .remove_template_attachment(name, plugin, attachment)
+                    .await?,
+            ),
             TemplateVerb::Requirement => printed(client.template_requirement().await?),
             TemplateVerb::Require => printed(client.require_templates(true).await?),
             TemplateVerb::Unrequire => printed(client.require_templates(false).await?),

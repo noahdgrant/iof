@@ -15,6 +15,7 @@ export const EVENTS: Record<EventType, string> = {
   "flag.frozen": "A flag is frozen",
   "flag.unfrozen": "A flag is unfrozen",
   "flag.state_set": "A flag is closed or reopened",
+  "flag.attachment_set": "A plugin's attachment of a flag is set or removed",
   "device.flag_confirmed": "A device confirms a flag",
   "device.flag_reverted": "A device reverts a flag",
   "device.set_refused": "A device refuses its flag set",

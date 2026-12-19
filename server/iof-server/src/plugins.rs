@@ -283,17 +283,24 @@ fn described_action(action: sandbox::Action) -> Result<ActionField, Error> {
 /// plugin that is missing, does not need only reading, says it changes something or needs
 /// an input property, so that each surface can run it with no body to list the choices
 /// (IOF-393).
-fn choices_named(actions: &[ActionField]) -> Result<(), Error> {
-    for action in actions {
-        let named = schema::choices(&action.input, "")
-            .into_iter()
-            .chain(schema::choices(&action.result, ""));
-        for (path, name) in named {
+fn choices_named(actions: &[ActionField], attachments: &[AttachmentField]) -> Result<(), Error> {
+    let schemas = actions
+        .iter()
+        .flat_map(|action| {
+            [&action.input, &action.result].map(|schema| ("action", &action.name, schema))
+        })
+        .chain(
+            attachments
+                .iter()
+                .map(|attachment| ("attachment", &attachment.name, &attachment.schema)),
+        );
+    for (kind, of, schema) in schemas {
+        for (path, name) in schema::choices(schema, "") {
             let refused = |why: &str| {
                 Error::Component(format!(
-                    "it describes the action {:?}, whose {:?} takes its choices from {:?}, \
+                    "it describes the {kind} {:?}, whose {:?} takes its choices from {:?}, \
                      {why}",
-                    shown(&action.name, 100),
+                    shown(of, 100),
                     shown(&path, 100),
                     shown(name, 100)
                 ))
@@ -316,6 +323,35 @@ fn choices_named(actions: &[ActionField]) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// The attachment a plugin described, once its name is seen to be one and its schema to be
+/// in the subset of an action's input, with properties `iof` can take as options (IOF-403).
+fn described_attachment(attachment: sandbox::Attachment) -> Result<AttachmentField, Error> {
+    let refused = |why: String| {
+        Error::Component(format!(
+            "it describes the attachment {:?} with {why}",
+            shown(&attachment.name, 100)
+        ))
+    };
+    if !valid_name(&attachment.name) {
+        return Err(Error::Component(format!(
+            "it describes the attachment {:?}, which cannot name an attachment: {NAMES}",
+            shown(&attachment.name, 100)
+        )));
+    }
+    let schema = schema::checked(&attachment.schema, true)
+        .map_err(|why| refused(format!("a schema that is not one IoF reads: {why}")))?;
+    optional(&schema).map_err(|why| refused(format!("a schema with {why}")))?;
+    let title = shown(&attachment.title, 100);
+    if title.trim().is_empty() {
+        return Err(refused("no title".to_owned()));
+    }
+    Ok(AttachmentField {
+        name: attachment.name,
+        title,
+        schema,
+    })
 }
 
 /// One action a plugin describes, which operators call. A plugin built for an interface
@@ -356,6 +392,16 @@ fn changes() -> bool {
     true
 }
 
+/// Data a plugin attaches to flags and flag templates (IOF-403): its name, its title and
+/// the JSON Schema of its value, in the subset of an action's input. See design/plugins.md,
+/// "Attachments".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentField {
+    pub name: String,
+    pub title: String,
+    pub schema: Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Description {
     pub summary: String,
@@ -365,6 +411,8 @@ pub struct Description {
     /// Its guide, in Markdown (IOF-399).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guide: Option<String>,
+    #[serde(default)]
+    pub attachments: Vec<AttachmentField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,6 +460,8 @@ pub struct Installed {
     pub settings_schema: Vec<SettingField>,
     /// The actions it describes, which operators call.
     pub actions: Vec<ActionField>,
+    /// What it attaches to flags and flag templates.
+    pub attachments: Vec<AttachmentField>,
     pub settings: BTreeMap<String, String>,
     pub status: Vec<StatusLine>,
     pub installed_at: i64,
@@ -583,6 +633,7 @@ impl Row {
             settings: Vec::new(),
             actions: Vec::new(),
             guide: None,
+            attachments: Vec::new(),
         })
     }
 
@@ -643,6 +694,7 @@ impl Row {
             summary: description.summary,
             settings_schema: description.settings,
             actions: description.actions,
+            attachments: description.attachments,
             enabled: self.enabled,
             memory_bytes: limits.memory_bytes,
             call_timeout_ms: limits.call_timeout_ms,
@@ -1353,6 +1405,9 @@ pub(crate) async fn remove(
     now: i64,
 ) -> Result<(), Error> {
     let before = row(connection, name).await?;
+    forget_attachments(connection, name)
+        .await
+        .map_err(database)?;
     sqlx::query("DELETE FROM flag_owners WHERE kind = 'plugin' AND owner_id = $1")
         .bind(before.id)
         .execute(&mut *connection)
@@ -1372,6 +1427,45 @@ pub(crate) async fn remove(
     )
     .await?;
     log_hooks(connection, actor, name, &hooked(&before), &[], now).await
+}
+
+/// Takes what `plugin` attached off every flag and flag template, when it is removed
+/// (IOF-403).
+async fn forget_attachments(
+    transaction: &mut AnyConnection,
+    plugin: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM flag_attachments WHERE plugin = $1")
+        .bind(plugin)
+        .execute(&mut *transaction)
+        .await?;
+    let templates: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT project, name, body FROM flag_templates")
+            .fetch_all(&mut *transaction)
+            .await?;
+    for (project, name, body) in templates {
+        let Ok(mut template) = serde_json::from_str::<Value>(&body) else {
+            continue;
+        };
+        let Some(attachments) = template
+            .get_mut("attachments")
+            .and_then(Value::as_array_mut)
+        else {
+            continue;
+        };
+        let before = attachments.len();
+        attachments.retain(|attachment| attachment["plugin"] != plugin);
+        if attachments.len() == before {
+            continue;
+        }
+        sqlx::query("UPDATE flag_templates SET body = $1 WHERE project = $2 AND name = $3")
+            .bind(template.to_string())
+            .bind(&project)
+            .bind(&name)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Forgets a failure and has `start` called again, as every change by an install admin does.
@@ -2188,7 +2282,21 @@ impl Plugins {
                 described_action(action)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        choices_named(&actions)?;
+        let mut attached = HashSet::new();
+        let attachments = described
+            .attachments
+            .into_iter()
+            .map(|attachment| {
+                if !attached.insert(attachment.name.clone()) {
+                    return Err(Error::Component(format!(
+                        "it describes the attachment {:?}, which is not a name of its own",
+                        shown(&attachment.name, 100)
+                    )));
+                }
+                described_attachment(attachment)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        choices_named(&actions, &attachments)?;
         let sha256 = fingerprint(&component);
         self.compiled().insert(sha256.clone(), compiled);
         Ok(Inspected {
@@ -2202,6 +2310,7 @@ impl Plugins {
                     .guide
                     .map(|guide| iof_guides::printable(&guide))
                     .filter(|guide| !guide.trim().is_empty()),
+                attachments,
             },
             declared_name,
             needs,
@@ -2790,6 +2899,49 @@ impl Plugins {
         }
     }
 
+    /// Asks the plugin `id` whether it takes a value of one of its attachments, as the JSON
+    /// `request` gives it (IOF-403). `Ok(None)` is a plugin that is off or has failed, which
+    /// is not asked; `Ok(Some(Err))` is its refusal; `Err` says the call failed, which stops
+    /// the plugin. The check may only read.
+    pub(crate) async fn check_attachment(
+        &self,
+        id: i64,
+        request: String,
+    ) -> Result<Option<Result<(), String>>, String> {
+        let _turn = self.turn(id).await?;
+        let row = match self.pool().acquire().await {
+            Ok(mut connection) => by_id(&mut connection, id).await,
+            Err(error) => Err(error),
+        };
+        let row = match row {
+            Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
+            Ok(_) => return Ok(None),
+            Err(error) => return Err(format!("cannot read the plugin: {error}")),
+        };
+        let tried = Arc::new(AtomicBool::new(false));
+        let called = self
+            .call_as(
+                &row,
+                sandbox::Export::CheckAttachment(request),
+                Some(host::OnlyReads::Check),
+                tried.clone(),
+            )
+            .await;
+        match called {
+            Ok(sandbox::Output::Checked(_)) if tried.load(Ordering::Relaxed) => Ok(Some(Err(
+                "the plugin's check tried to change something, which a check may not".to_owned(),
+            ))),
+            Ok(sandbox::Output::Checked(checked)) => {
+                Ok(Some(checked.map_err(|refusal| shown(&refusal, LONGEST))))
+            }
+            Ok(_) => Err("it gave no answer".to_owned()),
+            Err(why) => {
+                self.fail(&row, &why).await;
+                Err(format!("the plugin has failed: {why}"))
+            }
+        }
+    }
+
     /// Runs `start`, `on-event` or `on-timer` of the plugin, if it is on and has not
     /// failed, and keeps what it then says of itself. Returns whether it ran well.
     async fn step(&self, id: i64, export: sandbox::Export) -> bool {
@@ -3182,10 +3334,14 @@ mod tests {
         };
         let any = json!({"type": "object"});
         let reads = lister(Access::Reading, false, any.clone());
-        assert!(choices_named(&[naming("kinds"), reads.clone()]).is_ok());
+        assert!(choices_named(&[naming("kinds"), reads.clone()], &[]).is_ok());
         let optional = json!({"type": "object", "properties": {"n": {"type": "integer"}}});
         assert!(
-            choices_named(&[naming("kinds"), lister(Access::Reading, false, optional)]).is_ok()
+            choices_named(
+                &[naming("kinds"), lister(Access::Reading, false, optional)],
+                &[]
+            )
+            .is_ok()
         );
         let flag = json!({"type": "object", "required": ["flag"],
                           "properties": {"flag": {"type": "string", "format": "iof-flag"}}});
@@ -3211,7 +3367,7 @@ mod tests {
             ),
             (vec![naming("pick")], "which needs more than reading"),
         ] {
-            let refused = choices_named(&actions).unwrap_err().to_string();
+            let refused = choices_named(&actions, &[]).unwrap_err().to_string();
             assert!(refused.contains(said), "{refused}");
             assert!(refused.contains("\"kind\""), "{refused}");
         }

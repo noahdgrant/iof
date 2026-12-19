@@ -17,8 +17,8 @@
 use std::collections::{HashMap, HashSet};
 
 use iof_plugin::{
-    Access, Action, Description, Event, Placement, Plugin, Request, Setting, SettingKind,
-    StatusLine, host, line, setting,
+    Access, Action, Attachment, Check, Description, Event, Placement, Plugin, Request, StatusLine,
+    host, line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,8 +26,9 @@ use serde_json::{Value, json};
 mod reader;
 use reader::Reader;
 
-/// The setting that names the flag field whose value is the schedule template a bare create uses.
-const SCHEDULE_TEMPLATE_FIELD: &str = "schedule_template_field";
+/// The attachment of a flag or a flag template that names the schedule template a create with
+/// neither steps nor a schedule template copies (IOF-403).
+const ROLLOUT: &str = "rollout";
 
 /// The one timer: when it is due, the schedules that are running are looked at.
 const TIMER: &str = "tick";
@@ -657,7 +658,8 @@ fn checked(steps: &[Step], confirmed_percent: u8) -> Result<(), String> {
     Ok(())
 }
 
-/// What a create asked for, or the schedule template it names, or the one its flag's field names.
+/// What a create asked for, or the schedule template it names, or the one its flag's attachment
+/// names.
 struct Plan {
     steps: Vec<Step>,
     confirmed_percent: u8,
@@ -674,7 +676,8 @@ fn copied(schedule_template: ScheduleTemplate) -> Plan {
     }
 }
 
-fn plan(project: &str, asked: &Create, flag: &Value) -> Result<Plan, String> {
+fn plan(request: &Request, asked: &Create, flag: &Value) -> Result<Plan, String> {
+    let project = request.project.as_str();
     if let Some(name) = &asked.schedule_template {
         if asked.steps.is_some()
             || asked.confirmed_percent.is_some()
@@ -703,40 +706,34 @@ fn plan(project: &str, asked: &Create, flag: &Value) -> Result<Plan, String> {
     if asked.confirmed_percent.is_some() || asked.revert_limit.is_some() {
         return Err("give steps with confirmed_percent and revert_limit".to_owned());
     }
-    match field_schedule_template(project, flag)?.found {
+    match attached_schedule_template(request, flag)? {
         Ok(schedule_template) => Ok(copied(schedule_template)),
         Err(why) => Err(format!("give steps or a schedule template: {why}")),
     }
 }
 
-/// The schedule template the flag's field names, which a create with neither steps nor a schedule template uses.
-/// `create` and `schedule-template-for` both find it here, so they cannot disagree.
-struct FieldScheduleTemplate {
-    /// The field the plugin's setting names, if it names one.
-    field: Option<String>,
-    /// The schedule template, or why there is none.
-    found: Result<ScheduleTemplate, String>,
-}
-
-fn field_schedule_template(project: &str, flag: &Value) -> Result<FieldScheduleTemplate, String> {
-    let Some(field) = setting(SCHEDULE_TEMPLATE_FIELD).filter(|field| !field.is_empty()) else {
-        return Ok(FieldScheduleTemplate {
-            field: None,
-            found: Err(format!(
-                "no flag field names one, since the plugin's setting {SCHEDULE_TEMPLATE_FIELD} is not given"
-            )),
-        });
+/// The schedule template the flag's attachment `rollout` names, which a create with neither
+/// steps nor a schedule template uses, or why there is none. `create` and
+/// `schedule-template-for` both find it here, so they cannot disagree.
+fn attached_schedule_template(
+    request: &Request,
+    flag: &Value,
+) -> Result<Result<ScheduleTemplate, String>, String> {
+    let attached = flag["attachments"].as_array().and_then(|attachments| {
+        attachments.iter().find(|attachment| {
+            attachment["plugin"] == request.plugin && attachment["name"] == ROLLOUT
+        })
+    });
+    let Some(name) =
+        attached.and_then(|attachment| attachment["value"]["schedule_template"].as_str())
+    else {
+        return Ok(Err(
+            "the flag's rollout names no schedule template".to_owned()
+        ));
     };
-    let found = match flag["fields"][&field].as_str() {
-        None => Err(format!("the flag has no value for the field \"{field}\"")),
-        Some(name) => schedule_template(project, name)?.ok_or_else(|| {
-            format!("the field \"{field}\" names \"{name}\", and no schedule template is named \"{name}\"")
-        }),
-    };
-    Ok(FieldScheduleTemplate {
-        field: Some(field),
-        found,
-    })
+    Ok(schedule_template(&request.project, name)?.ok_or_else(|| {
+        format!("the flag's rollout names \"{name}\", and no schedule template is named \"{name}\"")
+    }))
 }
 
 /// The schedule template a create of the flag with neither steps nor a schedule template would use, or none and why.
@@ -745,13 +742,22 @@ fn schedule_template_for(request: &Request) -> Result<Value, String> {
     let Some(read) = Reader::default().flag(&request.project, &flag)? else {
         return Err(format!("no flag is named \"{flag}\""));
     };
-    let FieldScheduleTemplate { field, found } = field_schedule_template(&request.project, &read)?;
-    Ok(match found {
-        Ok(schedule_template) => {
-            json!({"field": field, "schedule_template": schedule_template, "reason": null})
-        }
-        Err(why) => json!({"field": field, "schedule_template": null, "reason": why}),
+    Ok(match attached_schedule_template(request, &read)? {
+        Ok(schedule_template) => json!({"schedule_template": schedule_template, "reason": null}),
+        Err(why) => json!({"schedule_template": null, "reason": why}),
     })
+}
+
+/// Refuses a rollout that names a schedule template the project does not have, so that a
+/// misspelt name is refused when the flag or the template is saved (IOF-403).
+fn rollout_checked(check: &Check) -> Result<(), String> {
+    if check.attachment != ROLLOUT {
+        return Err(format!("there is no attachment \"{}\"", check.attachment));
+    }
+    let Some(name) = check.value["schedule_template"].as_str() else {
+        return Err("a rollout names a schedule_template".to_owned());
+    };
+    known_schedule_template(&check.project, name).map(|_| ())
 }
 
 fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
@@ -806,7 +812,7 @@ fn create(request: &Request) -> Result<Value, String> {
     if reader::frozen(&flag)? {
         return Err("the flag is frozen: unfreeze it first".to_owned());
     }
-    let plan = plan(&request.project, &asked, &flag)?;
+    let plan = plan(request, &asked, &flag)?;
     checked(&plan.steps, plan.confirmed_percent)?;
     let first = plan.steps[0].percent;
     let now = now()?;
@@ -1164,20 +1170,13 @@ impl Plugin for Schedules {
             summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
                       and pauses it when devices revert"
                 .to_owned(),
-            settings: vec![Setting {
-                name: SCHEDULE_TEMPLATE_FIELD.to_owned(),
-                description:
-                    "The flag field whose value names the schedule template of a create that gives \
-                              neither steps nor a schedule template. Without it no field is read"
-                        .to_owned(),
-                kind: SettingKind::Text,
-            }],
+            settings: Vec::new(),
             actions: vec![
                 action(
                     "create",
                     "Gives a flag's percentage rollout a schedule: either steps, \
                      confirmed_percent and an optional revert_limit, or a schedule template, or neither, \
-                     for the schedule template the flag's field names",
+                     for the schedule template the flag's rollout names",
                     Access::SettingAFlag,
                     Placement::Flag,
                     &of_flag(json!({
@@ -1260,22 +1259,40 @@ impl Plugin for Schedules {
                 action(
                     "schedule-template-for",
                     "Says which schedule template a create of the flag with neither steps nor a schedule template would \
-                     use, from the flag's field, or why none",
+                     use, from the flag's rollout, or why none",
                     Access::Reading,
                     Placement::Flag,
                     &json!({"type": "object", "required": ["flag"], "properties": {
                         "flag": {"type": "string", "format": "iof-flag", "title": "Flag"},
                     }}),
                     json!({"type": "object", "properties": {
-                        "field": {"type": "string", "title": "Field",
-                                  "description": "The flag field the plugin's setting names"},
                         "schedule_template": schedule_template,
                         "reason": {"type": "string", "title": "Why none"},
                     }}),
                 ),
             ],
             guide: None,
+            attachments: vec![Attachment {
+                name: ROLLOUT.to_owned(),
+                title: "Rollout".to_owned(),
+                schema: json!({
+                    "type": "object",
+                    "required": ["schedule_template"],
+                    "properties": {
+                        "schedule_template": known(
+                            "Schedule template",
+                            Some("The schedule template a create with neither steps nor a \
+                                  schedule template copies"),
+                        ),
+                    },
+                })
+                .to_string(),
+            }],
         }
+    }
+
+    fn check_attachment(check: Check) -> Result<(), String> {
+        rollout_checked(&check)
     }
 
     /// Arms the timer again: turning the plugin off, or changing its grant, drops it.

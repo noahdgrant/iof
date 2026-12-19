@@ -4,13 +4,14 @@
 //! line `ran`, and are stored under that name to be shown again; an action's are in its answer.
 //! It also fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a
 //! field of each kind and have each placement, and `places` lists the choices of `tune`'s
-//! `place` (IOF-393).
+//! `place` (IOF-393). It attaches a `note` to flags and templates, whose check refuses the
+//! text `refuse`, tries to write for `write` and panics for `panic` (IOF-403).
 
 use std::cell::RefCell;
 
 use iof_plugin::{
-    Access, Action, Decision, Description, Event, Placement, Plugin, Question, Request, Setting,
-    SettingKind, StatusLine, Supplied, host, line, setting,
+    Access, Action, Attachment, Check, Decision, Description, Event, Placement, Plugin, Question,
+    Request, Setting, SettingKind, StatusLine, Supplied, host, line, setting,
 };
 use serde_json::json;
 
@@ -329,6 +330,21 @@ impl Plugin for Probe {
                 },
             ],
             guide: Some(GUIDE.to_owned()),
+            attachments: vec![Attachment {
+                name: "note".to_owned(),
+                title: "Probe note".to_owned(),
+                schema: json!({
+                    "type": "object",
+                    "required": ["text"],
+                    "properties": {
+                        "text": {"type": "string", "title": "Text"},
+                        "place": {"type": "string", "title": "Place",
+                                  "iof-choices": {"action": "places", "list": "places",
+                                                  "value": "id", "label": "name"}},
+                    },
+                })
+                .to_string(),
+            }],
         }
     }
 
@@ -437,6 +453,20 @@ impl Plugin for Probe {
         }
         let _ = host::storage_set(None, "supplied", ran.join("\n").as_bytes());
         Ok(answer)
+    }
+
+    fn check_attachment(check: Check) -> Result<(), String> {
+        match check.value["text"].as_str() {
+            Some("refuse") => Err(format!(
+                "the probe refuses the note of {}",
+                check.flag.or(check.template).unwrap_or_default()
+            )),
+            Some("write") => {
+                host::storage_set(None, "checked", b"yes").map_err(|e| format!("{e:?}"))
+            }
+            Some("panic") => panic!("the probe panics at a note"),
+            _ => Ok(()),
+        }
     }
 
     fn status() -> Vec<StatusLine> {

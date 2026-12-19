@@ -520,6 +520,8 @@ struct Deciders<'a> {
     plugins: Vec<plugins::Hook>,
     /// The flag template each flag was made from, by the flag's name.
     templates: BTreeMap<String, String>,
+    /// What plugins attach to each flag that has any, by the flag's name (IOF-403).
+    attachments: BTreeMap<String, Vec<super::attachments::Attachment>>,
 }
 
 impl Deciders<'_> {
@@ -537,6 +539,12 @@ impl Deciders<'_> {
         );
         if let Some(template) = self.templates.get(&proposed.flag) {
             data["template"] = json!(template);
+        }
+        // A flag that a template makes is asked about with the template's.
+        if let Some(attachments) = self.attachments.get(&proposed.flag)
+            && data.get("attachments").is_none()
+        {
+            data["attachments"] = json!(attachments);
         }
         let mut random = [0u8; 16];
         getrandom::fill(&mut random)
@@ -673,6 +681,9 @@ impl Api {
             }
             templates.extend(query.fetch_all(&mut *transaction).await?);
         }
+        let mut attachments =
+            super::attachments::of_flags(&mut transaction, &caller.project).await?;
+        attachments.retain(|flag, _| flags.contains(flag));
         drop(transaction);
 
         // A file is refused for its first line that is denied.
@@ -683,6 +694,7 @@ impl Api {
             registered,
             plugins,
             templates: templates.into_iter().collect(),
+            attachments,
         };
         let decided = deciders.decide(proposed, until).await?;
 

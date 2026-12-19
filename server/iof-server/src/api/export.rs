@@ -43,6 +43,8 @@ pub(super) struct State {
     pub templates: BTreeMap<String, Template>,
     /// Whether every new flag must start from one (IOF-360).
     pub templates_required: bool,
+    /// The plugins installed, whose attachments a template may carry (IOF-403).
+    pub plugins: BTreeSet<String>,
 }
 
 #[derive(Clone, Default)]
@@ -191,6 +193,10 @@ impl State {
             state.templates.insert(name, templates::parse(&body)?);
         }
         state.templates_required = templates::required(connection, project).await?;
+        let plugins: Vec<String> = sqlx::query_scalar("SELECT name FROM plugins")
+            .fetch_all(&mut *connection)
+            .await?;
+        state.plugins = plugins.into_iter().collect();
         for exclusion in crate::standing::list(connection, project).await? {
             state.standing.insert(exclusion.group, exclusion.why);
         }
@@ -313,6 +319,8 @@ struct WrittenTemplate<'a> {
     fields: &'a Values,
     #[serde(skip_serializing_if = "Option::is_none")]
     settings: Option<WrittenSettings<'a>>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    attachments: &'a [super::attachments::Attachment],
 }
 
 #[derive(Serialize)]
@@ -412,6 +420,7 @@ impl State {
                                 .collect(),
                             devices: BTreeMap::new(),
                         }),
+                        attachments: &template.attachments,
                     }
                 })
                 .collect(),
