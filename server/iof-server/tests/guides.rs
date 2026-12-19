@@ -94,8 +94,37 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         .collect();
     assert_eq!(
         groups,
-        ["Get started", "Firmware", "Run the server", "Migrate"]
+        [
+            "Learn IoF",
+            "Add to firmware",
+            "Connect devices",
+            "Run the server",
+            "Operate a fleet",
+            "Extend IoF",
+            "Migrate",
+        ]
     );
+    let starts: Vec<&serde_json::Value> = list["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| &group["start"])
+        .collect();
+    assert_eq!(
+        starts,
+        ["tour", "firmware", "connect", "install", "flags", "plugins",]
+            .map(serde_json::Value::from)
+            .iter()
+            .chain([&serde_json::Value::Null])
+            .collect::<Vec<_>>()
+    );
+    let goals = list["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|group| group["goal"].is_string())
+        .count();
+    assert_eq!(goals, 5, "{list}");
     assert!(
         list["groups"]
             .as_array()
@@ -113,7 +142,7 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         assert_eq!(listed["group"], guide.group().name(), "{listed}");
     }
     let (_, read) = open(&install, "/v1/guides/zephyr").await;
-    assert_eq!(read["group"], "Firmware");
+    assert_eq!(read["group"], "Add to firmware");
 }
 
 #[tokio::test]

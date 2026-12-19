@@ -71,19 +71,66 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
     };
     assert_eq!(
         Group::ALL.map(Group::name),
-        ["Get started", "Firmware", "Run the server", "Migrate"]
-    );
-    assert_eq!(
-        names(Group::GetStarted),
         [
-            "demo",
-            "quickstart",
-            "install",
-            "task-freeze-a-flag-from-a-support-case",
-            "task-turn-a-templates-flags-off-for-a-group",
-            "task-roll-out-a-templates-flags-by-a-schedule-template",
-            "task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out",
-            "task-add-a-standing-exclusion",
+            "Learn IoF",
+            "Add to firmware",
+            "Connect devices",
+            "Run the server",
+            "Operate a fleet",
+            "Extend IoF",
+            "Migrate",
+        ]
+    );
+    let starts = Group::ALL.map(|group| group.start().map(|guide| guide.name));
+    assert_eq!(
+        starts,
+        [
+            Some("tour"),
+            Some("firmware"),
+            Some("connect"),
+            Some("install"),
+            Some("flags"),
+            Some("plugins"),
+            None,
+        ]
+    );
+    for group in Group::ALL {
+        if let Some(start) = group.start() {
+            assert_eq!(names(group).first(), Some(&start.name), "{group:?}");
+        }
+    }
+    let goals: Vec<Group> = Group::ALL
+        .into_iter()
+        .filter(|group| group.goal().is_some())
+        .collect();
+    assert_eq!(
+        goals,
+        [
+            Group::LearnIof,
+            Group::AddToFirmware,
+            Group::ConnectDevices,
+            Group::RunTheServer,
+            Group::OperateAFleet,
+        ]
+    );
+    assert_eq!(names(Group::LearnIof), ["tour", "demo", "quickstart"]);
+    assert_eq!(names(Group::ConnectDevices), ["connect", "connector"]);
+    assert_eq!(names(Group::RunTheServer), ["install", "import", "load"]);
+    assert_eq!(
+        names(Group::ExtendIof),
+        ["plugins", "decision-hooks", "webhooks"]
+    );
+    let fleet = names(Group::OperateAFleet);
+    assert_eq!(
+        fleet[..7],
+        [
+            "flags",
+            "devices",
+            "groups",
+            "flag-templates",
+            "flag-fields",
+            "device-fields",
+            "mcp",
         ]
     );
     let migrations = names(Group::Migrate);
@@ -95,21 +142,22 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
         "{migrations:?}"
     );
     assert_eq!(migrations.last(), Some(&"migrate-from-generic"));
-    let firmware = names(Group::Firmware);
-    for name in [
-        "firmware",
-        "zephyr",
-        "esp-idf",
-        "freertos",
-        "threadx",
-        "nuttx",
-        "linux",
-        "bare-metal",
-        "custom-protocol",
-        "poor-links",
-    ] {
-        assert!(firmware.contains(&name), "{name} is in {firmware:?}");
-    }
+    assert_eq!(
+        names(Group::AddToFirmware),
+        [
+            "firmware",
+            "zephyr",
+            "esp-idf",
+            "freertos",
+            "threadx",
+            "nuttx",
+            "linux",
+            "bare-metal",
+            "poor-links",
+            "custom-protocol",
+            "ci",
+        ]
+    );
     let groups: Vec<Group> = iof_guides::all()
         .iter()
         .map(|guide| guide.group())
@@ -128,8 +176,8 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
 fn a_guide_with_no_group_an_unknown_one_or_two_is_refused() {
     use iof_guides::Group;
     assert_eq!(
-        iof_guides::group("# A guide\n\n<!-- group: Firmware -->\n\nText.\n"),
-        Ok(Group::Firmware)
+        iof_guides::group("# A guide\n\n<!-- group: Add to firmware -->\n\nText.\n"),
+        Ok(Group::AddToFirmware)
     );
     for (written, why) in [
         ("# A guide\n\nText.\n", "names no group"),
@@ -138,7 +186,7 @@ fn a_guide_with_no_group_an_unknown_one_or_two_is_refused() {
             "Elsewhere",
         ),
         (
-            "# A guide\n\n<!-- group: Firmware -->\n<!-- group: Migrate -->\n\nText.\n",
+            "# A guide\n\n<!-- group: Add to firmware -->\n<!-- group: Migrate -->\n\nText.\n",
             "more than one",
         ),
     ] {
@@ -150,9 +198,9 @@ fn a_guide_with_no_group_an_unknown_one_or_two_is_refused() {
 #[test]
 fn only_the_group_line_under_the_title_is_read_and_left_out() {
     use iof_guides::Group;
-    let source = "# A guide\n\n<!-- group: Firmware -->\n\nText.\n\n```markdown\n# Yours\n\n\
+    let source = "# A guide\n\n<!-- group: Add to firmware -->\n\nText.\n\n```markdown\n# Yours\n\n\
                   <!-- group: Migrate -->\n```\n";
-    assert_eq!(iof_guides::group(source), Ok(Group::Firmware));
+    assert_eq!(iof_guides::group(source), Ok(Group::AddToFirmware));
     let guide = iof_guides::Guide {
         name: "a-guide",
         source,
@@ -161,7 +209,7 @@ fn only_the_group_line_under_the_title_is_read_and_left_out() {
         guide.markdown(),
         "# A guide\n\nText.\n\n```markdown\n# Yours\n\n<!-- group: Migrate -->\n```\n"
     );
-    let below = "# A guide\n\nText.\n\n<!-- group: Firmware -->\n";
+    let below = "# A guide\n\nText.\n\n<!-- group: Add to firmware -->\n";
     assert!(iof_guides::group(below).is_err());
     let guide = iof_guides::Guide {
         name: "a-guide",

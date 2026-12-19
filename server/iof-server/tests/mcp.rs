@@ -1176,7 +1176,15 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
     }
     assert_eq!(
         groups,
-        ["Get started", "Firmware", "Run the server", "Migrate"]
+        [
+            "Learn IoF",
+            "Add to firmware",
+            "Connect devices",
+            "Run the server",
+            "Operate a fleet",
+            "Extend IoF",
+            "Migrate",
+        ]
     );
     let theirs = resources
         .iter()

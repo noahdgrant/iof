@@ -1,6 +1,6 @@
 # Ship a flag to testers, retry a revert and roll it out
 
-<!-- group: Get started -->
+<!-- group: Operate a fleet -->
 
 Turn a new flag on for a group of testers, retry it where it reverted, then roll it out to every device. This guide does it in the web UI, from the Flags page to the flag's page and nothing else.
 

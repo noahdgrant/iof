@@ -1,6 +1,6 @@
 # Over a poor link
 
-<!-- group: Firmware -->
+<!-- group: Add to firmware -->
 
 A device may sleep for long spans, on a link that delays, reorders, repeats and loses messages. This is what IoF guarantees there and what it does not. The rules behind it are in [Over a poor link](../design/protocol.md#over-a-poor-link) in the protocol design.
 

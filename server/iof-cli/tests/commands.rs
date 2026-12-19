@@ -4178,7 +4178,15 @@ fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
         .collect();
     assert_eq!(
         headings,
-        ["Get started", "Firmware", "Run the server", "Migrate"],
+        [
+            "Learn IoF",
+            "Add to firmware",
+            "Connect devices",
+            "Run the server",
+            "Operate a fleet",
+            "Extend IoF",
+            "Migrate",
+        ],
         "{listed}"
     );
     for (group, (heading, guides)) in iof_guides::Group::ALL.iter().zip(&under) {
@@ -4190,11 +4198,12 @@ fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
             .collect();
         assert_eq!(guides, &ours, "{listed}");
     }
-    assert_eq!(under[0].1[..3], ["demo", "quickstart", "install"]);
-    assert!(
-        under[0].1[3..].iter().all(|name| name.starts_with("task-")),
-        "{listed}"
-    );
+    for (group, (_, guides)) in iof_guides::Group::ALL.iter().zip(&under) {
+        if let Some(start) = group.start() {
+            assert_eq!(guides.first(), Some(&start.name.to_owned()), "{listed}");
+        }
+    }
+    assert_eq!(under[0].1[0], "tour", "{listed}");
 
     let (code, found, _) = docs(&[], &["search", "golioth"]);
     assert_eq!(code, Some(0));

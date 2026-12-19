@@ -1,6 +1,6 @@
 # Roll out a template's flags by a schedule template
 
-<!-- group: Get started -->
+<!-- group: Operate a fleet -->
 
 Make a flag template whose flags roll out step by step, make a flag from it, and start its rollout. A schedule template is a rollout's steps, such as half the devices for a day and then all of them; given to a flag template, each flag made from that template rolls out by it. This guide makes the flag template, makes a flag from it and creates the flag's schedule, in the web UI, from the Flags page to the Flag templates page and the flag's page. The [rollout schedules design](../design/rollout-schedules.md#schedule-templates) says how a schedule runs.
 

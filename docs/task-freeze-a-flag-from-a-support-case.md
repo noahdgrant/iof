@@ -1,6 +1,6 @@
 # Freeze a flag from a support case
 
-<!-- group: Get started -->
+<!-- group: Operate a fleet -->
 
 Stop a flag a support case names from reaching more devices, while the devices that run it keep it. Freezing it keeps it on for the devices that have it and gives it to no other, whatever its settings say, until you unfreeze or disable it. This guide does it in the web UI, from the Flags page to the flag's page and nothing else. The [freezing design](../design/freezing.md) says which devices keep a frozen flag.
 

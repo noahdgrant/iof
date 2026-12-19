@@ -13200,16 +13200,32 @@
         "type": "object",
         "required": [
           "name",
-          "summary"
+          "summary",
+          "goal",
+          "start"
         ],
         "properties": {
           "name": {
             "type": "string",
-            "description": "The group's name, such as Firmware"
+            "description": "The group's name, such as Add to firmware"
           },
           "summary": {
             "type": "string",
             "description": "What the group's guides are for, in one line"
+          },
+          "goal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who or what the group is for, where it is one of the places a newcomer starts from; null otherwise"
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the guide to read first in the group, or null where none is first"
           }
         }
       },

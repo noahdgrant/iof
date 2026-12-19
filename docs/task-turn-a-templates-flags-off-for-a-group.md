@@ -1,6 +1,6 @@
 # Turn a template's flags off for a group
 
-<!-- group: Get started -->
+<!-- group: Operate a fleet -->
 
 Turn every flag made from one template off for a group of devices, and have the template give the same to the flags made from it later. A flag template gives each flag made from it its settings: give the template a setting for the group and apply it to its flags in the same step. This guide does it in the web UI, from the Flags page to the Flag templates page and nothing else. The [flag templates design](../design/templates.md#the-web-ui) says what a template gives a flag.
 

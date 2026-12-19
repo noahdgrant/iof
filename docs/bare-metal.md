@@ -1,6 +1,6 @@
 # Run the agent with no operating system
 
-<!-- group: Firmware -->
+<!-- group: Add to firmware -->
 
 This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why.
 

@@ -1,6 +1,6 @@
 # Add a standing exclusion
 
-<!-- group: Get started -->
+<!-- group: Operate a fleet -->
 
 Keep every flag of the project off for a group of devices, such as bench rigs that run test firmware. A standing exclusion is a group every flag of the project is off for, the flags made later included. This guide adds one in the web UI, from the Flags page to the Standards page, and reads it on a flag's page. The [server design](../design/server.md#standing-exclusions) says how it decides a device's flags.
 

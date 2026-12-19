@@ -1,6 +1,6 @@
 # Install IoF
 
-<!-- group: Get started -->
+<!-- group: Run the server -->
 
 This guide takes an operator from a clean Linux machine to a running IoF server, with an operator key for the `iof` command-line tool and a connector key for a connector. Everything runs on your machine; IoF calls no service run by its author.
 

@@ -1,6 +1,6 @@
 # Write a connector
 
-<!-- group: Run the server -->
+<!-- group: Connect devices -->
 
 A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF. It covers the one call a connector makes, what to do with each answer, what the device side needs, and how to prove the connector with the conformance suite.
 
