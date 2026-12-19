@@ -1,5 +1,5 @@
 //! The routes for webhook endpoints and their deliveries (IOF-216, IOF-220). Each needs
-//! the admin role in the project, not limited to groups (IOF-240). See "Operator API" in
+//! a project admin (IOF-240). See "Operator API" in
 //! `design/webhooks.md`.
 
 use axum::extract::rejection::PathRejection;
@@ -37,8 +37,8 @@ fn webhook_error(error: webhooks::Error) -> Error {
 }
 
 fn manages(caller: &Caller) -> Result<(), Error> {
-    allowed(roles::admin(caller))?;
-    allowed(roles::unlimited(caller))
+    allowed(roles::not_a_plugin(caller))?;
+    allowed(roles::admin(caller))
 }
 
 /// What may be registered, refused on a server that would send nothing.

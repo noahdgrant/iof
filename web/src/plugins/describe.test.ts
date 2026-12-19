@@ -1,12 +1,10 @@
 import { expect, it } from "vitest";
 
-import { bars, blank, draftOf, grantOf, settingsOf, signedBy, state, supplies, uses, type Grant, type Plugin } from "./describe.ts";
+import { acts, bars, blank, draftOf, grantOf, settingsOf, signedBy, state, supplies, uses, type Grant, type Plugin } from "./describe.ts";
 
 const WHOLE: Grant = {
   projects: ["acme", "default"],
-  role: "operator",
-  groups: ["lab", "north"],
-  own_flags: true,
+  level: "member",
   events: ["flag.disabled", "plugin"],
   storage_bytes: 65536,
   clock: true,
@@ -16,9 +14,7 @@ const WHOLE: Grant = {
 };
 const NOTHING: Grant = {
   projects: [],
-  role: null,
-  groups: null,
-  own_flags: false,
+  level: null,
   events: [],
   storage_bytes: null,
   clock: false,
@@ -31,8 +27,11 @@ it("takes a grant through its form as it was", () => {
   for (const grant of [WHOLE, NOTHING]) expect(grantOf(draftOf(grant))).toEqual(grant);
 });
 
-it("drops the limits of a role with the role, which the server refuses without one", () => {
-  expect(grantOf({ ...draftOf(WHOLE), role: "" })).toEqual({ ...WHOLE, role: null, groups: null, own_flags: false });
+it("grants no level where none is chosen, and says the level it calls the API with", () => {
+  expect(grantOf({ ...draftOf(WHOLE), level: "" })).toEqual({ ...WHOLE, level: null });
+  expect(acts(WHOLE)).toBe("Member");
+  expect(acts({ ...WHOLE, level: "project_admin" })).toBe("Project admin");
+  expect(acts(NOTHING)).toBeUndefined();
 });
 
 it("is no grant while a field source lacks either number, which have no default", () => {
@@ -49,11 +48,6 @@ it("says what a field source does at check-ins", () => {
 it("is no grant while its storage is not a size", () => {
   expect(grantOf({ ...draftOf(WHOLE), storage: "some" })).toBeUndefined();
   expect(grantOf({ ...draftOf(WHOLE), storage: " " })?.storage_bytes).toBeNull();
-});
-
-it("is no grant while it is limited to groups and names none, which is not every device", () => {
-  expect(grantOf({ ...draftOf(WHOLE), groups: "\n" })).toBeUndefined();
-  expect(grantOf({ ...draftOf(WHOLE), groups: "", limited: false })?.groups).toBeNull();
 });
 
 it("gives only the settings that are filled in", () => {

@@ -6,14 +6,12 @@ import { answered, operator, type Session } from "../api/client.ts";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Dialog, Failure } from "../components/dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { mayEverywhere, mayUnlimited } from "../lib/person.ts";
+import { admin, may } from "../lib/person.ts";
 import { save } from "../lib/save.ts";
 import { ImportDialog } from "./ImportDialog.tsx";
 
-/** Any of these can be a change of a file. The server checks what each line needs. */
-const CHANGES = ["flags.create", "flags.close", "flags.limits", "flags.set", "flags.set-all", "flags.disable", "groups.manage"];
-
-export const mayImport = (session: Session) => CHANGES.some((permission) => mayUnlimited(session, permission));
+/** A file can change any flag and group, so the server takes one from a project admin. */
+export const mayImport = (session: Session) => admin(session);
 
 function Export({ session, project }: { session: Session; project: string | undefined }) {
   const [reading, setReading] = useState(false);
@@ -54,13 +52,13 @@ export function ImportExport({ session, project }: { session: Session; project: 
   const [importing, setImporting] = useState(false);
   return (
     <>
-      {mayEverywhere(session, "devices.read") && <Export session={session} project={project} />}
+      {may(session, "devices.read") && <Export session={session} project={project} />}
       {mayImport(session) && (
         <ChangeButton offer="Import" onClick={() => setImporting(true)}>
           Import
         </ChangeButton>
       )}
-      {importing && <ImportDialog project={project} csrf={session.csrf} readsDevices={mayEverywhere(session, "devices.read")} onClose={() => setImporting(false)} />}
+      {importing && <ImportDialog project={project} csrf={session.csrf} readsDevices={may(session, "devices.read")} onClose={() => setImporting(false)} />}
     </>
   );
 }

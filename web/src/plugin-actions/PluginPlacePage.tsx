@@ -17,11 +17,11 @@ export function PluginPlacePage() {
   const { data: session } = useSession(project);
   const { actions, guides, settled } = usePlaceReads(project, session, plugin);
   if (!session) return <PageHeader title={plugin} />;
-  if (session.role === null) {
+  if (session.level === null) {
     return (
       <>
         <PageHeader title={plugin} />
-        <p>You have no role in this project.</p>
+        <p>You have no level in this project.</p>
       </>
     );
   }
@@ -44,7 +44,7 @@ export function PluginPlacePage() {
   const here = placeOf(actions.data, guides, session, plugin);
   if (here.is !== "here") {
     const why = {
-      off: `${here.title} is not on in this project, so it offers nothing here. An install admin turns its plugin on.`,
+      off: `${here.title} is not on in this project, so it offers nothing here. A system admin turns its plugin on.`,
       "own-pages": `${here.title} offers its actions on pages of its own, in the rail under Release.`,
       nothing: `${here.title} offers nothing you can run here.`,
     }[here.is];
@@ -71,7 +71,7 @@ export function PluginPlacePage() {
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
         <span>
           Plugin{" "}
-          {session.install_admin ? (
+          {session.system_admin ? (
             <Link to="/plugins/$name" params={{ name: plugin }} search={{ project }} className="font-mono">
               {plugin}
             </Link>

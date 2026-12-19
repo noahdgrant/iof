@@ -11,7 +11,7 @@ import { inline } from "../components/form.tsx";
 import { FilterBox, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { OPENS_ROW } from "../lib/moving.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { utc } from "../lib/time.ts";
 import { Said } from "./Said.tsx";
@@ -208,9 +208,8 @@ export function ChangeLogPage() {
   return (
     <>
       <PageHeader title="Change log" />
-      {/* The log names devices and groups, so the server refuses a person limited to some. */}
       {session &&
-        (mayEverywhere(session, "change-log.read") ? (
+        (may(session, "change-log.read") ? (
           <Log readsPeople={may(session, "people.manage")} />
         ) : (
           <p>You can't see the change log.</p>

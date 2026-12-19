@@ -12,7 +12,7 @@ use clap::{Arg, Command};
 use super::model::Holdings;
 use super::source::{Given, Reading, Source};
 
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::{api, database, keys};
 use iof_server_test_support::database as test_database;
 
@@ -117,16 +117,11 @@ async fn dry_run(name: &str, file: &str) {
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
-    let admin = Access {
-        role: Role::Admin,
-        groups: None,
-        own_flags: false,
-    };
     let (_, key) = keys::create(
         &mut connection,
         "alice",
         keys::Kind::Operator,
-        Some(&admin),
+        Some(Level::ProjectAdmin),
         "test",
         0,
     )

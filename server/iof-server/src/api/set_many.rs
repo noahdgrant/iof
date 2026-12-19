@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use sqlx::{Any, Transaction};
 use tokio::time::Instant;
 
-use super::hooks::{self, Needs, Proposed, Reach};
+use super::hooks::{self, Needs, Proposed};
 use super::moves::{self, Moves, Regrouped};
 use super::narrow_many::{Selector, quoted};
 use super::{
-    Answer, Api, Arrived, Body, Error, SettingValue, group_exists, reached_devices, write_setting,
+    Answer, Api, Arrived, Body, Error, SettingValue, group_exists, project_devices, write_setting,
 };
 use crate::keys::Caller;
 use crate::resolve;
@@ -67,14 +67,14 @@ impl Setting {
     /// What the change needs of its caller for every flag, as `may_set` asks of one.
     fn needs(&self) -> Result<Needs<'_>, Error> {
         let (scope, id) = self.target()?;
-        let (permissions, reach): (&'static [Permission], _) = match scope {
-            "group" => (&[Permission::FlagsSet], Reach::Group(id)),
-            "device" => (&[Permission::FlagsSet], Reach::Device(id)),
-            _ => (&[Permission::FlagsSetAll], Reach::Unlimited),
+        let (permissions, device): (&'static [Permission], _) = match scope {
+            "group" => (&[Permission::FlagsSet], None),
+            "device" => (&[Permission::FlagsSet], Some(id)),
+            _ => (&[Permission::FlagsSetAll], None),
         };
         Ok(Needs {
             permissions,
-            reach,
+            device,
             flag: None,
         })
     }
@@ -150,7 +150,7 @@ async fn planned(
     setting: &Setting,
 ) -> Result<Plan, Error> {
     let (scope, id) = setting.target()?;
-    setting.needs()?.access(transaction, caller).await?;
+    setting.needs()?.access(caller)?;
     if scope == "device" && matches!(setting.value, SettingValue::Percentage(_)) {
         return Err(Error::BadRequest(
             "a percentage is for all devices or a group, not for one device".to_owned(),
@@ -318,12 +318,7 @@ async fn preview(
                 .map(|(one, after)| (one.flag.as_str(), Some(&one.before), Some(after)))
                 .collect();
             let mut moves = Moves::of(&caller.project, &sides, Regrouped::default());
-            let reached = reached_devices(transaction, &caller).await?;
-            let devices = reached.len();
-            // A caller limited to groups is told only of the devices it reaches.
-            if caller.groups.is_some() {
-                moves = moves.only(reached);
-            }
+            let devices = project_devices(transaction, &caller).await?.len();
             while moves.slice(transaction).await? {}
             for ((_, effect, _), shown) in moves.found().zip(&mut flags) {
                 shown["effect"] = json!(effect);

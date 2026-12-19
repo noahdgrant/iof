@@ -38,7 +38,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -102,7 +102,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -449,21 +449,13 @@ async fn a_narrowing_that_older_agents_could_be_sent_is_refused() {
     );
 }
 
-/// IOF-372: it needs flags.limits, no limit to groups, and ownership of every flag chosen.
+/// IOF-372: it needs flags.limits, and a member's ownership of every flag chosen.
 #[tokio::test]
-async fn it_needs_the_permission_for_every_flag_and_no_limit_to_groups() {
+async fn it_needs_the_permission_and_a_members_ownership_of_every_flag() {
     let install = Install::new().await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
-        .await;
-    let viewer = install.key("v", json!({"role": "viewer"})).await;
-    let operator = install.key("o", json!({"role": "operator"})).await;
-    let limited = install
-        .key("g", json!({"role": "operator", "groups": ["beta"]}))
-        .await;
-    let owner = install
-        .key("own", json!({"role": "operator", "own_flags": true}))
-        .await;
+    let viewer = install.key("v", json!({"level": "viewer"})).await;
+    let operator = install.key("o", json!({"level": "project_admin"})).await;
+    let owner = install.key("own", json!({"level": "member"})).await;
     install.flag("theirs", json!({})).await;
     install.flag("others", json!({})).await;
     let (status, _) = install
@@ -479,7 +471,6 @@ async fn it_needs_the_permission_for_every_flag_and_no_limit_to_groups() {
 
     for (token, status) in [
         (&viewer, StatusCode::FORBIDDEN),
-        (&limited, StatusCode::FORBIDDEN),
         (&owner, StatusCode::FORBIDDEN),
     ] {
         for path in [PREVIEW, NARROW] {
@@ -597,20 +588,4 @@ async fn a_dry_run_counts_what_it_would_do_and_changes_nothing() {
     for (flag, limits) in install.limits().await {
         assert_eq!(limits, no_limits(), "{flag}");
     }
-
-    // Without devices.read there are no counts.
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "limiter", "permissions": ["flags.limits"]})),
-        )
-        .await;
-    let limiter = install.key("l", json!({"role": "limiter"})).await;
-    let (status, preview) = install
-        .call(&limiter, Method::POST, PREVIEW, Some(body))
-        .await;
-    assert_eq!(status, StatusCode::OK, "{preview}");
-    assert!(preview.get("devices").is_none(), "{preview}");
-    assert!(preview["flags"][0].get("effect").is_none(), "{preview}");
 }

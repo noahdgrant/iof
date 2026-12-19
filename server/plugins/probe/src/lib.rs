@@ -291,8 +291,7 @@ impl Plugin for Probe {
                 .answers(answer()),
                 Action::new(
                     "places",
-                    "Lists the places tune takes: the groups the caller is limited to, or \
-                     everywhere",
+                    "Lists the places tune takes",
                     Access::Reading,
                     Schema::object(),
                 )
@@ -341,13 +340,7 @@ impl Plugin for Probe {
             return Ok("this is not JSON".to_owned());
         }
         if request.action == "places" {
-            let places = match &request.groups {
-                Some(groups) => groups
-                    .iter()
-                    .map(|group| json!({"id": group, "name": format!("Group {group}")}))
-                    .collect(),
-                None => vec![json!({"id": "everywhere", "name": "Everywhere"})],
-            };
+            let places = [json!({"id": "everywhere", "name": "Everywhere"})];
             return Ok(json!({ "places": places }).to_string());
         }
         // What they said goes in the answer and not storage, which an action that changes

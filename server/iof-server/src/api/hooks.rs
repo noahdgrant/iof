@@ -1,5 +1,5 @@
 //! The routes for decision hooks, and what a flag's change does with their answers. Each
-//! route needs the admin role in the project, not limited to groups (IOF-221, IOF-240),
+//! route needs a project admin (IOF-221, IOF-240),
 //! and none of them is ever asked about. See `design/decision-hooks.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,23 +34,15 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/decision-hooks/{id}", put(update).delete(remove))
 }
 
-/// What of its target a caller must reach for a change.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Reach<'a> {
-    /// Nothing: the change keeps to what the caller reaches by itself.
-    Any,
-    Unlimited,
-    Group(&'a str),
-    Device(&'a str),
-}
-
 /// What a change needs of its caller: checked before the hooks are asked, and again once
 /// they have answered.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Needs<'a> {
     /// Every one of them.
     pub permissions: &'static [Permission],
-    pub reach: Reach<'a>,
+    /// The device the change is for, if it is for one: a change that waited on a hook is
+    /// refused if the device was removed meanwhile.
+    pub device: Option<&'a str>,
     /// The flag the caller must be able to change and the states it takes the change in,
     /// or `None` for a change to something else.
     pub flag: Option<(&'a str, Takes)>,
@@ -59,33 +51,24 @@ pub(super) struct Needs<'a> {
 impl<'a> Needs<'a> {
     pub(super) fn of_flag(
         permissions: &'static [Permission],
-        reach: Reach<'a>,
+        device: Option<&'a str>,
         flag: &'a str,
         takes: Takes,
     ) -> Self {
         Self {
             permissions,
-            reach,
+            device,
             flag: Some((flag, takes)),
         }
     }
 
-    /// Refuses a caller without the permission or the reach. The flag is checked apart, by
+    /// Refuses a caller without the permissions. The flag is checked apart, by
     /// `may_change`, once it is found.
-    pub(super) async fn access(
-        &self,
-        connection: &mut AnyConnection,
-        caller: &Caller,
-    ) -> Result<(), Error> {
+    pub(super) fn access(&self, caller: &Caller) -> Result<(), Error> {
         for permission in self.permissions {
             allowed(roles::permission(caller, *permission))?;
         }
-        match self.reach {
-            Reach::Any => Ok(()),
-            Reach::Unlimited => allowed(roles::unlimited(caller)),
-            Reach::Group(group) => allowed(roles::group(caller, group)),
-            Reach::Device(device) => allowed(roles::device(connection, caller, device).await?),
-        }
+        Ok(())
     }
 }
 
@@ -776,8 +759,8 @@ impl Api {
             )));
         }
         let caller = self.current(&mut transaction, caller).await?;
-        needs.access(&mut transaction, &caller).await?;
-        if let Reach::Device(device) = needs.reach {
+        needs.access(&caller)?;
+        if let Some(device) = needs.device {
             let removed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM change_log
                  WHERE id > $1 AND project = $2 AND action = 'delete_device'
@@ -822,7 +805,7 @@ impl Api {
             Holder::Key => keys::current(connection, caller.id, &caller.project)
                 .await
                 .map_err(|error| match error {
-                    // Revoked, or an install admin key narrowed to one project meanwhile.
+                    // Revoked, or a system admin key narrowed to one project meanwhile.
                     keys::Error::Refused | keys::Error::OtherProject { .. } => {
                         Error::Unauthorized(error.to_string())
                     }
@@ -864,11 +847,11 @@ fn hook_error(error: decision_hooks::Error) -> Error {
 }
 
 fn manages(caller: &Caller) -> Result<(), Error> {
-    allowed(roles::admin(caller))?;
-    allowed(roles::unlimited(caller))
+    allowed(roles::not_a_plugin(caller))?;
+    allowed(roles::admin(caller))
 }
 
-/// The change log's detail of a registration. Every role reads the log, so it holds only
+/// The change log's detail of a registration. Every level reads the log, so it holds only
 /// the URL's origin.
 fn recorded(id: i64, registration: &Registration) -> Value {
     json!({

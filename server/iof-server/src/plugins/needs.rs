@@ -12,7 +12,7 @@ const SECTION: &str = "iof:plugin-needs";
 /// What the version of the interface a plugin was built for starts with, to run here. The
 /// version is that of iof-plugin/wit/plugin.wit, whose second number changes when a built
 /// plugin would break.
-const INTERFACE: &str = "0.5.";
+const INTERFACE: &str = "0.6.";
 
 /// How deep components and modules nest before the scan gives up.
 const DEEPEST: usize = 8;
@@ -21,7 +21,7 @@ const DEEPEST: usize = 8;
 pub const HOW_TO: &str = "Declare the plugin's name, the version of the plugin interface it was \
     built for, and the memory and the time of a call, in \
     a custom section named \"iof:plugin-needs\" holding JSON such as \
-    {\"name\":\"watch\",\"interface\":\"0.5.0\",\"memory_bytes\":67108864,\"call_timeout_ms\":500}, which the \
+    {\"name\":\"watch\",\"interface\":\"0.6.0\",\"memory_bytes\":67108864,\"call_timeout_ms\":500}, which the \
     iof-plugin crate's export! macro writes (see docs/plugins.md)";
 
 /// The memory and time a plugin declares for one call. Both are above 0.
@@ -180,7 +180,7 @@ mod tests {
     fn a_declaration_at_the_top_of_the_component_is_read() {
         let bytes = component(&[custom(
             SECTION,
-            br#"{"name":"watch","interface":"0.5.0","memory_bytes":1048576,"call_timeout_ms":250}"#,
+            br#"{"name":"watch","interface":"0.6.0","memory_bytes":1048576,"call_timeout_ms":250}"#,
         )]);
         assert_eq!(
             declared(&bytes),
@@ -200,7 +200,7 @@ mod tests {
             MODULE,
             &[custom(
                 SECTION,
-                br#"{"name":"inner","interface":"0.5.0","memory_bytes":7,"call_timeout_ms":9}"#,
+                br#"{"name":"inner","interface":"0.6.0","memory_bytes":7,"call_timeout_ms":9}"#,
             )],
         );
         let mut module = vec![1, u8::try_from(inner.len()).unwrap()];
@@ -235,10 +235,10 @@ mod tests {
     #[test]
     fn a_declaration_that_cannot_be_read_is_an_error() {
         for data in [
-            &br#"{"name":"a","interface":"0.5.0","memory_bytes":1}"#[..],
-            br#"{"interface":"0.5.0","memory_bytes":1,"call_timeout_ms":5}"#,
-            br#"{"name":"a","interface":"0.5.0","memory_bytes":0,"call_timeout_ms":5}"#,
-            br#"{"name":"a","interface":"0.5.0","memory_bytes":1,"call_timeout_ms":5,"extra":1}"#,
+            &br#"{"name":"a","interface":"0.6.0","memory_bytes":1}"#[..],
+            br#"{"interface":"0.6.0","memory_bytes":1,"call_timeout_ms":5}"#,
+            br#"{"name":"a","interface":"0.6.0","memory_bytes":0,"call_timeout_ms":5}"#,
+            br#"{"name":"a","interface":"0.6.0","memory_bytes":1,"call_timeout_ms":5,"extra":1}"#,
             b"not json",
         ] {
             assert!(
@@ -249,11 +249,11 @@ mod tests {
         let twice = component(&[
             custom(
                 SECTION,
-                br#"{"name":"a","interface":"0.5.0","memory_bytes":1,"call_timeout_ms":1}"#,
+                br#"{"name":"a","interface":"0.6.0","memory_bytes":1,"call_timeout_ms":1}"#,
             ),
             custom(
                 SECTION,
-                br#"{"name":"a","interface":"0.5.0","memory_bytes":2,"call_timeout_ms":2}"#,
+                br#"{"name":"a","interface":"0.6.0","memory_bytes":2,"call_timeout_ms":2}"#,
             ),
         ]);
         assert!(declared(&twice).unwrap_err().contains("more than once"));
@@ -267,11 +267,11 @@ mod tests {
             component(&[custom(SECTION, data.as_bytes())])
         };
         assert_eq!(
-            built_for_this_server(&built_for(r#""interface":"0.5.0","#)),
+            built_for_this_server(&built_for(r#""interface":"0.6.0","#)),
             Ok(())
         );
         assert_eq!(
-            built_for_this_server(&built_for(r#""interface":"0.5.7","#)),
+            built_for_this_server(&built_for(r#""interface":"0.6.7","#)),
             Ok(())
         );
         for (interface, said) in [
@@ -279,6 +279,7 @@ mod tests {
             (r#""interface":"0.2.0","#, "version 0.2.0"),
             (r#""interface":"0.3.0","#, "version 0.3.0"),
             (r#""interface":"0.4.0","#, "version 0.4.0"),
+            (r#""interface":"0.5.0","#, "version 0.5.0"),
             (r#""interface":"0.50.0","#, "version 0.50.0"),
         ] {
             let component = built_for(interface);

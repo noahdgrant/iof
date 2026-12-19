@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::{
-    Answer, Api, Body, Error, allowed, group_exists, may_own, no_content, read_device, unique,
-    unlimited,
+    Answer, Api, Body, Error, allowed, group_exists, may_own, needs, no_content, read_device,
+    unique,
 };
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::database::Bit;
@@ -154,18 +154,14 @@ pub(super) async fn sources_of_device(
 }
 
 /// Refuses a caller that does not manage field definitions: they are for the project's
-/// admins (IOF-237), by their role and no permission, and for none limited to groups
-/// (IOF-240) or to its own flags, since removing one reaches every flag or every group.
+/// admins (IOF-237), since removing one reaches every flag or every group.
 pub(super) fn defines(caller: &Caller) -> Result<(), Error> {
-    allowed(roles::admin(caller))?;
-    allowed(roles::unlimited(caller))?;
-    allowed(roles::every_flag(caller))
+    allowed(roles::admin(caller))
 }
 
 /// Every definition, by what carries it.
 async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    allowed(roles::unlimited(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let names =
         "SELECT name FROM field_definitions WHERE project = $1 AND target = $2 ORDER BY name";
@@ -1021,9 +1017,9 @@ struct NewValues {
 
 /// Replaces the values an operator set on a device; those it reported and those the
 /// connector set stay (IOF-349). They decide which devices a field group holds, so this
-/// needs what setting a group's devices needs, and no caller limited to groups (IOF-238).
-/// Values that let the device out of a standing exclusion's group are the admin's and the
-/// decision hooks' (IOF-400).
+/// needs what setting a group's devices needs (IOF-238). Values that let the device out of a
+/// standing exclusion's group need `standing-exclusions.manage` and the decision hooks'
+/// allowing (IOF-400).
 async fn set_device_fields(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1031,7 +1027,7 @@ async fn set_device_fields(
     Body(new): Body<NewValues>,
 ) -> Answer {
     let Path(id) = id?;
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     let project = caller.project.as_str();
     let now = (api.clock)();
     let mut regrouping = super::standing::Regrouping::new(&api, &caller, "set_device_fields");
@@ -1071,8 +1067,7 @@ async fn set_device_fields(
 }
 
 /// Replaces a flag's values, which describe it and change nothing on a device. Whoever may
-/// describe a new flag may; a caller limited to groups may not, since they are seen with
-/// the flag everywhere.
+/// describe a new flag may, on the flags it may change.
 async fn set_flag_fields(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1080,7 +1075,7 @@ async fn set_flag_fields(
     Body(new): Body<NewValues>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsCreate)?;
+    needs(&caller, Permission::FlagsCreate)?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &name).await?;
     fitting(&mut transaction, &caller.project, Target::Flag, &new.fields).await?;
@@ -1208,7 +1203,7 @@ async fn set_group_match(
     Body(new): Body<NewMatch>,
 ) -> Answer {
     let Path(group) = group?;
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     let (conditions, any) = new.conditions()?;
     let project = caller.project.as_str();
     let mut regrouping = super::standing::Regrouping::new(&api, &caller, "set_group_match");

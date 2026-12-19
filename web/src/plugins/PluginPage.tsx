@@ -63,10 +63,7 @@ function GrantFacts({ grant }: { grant: Grant }) {
   return (
     <Facts>
       <Fact name="Projects">{grant.projects.join(", ") || <None />}</Fact>
-      <Fact name="Role">
-        {as?.role ?? <None />}
-        {as?.limits && <span className="text-ink-muted">, {as.limits}</span>}
-      </Fact>
+      <Fact name="Level">{as ?? <None />}</Fact>
       <Fact name="Storage">{grant.storage_bytes === null ? <None /> : bytes(grant.storage_bytes)}</Fact>
       <Fact name="Clock and timers">{grant.clock ? "Yes" : <None />}</Fact>
       <Fact name="Hosts it may call" className="col-span-2">
@@ -194,7 +191,7 @@ export function PluginPage() {
   const project = useProject();
   const { name = "" } = useParams({ strict: false });
   const { data: session } = useSession(project);
-  const admin = session?.install_admin ?? false;
+  const admin = session?.system_admin ?? false;
   const { data: plugin, error } = usePlugin(name, admin);
   const [asked, ask] = useState<Ask>();
 
@@ -204,7 +201,7 @@ export function PluginPage() {
       <>
         {crumbs}
         <PageHeading title={name} />
-        {error ? <p role="alert">{error.message}</p> : <p>{session && !admin ? "Only install admins can see plugins." : "Loading…"}</p>}
+        {error ? <p role="alert">{error.message}</p> : <p>{session && !admin ? "Only system admins can see plugins." : "Loading…"}</p>}
       </>
     );
   }

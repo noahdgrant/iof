@@ -24,7 +24,7 @@ use tokio::time::Instant;
 use super::export::{self, State};
 use super::fields::{self, NewField, Target, Values};
 use super::freeze::takes_freeze;
-use super::hooks::{self, Needs, Proposed, Reach};
+use super::hooks::{self, Needs, Proposed};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, NamedTemplate, undefined};
 use super::lifecycle::{self, Lifecycle, Moved, Takes};
 use super::moves;
@@ -272,7 +272,7 @@ async fn import(
         Some(permissions) => {
             let needs = Needs {
                 permissions,
-                reach: Reach::Unlimited,
+                device: None,
                 flag: None,
             };
             // What is left once the hooks have decided is for comparing again and writing.
@@ -356,8 +356,7 @@ fn may_import(caller: &Caller) -> Result<(), Error> {
         allowed(roles::any(caller))?;
         return allowed(roles::permission(caller, Permission::FlagsCreate));
     }
-    allowed(roles::unlimited(caller))?;
-    allowed(roles::every_flag(caller))
+    allowed(roles::admin(caller))
 }
 
 /// Refuses a file that says what a group holds, a value of a device or a device's setting
@@ -773,8 +772,7 @@ impl Plan {
                 return Err(refused(Refusal::new(*line, message)));
             }
         }
-        let manages = roles::has(caller, Permission::StandingExclusionsManage)
-            && roles::unlimited(caller).is_ok();
+        let manages = roles::has(caller, Permission::StandingExclusionsManage);
         if held.is_empty() || manages {
             return Ok(());
         }

@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields,
-    FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits,
-    ManySetting, NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook,
-    Reported, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
-    TemplateSettings, publisher_fingerprint,
+    Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
+    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Level, Limits, ManySetting,
+    NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook, Reported, Scope,
+    Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts, TemplateSettings,
+    publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ Settings:
   IOF_KEY      An operator key. It is read only from the environment, so it never shows in a
                process list
   IOF_PROJECT  The project to act in (or --project). Without it, the key's own, which for an
-               install admin is \"default\"
+               system admin is \"default\"
 
 Output:
   A command prints the route's JSON answer on stdout, as the server's OpenAPI document
@@ -95,9 +95,6 @@ pub enum Noun {
     /// List the people who sign in to the web UI, and set their access
     #[command(subcommand)]
     Person(PersonVerb),
-    /// List roles, and create, edit and delete custom ones
-    #[command(subcommand)]
-    Role(RoleVerb),
     /// List, create, edit and delete teams, and set their members
     #[command(subcommand)]
     Team(TeamVerb),
@@ -110,10 +107,10 @@ pub enum Noun {
     /// Create, edit and delete the services asked before a change takes effect
     #[command(subcommand, name = "decision-hook")]
     DecisionHook(DecisionHookVerb),
-    /// Install, grant, turn on and off, upgrade and delete plugins, as an install admin
+    /// Install, grant, turn on and off, upgrade and delete plugins, as a system admin
     #[command(subcommand)]
     Plugin(PluginVerb),
-    /// Trust the publishers whose signed plugins may be installed, as an install admin
+    /// Trust the publishers whose signed plugins may be installed, as a system admin
     #[command(subcommand)]
     Publisher(PublisherVerb),
     /// Give a percentage rollout steps, and pause, resume and stop them (needs the rollout
@@ -159,9 +156,9 @@ pub enum Noun {
     /// List and create projects
     #[command(subcommand)]
     Project(ProjectVerb),
-    /// Make people install admins, who manage projects and who else is one
-    #[command(subcommand, name = "install-admin")]
-    InstallAdmin(InstallAdminVerb),
+    /// Make people system admins, who manage projects, plugins and who else is one
+    #[command(subcommand, name = "system-admin")]
+    SystemAdmin(SystemAdminVerb),
     /// Read the change log of the install
     #[command(subcommand, name = "install-log")]
     InstallLog(InstallLogVerb),
@@ -172,7 +169,7 @@ pub enum Noun {
     #[command(after_help = "Example:\n  iof mcp\n\n\
                             An MCP client starts this command and talks to it until it closes stdin. Each tool\n\
                             is one route of the operator API, called with IOF_KEY, so give the agent a key of\n\
-                            its own with the least role it needs. stdout carries only MCP messages.")]
+                            its own with the least level it needs. stdout carries only MCP messages.")]
     Mcp,
 }
 
@@ -901,7 +898,7 @@ fn limits(firmware: &[String], ranges: &[String], hardware: &[String]) -> Result
 
 #[derive(Subcommand)]
 pub enum GroupVerb {
-    /// List every group you reach, with its devices, or those asked for
+    /// List every group, with its devices, or those asked for
     #[command(after_help = "Example:\n  iof group list --search lab --limit 20")]
     List(Paging),
     /// Create a group
@@ -926,8 +923,7 @@ pub enum GroupVerb {
         devices: Vec<String>,
     },
     /// Delete the group, with its devices or conditions. Refused while a flag has a setting
-    /// for it, or a key or person is limited to it. A group a field made is made again at
-    /// the next check-in that brings its value
+    /// for it. A group a field made is made again at the next check-in that brings its value
     #[command(after_help = "Example:\n  iof group delete beta --yes")]
     Delete {
         name: String,
@@ -1217,45 +1213,58 @@ pub struct ChangeList {
     action: Option<String>,
 }
 
-/// The limits of a key or a person.
-#[derive(clap::Args)]
-pub struct Limit {
-    /// Limit it to this group's devices. Repeat for more; with none, it reaches every
-    /// device
-    #[arg(long = "group", value_name = "GROUP")]
-    groups: Vec<String>,
-    /// Limit it to changing the flags it owns; without this, it changes every flag
-    #[arg(long = "own-flags")]
-    own_flags: bool,
+/// What a key or a person may do in the project.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum LevelArg {
+    /// Reads flags, devices, groups, fields and the change log
+    Viewer,
+    /// A viewer that also creates flags and changes those they or one of their teams own
+    Member,
+    /// Everything in the project
+    ProjectAdmin,
+}
+
+impl From<LevelArg> for Level {
+    fn from(level: LevelArg) -> Self {
+        match level {
+            LevelArg::Viewer => Level::Viewer,
+            LevelArg::Member => Level::Member,
+            LevelArg::ProjectAdmin => Level::ProjectAdmin,
+        }
+    }
+}
+
+/// What a new key may do: a level in the project, or the check-in call alone. No key is made a
+/// system admin this way: `iof-server init` makes the first, and a person is made one with
+/// `iof system-admin add`.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum KeyAccess {
+    /// An operator key that reads flags, devices, groups, fields and the change log
+    Viewer,
+    /// An operator key that also creates flags and changes those it or its teams own
+    Member,
+    /// An operator key that does everything in the project
+    ProjectAdmin,
+    /// A key that reaches only the check-in call
+    Connector,
 }
 
 #[derive(Subcommand)]
 pub enum KeyVerb {
-    /// Create an operator key with a role, or a connector key. The key is printed once and
+    /// Create an operator key with a level, or a connector key. The key is printed once and
     /// never again
-    #[command(after_help = "Example:\n  iof key create bob operator --group beta --own-flags")]
+    #[command(after_help = "Example:\n  iof key create bob member")]
     Create {
         name: String,
-        /// viewer, operator, admin or a custom role of an operator key; connector for a key
-        /// that reaches only the check-in call; or install-admin for a key that manages the
-        /// install
-        #[arg(value_name = "ROLE")]
-        role: String,
-        #[command(flatten)]
-        limit: Limit,
+        #[arg(value_name = "LEVEL")]
+        access: KeyAccess,
     },
     /// List every key you manage, revoked ones included, or those asked for
     #[command(after_help = "Example:\n  iof key list --search deploy --revoked false")]
     List(KeyList),
-    /// Replace an operator key's role and limits
-    #[command(after_help = "Example:\n  iof key set 3 viewer --group beta")]
-    Set {
-        id: i64,
-        /// viewer, operator, admin or a custom role
-        role: String,
-        #[command(flatten)]
-        limit: Limit,
-    },
+    /// Replace an operator key's level
+    #[command(after_help = "Example:\n  iof key set 3 viewer")]
+    Set { id: i64, level: LevelArg },
     /// Revoke a key, after which it is refused
     #[command(after_help = "Example:\n  iof key revoke 3 --yes")]
     Revoke {
@@ -1271,46 +1280,9 @@ pub enum PersonVerb {
     /// List every person who has signed in to the web UI that you manage, or those asked for
     #[command(after_help = "Example:\n  iof person list --sort -last_sign_in --limit 20")]
     List(Paging),
-    /// Set a person's role and limits in IoF, so sign-in no longer takes them from the
-    /// identity provider
-    #[command(after_help = "Example:\n  iof person set 2 operator --group beta")]
-    Set {
-        id: i64,
-        /// viewer, operator, admin or a custom role
-        role: String,
-        #[command(flatten)]
-        limit: Limit,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum RoleVerb {
-    /// List every role with its permissions. The admin role holds every permission
-    #[command(after_help = "Example:\n  iof role list")]
-    List,
-    /// Create a custom role with these permissions. `iof role list` shows every permission,
-    /// under admin
-    #[command(
-        after_help = "Example:\n  iof role create rollout flags.set flags.retry devices.read"
-    )]
-    Create {
-        name: String,
-        permissions: Vec<String>,
-    },
-    /// Replace a custom role's permissions, at once for every key and person with it
-    #[command(after_help = "Example:\n  iof role edit rollout flags.set devices.read")]
-    Edit {
-        name: String,
-        permissions: Vec<String>,
-    },
-    /// Delete a custom role that no key, person or sign-in mapping uses
-    #[command(after_help = "Example:\n  iof role delete rollout --yes")]
-    Delete {
-        name: String,
-        /// Confirm the removal
-        #[arg(long)]
-        yes: bool,
-    },
+    /// Set a person's level in IoF, so sign-in no longer takes it from the identity provider
+    #[command(after_help = "Example:\n  iof person set 2 member")]
+    Set { id: i64, level: LevelArg },
 }
 
 #[derive(Subcommand)]
@@ -1528,7 +1500,7 @@ pub enum PluginVerb {
     Disable { name: String },
     /// Replace all that a plugin is granted. What no option names is not granted
     #[command(
-        after_help = "Example:\n  iof plugin grant watch --in-project default --role operator \
+        after_help = "Example:\n  iof plugin grant watch --in-project default --level member \
                       --event flag.disabled --storage-bytes 65536"
     )]
     Grant {
@@ -1763,15 +1735,9 @@ pub struct GrantOptions {
     /// A project it acts in; give once for each
     #[arg(long = "in-project", value_name = "PROJECT")]
     pub projects: Vec<String>,
-    /// Its role in each of them; without one it calls no operation
+    /// Its level in each of them; without one it calls no operation
     #[arg(long)]
-    pub role: Option<String>,
-    /// Limit it to this group; give once for each
-    #[arg(long = "group", value_name = "GROUP")]
-    pub groups: Vec<String>,
-    /// Limit it to the flags it owns
-    #[arg(long)]
-    pub own_flags: bool,
+    pub level: Option<LevelArg>,
     /// An event it receives; give once for each
     #[arg(long = "event", value_name = "EVENT")]
     pub events: Vec<String>,
@@ -1803,9 +1769,7 @@ impl From<&GrantOptions> for PluginGrant {
     fn from(options: &GrantOptions) -> Self {
         PluginGrant {
             projects: options.projects.clone(),
-            role: options.role.clone(),
-            groups: (!options.groups.is_empty()).then(|| options.groups.clone()),
-            own_flags: options.own_flags,
+            level: options.level.map(Level::from),
             events: options.events.clone(),
             storage_bytes: options.storage_bytes,
             clock: options.clock,
@@ -1845,29 +1809,30 @@ pub enum ProjectVerb {
     /// List the projects you can act in
     #[command(after_help = "Example:\n  iof project list")]
     List,
-    /// Create a project, as an install admin
+    /// Create a project, as a system admin
     #[command(after_help = "Example:\n  iof project create heat-pump")]
     Create { name: String },
-    /// Rename a project, as an install admin. Change what the server's configuration
+    /// Rename a project, as a system admin. Change what the server's configuration
     /// names it first
     #[command(
         after_help = "Example:\n  iof project rename heat-pump heat-pump-2\n\n\
-                            Its keys, people's roles, flags and devices go with it. Scripts and\n\
+                            Its keys, people's levels, flags and devices go with it. Scripts and\n\
                             IOF_PROJECT that name the old name are refused afterwards."
     )]
     Rename { from: String, to: String },
 }
 
 #[derive(Subcommand)]
-pub enum InstallAdminVerb {
-    /// Make a person an install admin: the admin role in every project
-    #[command(after_help = "Example:\n  iof install-admin add 2")]
+pub enum SystemAdminVerb {
+    /// Make a person a system admin: a project admin in every project, who also manages
+    /// projects and plugins
+    #[command(after_help = "Example:\n  iof system-admin add 2")]
     Add {
         /// The person's ID
         id: i64,
     },
-    /// Stop a person being an install admin. They keep the roles given in each project
-    #[command(after_help = "Example:\n  iof install-admin remove 2 --yes")]
+    /// Stop a person being a system admin. They keep the level given in each project
+    #[command(after_help = "Example:\n  iof system-admin remove 2 --yes")]
     Remove {
         /// The person's ID
         id: i64,
@@ -1879,7 +1844,7 @@ pub enum InstallAdminVerb {
 
 #[derive(Subcommand)]
 pub enum InstallLogVerb {
-    /// Show every change to the install, oldest first, as an install admin
+    /// Show every change to the install, oldest first, as a system admin
     #[command(after_help = "Example:\n  iof install-log show")]
     Show,
 }
@@ -1952,15 +1917,6 @@ fn values(given: &[(String, String)]) -> Result<Fields, Error> {
         }
     }
     Ok(fields)
-}
-
-/// The role with the limits given, no `--group` meaning every device.
-fn access(name: &str, limit: &Limit) -> Access {
-    Access {
-        role: name.into(),
-        groups: (!limit.groups.is_empty()).then(|| limit.groups.clone()),
-        own_flags: limit.own_flags,
-    }
 }
 
 /// `MIN..MAX`, `MIN..` or `..MAX` as a firmware limit. The server checks the versions.
@@ -2922,38 +2878,16 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Key(verb) => match verb {
-            KeyVerb::Create { name, role, limit } => {
-                if role != "connector" && role != "install-admin" {
-                    let access = access(role, limit);
-                    return printed(
-                        client
-                            .create_key(name, iof_client::KeyKind::Operator, Some(&access))
-                            .await?,
-                    );
-                }
-                let limited = !limit.groups.is_empty() || limit.own_flags;
-                if role == "install-admin" {
-                    if limited {
-                        return Err(Error::CannotRun(
-                            "an install admin key has no limits, so it takes no --group or \
-                             --own-flags"
-                                .to_owned(),
-                        ));
+            KeyVerb::Create { name, access } => {
+                let (kind, level) = match access {
+                    KeyAccess::Connector => (iof_client::KeyKind::Connector, None),
+                    KeyAccess::Viewer => (iof_client::KeyKind::Operator, Some(Level::Viewer)),
+                    KeyAccess::Member => (iof_client::KeyKind::Operator, Some(Level::Member)),
+                    KeyAccess::ProjectAdmin => {
+                        (iof_client::KeyKind::Operator, Some(Level::ProjectAdmin))
                     }
-                    return printed(client.create_install_key(name).await?);
-                }
-                if limited {
-                    return Err(Error::CannotRun(
-                        "a connector key has no role and no limits, so it takes no --group or \
-                         --own-flags"
-                            .to_owned(),
-                    ));
-                }
-                printed(
-                    client
-                        .create_key(name, iof_client::KeyKind::Connector, None)
-                        .await?,
-                )
+                };
+                printed(client.create_key(name, kind, level).await?)
             }
             KeyVerb::List(list) => {
                 let query = KeyQuery {
@@ -2962,8 +2896,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 };
                 printed(client.find_keys(&query).await?)
             }
-            KeyVerb::Set { id, role, limit } => {
-                client.set_key_access(*id, &access(role, limit)).await?;
+            KeyVerb::Set { id, level } => {
+                client.set_key_access(*id, (*level).into()).await?;
                 Ok(None)
             }
             KeyVerb::Revoke { id, yes } => {
@@ -2974,23 +2908,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Person(verb) => match verb {
             PersonVerb::List(paging) => printed(client.find_people(&paging.into()).await?),
-            PersonVerb::Set { id, role, limit } => {
-                client.set_person_access(*id, &access(role, limit)).await?;
-                Ok(None)
-            }
-        },
-        Noun::Role(verb) => match verb {
-            RoleVerb::List => printed(client.roles().await?),
-            RoleVerb::Create { name, permissions } => {
-                printed(client.create_role(name, permissions).await?)
-            }
-            RoleVerb::Edit { name, permissions } => {
-                client.edit_role(name, permissions).await?;
-                Ok(None)
-            }
-            RoleVerb::Delete { name, yes } => {
-                confirmed(*yes, format!("removes role \"{name}\""))?;
-                client.delete_role(name).await?;
+            PersonVerb::Set { id, level } => {
+                client.set_person_access(*id, (*level).into()).await?;
                 Ok(None)
             }
         },
@@ -3238,14 +3157,14 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             ProjectVerb::Create { name } => printed(client.create_project(name).await?),
             ProjectVerb::Rename { from, to } => printed(client.rename_project(from, to).await?),
         },
-        Noun::InstallAdmin(verb) => match verb {
-            InstallAdminVerb::Add { id } => {
-                client.set_install_admin(*id, true).await?;
+        Noun::SystemAdmin(verb) => match verb {
+            SystemAdminVerb::Add { id } => {
+                client.set_system_admin(*id, true).await?;
                 Ok(None)
             }
-            InstallAdminVerb::Remove { id, yes } => {
-                confirmed(*yes, format!("stops person {id} being an install admin"))?;
-                client.set_install_admin(*id, false).await?;
+            SystemAdminVerb::Remove { id, yes } => {
+                confirmed(*yes, format!("stops person {id} being a system admin"))?;
+                client.set_system_admin(*id, false).await?;
                 Ok(None)
             }
         },

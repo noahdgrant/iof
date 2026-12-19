@@ -65,9 +65,9 @@ function GroupPicker({ id, label, required, draft, onChange, where, describedBy 
   const typed = text(draft);
   const settled = useSettled(typed.trim());
   const { session } = where;
-  // One limited to groups has those alone; one who may not read devices types a name.
-  const searched = useGroupSearch(where.project, settled, { enabled: session.groups === null && may(session, "devices.read") });
-  const choices = session.groups ?? searched.data?.groups.map(({ name }) => name) ?? [];
+  // One who may not read devices types a name.
+  const searched = useGroupSearch(where.project, settled, { enabled: may(session, "devices.read") });
+  const choices = searched.data?.groups.map(({ name }) => name) ?? [];
   return (
     <Combobox
       id={id}

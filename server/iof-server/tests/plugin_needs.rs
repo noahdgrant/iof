@@ -330,7 +330,7 @@ async fn a_plugin_whose_needs_or_override_pass_the_maximum_is_refused_at_install
 }
 
 #[tokio::test]
-async fn the_maximum_is_the_install_admins_and_is_recorded_in_the_installs_log() {
+async fn the_maximum_is_the_system_admins_and_is_recorded_in_the_installs_log() {
     let install = Install::new().await;
     let maximum = Maximum {
         memory_bytes: Some(1 << 30),

@@ -48,6 +48,9 @@ export async function answered<T>(call: Promise<{ data?: T; error?: unknown; res
   return data;
 }
 
+/** What a person or a key may do in a project (design/roles.md). */
+export type Level = "viewer" | "member" | "project_admin";
+
 /** Who is signed in, as they stand in one project. */
 export interface Session {
   name: string;
@@ -55,11 +58,13 @@ export interface Session {
   projects: string[];
   /** The default project's name now: a page whose URL names no project is of it. */
   default_project: string;
-  role: string | null;
+  /** Their level in the project: a system admin's is project admin. */
+  level: Level | null;
+  /** What the level grants, which a page checks before it offers a change. */
   permissions: string[];
-  groups: string[] | null;
-  own_flags: boolean;
-  install_admin: boolean;
+  /** Whether they are a system admin, a project admin in every project who also manages the
+   * projects, the plugins and the install. */
+  system_admin: boolean;
   schedules: boolean;
   /** How often a visible page reads what it shows again. */
   refresh_seconds: number;

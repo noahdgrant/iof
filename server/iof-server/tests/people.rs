@@ -1,4 +1,4 @@
-//! People who sign in to the web UI: where their role and groups come from (IOF-164),
+//! People who sign in to the web UI: where their level comes from (IOF-164),
 //! and their sessions. See "Sign-in" in design/ui.md.
 
 use iof_server_test_support::database as test_database;
@@ -10,7 +10,7 @@ use iof_server::database;
 use iof_server::keys::{Caller, Holder, Kind};
 use iof_server::oidc::Identity;
 use iof_server::people;
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::teams::{self, Party};
 
 const ISSUER: &str = "https://id.example";
@@ -35,32 +35,22 @@ fn map() -> Vec<Mapping> {
     vec![
         Mapping {
             provider_group: "iof-admins".to_owned(),
-            role: Role::Admin,
-            groups: None,
-            own_flags: false,
+            level: Level::ProjectAdmin,
             project: None,
         },
         Mapping {
             provider_group: "lab-team".to_owned(),
-            role: Role::Operator,
-            groups: Some(vec!["lab".to_owned(), "beta".to_owned(), "lab".to_owned()]),
-            own_flags: false,
+            level: Level::Member,
             project: None,
         },
     ]
 }
 
-/// The person's role, groups and where they come from.
-async fn access(
-    connection: &mut AnyConnection,
-) -> (Option<Role>, Option<Vec<String>>, &'static str) {
+/// The person's level and where it comes from.
+async fn access(connection: &mut AnyConnection) -> (Option<Level>, &'static str) {
     let listed = people::list(connection, "default").await.unwrap();
     assert_eq!(listed.len(), 1);
-    (
-        listed[0].role.clone(),
-        listed[0].groups.clone(),
-        listed[0].access_from,
-    )
+    (listed[0].level, listed[0].access_from)
 }
 
 #[tokio::test]
@@ -86,43 +76,28 @@ async fn with_a_map_the_first_matching_entry_gives_the_access_at_each_sign_in() 
         .unwrap();
     let unmatched = access(&mut connection).await;
 
-    assert_eq!(first, (Some(Role::Admin), None, "provider"));
-    assert_eq!(
-        second,
-        (
-            Some(Role::Operator),
-            Some(vec!["beta".to_owned(), "lab".to_owned()]),
-            "provider"
-        )
-    );
-    assert_eq!(unmatched, (None, None, "provider"));
+    assert_eq!(first, (Some(Level::ProjectAdmin), "provider"));
+    assert_eq!(second, (Some(Level::Member), "provider"));
+    assert_eq!(unmatched, (None, "provider"));
 }
 
 #[tokio::test]
-async fn without_a_map_a_new_person_has_no_role_until_an_admin_gives_one() {
+async fn without_a_map_a_new_person_has_no_level_until_a_project_admin_gives_one() {
     let (_dir, mut connection) = migrated().await;
     let id = people::sign_in(&mut connection, ISSUER, &ann(&["iof-admins"]), &[], 1)
         .await
         .unwrap();
     let before = access(&mut connection).await;
 
-    people::set_access(
-        &mut connection,
-        "default",
-        id,
-        &Access::unlimited(Role::Viewer),
-    )
-    .await
-    .unwrap();
+    people::set_access(&mut connection, "default", id, Level::Viewer)
+        .await
+        .unwrap();
     people::sign_in(&mut connection, ISSUER, &ann(&["iof-admins"]), &map(), 2)
         .await
         .unwrap();
 
-    assert_eq!(before, (None, None, "iof"));
-    assert_eq!(
-        access(&mut connection).await,
-        (Some(Role::Viewer), None, "iof")
-    );
+    assert_eq!(before, (None, "iof"));
+    assert_eq!(access(&mut connection).await, (Some(Level::Viewer), "iof"));
 }
 
 #[tokio::test]
@@ -155,31 +130,11 @@ async fn a_sign_in_keeps_the_person_and_updates_their_name_and_time() {
 }
 
 #[tokio::test]
-async fn setting_access_checks_the_groups_and_the_person() {
+async fn setting_access_checks_the_person() {
     let (_dir, mut connection) = migrated().await;
-    let id = people::sign_in(&mut connection, ISSUER, &ann(&[]), &[], 1)
-        .await
-        .unwrap();
 
-    let unknown_group = people::set_access(
-        &mut connection,
-        "default",
-        id,
-        &Access::limited(Role::Viewer, &["nowhere"]),
-    )
-    .await;
-    let unknown_person = people::set_access(
-        &mut connection,
-        "default",
-        99,
-        &Access::unlimited(Role::Viewer),
-    )
-    .await;
+    let unknown_person = people::set_access(&mut connection, "default", 99, Level::Viewer).await;
 
-    assert_eq!(
-        unknown_group.unwrap_err().to_string(),
-        "no group is named \"nowhere\""
-    );
     assert_eq!(
         unknown_person.unwrap_err().to_string(),
         "no person has the ID 99"
@@ -212,13 +167,10 @@ async fn a_session_is_the_person_until_it_expires_or_is_closed() {
             id,
             name: "Ann".to_owned(),
             kind: Kind::Operator,
-            role: Some(Role::Admin),
-            permissions: Role::Admin.built_in_permissions(),
-            groups: None,
-            own_flags: false,
+            level: Some(Level::ProjectAdmin),
             holder: Holder::Person,
             project: "default".to_string(),
-            install_admin: false,
+            system_admin: false,
         })
     );
     assert_eq!(token.len(), 64);
@@ -370,27 +322,25 @@ async fn changing_a_teams_link_lets_go_the_members_the_old_group_gave() {
 
 // A person's access is per project: IOF-193, IOF-233. See design/projects.md.
 
-fn entry(provider_group: &str, role: Role, project: &str) -> Mapping {
+fn entry(provider_group: &str, level: Level, project: &str) -> Mapping {
     Mapping {
         provider_group: provider_group.to_owned(),
-        role,
-        groups: None,
-        own_flags: false,
+        level,
         project: Some(project.to_owned()),
     }
 }
 
-/// The role the person with the session `token` has in `project`.
-async fn role_in(connection: &mut AnyConnection, token: &str, project: &str) -> Option<Role> {
+/// The level the person with the session `token` has in `project`.
+async fn level_in(connection: &mut AnyConnection, token: &str, project: &str) -> Option<Level> {
     people::session_in(connection, token, project, 1)
         .await
         .unwrap()
         .unwrap()
-        .role
+        .level
 }
 
 #[tokio::test]
-async fn the_provider_gives_each_project_its_own_role_and_an_admin_overrides_one() {
+async fn the_provider_gives_each_project_its_own_level_and_a_project_admin_overrides_one() {
     let (_dir, mut connection) = migrated().await;
     iof_server::projects::create(&mut connection, "lab", 1)
         .await
@@ -399,9 +349,9 @@ async fn the_provider_gives_each_project_its_own_role_and_an_admin_overrides_one
         .await
         .unwrap();
     let map = [
-        entry("staff", Role::Viewer, "default"),
-        entry("staff", Role::Admin, "lab"),
-        entry("staff", Role::Operator, "later"),
+        entry("staff", Level::Viewer, "default"),
+        entry("staff", Level::ProjectAdmin, "lab"),
+        entry("staff", Level::Member, "later"),
     ];
     let id = people::sign_in(&mut connection, ISSUER, &ann(&["staff"]), &map, 1)
         .await
@@ -411,61 +361,55 @@ async fn the_provider_gives_each_project_its_own_role_and_an_admin_overrides_one
         .unwrap();
 
     assert_eq!(
-        role_in(&mut connection, &token, "default").await,
-        Some(Role::Viewer)
+        level_in(&mut connection, &token, "default").await,
+        Some(Level::Viewer)
     );
     assert_eq!(
-        role_in(&mut connection, &token, "lab").await,
-        Some(Role::Admin)
+        level_in(&mut connection, &token, "lab").await,
+        Some(Level::ProjectAdmin)
     );
-    assert_eq!(role_in(&mut connection, &token, "other").await, None);
+    assert_eq!(level_in(&mut connection, &token, "other").await, None);
     // An entry for a project that does not exist grants nothing until it does.
-    assert_eq!(role_in(&mut connection, &token, "later").await, None);
+    assert_eq!(level_in(&mut connection, &token, "later").await, None);
     iof_server::projects::create(&mut connection, "later", 1)
         .await
         .unwrap();
     assert_eq!(
-        role_in(&mut connection, &token, "later").await,
-        Some(Role::Operator)
+        level_in(&mut connection, &token, "later").await,
+        Some(Level::Member)
     );
 
-    // What an admin set stays; the rest follows the provider, which takes back.
-    people::set_access(
-        &mut connection,
-        "lab",
-        id,
-        &Access::unlimited(Role::Operator),
-    )
-    .await
-    .unwrap();
+    // What a project admin set stays; the rest follows the provider, which takes back.
+    people::set_access(&mut connection, "lab", id, Level::Member)
+        .await
+        .unwrap();
     people::sign_in(&mut connection, ISSUER, &ann(&[]), &map, 2)
         .await
         .unwrap();
 
-    assert_eq!(role_in(&mut connection, &token, "default").await, None);
+    assert_eq!(level_in(&mut connection, &token, "default").await, None);
     assert_eq!(
-        role_in(&mut connection, &token, "lab").await,
-        Some(Role::Operator)
+        level_in(&mut connection, &token, "lab").await,
+        Some(Level::Member)
     );
 }
 
 #[tokio::test]
-async fn a_role_of_iofs_in_the_default_project_leaves_a_new_project_to_the_map() {
-    let default = [entry("staff", Role::Viewer, "default")];
+async fn a_level_of_iofs_in_the_default_project_leaves_a_new_project_to_the_map() {
+    let default = [entry("staff", Level::Viewer, "default")];
     let both = [
-        entry("staff", Role::Viewer, "default"),
-        entry("staff", Role::Operator, "lab"),
+        entry("staff", Level::Viewer, "default"),
+        entry("staff", Level::Member, "lab"),
     ];
     for admin_set in [false, true] {
         let (_dir, mut connection) = migrated().await;
-        // First seen with no map, or given a role in the default project by an admin.
+        // First seen with no map, or given a level in the default project by a project admin.
         let first: &[Mapping] = if admin_set { &default } else { &[] };
         let id = people::sign_in(&mut connection, ISSUER, &ann(&["staff"]), first, 1)
             .await
             .unwrap();
         if admin_set {
-            let access = Access::unlimited(Role::Admin);
-            people::set_access(&mut connection, "default", id, &access)
+            people::set_access(&mut connection, "default", id, Level::ProjectAdmin)
                 .await
                 .unwrap();
         }
@@ -484,22 +428,22 @@ async fn a_role_of_iofs_in_the_default_project_leaves_a_new_project_to_the_map()
             .unwrap();
 
         assert_eq!(
-            role_in(&mut connection, &token, "lab").await,
-            Some(Role::Operator),
+            level_in(&mut connection, &token, "lab").await,
+            Some(Level::Member),
             "{admin_set}"
         );
         // The default project stays IoF's.
         assert_eq!(
-            role_in(&mut connection, &token, "default").await,
-            admin_set.then_some(Role::Admin),
+            level_in(&mut connection, &token, "default").await,
+            admin_set.then_some(Level::ProjectAdmin),
             "{admin_set}"
         );
-        assert_eq!(access(&mut connection).await.2, "iof", "{admin_set}");
+        assert_eq!(access(&mut connection).await.1, "iof", "{admin_set}");
     }
 }
 
 #[tokio::test]
-async fn an_install_admin_is_admin_in_every_project_and_no_project_sets_their_role() {
+async fn a_system_admin_is_a_project_admin_in_every_project_and_no_project_sets_their_level() {
     let (_dir, mut connection) = migrated().await;
     iof_server::projects::create(&mut connection, "lab", 1)
         .await
@@ -511,22 +455,21 @@ async fn an_install_admin_is_admin_in_every_project_and_no_project_sets_their_ro
         .await
         .unwrap();
 
-    people::set_install_admin(&mut connection, id, true)
+    people::set_system_admin(&mut connection, id, true)
         .await
         .unwrap();
 
     assert_eq!(
-        role_in(&mut connection, &token, "lab").await,
-        Some(Role::Admin)
+        level_in(&mut connection, &token, "lab").await,
+        Some(Level::ProjectAdmin)
     );
-    let access = Access::unlimited(Role::Viewer);
-    let refused = people::set_access(&mut connection, "lab", id, &access).await;
-    assert_eq!(refused, Err(people::Error::InstallAdmin(id)));
-    let unknown = people::set_install_admin(&mut connection, id + 1, true).await;
+    let refused = people::set_access(&mut connection, "lab", id, Level::Viewer).await;
+    assert_eq!(refused, Err(people::Error::SystemAdmin(id)));
+    let unknown = people::set_system_admin(&mut connection, id + 1, true).await;
     assert_eq!(unknown, Err(people::Error::NotFound(id + 1)));
 
-    people::set_install_admin(&mut connection, id, false)
+    people::set_system_admin(&mut connection, id, false)
         .await
         .unwrap();
-    assert_eq!(role_in(&mut connection, &token, "lab").await, None);
+    assert_eq!(level_in(&mut connection, &token, "lab").await, None);
 }

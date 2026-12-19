@@ -15,7 +15,7 @@ import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ImportExport } from "../imports/ImportExport.tsx";
 import { cn } from "../lib/cn.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, mayOnFlag, useSession } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
 import { Health, Toggle } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, targeting, type Flag } from "./describe.ts";
@@ -284,7 +284,7 @@ export function FlagsPage() {
     meta: { slow: true },
   });
   const teams = useTeams(search.project);
-  // A person with no role is refused both, in the same words.
+  // A person with no level is refused both, in the same words.
   const failed = page.error ?? teams.error ?? counts.error;
   const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
   const [creating, setCreating] = useState(false);
@@ -295,11 +295,11 @@ export function FlagsPage() {
   const [chosen, setChosen] = useState<{ project: string | undefined; names: Set<string> }>({ project: search.project, names: new Set() });
   const picked = chosen.project === search.project ? chosen.names : new Set<string>();
   const [narrowing, setNarrowing] = useState(false);
-  // Narrowing needs flags.limits for every device, and some people may narrow only the flags they own.
-  const picking = mayEverywhere(session.data, "flags.limits")
+  // Narrowing needs flags.limits, and a member may narrow only the flags they own.
+  const picking = may(session.data, "flags.limits")
     ? {
         chosen: picked,
-        may: (flag: Flag) => !session.data?.own_flags || flag.owned,
+        may: (flag: Flag) => mayOnFlag(session.data, "flags.limits", flag),
         choose: (names: string[], add: boolean) => {
           const next = new Set(picked);
           for (const name of names) {
@@ -378,8 +378,8 @@ export function FlagsPage() {
             readsDevices,
             counted: counts.data,
             uncounted: counts.isError,
-            // Each is for every device, and some people change only the flags they own.
-            may: (change, flag) => mayEverywhere(session.data, NEEDS[change]) && (!session.data?.own_flags || flag.owned),
+            // A member changes only the flags they own.
+            may: (change, flag) => mayOnFlag(session.data, NEEDS[change], flag),
             flip: (flag, change) => setConfirming({ flag, change }),
             rollOut: setRolling,
             freeze: setFreezing,

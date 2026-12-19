@@ -5,7 +5,7 @@ import { CLOSED } from "./lifecycle.ts";
 
 export const flags: Find = {
   kind: "Flags",
-  shown: ({ role, install_admin }) => role !== null || install_admin,
+  shown: ({ level }) => level !== null,
   read: async (project, q) => {
     const { flags, total } = await answered(operator(project).GET("/v1/flags", { params: { query: { q, limit: FEW } } }));
     const found = flags.map((flag) => {

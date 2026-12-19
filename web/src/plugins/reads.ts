@@ -1,5 +1,5 @@
 /** What the plugin pages read: the install's, and no project's. Each route needs an
- * install admin. */
+ * system admin. */
 import { useQuery } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";

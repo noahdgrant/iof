@@ -20,10 +20,9 @@ export * from "./fields/routes.ts";
 export * from "./standards/routes.ts";
 // Change log
 export * from "./change-log/routes.ts";
-// Access, teams and roles
+// Access and teams
 export * from "./access/routes.ts";
 export * from "./teams/routes.ts";
-export * from "./roles/routes.ts";
 // Webhooks and decision hooks
 export * from "./hooks/routes.ts";
 export * from "./webhooks/routes.ts";

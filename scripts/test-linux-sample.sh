@@ -145,7 +145,7 @@ EOF
 "$iof_server" serve "$other/iof.toml" >/dev/null 2>"$other/iof-server.log" &
 pids+=($!)
 wait_for "$other/iof-server.log" serving "$!"
-# The key `iof-server init` made is an install admin's, so it works in every project.
+# The key `iof-server init` made is a system admin's, so it works in every project.
 "$iof" project create lab >/dev/null
 lab_key="$("$iof" --project lab key create serial connector |
   python3 -I -c 'import json, sys; print(json.load(sys.stdin)["key"])')"

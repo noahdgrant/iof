@@ -5,8 +5,8 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles.md`
-//! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
+//! permissions the caller's level grants, and a member's ownership of the flag, as "Each
+//! route" in `design/roles.md` says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
 //!
@@ -34,7 +34,7 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Any, AnyConnection, AnyPool, Transaction};
+use sqlx::{Any, AnyPool, Transaction};
 
 use crate::conditions;
 use crate::database::{self, Bit};
@@ -47,7 +47,7 @@ use crate::people;
 use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
-use crate::roles::{self, Access, Permission, Role};
+use crate::roles::{self, Permission};
 use crate::signer::Signings;
 use crate::teams;
 use crate::webhooks::Registration;
@@ -60,7 +60,7 @@ mod fleet;
 mod freeze;
 mod guides;
 mod hooks;
-use hooks::{Needs, Proposed, Reach};
+use hooks::{Needs, Proposed};
 mod import;
 mod import_file;
 mod install;
@@ -104,7 +104,7 @@ struct Api {
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Arc<[(Option<String>, Role)]>,
+    mapped_projects: Arc<[Option<String>]>,
     /// `None` when webhooks are off.
     webhooks: Option<Registration>,
     hooks: decision_hooks::Settings,
@@ -114,14 +114,13 @@ struct Api {
     plugins: Plugins,
 }
 
-/// The operator API's routes, each behind the operator key check. `mapped_roles` is the
-/// project and role of each `[[oidc.map]]` entry, since a role an entry names can't be
-/// deleted.
+/// The operator API's routes, each behind the operator key check. `mapped_projects` is the
+/// project of each `[[oidc.map]]` entry, since a project an entry names can't be renamed.
 pub fn router(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(Option<String>, Role)>,
+    mapped_projects: Vec<Option<String>>,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
     let hooks = decision_hooks::Settings::default();
@@ -129,7 +128,7 @@ pub fn router(
         pool,
         restore_on_enable,
         clock,
-        mapped_roles,
+        mapped_projects,
         webhooks,
         hooks,
         Default::default(),
@@ -141,7 +140,7 @@ pub fn router_deciding(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(Option<String>, Role)>,
+    mapped_projects: Vec<Option<String>>,
     hooks: decision_hooks::Settings,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
@@ -149,7 +148,7 @@ pub fn router_deciding(
         pool,
         restore_on_enable,
         clock,
-        mapped_roles,
+        mapped_projects,
         webhooks,
         hooks,
         Default::default(),
@@ -162,14 +161,14 @@ pub(crate) fn router_with(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(Option<String>, Role)>,
+    mapped_projects: Vec<Option<String>>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     signing: Signings,
 ) -> Router {
     let options = Options {
         restore_on_enable,
-        mapped_roles,
+        mapped_projects,
         webhooks,
         decision_hooks,
         sources: Default::default(),
@@ -195,12 +194,12 @@ pub fn router_as(
     pool: AnyPool,
     restore_on_enable: bool,
     clock: Clock,
-    mapped_roles: Vec<(Option<String>, Role)>,
+    mapped_projects: Vec<Option<String>>,
     caller: Caller,
 ) -> Router {
     let options = Options {
         restore_on_enable,
-        mapped_roles,
+        mapped_projects,
         ..Options::default()
     };
     router_as_hosting(&Plugins::new(pool, clock, options), caller, None)
@@ -466,7 +465,7 @@ impl Api {
             pool: plugins.pool().clone(),
             restore_on_enable: options.restore_on_enable,
             clock: plugins.clock().clone(),
-            mapped_roles: options.mapped_roles.clone().into(),
+            mapped_projects: options.mapped_projects.clone().into(),
             webhooks: options.webhooks,
             hooks: options.decision_hooks,
             session: session.map(Arc::from),
@@ -618,25 +617,12 @@ async fn openapi(Extension(caller): Extension<Caller>) -> Answer {
     Ok(([(header::CONTENT_TYPE, "application/json")], OPENAPI).into_response())
 }
 
-/// Refuses a caller without `permission` or limited to groups.
-fn unlimited(caller: &Caller, permission: Permission) -> Result<(), Error> {
-    allowed(roles::permission(caller, permission))?;
-    allowed(roles::unlimited(caller))
+/// Refuses a caller whose level does not grant `permission`.
+fn needs(caller: &Caller, permission: Permission) -> Result<(), Error> {
+    allowed(roles::permission(caller, permission))
 }
 
-/// Refuses a caller without `permission` or that does not reach `device`.
-async fn reaching(
-    api: &Api,
-    caller: &Caller,
-    permission: Permission,
-    device: &str,
-) -> Result<(), Error> {
-    allowed(roles::permission(caller, permission))?;
-    let mut connection = api.pool.acquire().await?;
-    allowed(roles::device(&mut connection, caller, device).await?)
-}
-
-/// Refuses a missing flag, a caller limited to its own flags that does not own this one,
+/// Refuses a missing flag, a member who does not own this one,
 /// and a flag whose lifecycle state does not take the change. Every route that changes what
 /// devices run calls it.
 async fn may_change(
@@ -649,14 +635,14 @@ async fn may_change(
     lifecycle::takes(transaction, &caller.project, flag, takes).await
 }
 
-/// Refuses a missing flag, and a caller limited to its own flags that does not own this one.
+/// Refuses a missing flag, and a member who does not own it.
 async fn may_own(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
 ) -> Result<(), Error> {
     flag_exists(transaction, &caller.project, flag).await?;
-    if caller.own_flags && !teams::owns(transaction, caller, flag).await? {
+    if caller.own_flags() && !teams::owns(transaction, caller, flag).await? {
         return Err(Error::Forbidden(roles::ownership(caller, flag)));
     }
     Ok(())
@@ -682,8 +668,6 @@ fn flags_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing,
     let project = list.bind(caller.project.as_str());
     list.only(format!("t.project = {project}"));
     if let Some(group) = list.take("group")? {
-        // A setting for another group is not for a caller limited to groups to learn of.
-        allowed(roles::group(caller, &group))?;
         let group = list.bind(group.as_str());
         list.only(format!(
             "EXISTS (SELECT 1 FROM settings s WHERE s.project = t.project AND s.flag = t.name \
@@ -822,8 +806,7 @@ async fn create_flags(
     Ok((StatusCode::CREATED, Json(json!({"flags": created}))).into_response())
 }
 
-/// Makes a flag, which its creator owns, so a caller limited to its own flags can roll it
-/// out.
+/// Makes a flag, which its creator owns, so a member can roll it out.
 async fn write_flag(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
@@ -913,10 +896,8 @@ async fn delete_flag(
     no_content()
 }
 
-/// Every flag, ordered by name, with its owners, limits, settings and whether it is disabled. Every role
-/// reads every flag. A caller limited to groups sees the group settings of its own groups
-/// and the device settings of the devices it reaches; the all-devices setting and the
-/// limits apply to every device. Device settings name devices, so they need
+/// Every flag, ordered by name, with its owners, limits, settings and whether it is
+/// disabled. Every level reads every flag. Device settings name devices, so they need
 /// `devices.read`. So does what `counts` asks for: each flag's counts of devices, which
 /// take the longer the larger the fleet.
 async fn list_flags(
@@ -997,14 +978,7 @@ async fn listed(
         if !on_page.contains(flag.as_str()) {
             continue;
         }
-        let sees = match scope.as_str() {
-            "group" => roles::group(caller, &scope_id).is_ok(),
-            "device" => {
-                roles::has(caller, Permission::DevicesRead)
-                    && roles::reaches(connection, caller, &scope_id).await?
-            }
-            _ => true,
-        };
+        let sees = scope != "device" || roles::has(caller, Permission::DevicesRead);
         if sees {
             visible.push((flag, scope, scope_id, value));
         }
@@ -1092,20 +1066,15 @@ async fn listed(
         .collect())
 }
 
-/// The devices that have checked in and that the caller reaches.
-async fn reached_devices(
+/// The devices of the caller's project that have checked in.
+async fn project_devices(
     connection: &mut sqlx::AnyConnection,
     caller: &Caller,
 ) -> Result<Vec<String>, sqlx::Error> {
-    let reached = roles::reached(connection, caller).await?;
-    let mut ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = $1")
+    sqlx::query_scalar("SELECT id FROM devices WHERE project = $1")
         .bind(&caller.project)
-        .fetch_all(&mut *connection)
-        .await?;
-    if let Some(reached) = reached {
-        ids.retain(|id| reached.contains(id));
-    }
-    Ok(ids)
+        .fetch_all(connection)
+        .await
 }
 
 /// The change log's last entry about each of `flags`, for a caller that may read the log. A change
@@ -1116,7 +1085,7 @@ async fn last_changes(
     caller: &Caller,
     flags: &std::collections::HashSet<&str>,
 ) -> Result<std::collections::HashMap<String, Value>, sqlx::Error> {
-    if flags.is_empty() || unlimited(caller, Permission::ChangeLogRead).is_err() {
+    if flags.is_empty() || needs(caller, Permission::ChangeLogRead).is_err() {
         return Ok(Default::default());
     }
     let asked = serde_json::to_string(flags).expect("names are JSON");
@@ -1262,8 +1231,8 @@ async fn may_limit<'a>(
     limits: &Limits,
 ) -> Result<Needs<'a>, Error> {
     const PERMISSIONS: &[Permission] = &[Permission::FlagsLimits];
-    let needs = Needs::of_flag(PERMISSIONS, Reach::Unlimited, flag, Takes::Any);
-    needs.access(transaction, caller).await?;
+    let needs = Needs::of_flag(PERMISSIONS, None, flag, Takes::Any);
+    needs.access(caller)?;
     limits.rows()?;
     may_change(transaction, caller, flag, Takes::Any).await?;
     Ok(needs)
@@ -1382,12 +1351,12 @@ async fn may_set<'a>(
     value: SettingValue,
 ) -> Result<Needs<'a>, Error> {
     let (permissions, reach): (&[Permission], _) = match scope {
-        "group" => (&[Permission::FlagsSet], Reach::Group(scope_id)),
-        "device" => (&[Permission::FlagsSet], Reach::Device(scope_id)),
-        _ => (&[Permission::FlagsSetAll], Reach::Unlimited),
+        "group" => (&[Permission::FlagsSet], None),
+        "device" => (&[Permission::FlagsSet], Some(scope_id)),
+        _ => (&[Permission::FlagsSetAll], None),
     };
     let needs = Needs::of_flag(permissions, reach, flag, Takes::Active);
-    needs.access(transaction, caller).await?;
+    needs.access(caller)?;
     if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
         return Err(Error::BadRequest(
             "a percentage is for all devices or a group, not for one device".to_owned(),
@@ -1526,7 +1495,7 @@ async fn may_disable(
     caller: &Caller,
     flag: &str,
 ) -> Result<(), Error> {
-    unlimited(caller, Permission::FlagsDisable)?;
+    needs(caller, Permission::FlagsDisable)?;
     may_change(transaction, caller, flag, Takes::NotDropped).await
 }
 
@@ -1596,13 +1565,13 @@ async fn may_enable<'a>(
     const PERMISSIONS: &[Permission] = &[Permission::FlagsDisable];
     // Enabling a flag closed as kept turns it on for every device that declares it.
     const KEPT: &[Permission] = &[Permission::FlagsDisable, Permission::FlagsSetAll];
-    let mut needs = Needs::of_flag(PERMISSIONS, Reach::Unlimited, flag, Takes::NotDropped);
-    needs.access(transaction, caller).await?;
+    let mut needs = Needs::of_flag(PERMISSIONS, None, flag, Takes::NotDropped);
+    needs.access(caller)?;
     may_change(transaction, caller, flag, Takes::NotDropped).await?;
     let state = lifecycle::state_of(transaction, &caller.project, flag).await?;
     if state.as_deref().and_then(resolve::closed) == Some(resolve::Outcome::Kept) {
         needs.permissions = KEPT;
-        needs.access(transaction, caller).await?;
+        needs.access(caller)?;
     }
     if !is_disabled(transaction, &caller.project, flag).await? {
         return Err(Error::Conflict(format!(
@@ -1681,10 +1650,10 @@ async fn may_retry<'a>(
     flag: &'a str,
     device: Option<&'a str>,
 ) -> Result<Needs<'a>, Error> {
-    let reach = device.map_or(Reach::Any, Reach::Device);
+    let reach = device;
     const PERMISSIONS: &[Permission] = &[Permission::FlagsRetry];
     let needs = Needs::of_flag(PERMISSIONS, reach, flag, Takes::NotDropped);
-    needs.access(transaction, caller).await?;
+    needs.access(caller)?;
     may_change(transaction, caller, flag, Takes::NotDropped).await?;
     Ok(needs)
 }
@@ -1712,7 +1681,6 @@ async fn retry(
         &caller.project,
         &name,
         asked.device.as_deref(),
-        caller.groups.as_deref(),
         &caller.name,
         now,
     )
@@ -1753,7 +1721,7 @@ async fn create_group(
     Extension(caller): Extension<Caller>,
     Body(group): Body<NewGroup>,
 ) -> Answer {
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     named("group", &group.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
@@ -1777,7 +1745,7 @@ async fn delete_group(
     group: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(group) = group?;
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let flags: Vec<String> = sqlx::query_scalar(
@@ -1793,24 +1761,6 @@ async fn delete_group(
         return Err(Error::Conflict(format!(
             "the flags {} have a setting for the group \"{group}\": unset them first",
             named.join(", ")
-        )));
-    }
-    let limited: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM api_keys k
-                 WHERE k.project = $1 AND k.revoked_at IS NULL AND k.groups IS NOT NULL
-                   AND EXISTS (SELECT 1 FROM json_each(k.groups) g WHERE g.value = $2))
-              + (SELECT count(*) FROM person_access p
-                 WHERE p.project = $1 AND p.groups IS NOT NULL
-                   AND EXISTS (SELECT 1 FROM json_each(p.groups) g WHERE g.value = $2))",
-    )
-    .bind(&caller.project)
-    .bind(&group)
-    .fetch_one(&mut *transaction)
-    .await?;
-    if limited > 0 {
-        return Err(Error::Conflict(format!(
-            "{limited} keys or people are limited to the group \"{group}\": change their \
-             access first"
         )));
     }
     if crate::standing::of_group(&mut transaction, &caller.project, &group)
@@ -1848,8 +1798,7 @@ const GROUPS: List = List {
     searched: &["t.name"],
 };
 
-/// Every group, ordered by name, with its devices. A caller limited to groups sees only
-/// its own.
+/// Every group, ordered by name, with its devices.
 async fn list_groups(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1859,10 +1808,6 @@ async fn list_groups(
     let mut asked = Listing::new(GROUPS, parameters(given)?);
     let project = asked.bind(caller.project.as_str());
     asked.only(format!("t.project = {project}"));
-    if let Some(own) = &caller.groups {
-        let own = asked.bind_all(own);
-        asked.only(format!("t.name IN {own}"));
-    }
     let mut connection = api.pool.acquire().await?;
     let page = asked.page(&mut connection).await?;
     let groups: Vec<(String, i64, Bit, Option<String>)> = sqlx::query_as(
@@ -1949,7 +1894,7 @@ async fn set_group_devices(
     Body(members): Body<Members>,
 ) -> Answer {
     let Path(group) = group?;
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     if members.devices.iter().any(|device| device.is_empty()) {
         return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
     }
@@ -2002,7 +1947,7 @@ async fn edit_group_devices(
     Body(changes): Body<MemberChanges>,
 ) -> Answer {
     let Path(group) = group?;
-    unlimited(&caller, Permission::GroupsManage)?;
+    needs(&caller, Permission::GroupsManage)?;
     let (add, remove) = (once(&changes.add), once(&changes.remove));
     if add.iter().chain(&remove).any(|device| device.is_empty()) {
         return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
@@ -2095,8 +2040,6 @@ async fn list_group_devices(
 ) -> Answer {
     let Path(group) = group?;
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
-    // Who is in another group is not for a caller limited to groups to learn.
-    allowed(roles::group(&caller, &group))?;
     let mut asked = Listing::new(MEMBERS, parameters(given)?);
     let project = asked.bind(caller.project.as_str());
     let name = asked.bind(group.as_str());
@@ -2246,24 +2189,12 @@ const DEVICES: List = List {
     searched: &["t.id", "t.firmware_version", "t.hardware_revision"],
 };
 
-/// The devices the caller reaches that the request's `health`, `firmware`, `hardware`,
+/// The devices of the project that the request's `health`, `firmware`, `hardware`,
 /// `group`, `keeps`, `flag`, `state` and `field` leave.
-fn devices_asked(
-    connection: &AnyConnection,
-    caller: &Caller,
-    given: Vec<(String, String)>,
-) -> Result<Listing, Error> {
+fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(DEVICES, given);
     let project = list.bind(caller.project.as_str());
     list.only(format!("t.project = {project}"));
-    if let Some(own) = &caller.groups {
-        let own = serde_json::to_string(own).expect("names are JSON");
-        let own = list.bind(own.as_str());
-        list.only(format!(
-            "t.id IN (SELECT device_id FROM group_members WHERE project = {project} AND {})",
-            database::of_groups(connection, &own)
-        ));
-    }
     if let Some(health) = list.take("health")? {
         let reverted = "EXISTS (SELECT 1 FROM device_flags f WHERE f.project = t.project \
                         AND f.device_id = t.id AND f.state = 'reverted')";
@@ -2290,8 +2221,6 @@ fn devices_asked(
         }
     }
     if let Some(group) = list.take("group")? {
-        // Who is in another group is not for a caller limited to groups to learn.
-        allowed(roles::group(caller, &group))?;
         let group = list.bind(group.as_str());
         list.only(format!(
             "t.id IN (SELECT device_id FROM group_members \
@@ -2349,7 +2278,7 @@ async fn list_devices(
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let given = parameters(given)?;
     let mut connection = api.pool.acquire().await?;
-    let asked = devices_asked(&connection, &caller, given)?;
+    let asked = devices_asked(&caller, given)?;
     let page = asked.page(&mut connection).await?;
     let mut devices = Vec::with_capacity(page.ids.len());
     for id in &page.ids {
@@ -2372,7 +2301,7 @@ async fn show_device(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Permission::DevicesRead, &id).await?;
+    needs(&caller, Permission::DevicesRead)?;
     let mut connection = api.pool.acquire().await?;
     let device = read_device(&mut connection, &caller.project, &id).await?;
     Ok(Json(view(&mut connection, &caller.project, &device).await?).into_response())
@@ -2389,11 +2318,11 @@ async fn delete_device(
     let Path(id) = id?;
     let needs = Needs {
         permissions: &[Permission::DevicesRemove],
-        reach: Reach::Device(&id),
+        device: Some(&id),
         flag: None,
     };
     let mut transaction = api.begin().await?;
-    needs.access(&mut transaction, &caller).await?;
+    needs.access(&caller)?;
     // Removing the device removes its own settings, which can turn a flag on (IOF-221).
     let asking = hooks::unmasked(&mut transaction, &caller.project, &id).await?;
     let asked: Vec<String> = asking.iter().map(|asking| asking.flag.clone()).collect();
@@ -2442,7 +2371,7 @@ async fn request_report(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Permission::DevicesRequestReport, &id).await?;
+    needs(&caller, Permission::DevicesRequestReport)?;
     let mut transaction = api.begin().await?;
     let asked =
         sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = $1 AND id = $2")
@@ -2472,91 +2401,39 @@ struct NewKey {
     name: String,
     kind: Kind,
     #[serde(default)]
-    role: Option<Role>,
-    #[serde(default)]
-    groups: Option<Vec<String>>,
-    #[serde(default)]
-    own_flags: bool,
-    #[serde(default)]
-    install_admin: bool,
+    level: Option<roles::Level>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewAccess {
-    role: Role,
-    #[serde(default)]
-    groups: Option<Vec<String>>,
-    #[serde(default)]
-    own_flags: bool,
-}
-
-impl From<NewAccess> for Access {
-    fn from(access: NewAccess) -> Self {
-        Self {
-            role: access.role,
-            groups: access.groups,
-            own_flags: access.own_flags,
-        }
-    }
+    level: roles::Level,
 }
 
 /// The API's answer to a refused key change.
 fn key_error(error: keys::Error) -> Error {
     match error {
-        keys::Error::EmptyName
-        | keys::Error::RoleNeeded
-        | keys::Error::ConnectorAccess
-        | keys::Error::NoGroups => Error::BadRequest(error.to_string()),
-        keys::Error::NameInUse(_) | keys::Error::InstallAccess => {
-            Error::Conflict(error.to_string())
+        keys::Error::EmptyName | keys::Error::LevelNeeded | keys::Error::ConnectorAccess => {
+            Error::BadRequest(error.to_string())
         }
-        keys::Error::NotFound(_) | keys::Error::UnknownGroup(_) | keys::Error::UnknownRole(_) => {
-            Error::NotFound(error.to_string())
-        }
+        keys::Error::NameInUse(_) | keys::Error::SystemAccess => Error::Conflict(error.to_string()),
+        keys::Error::NotFound(_) => Error::NotFound(error.to_string()),
         other => Error::Internal(other.to_string()),
     }
 }
 
-/// Refuses a caller without `keys.manage`, or that would manage the key with this ID
-/// while it reaches beyond the caller's limits. A key of another project is not there, and
-/// an install admin key is managed only by an install admin.
+/// Refuses a caller without `keys.manage`, and returns the key with this ID. A key of
+/// another project is not there, and a system admin key is managed only by a system admin.
 async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<keys::Reach, Error> {
     allowed(roles::permission(caller, Permission::KeysManage))?;
     let mut connection = api.pool.acquire().await?;
     let key = keys::reach(&mut connection, id).await.map_err(key_error)?;
-    if key.install_admin {
-        allowed(roles::install_admin(caller))?;
+    if key.system_admin {
+        allowed(roles::system_admin(caller))?;
     } else if key.project != caller.project {
         return Err(key_error(keys::Error::NotFound(id)));
     }
-    allowed(roles::key_within(
-        caller,
-        &format!("the key {id}"),
-        key.groups.as_deref(),
-        key.own_flags,
-    ))?;
     Ok(key)
-}
-
-/// Refuses a caller that would give access beyond its own: limits wider than its own, or a
-/// role with a permission it does not hold (IOF-175).
-async fn gives(api: &Api, caller: &Caller, access: &Access) -> Result<(), Error> {
-    allowed(roles::key_within(
-        caller,
-        "the new access",
-        access.groups.as_deref(),
-        access.own_flags,
-    ))?;
-    let mut connection = api.pool.acquire().await?;
-    let permissions = roles::permissions_of(&mut connection, &caller.project, &access.role)
-        .await?
-        .ok_or_else(|| key_error(keys::Error::UnknownRole(access.role.as_str().to_owned())))?;
-    allowed(roles::holds(
-        caller,
-        &permissions,
-        &format!("to give the role \"{}\"", access.role.as_str()),
-    ))
 }
 
 /// Creates a key and returns it, the only time anyone sees it.
@@ -2565,37 +2442,14 @@ async fn create_key(
     Extension(caller): Extension<Caller>,
     Body(key): Body<NewKey>,
 ) -> Answer {
-    if key.install_admin {
-        return create_install_key(&api, &caller, key).await;
-    }
     allowed(roles::permission(&caller, Permission::KeysManage))?;
-    let access = key.role.map(|role| Access {
-        role,
-        groups: key.groups.clone(),
-        own_flags: key.own_flags,
-    });
-    match &access {
-        Some(access) => gives(&api, &caller, access).await?,
-        None => allowed(roles::key_within(
-            &caller,
-            "the new access",
-            key.groups.as_deref(),
-            key.own_flags,
-        ))?,
-    }
-    if access.is_none() && (key.groups.is_some() || key.own_flags) {
-        return Err(key_error(match key.kind {
-            Kind::Operator => keys::Error::RoleNeeded,
-            Kind::Connector => keys::Error::ConnectorAccess,
-        }));
-    }
     let mut transaction = api.begin().await?;
     let (id, token) = keys::create_in(
         &mut transaction,
         &caller.project,
         &key.name,
         key.kind,
-        access.as_ref(),
+        key.level,
         &caller.name,
         (api.clock)(),
     )
@@ -2611,44 +2465,9 @@ async fn create_key(
         "id": id,
         "name": created.name,
         "kind": created.kind,
-        "role": created.role,
-        "groups": created.groups,
-        "own_flags": created.own_flags,
+        "level": created.level,
     });
     api.log(&mut transaction, &caller, "create_key", answer.clone())
-        .await?;
-    transaction.commit().await?;
-    answer["key"] = json!(token);
-    Ok((StatusCode::CREATED, Json(answer)).into_response())
-}
-
-/// Creates an install admin key (IOF-239), which only an install admin may.
-async fn create_install_key(api: &Api, caller: &Caller, key: NewKey) -> Answer {
-    allowed(roles::install_admin(caller))?;
-    let other_access = key.kind != Kind::Operator
-        || key.role.is_some_and(|role| role != Role::Admin)
-        || key.groups.is_some()
-        || key.own_flags;
-    if other_access {
-        return Err(Error::BadRequest(
-            "an install admin key is an operator key with the admin role and no limits".to_owned(),
-        ));
-    }
-    let mut transaction = api.begin().await?;
-    let (id, token) =
-        keys::create_install_admin(&mut transaction, &key.name, &caller.name, (api.clock)())
-            .await
-            .map_err(key_error)?;
-    let mut answer = json!({
-        "id": id,
-        "name": key.name,
-        "kind": "operator",
-        "role": Role::Admin,
-        "groups": null,
-        "own_flags": false,
-        "install_admin": true,
-    });
-    api.log_install(&mut transaction, caller, "create_key", answer.clone())
         .await?;
     transaction.commit().await?;
     answer["key"] = json!(token);
@@ -2666,8 +2485,7 @@ const KEYS: List = List {
     searched: &["t.name"],
 };
 
-/// Lists every key the caller manages: all of them, or for a limited caller, those within
-/// its limits. An install admin also sees the install admin keys.
+/// Lists every key of the project. A system admin also sees the system admin keys.
 async fn list_keys(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2677,12 +2495,9 @@ async fn list_keys(
     let mut asked = Listing::new(KEYS, parameters(given)?);
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<keys::Listed> =
-        keys::list(&mut connection, &caller.project, caller.install_admin)
+        keys::list(&mut connection, &caller.project, caller.system_admin)
             .await
-            .map_err(key_error)?
-            .into_iter()
-            .filter(|key| roles::within(&caller, key.groups.as_deref(), key.own_flags))
-            .collect();
+            .map_err(key_error)?;
     let managed: Vec<i64> = listed.iter().map(|key| key.id).collect();
     asked.only_numbers("t.id", &managed);
     if let Some(revoked) = asked.take_bool("revoked")? {
@@ -2694,7 +2509,7 @@ async fn list_keys(
     Ok(Json(page.answer("keys", listed)).into_response())
 }
 
-/// Replaces an operator key's role and limits.
+/// Replaces an operator key's level.
 async fn set_key_access(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2702,13 +2517,11 @@ async fn set_key_access(
     Body(access): Body<NewAccess>,
 ) -> Answer {
     let Path(id) = id?;
-    if manages(&api, &caller, id).await?.install_admin {
-        return Err(key_error(keys::Error::InstallAccess));
+    if manages(&api, &caller, id).await?.system_admin {
+        return Err(key_error(keys::Error::SystemAccess));
     }
-    let access = Access::from(access);
-    gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
-    keys::set_access(&mut transaction, id, &access)
+    keys::set_access(&mut transaction, id, access.level)
         .await
         .map_err(key_error)?;
     let set = keys::list(&mut transaction, &caller.project, false)
@@ -2717,10 +2530,7 @@ async fn set_key_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the key was just changed");
-    let detail = json!({
-        "id": id, "name": set.name, "role": set.role, "groups": set.groups,
-        "own_flags": set.own_flags,
-    });
+    let detail = json!({"id": id, "name": set.name, "level": set.level});
     api.log(&mut transaction, &caller, "set_key_access", detail)
         .await?;
     transaction.commit().await?;
@@ -2735,10 +2545,10 @@ async fn revoke_key(
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    let install_admin = if caller.is_key(id) {
-        caller.install_admin
+    let system_admin = if caller.is_key(id) {
+        caller.system_admin
     } else {
-        manages(&api, &caller, id).await?.install_admin
+        manages(&api, &caller, id).await?.system_admin
     };
     let mut transaction = api.begin().await?;
     keys::revoke(&mut transaction, id, (api.clock)())
@@ -2752,7 +2562,7 @@ async fn revoke_key(
         .await
         .map_err(|error| Error::Internal(error.to_string()))?;
     let detail = json!({"id": id, "name": name});
-    if install_admin {
+    if system_admin {
         api.log_install(&mut transaction, &caller, "revoke_key", detail)
             .await?;
     } else {
@@ -2769,8 +2579,7 @@ async fn revoke_key(
 fn person_error(error: people::Error) -> Error {
     match error {
         people::Error::NotFound(_) => Error::NotFound(error.to_string()),
-        people::Error::Access(error) => key_error(error),
-        people::Error::InstallAdmin(_) => Error::Conflict(error.to_string()),
+        people::Error::SystemAdmin(_) => Error::Conflict(error.to_string()),
         people::Error::Database(message) => Error::Internal(message),
     }
 }
@@ -2787,8 +2596,7 @@ const PEOPLE: List = List {
     searched: &["t.name", "t.subject"],
 };
 
-/// Lists every person the caller manages: all of them, or for a limited caller, those
-/// within its limits.
+/// Lists every person, with the level each has in the project.
 async fn list_people(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2799,10 +2607,7 @@ async fn list_people(
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<people::Listed> = people::list(&mut connection, &caller.project)
         .await
-        .map_err(person_error)?
-        .into_iter()
-        .filter(|person| roles::within(&caller, person.groups.as_deref(), person.own_flags))
-        .collect();
+        .map_err(person_error)?;
     let managed: Vec<i64> = listed.iter().map(|person| person.id).collect();
     asked.only_numbers("t.id", &managed);
     let page = asked.page(&mut connection).await?;
@@ -2810,8 +2615,8 @@ async fn list_people(
     Ok(Json(page.answer("people", listed)).into_response())
 }
 
-/// Sets a person's role and limits in the project, so sign-in no longer takes them from
-/// the identity provider there.
+/// Sets a person's level in the project, so sign-in no longer takes it from the identity
+/// provider there.
 async fn set_person_access(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2820,22 +2625,8 @@ async fn set_person_access(
 ) -> Answer {
     let Path(id) = id?;
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
-    {
-        let mut connection = api.pool.acquire().await?;
-        let (groups, own_flags) = people::reach(&mut connection, &caller.project, id)
-            .await
-            .map_err(person_error)?;
-        allowed(roles::key_within(
-            &caller,
-            &format!("the person {id}"),
-            groups.as_deref(),
-            own_flags,
-        ))?;
-    }
-    let access = Access::from(access);
-    gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
-    people::set_access(&mut transaction, &caller.project, id, &access)
+    people::set_access(&mut transaction, &caller.project, id, access.level)
         .await
         .map_err(person_error)?;
     let set = people::list(&mut transaction, &caller.project)
@@ -2844,10 +2635,7 @@ async fn set_person_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the person was just changed");
-    let detail = json!({
-        "id": id, "name": set.name, "role": set.role, "groups": set.groups,
-        "own_flags": set.own_flags,
-    });
+    let detail = json!({"id": id, "name": set.name, "level": set.level});
     api.log(&mut transaction, &caller, "set_person_access", detail)
         .await?;
     transaction.commit().await?;
@@ -2894,14 +2682,13 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
 }
 
 /// Reads the project's log. An import is one entry however many flags it changed, so to a
-/// reader that asks about one flag it shows only that flag's changes. A caller limited to groups
-/// is refused: entries name devices and groups it does not reach.
+/// reader that asks about one flag it shows only that flag's changes.
 async fn change_log(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
-    unlimited(&caller, Permission::ChangeLogRead)?;
+    needs(&caller, Permission::ChangeLogRead)?;
     let given = parameters(given)?;
     let flag = given
         .iter()

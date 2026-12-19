@@ -17,15 +17,8 @@ use sqlx::AnyPool;
 use iof_server_test_support::component::component;
 use iof_server_test_support::source;
 
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::{api, database, keys};
-
-/// An admin for every device.
-const ADMIN: Access = Access {
-    role: Role::Admin,
-    groups: None,
-    own_flags: false,
-};
 
 /// The time every server in these tests reads, in Unix milliseconds.
 const NOW: i64 = 1_764_633_600_000;
@@ -55,7 +48,7 @@ impl Server {
                 &mut connection,
                 "alice",
                 keys::Kind::Operator,
-                Some(&ADMIN),
+                Some(Level::ProjectAdmin),
                 "test",
                 0,
             )
@@ -566,12 +559,11 @@ fn flag_sync_creates_only_new_flags_off_warns_of_closed_ones_and_lists_undeclare
     assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
 }
 
-/// IOF-374: a key whose role may only create flags runs it.
+/// IOF-374: a member's key, which creates flags and changes only its own, runs it.
 #[test]
-fn flag_sync_needs_only_the_permission_to_create_a_flag() {
+fn flag_sync_needs_only_a_member() {
     let server = Server::start();
-    server.ok(&["role", "create", "flag-creator", "flags.create"]);
-    let created = server.ok(&["key", "create", "firmware-ci", "flag-creator"]);
+    let created = server.ok(&["key", "create", "firmware-ci", "member"]);
     let key = created["key"].as_str().unwrap();
     let folder = flag_folder(&["new-one.live"]);
 
@@ -1685,12 +1677,10 @@ fn device_remove_without_yes_changes_nothing() {
 #[test]
 fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     let server = Server::start();
-    let created = server.ok(&["key", "create", "bob", "operator"]);
+    let created = server.ok(&["key", "create", "bob", "member"]);
     assert_eq!(created["name"], "bob");
     assert_eq!(created["kind"], "operator");
-    assert_eq!(created["role"], "operator");
-    assert_eq!(created["groups"], Value::Null);
-    assert_eq!(created["own_flags"], false);
+    assert_eq!(created["level"], "member");
     let id = created["id"].as_i64().unwrap().to_string();
     let key = created["key"].as_str().unwrap();
 
@@ -1722,57 +1712,55 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
 
     let connector = server.ok(&["key", "create", "bridge", "connector"]);
     assert_eq!(connector["kind"], "connector");
+    assert_eq!(connector["level"], Value::Null);
 }
 
+/// IOF-161: a key is made with each level of a project, and `key set` gives it another.
 #[test]
-fn key_new_with_groups_then_list_and_set_change_its_access() {
+fn key_create_gives_each_level_and_set_changes_it() {
     let server = Server::start();
-    server.ok(&["group", "create", "lab"]);
-    server.ok(&["group", "create", "beta"]);
 
-    let created = server.ok(&["key", "create", "bob", "viewer", "--group", "lab"]);
-    let id = created["id"].as_i64().unwrap();
-    assert_eq!(
-        (
-            created["kind"].clone(),
-            created["role"].clone(),
-            created["groups"].clone()
-        ),
-        (json!("operator"), json!("viewer"), json!(["lab"]))
-    );
-    assert_eq!(
-        server.ok(&[
-            "key",
-            "set",
-            &id.to_string(),
-            "admin",
-            "--group",
-            "lab",
-            "--group",
-            "beta",
-            "--own-flags"
-        ]),
-        Value::Null
-    );
-    assert_eq!(
-        server.last(),
-        (
-            "set_key_access".to_owned(),
-            json!({"id": id, "name": "bob", "role": "admin", "groups": ["beta", "lab"], "own_flags": true})
-        )
-    );
-    let listed = server.ok(&["key", "list"]);
-
-    let keys = listed["keys"].as_array().unwrap();
-    assert_eq!(keys.len(), 2);
-    assert_eq!(
-        (
-            keys[1]["name"].clone(),
-            keys[1]["role"].clone(),
-            keys[1]["groups"].clone()
-        ),
-        (json!("bob"), json!("admin"), json!(["beta", "lab"]))
-    );
+    for (given, level) in [
+        ("viewer", "viewer"),
+        ("member", "member"),
+        ("project-admin", "project_admin"),
+    ] {
+        let created = server.ok(&["key", "create", &format!("key-{given}"), given]);
+        assert_eq!(
+            (created["kind"].clone(), created["level"].clone()),
+            (json!("operator"), json!(level)),
+            "{given}"
+        );
+    }
+    let id = server.ok(&["key", "create", "bob", "viewer"])["id"]
+        .as_i64()
+        .unwrap();
+    for (given, level) in [
+        ("project-admin", "project_admin"),
+        ("member", "member"),
+        ("viewer", "viewer"),
+    ] {
+        assert_eq!(
+            server.ok(&["key", "set", &id.to_string(), given]),
+            Value::Null
+        );
+        assert_eq!(
+            server.last(),
+            (
+                "set_key_access".to_owned(),
+                json!({"id": id, "name": "bob", "level": level})
+            )
+        );
+        let listed = server.ok(&["key", "list"]);
+        let bob = listed["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|key| key["id"] == id)
+            .unwrap()
+            .clone();
+        assert_eq!(bob["level"], level, "{given}");
+    }
 }
 
 #[test]
@@ -1817,7 +1805,6 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
 #[test]
 fn person_list_and_set_change_a_persons_access() {
     let server = Server::start();
-    server.ok(&["group", "create", "beta"]);
     let id = server.runtime.block_on(async {
         let identity = iof_server::oidc::Identity {
             subject: "sub-ann".to_owned(),
@@ -1830,17 +1817,23 @@ fn person_list_and_set_change_a_persons_access() {
             .unwrap()
     });
 
-    assert_eq!(
-        server.ok(&[
-            "person",
-            "set",
-            &id.to_string(),
-            "operator",
-            "--group",
-            "beta"
-        ]),
-        Value::Null
-    );
+    for (given, level) in [
+        ("viewer", "viewer"),
+        ("project-admin", "project_admin"),
+        ("member", "member"),
+    ] {
+        assert_eq!(
+            server.ok(&["person", "set", &id.to_string(), given]),
+            Value::Null
+        );
+        assert_eq!(
+            server.last(),
+            (
+                "set_person_access".to_owned(),
+                json!({"id": id, "name": "Ann", "level": level})
+            )
+        );
+    }
 
     assert_eq!(
         server.ok(&["person", "list"]),
@@ -1849,36 +1842,28 @@ fn person_list_and_set_change_a_persons_access() {
             "issuer": "https://id.example",
             "subject": "sub-ann",
             "name": "Ann",
-            "role": "operator",
-            "groups": ["beta"],
-            "own_flags": false,
+            "level": "member",
             "access_from": "iof",
             "first_sign_in": NOW,
             "last_sign_in": NOW,
         }]})
     );
-    assert_eq!(
-        server.last(),
-        (
-            "set_person_access".to_owned(),
-            json!({"id": id, "name": "Ann", "role": "operator", "groups": ["beta"], "own_flags": false})
-        )
-    );
 }
 
+/// #656: no key or person is limited to groups or to its own flags: those flags are gone.
 #[test]
-fn a_connector_key_with_a_group_is_a_usage_mistake() {
+fn a_limit_to_groups_or_owned_flags_is_a_usage_mistake() {
     let server = Server::start();
 
-    let output = server.iof(&["key", "create", "bridge", "connector", "--group", "lab"]);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(
-        stderr(&output),
-        "iof: a connector key has no role and no limits, so it takes no --group or --own-flags\n"
-    );
-    let output = server.iof(&["key", "create", "bridge", "connector", "--own-flags"]);
-    assert_eq!(output.status.code(), Some(2));
+    for args in [
+        &["key", "create", "bridge", "connector", "--group", "lab"][..],
+        &["key", "create", "bob", "member", "--own-flags"],
+        &["key", "create", "bob", "operator"],
+        &["key", "set", "1", "admin"],
+    ] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
     assert_eq!(
         server.ok(&["key", "list"])["keys"]
             .as_array()
@@ -1904,7 +1889,7 @@ fn a_refusal_says_what_the_call_needed_with_exit_1() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "iof: the server refused the request (403): this needs the permission flags.create, and the key \"vera\" has the role \"viewer\"\n"
+        "iof: the server refused the request (403): this needs the permission flags.create, and the key \"vera\" is a viewer\n"
     );
 }
 
@@ -2076,47 +2061,6 @@ fn key_revoke_with_a_non_numeric_id_is_a_usage_mistake() {
 }
 
 #[test]
-fn role_commands_make_change_list_and_remove_a_role() {
-    let server = Server::start();
-    assert_eq!(
-        server.ok(&["role", "create", "rollout", "flags.set", "devices.read"]),
-        json!({
-            "name": "rollout",
-            "built_in": false,
-            "permissions": ["devices.read", "flags.set"],
-        })
-    );
-    assert_eq!(
-        server.ok(&["role", "edit", "rollout", "flags.retry"]),
-        Value::Null
-    );
-    assert_eq!(
-        server.ok(&["role", "list"])["roles"][3],
-        json!({"name": "rollout", "built_in": false, "permissions": ["flags.retry"]})
-    );
-    assert_eq!(
-        server.ok(&["key", "create", "bob", "rollout"])["role"],
-        "rollout"
-    );
-
-    let output = server.iof(&["role", "delete", "rollout"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(
-        stderr(&output),
-        "iof: this removes role \"rollout\"; run it again with --yes to do it\n"
-    );
-    server.ok(&["key", "revoke", "2", "--yes"]);
-    assert_eq!(
-        server.ok(&["role", "delete", "rollout", "--yes"]),
-        Value::Null
-    );
-    assert_eq!(
-        server.last(),
-        ("delete_role".to_owned(), json!({"name": "rollout"}))
-    );
-}
-
-#[test]
 fn team_edit_keeps_the_provider_link_unless_told_otherwise() {
     let server = Server::start();
     server.ok(&["team", "create", "radio", "--provider-group", "radio-devs"]);
@@ -2254,11 +2198,11 @@ fn team_commands_and_flag_ownership() {
 // Projects: IOF-194. See design/projects.md.
 
 impl Server {
-    /// A new install admin key.
-    fn install_admin(&self) -> String {
+    /// A new system admin key.
+    fn system_admin(&self) -> String {
         self.runtime.block_on(async {
             let mut connection = self.pool.acquire().await.unwrap();
-            let (_, token) = keys::create_install_admin(&mut connection, "root", "test", 0)
+            let (_, token) = keys::create_system_admin(&mut connection, "root", "test", 0)
                 .await
                 .unwrap();
             token
@@ -2290,7 +2234,7 @@ fn answer(output: Output) -> Value {
 #[test]
 fn the_option_and_the_environment_choose_the_project() {
     let server = Server::start();
-    let root = server.install_admin();
+    let root = server.system_admin();
     let root = |project, args: &[&str]| answer(server.as_key(&root, project, args));
     server.ok(&["flag", "create", "new_ui"]);
 
@@ -2315,9 +2259,9 @@ fn the_option_and_the_environment_choose_the_project() {
 }
 
 #[test]
-fn an_install_admin_renames_a_project_from_the_command_line() {
+fn a_system_admin_renames_a_project_from_the_command_line() {
     let server = Server::start();
-    let key = server.install_admin();
+    let key = server.system_admin();
     let root = |project, args: &[&str]| answer(server.as_key(&key, project, args));
     root(None, &["project", "create", "demo"]);
     root(None, &["flag", "create", "new_ui", "--project", "demo"]);
@@ -2340,7 +2284,7 @@ fn an_install_admin_renames_a_project_from_the_command_line() {
 #[test]
 fn a_key_of_one_project_is_refused_another_with_exit_1() {
     let server = Server::start();
-    let root = server.install_admin();
+    let root = server.system_admin();
     answer(server.as_key(&root, None, &["project", "create", "lab"]));
 
     for args in [
@@ -2349,8 +2293,7 @@ fn a_key_of_one_project_is_refused_another_with_exit_1() {
         vec!["project", "create", "mine"],
         vec!["project", "rename", "lab", "mine"],
         vec!["install-log", "show"],
-        vec!["install-admin", "add", "1"],
-        vec!["key", "create", "ops", "install-admin"],
+        vec!["system-admin", "add", "1"],
     ] {
         let output = server.iof(&args);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2361,23 +2304,29 @@ fn a_key_of_one_project_is_refused_another_with_exit_1() {
 }
 
 #[test]
-fn install_admins_and_the_install_log_are_managed_from_the_command_line() {
+fn system_admins_and_the_install_log_are_managed_from_the_command_line() {
     let server = Server::start();
-    let root = server.install_admin();
+    let root = server.system_admin();
     let ann = server.signed_in("Ann", &[]).to_string();
     let run = |args: &[&str]| answer(server.as_key(&root, None, args));
 
-    run(&["install-admin", "add", &ann]);
-    let key = run(&["key", "create", "ops", "install-admin"]);
-    let refused = server.as_key(&root, None, &["install-admin", "remove", &ann]);
-    run(&["install-admin", "remove", &ann, "--yes"]);
+    run(&["system-admin", "add", &ann]);
+    let listed = run(&["person", "list"]);
+    let refused = server.as_key(&root, None, &["system-admin", "remove", &ann]);
+    run(&["system-admin", "remove", &ann, "--yes"]);
 
-    assert_eq!(key["install_admin"], true);
+    assert_eq!(
+        (
+            listed["people"][0]["system_admin"].clone(),
+            listed["people"][0]["level"].clone()
+        ),
+        (json!(true), json!("project_admin"))
+    );
     assert_eq!(refused.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&refused.stderr),
         format!(
-            "iof: this stops person {ann} being an install admin; run it again with --yes to do it\n"
+            "iof: this stops person {ann} being a system admin; run it again with --yes to do it\n"
         )
     );
     let actions: Vec<Value> = run(&["install-log", "show"])["entries"]
@@ -2386,23 +2335,15 @@ fn install_admins_and_the_install_log_are_managed_from_the_command_line() {
         .iter()
         .map(|entry| entry["action"].clone())
         .collect();
-    assert_eq!(
-        actions,
-        ["set_install_admin", "create_key", "set_install_admin"]
-    );
-}
-
-#[test]
-fn an_install_admin_key_takes_no_limits() {
-    let server = Server::start();
-
-    let output = server.iof(&["key", "create", "ops", "install-admin", "--own-flags"]);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "iof: an install admin key has no limits, so it takes no --group or --own-flags\n"
-    );
+    assert_eq!(actions, ["set_system_admin", "set_system_admin"]);
+    for old in [
+        &["install-admin", "add", ann.as_str()][..],
+        &["key", "create", "old", "install-admin"],
+        &["key", "create", "ops", "system-admin"],
+    ] {
+        let output = server.as_key(&root, None, old);
+        assert_eq!(output.status.code(), Some(2), "{old:?}");
+    }
 }
 
 #[test]
@@ -2815,7 +2756,7 @@ fn group_match_takes_a_prefix_compared_as_text_case_included() {
 #[test]
 fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     let server = Server::start();
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let run = |args: &[&str]| server.as_key(&admin, None, args);
     let done = |args: &[&str]| {
         let output = run(args);
@@ -2853,8 +2794,8 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
         "watch",
         "--in-project",
         "default",
-        "--role",
-        "operator",
+        "--level",
+        "member",
         "--event",
         "flag.disabled",
         "--storage-bytes",
@@ -2881,7 +2822,7 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     assert_eq!(
         shown["grant"],
         json!({
-            "projects": ["default"], "role": "operator", "groups": null, "own_flags": false,
+            "projects": ["default"], "level": "member",
             "events": ["flag.disabled"], "storage_bytes": 65536, "clock": true,
             "hosts": ["example.net:443"], "decision_hook": {"on_no_answer": "deny"},
             "field_source": null,
@@ -2936,7 +2877,7 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
 #[test]
 fn plugin_commands_say_why_they_do_not_run() {
     let server = Server::start();
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let run = |args: &[&str]| server.as_key(&admin, None, args);
 
     let missing = run(&["plugin", "install", "/no/such.wasm"]);
@@ -2952,10 +2893,10 @@ fn plugin_commands_say_why_they_do_not_run() {
     let unknown = run(&["plugin", "enable", "a"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert!(stderr(&unknown).contains("no plugin is named \"a\""));
-    // A key of a project's admin is not an install admin's.
+    // A key of a project admin is not a system admin's.
     let refused = server.iof(&["plugin", "list"]);
     assert_eq!(refused.status.code(), Some(1));
-    assert!(stderr(&refused).contains("this needs an install admin"));
+    assert!(stderr(&refused).contains("this needs a system admin"));
 }
 
 /// A plugin's action takes its inputs as options, with help made from what the plugin
@@ -2963,7 +2904,7 @@ fn plugin_commands_say_why_they_do_not_run() {
 #[test]
 fn plugin_act_takes_an_actions_inputs_as_options() {
     let server = Server::start();
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let root = |args: &[&str]| server.as_key(&admin, None, args);
     server.ok(&["flag", "create", "radio"]);
     let dir = tempfile::tempdir().unwrap();
@@ -2982,8 +2923,8 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
         "watch",
         "--in-project",
         "default",
-        "--role",
-        "operator",
+        "--level",
+        "member",
     ]));
     answer(root(&["plugin", "enable", "watch"]));
 
@@ -3062,7 +3003,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
 #[test]
 fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin_on() {
     let server = Server::start();
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let root = |args: &[&str]| server.as_key(&admin, None, args);
     server.ok(&["flag", "create", "new_ui"]);
 
@@ -3095,8 +3036,8 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         "rollout-schedules",
         "--in-project",
         "default",
-        "--role",
-        "operator",
+        "--level",
+        "project-admin",
         "--storage-bytes",
         "1048576",
         "--clock",
@@ -3473,7 +3414,7 @@ fn plugin_commands_install_from_a_url_and_trust_publishers_by_fingerprint() {
     let acme = source::Publisher::new();
     let mut server = Server::start();
     server.reach(&published);
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let run = |args: &[&str]| server.as_key(&admin, None, args);
     let probe = component("probe");
     let url = published.publish("/probe.wasm", &probe, &acme.sign(&probe, "probe", "1.0.0"));
@@ -4269,7 +4210,7 @@ fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
 #[test]
 fn iof_docs_lists_reads_and_searches_the_projects_plugins_guides_with_a_server() {
     let server = Server::start();
-    let admin = server.install_admin();
+    let admin = server.system_admin();
     let root = |args: &[&str]| answer(server.as_key(&admin, None, args));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("probe.wasm");
@@ -4431,11 +4372,11 @@ fn standing_exclusion_add_needs_a_note_of_why() {
 }
 
 #[test]
-fn standing_exclusion_add_by_a_key_that_is_not_an_admins_is_refused_with_exit_1() {
+fn standing_exclusion_add_by_a_member_is_refused_with_exit_1() {
     let server = Server::start();
     server.ok(&["group", "create", "lab"]);
-    let operator = server.ok(&["key", "create", "olga", "operator"]);
-    let key = operator["key"].as_str().unwrap();
+    let member = server.ok(&["key", "create", "olga", "member"]);
+    let key = member["key"].as_str().unwrap();
 
     for args in [
         &[

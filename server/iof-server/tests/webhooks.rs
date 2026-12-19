@@ -66,7 +66,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -86,7 +86,7 @@ impl Install {
         }
     }
 
-    /// Calls the operator API as the install admin in `project`, expecting success.
+    /// Calls the operator API as the system admin in `project`, expecting success.
     async fn ok(&self, project: &str, method: Method, path: &str, body: Option<Value>) -> Value {
         let request = Request::builder()
             .method(method.clone())
@@ -1186,7 +1186,7 @@ impl Install {
         )
     }
 
-    /// The status and error sentence the install admin gets in `project`.
+    /// The status and error sentence the system admin gets in `project`.
     async fn refusal(
         &self,
         project: &str,
@@ -1255,7 +1255,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
         .await;
     assert_eq!(listed, json!({"webhooks": []}));
 
-    // Every role reads the change log, so it holds no path, query or secret.
+    // Every level reads the change log, so it holds no path, query or secret.
     let log = install
         .ok("default", Method::GET, "/v1/change-log", None)
         .await;
@@ -1385,52 +1385,25 @@ async fn an_endpoint_of_another_project_is_not_there() {
 }
 
 #[tokio::test]
-async fn only_a_projects_admins_not_limited_to_groups_manage_its_webhooks() {
+async fn only_a_project_admin_manages_its_webhooks() {
     let install = Install::new().await;
     let url = "https://hooks.example.net";
     install
         .ok("default", Method::POST, "/v1/webhooks", endpoint(url))
         .await;
-    install
-        .ok(
-            "default",
-            Method::POST,
-            "/v1/groups",
-            Some(json!({"name": "beta"})),
-        )
-        .await;
-    // A custom role with every permission is still not the admin role.
-    let permissions =
-        install.ok("default", Method::GET, "/v1/roles", None).await["roles"][2]["permissions"]
-            .clone();
-    install
-        .ok(
-            "default",
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "everything", "permissions": permissions})),
-        )
-        .await;
-    for (name, access, sentence) in [
+    for (name, level, sentence) in [
         (
             "olga",
-            json!({"role": "operator"}),
-            "this needs the admin role, and the key \"olga\" has the role \"operator\"",
+            "member",
+            "this needs a project admin, and the key \"olga\" is a member",
         ),
         (
             "eve",
-            json!({"role": "everything"}),
-            "this needs the admin role, and the key \"eve\" has the role \"everything\"",
-        ),
-        (
-            "gus",
-            json!({"role": "admin", "groups": ["beta"]}),
-            "this needs a role not limited to groups, and the key \"gus\" is limited to \"beta\"",
+            "viewer",
+            "this needs a project admin, and the key \"eve\" is a viewer",
         ),
     ] {
-        let mut body = access;
-        body["name"] = json!(name);
-        body["kind"] = json!("operator");
+        let body = json!({"name": name, "kind": "operator", "level": level});
         let created = install
             .ok("default", Method::POST, "/v1/keys", Some(body))
             .await;
@@ -1451,20 +1424,6 @@ async fn only_a_projects_admins_not_limited_to_groups_manage_its_webhooks() {
             );
         }
     }
-    // A limit to owned flags changes nothing here: a webhook changes no flag.
-    let owner =
-        Some(json!({"name": "ola", "kind": "operator", "role": "admin", "own_flags": true}));
-    let created = install.ok("default", Method::POST, "/v1/keys", owner).await;
-    let (status, _) = Install::call_on(
-        &install.router,
-        created["key"].as_str().unwrap(),
-        "default",
-        Method::GET,
-        "/v1/webhooks",
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]

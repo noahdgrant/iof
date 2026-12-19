@@ -54,7 +54,7 @@ export function placeOf(actions: PluginAction[], guides: Guide[], session: Sessi
  * are read only where there is one to name, or for the page of `plugin`, which names it even
  * when it is off. A guide that can't be read leaves the plugin named by its name. */
 export function usePlaceReads(project: string | undefined, session: Session | undefined, plugin?: string) {
-  const actions = usePluginActions(project, { enabled: session !== undefined && session.role !== null });
+  const actions = usePluginActions(project, { enabled: session !== undefined && session.level !== null });
   const named =
     plugin !== undefined || (session !== undefined && actions.data !== undefined && placesOf(actions.data, [], session).length > 0);
   const guides = useGuides(project, "", { enabled: named });

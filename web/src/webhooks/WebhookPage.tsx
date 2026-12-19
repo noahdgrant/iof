@@ -100,7 +100,7 @@ export function WebhookPage() {
         {failed ? (
           <p role="alert">{failed}</p>
         ) : (
-          <p>{session && !manages ? "Only the project's admins, not limited to groups, can see webhooks." : "Loading…"}</p>
+          <p>{session && !manages ? "Only the project's admins can see webhooks." : "Loading…"}</p>
         )}
       </>
     );

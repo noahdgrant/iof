@@ -1,7 +1,7 @@
 """The stale flags page of the web application (design/lifecycle.md, "Stale report")."""
 from playwright.sync_api import expect
 
-from people import ADMIN, VIEWER
+from people import ADMIN
 
 
 def sign_in(app, **options):
@@ -77,7 +77,7 @@ def test_flags_are_measured_against_what_the_person_calls_stale(app, seeded):
 def test_the_last_criteria_are_kept_in_the_browser_for_each_project(app, seeded):
     seeded.api("POST", "/v1/projects", {"name": "field"})
     sign_in(app)
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     page = app.page
     page.get_by_label("Active for").fill("0")
     page.get_by_label("At least").fill("100")
@@ -113,20 +113,6 @@ def test_a_criterion_the_server_refuses_says_why(app, seeded):
     app.page.get_by_label("Not in version").fill("newest")
     expect(app.page.get_by_role("alert")).to_contain_text("newest")
     app.check("refused")
-
-
-def test_a_person_limited_to_a_group_has_its_devices_counted(app, seeded):
-    sign_in(app, person=VIEWER)
-    app.limit(VIEWER, {"role": "viewer", "groups": ["lab"], "own_flags": False})
-    app.page.get_by_label("At least").fill("100")
-    expect(app.row("new-ui")).to_contain_text("100% 1 of 1")
-
-
-def test_a_person_who_may_not_read_devices_is_told_so(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.create"]})
-    sign_in(app, person=VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    expect(app.page.get_by_role("main")).to_contain_text("You can't see stale flags.")
 
 
 def test_rows_keep_the_criteria_they_were_measured_by_until_the_next_answer(app, seeded):

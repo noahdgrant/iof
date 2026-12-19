@@ -283,7 +283,7 @@ fn why(status: u16, body: &Value) -> String {
 }
 
 /// Makes `percent` the setting of the target, as an operator's call to the API does, with
-/// the plugin's role: the change is checked, put to decision hooks and logged as the plugin's.
+/// the plugin's level: the change is checked, put to decision hooks and logged as the plugin's.
 fn apply(project: &str, flag: &str, group: Option<&str>, percent: u8) -> Result<(), String> {
     let path = match group {
         Some(group) => format!(
@@ -938,13 +938,6 @@ fn list(request: &Request) -> Result<Value, String> {
     let schedules: Vec<Value> = all()?
         .iter()
         .filter(|schedule| schedule.project == request.project)
-        // A caller limited to groups sees the schedules of those groups, and not the one
-        // for all devices (IOF-161).
-        .filter(|schedule| match (&request.groups, &schedule.group) {
-            (None, _) => true,
-            (Some(groups), Some(group)) => groups.contains(group),
-            (Some(_), None) => false,
-        })
         .map(Schedule::shown)
         .collect();
     Ok(json!({"schedules": schedules}))

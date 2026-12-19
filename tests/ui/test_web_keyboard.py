@@ -363,9 +363,9 @@ def test_webhooks_and_decision_hooks_are_registered_and_changed(app, seeded):
     app.ask("register", "Register decision hook")
 
 
-def test_a_plugin_is_changed_by_an_install_admin(app, seeded, component):
+def test_a_plugin_is_changed_by_a_system_admin(app, seeded, component):
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.heading("Flags")
     app.settle()
     app.choose("plug", "Plugins")
@@ -513,18 +513,6 @@ def test_the_palette_offers_a_viewer_no_change_and_nothing_they_may_not_find(app
     expect(app.choices("On this page")).to_have_text(["Export"])
     app.press("Escape")
 
-    app.server.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.create"]})
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.heading("Flags")
-    app.settle()
-    asked = []
-    app.page.on("request", lambda request: asked.append(urllib.parse.urlsplit(request.url).path))
-    app.find("e")
-    expect(app.choices("Flags").first).to_be_visible()
-    expect(app.choices("On this page")).to_have_text(["Create flag"])
-    app.settle()
-    assert set(asked) <= {"/api/v1/flags", "/api/session"}, asked
-
 
 def test_the_palette_searches_the_server_for_a_few_once_typing_rests_and_is_silent_closed(app, server):
     for number in range(12):
@@ -580,7 +568,7 @@ def test_the_palette_stays_in_the_project_and_goes_to_another(app, server):
     server.api("POST", "/v1/projects", {"name": "meters"})
     server.api("POST", "/v1/flags", {"name": "meter-only"}, project="meters")
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.heading("Flags")
     app.settle()
 
@@ -784,7 +772,6 @@ def test_escape_goes_to_the_list_from_a_page_opened_by_its_url(app, seeded):
         ("change-log", "Change log"),
         ("access", "Access"),
         ("teams", "Teams"),
-        ("roles", "Roles"),
         ("webhooks", "Webhooks"),
     ],
 )
@@ -792,7 +779,6 @@ def test_each_list_page_has_the_keys(app, seeded, path, heading):
     for name in ["Displays", "Radio"]:
         app.server.api("POST", "/v1/teams", {"name": name})
         app.server.api("POST", "/v1/groups", {"name": name})
-        app.server.api("POST", "/v1/roles", {"name": name, "permissions": ["flags.set"]})
         app.server.api("POST", "/v1/fields", {"on": "device", "name": name.lower()})
         url = f"https://{name}.example.net".lower()
         app.server.api("POST", "/v1/webhooks", {"url": url, "events": ["flag.created"]})

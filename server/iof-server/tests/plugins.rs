@@ -16,11 +16,11 @@ fn text_plugin() -> Vec<u8> {
     wat::parse_str(include_str!("support/text.wat")).unwrap()
 }
 
-/// A grant of the default project with this role, and the flag events.
-fn granted(role: &str) -> Value {
+/// A grant of the default project with this level, and the flag events.
+fn granted(level: &str) -> Value {
     json!({
         "projects": ["default"],
-        "role": role,
+        "level": level,
         "events": ["flag.created", "flag.setting_set", "flag.disabled"],
         "storage_bytes": 65536,
     })
@@ -70,7 +70,7 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
     assert_eq!(
         shown["grant"],
         json!({
-            "projects": [], "role": null, "groups": null, "own_flags": false, "events": [],
+            "projects": [], "level": null, "events": [],
             "storage_bytes": null, "clock": false, "hosts": [], "decision_hook": null,
             "field_source": null,
         })
@@ -96,7 +96,7 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
 #[tokio::test]
 async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
     let install = Install::new().await;
-    let current = "\\\"interface\\\":\\\"0.5.0\\\",";
+    let current = "\\\"interface\\\":\\\"0.6.0\\\",";
     let declaring = |interface: &str| {
         let text = include_str!("support/text.wat");
         assert!(text.contains(current));
@@ -121,6 +121,10 @@ async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
         (
             "\\\"interface\\\":\\\"0.4.0\\\",",
             "built for version 0.4.0 of the plugin interface",
+        ),
+        (
+            "\\\"interface\\\":\\\"0.5.0\\\",",
+            "built for version 0.5.0 of the plugin interface",
         ),
     ] {
         let said = install
@@ -199,7 +203,7 @@ async fn installing_refuses_what_it_cannot_run() {
 }
 
 #[tokio::test]
-async fn only_an_install_admin_manages_plugins() {
+async fn only_a_system_admin_manages_plugins() {
     let install = Install::new().await;
     install
         .install("a", &component("probe"), MEMORY, TIMEOUT)
@@ -208,7 +212,7 @@ async fn only_an_install_admin_manages_plugins() {
         .ok(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "boss", "kind": "operator", "role": "admin"})),
+            Some(json!({"name": "boss", "kind": "operator", "level": "project_admin"})),
         )
         .await;
     let admin = key["key"].as_str().unwrap().to_owned();
@@ -321,17 +325,12 @@ async fn a_grant_names_only_what_the_install_has() {
             "no project is named \"nope\"",
         ),
         (
-            json!({"projects": ["default"], "role": "nope"}),
-            "in the project \"default\"",
+            json!({"projects": ["default"], "level": "nope"}),
+            "unknown variant `nope`",
         ),
-        (
-            json!({"projects": ["default"], "role": "viewer", "groups": ["nope"]}),
-            "in the project \"default\"",
-        ),
-        (
-            json!({"own_flags": true}),
-            "a limit to groups or to owned flags needs a role",
-        ),
+        (json!({"role": "admin"}), "unknown field `role`"),
+        (json!({"groups": ["beta"]}), "unknown field `groups`"),
+        (json!({"own_flags": true}), "unknown field `own_flags`"),
         (
             json!({"events": ["nope"]}),
             "\"nope\" is not an event; choose from flag.created",
@@ -342,7 +341,7 @@ async fn a_grant_names_only_what_the_install_has() {
             "\"https://example.net\" is not a host or a host:port",
         ),
         (json!({"decision_hook": {}}), "on_no_answer"),
-        (json!({"install_admin": true}), "install_admin"),
+        (json!({"system_admin": true}), "system_admin"),
     ] {
         let said = install
             .refused(
@@ -415,8 +414,8 @@ projects";
     let flags = install.ok(Method::GET, "/v1/flags", None).await;
     assert_eq!(flags["flags"].as_array().unwrap().len(), 1, "{flags}");
 
-    // With the role of an operator the same change is made, under the plugin's name.
-    install.grant("a", granted("operator")).await;
+    // As a project admin the same change is made, under the plugin's name.
+    install.grant("a", granted("project_admin")).await;
     install.plugins.run_due().await;
     assert!(install.ran("a").await[2].starts_with("204 "));
     let by_a: Vec<(String, String)> = install
@@ -431,30 +430,75 @@ projects";
 }
 
 #[tokio::test]
-async fn a_plugins_limit_to_groups_is_kept_and_its_own_flag_is_its_own() {
+async fn a_project_admin_plugin_manages_no_keys_people_teams_webhooks_or_hooks() {
     let install = Install::new().await;
-    for group in ["beta", "field"] {
-        install
-            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
-            .await;
+    let commands = r#"call default POST /v1/keys {"name":"mine","kind":"operator","level":"project_admin"}
+call default GET /v1/keys
+call default GET /v1/people
+call default PUT /v1/people/1/access {"level":"viewer"}
+call default POST /v1/teams {"name":"t"}
+call default GET /v1/webhooks
+call default POST /v1/webhooks {"url":"https://hooks.example.net","events":["flag.disabled"]}
+call default GET /v1/decision-hooks
+call default POST /v1/decision-hooks {"url":"https://decide.example.net","timeout_ms":1000,"on_no_answer":"deny"}
+call default POST /v1/groups {"name":"g"}"#;
+    install
+        .probe("a", granted("project_admin"), json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    let (refused, made) = ran.split_at(ran.len() - 1);
+    for line in refused {
+        assert!(line.starts_with("403 "), "{ran:?}");
+        assert!(
+            line.contains(
+                r#"the plugin \"a\" can't manage keys, people, teams, webhooks or decision hooks: no plugin does, whatever its level"#
+            ),
+            "{line}"
+        );
     }
+    // It is a project admin in all else.
+    assert!(made[0].starts_with("201 "), "{ran:?}");
+    let keys = install.ok(Method::GET, "/v1/keys", None).await;
+    assert!(
+        keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|key| key["name"] != "mine"),
+        "{keys}"
+    );
+}
+
+#[tokio::test]
+async fn a_member_plugin_changes_only_the_flags_it_owns() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
     let commands = "\
 call default POST /v1/flags {\"name\":\"gps\"}
 call default PUT /v1/flags/gps/settings/groups/beta {\"value\":\"on\"}
-call default PUT /v1/flags/gps/settings/groups/field {\"value\":\"on\"}
-call default PUT /v1/flags/gps/settings/all {\"value\":\"on\"}";
-    let mut grant = granted("admin");
-    grant["groups"] = json!(["beta"]);
-    grant["own_flags"] = json!(true);
+call default PUT /v1/flags/gps/settings/all {\"value\":\"on\"}
+call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}";
     install
-        .probe("a", grant, json!({"on_start": commands}))
+        .probe("a", granted("member"), json!({"on_start": commands}))
         .await;
 
     install.plugins.run_due().await;
 
     let ran = install.ran("a").await;
     let statuses: Vec<&str> = ran.iter().map(|line| &line[..3]).collect();
-    assert_eq!(statuses, ["201", "204", "403", "403"], "{ran:?}");
+    assert_eq!(statuses, ["201", "204", "204", "403"], "{ran:?}");
+    assert!(
+        ran[3].contains(
+            r#"this needs ownership of the flag \"radio\", and the plugin \"a\" is a member"#
+        ),
+        "{ran:?}"
+    );
     let id = install.show("a").await["id"].as_i64().unwrap();
     let owners = |flags: Value| flags["flags"][0]["owners"].clone();
     let flags = install.ok(Method::GET, "/v1/flags", None).await;
@@ -724,7 +768,7 @@ async fn a_plugins_own_events_reach_webhooks_and_other_plugins_but_not_itself() 
         )
         .await;
     let grant = json!({
-        "projects": ["default"], "role": "admin", "events": ["plugin", "flag.created"],
+        "projects": ["default"], "level": "project_admin", "events": ["plugin", "flag.created"],
         "storage_bytes": 65536,
     });
     install.probe("listener", grant.clone(), json!({})).await;
@@ -762,7 +806,8 @@ emit default step nonsense";
 async fn a_plugin_that_crashes_loops_or_fills_its_memory_is_stopped_and_check_ins_go_on() {
     let install = Install::new().await;
     install.flag("radio").await;
-    let grant = json!({"projects": ["default"], "role": "admin", "events": ["flag.created"]});
+    let grant =
+        json!({"projects": ["default"], "level": "project_admin", "events": ["flag.created"]});
     let cases = [
         ("panics", "panic out of cheese", TIMEOUT, "it trapped"),
         ("errs", "error no good", TIMEOUT, "no good"),
@@ -862,7 +907,7 @@ async fn the_operator_sets_the_limits_a_plugin_is_held_to() {
 #[tokio::test]
 async fn a_plugin_turned_off_does_nothing() {
     let install = Install::new().await;
-    let mut grant = granted("admin");
+    let mut grant = granted("project_admin");
     grant["clock"] = json!(true);
     install
         .probe(
@@ -1012,7 +1057,7 @@ async fn a_failed_hook_plugin_leaves_each_change_to_its_rule() {
 async fn a_decision_may_only_read() {
     let install = Install::new().await;
     install.flag("radio").await;
-    let mut grant = granted("admin");
+    let mut grant = granted("project_admin");
     grant["clock"] = json!(true);
     grant["decision_hook"] = json!({"on_no_answer": "deny"});
     // A short answer, since a denial's reason is cut to 500 characters.
@@ -1049,7 +1094,7 @@ deny seen";
 async fn a_plugins_change_goes_through_the_decision_hooks_its_own_included() {
     let install = Install::new().await;
     install.flag("radio").await;
-    let mut grant = granted("admin");
+    let mut grant = granted("project_admin");
     grant["decision_hook"] = json!({"on_no_answer": "deny"});
     install
         .probe(
@@ -1120,31 +1165,6 @@ async fn a_hooks_time_limit_is_under_the_request_timeout() {
 }
 
 #[tokio::test]
-async fn a_role_a_plugin_is_granted_is_not_deleted() {
-    let install = Install::new().await;
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "bot", "permissions": ["devices.read"]})),
-        )
-        .await;
-    install
-        .install("a", &component("probe"), MEMORY, TIMEOUT)
-        .await;
-    install.grant("a", granted("bot")).await;
-
-    let said = install
-        .refused(StatusCode::CONFLICT, Method::DELETE, "/v1/roles/bot", None)
-        .await;
-
-    assert_eq!(
-        said,
-        "the role \"bot\" is in use by 0 keys, 0 people and 0 OIDC mapping entries, and 1 plugin"
-    );
-}
-
-#[tokio::test]
 async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it() {
     let install = Install::new().await;
     install.flag("radio").await;
@@ -1163,7 +1183,7 @@ async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it
     install
         .install("watch", &component("example"), MEMORY, TIMEOUT)
         .await;
-    install.grant("watch", granted("operator")).await;
+    install.grant("watch", granted("project_admin")).await;
     install.settings("watch", json!({"group": "beta"})).await;
     install.enable("watch", true).await;
     install.plugins.run_due().await;
@@ -1328,7 +1348,7 @@ call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}
 call default POST /v1/flags {\"name\":\"after\"}
 set k v";
     install
-        .probe("a", granted("admin"), json!({"on_start": commands}))
+        .probe("a", granted("project_admin"), json!({"on_start": commands}))
         .await;
     let running = tokio::spawn({
         let plugins = install.plugins.clone();
@@ -1401,12 +1421,9 @@ async fn a_plugin_that_fails_on_a_timer_is_shown_failed() {
 
 // Actions: what an operator asks of a plugin, held to what the action needs (IOF-236).
 
-/// A key of the default project with this role, limited to `groups` if given.
-async fn key(install: &Install, name: &str, role: &str, groups: Option<&[&str]>) -> String {
-    let mut body = json!({"name": name, "kind": "operator", "role": role});
-    if let Some(groups) = groups {
-        body["groups"] = json!(groups);
-    }
+/// A key of the default project with this level.
+async fn key(install: &Install, name: &str, level: &str) -> String {
+    let body = json!({"name": name, "kind": "operator", "level": level});
     let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
     made["key"].as_str().unwrap().to_owned()
 }
@@ -1437,7 +1454,7 @@ async fn watching(install: &Install) {
 async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in() {
     let install = Install::new().await;
     watching(&install).await;
-    let viewer = key(&install, "eve", "viewer", None).await;
+    let viewer = key(&install, "eve", "viewer").await;
 
     let shown = install.show("watch").await;
     let described: Vec<_> = shown["actions"]
@@ -1486,10 +1503,20 @@ async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in
 async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
     let install = Install::new().await;
     watching(&install).await;
-    let viewer = key(&install, "eve", "viewer", None).await;
-    let beta = key(&install, "bea", "operator", Some(&["beta"])).await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let viewer = key(&install, "eve", "viewer").await;
+    let member = key(&install, "bea", "member").await;
+    let operator = key(&install, "oli", "project_admin").await;
     let change = |flag: &str, group: Option<&str>| json!({"flag": flag, "group": group});
+    let (status, answer) = install
+        .call(
+            &member,
+            "default",
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "gps"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
 
     // A viewer reads and sets nothing.
     let (status, answer) = act(
@@ -1502,30 +1529,48 @@ async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     assert!(answer["error"].as_str().unwrap().contains("flags.set"));
-    // Reaching all devices needs no limit to groups, and a group needs to be one of the key's.
-    let (status, answer) = act(&install, &beta, "default", "change", change("radio", None)).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-    let (status, _) = act(
+    // A member sets only a flag it owns.
+    let (status, answer) = act(
         &install,
-        &beta,
+        &member,
         "default",
         "change",
-        change("radio", Some("beta")),
+        change("radio", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "this needs ownership of the flag \"radio\", and the key \"bea\" is a member, who \
+         changes only the flags they or their teams own"
+    );
+    let (status, _) = act(
+        &install,
+        &member,
+        "default",
+        "change",
+        change("gps", Some("beta")),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    // A connector's key has no role.
+    // Neither manages groups, which decide what every flag reaches.
+    for token in [&viewer, &member] {
+        let (status, answer) = act(&install, token, "default", "regroup", json!({})).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert!(
+            answer["error"].as_str().unwrap().contains("groups.manage"),
+            "{answer}"
+        );
+    }
+    // A connector's key has no level.
     let (status, _) = act(&install, &install.connector, "default", "look", json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // An action that names no flag is about every flag, so it needs setting any flag for all
-    // devices, limited to no group.
-    let (status, answer) = act(&install, &beta, "default", "change", json!({})).await;
+    // An action that names no flag is about every flag, so it needs a project admin.
+    let (status, answer) = act(&install, &member, "default", "change", json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("not limited to groups")
+    assert_eq!(
+        answer["error"],
+        "this needs a project admin, and the key \"bea\" is a member"
     );
     // Nothing missing: a flag, a group, or the flag's name, and no group without a flag.
     for (body, expected) in [
@@ -1563,7 +1608,7 @@ async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
             (
                 "bea",
                 "key",
-                json!({"plugin": "watch", "action": "change", "flag": "radio",
+                json!({"plugin": "watch", "action": "change", "flag": "gps",
                                   "group": "beta"})
             ),
             (
@@ -1580,7 +1625,7 @@ async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
 async fn an_action_is_not_there_for_a_plugin_that_is_off_or_not_in_the_project() {
     let install = Install::new().await;
     watching(&install).await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
 
     let (status, _) = act(&install, &operator, "default", "nope", json!({})).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -1607,7 +1652,7 @@ async fn a_plugin_that_refuses_an_action_goes_on_and_one_that_crashes_is_stopped
     let install = Install::new().await;
     watching(&install).await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
 
     let (status, answer) = act(
         &install,
@@ -1643,7 +1688,7 @@ async fn an_answer_that_is_not_json_stops_the_plugin() {
     let install = Install::new().await;
     watching(&install).await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
 
     let (status, answer) = act(
         &install,
@@ -1667,7 +1712,7 @@ async fn an_answer_that_is_not_json_stops_the_plugin() {
     assert!(answer["error"].as_str().unwrap().contains("has failed"));
 }
 
-/// Renames a project as the install admin.
+/// Renames a project as the system admin.
 async fn rename(install: &Install, from: &str, to: &str) {
     let path = format!("/v1/projects/{from}/name");
     let (status, answer) = install
@@ -1794,7 +1839,7 @@ call lab POST /v1/flags {\"name\":\"after\"}
 emit lab done {}
 pset lab k v
 projects";
-    let grant = json!({"projects": ["lab"], "role": "admin", "storage_bytes": 65536});
+    let grant = json!({"projects": ["lab"], "level": "project_admin", "storage_bytes": 65536});
     install
         .probe("a", grant, json!({"on_start": commands}))
         .await;
@@ -1906,7 +1951,7 @@ async fn keys_of_a_project_the_plugin_is_no_longer_granted_do_not_count() {
 async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators() {
     let install = Install::new().await;
     watching(&install).await;
-    let viewer = key(&install, "eve", "viewer", None).await;
+    let viewer = key(&install, "eve", "viewer").await;
 
     let listed = |token: String, project: &'static str| {
         let install = &install;
@@ -1945,10 +1990,10 @@ async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators
     let tune = &answer["actions"][2];
     assert_eq!(tune["applies_to"], "flag");
     assert_eq!(tune["input"]["required"], json!(["flag", "count"]));
-    // Not in a project it is not granted, and not to a key with no role in the project.
+    // Not in a project it is not granted, and not to a key with no level in the project.
     assert!(listed(install.root.clone(), "lab").await.is_empty());
-    let none = key(&install, "nan", "viewer", None).await;
-    sqlx::query("UPDATE api_keys SET role = NULL WHERE name = 'nan'")
+    let none = key(&install, "nan", "viewer").await;
+    sqlx::query("UPDATE api_keys SET level = NULL WHERE name = 'nan'")
         .execute(&install.pool)
         .await
         .unwrap();
@@ -2043,7 +2088,7 @@ async fn a_strings_choices_name_a_reading_action_of_the_plugin_checked_at_instal
 
     // Listed for the project as the plugin described it.
     watching(&install).await;
-    let viewer = key(&install, "eve", "viewer", None).await;
+    let viewer = key(&install, "eve", "viewer").await;
     let (status, answer) = install
         .call(&viewer, "default", Method::GET, "/v1/plugin-actions", None)
         .await;
@@ -2055,32 +2100,26 @@ async fn a_strings_choices_name_a_reading_action_of_the_plugin_checked_at_instal
     );
 }
 
-/// The choices are what the reading action answers the caller, so one limited to groups
-/// reads only what those reach (IOF-161), and the server does not hold a value to them:
-/// the plugin decides what it knows (IOF-393).
+/// The choices are what the reading action answers the caller, and the server does not hold
+/// a value to them: the plugin decides what it knows (IOF-393).
 #[tokio::test]
 async fn a_choice_list_is_what_the_caller_reads_and_a_value_outside_it_reaches_the_plugin() {
     let install = Install::new().await;
-    install.probe("watch", granted("operator"), json!({})).await;
+    install
+        .probe("watch", granted("project_admin"), json!({}))
+        .await;
     install.flag("radio").await;
     install
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
     install.plugins.run_due().await;
-    let everyone = key(&install, "oli", "operator", None).await;
-    let limited = key(&install, "lim", "operator", Some(&["beta"])).await;
+    let everyone = key(&install, "oli", "project_admin").await;
 
     let (status, answer) = act(&install, &everyone, "default", "places", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(
         answer,
         json!({"places": [{"id": "everywhere", "name": "Everywhere"}]})
-    );
-    let (status, answer) = act(&install, &limited, "default", "places", json!({})).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(
-        answer,
-        json!({"places": [{"id": "beta", "name": "Group beta"}]})
     );
 
     let body = json!({"flag": "radio", "count": 1, "place": "nowhere"});
@@ -2097,13 +2136,13 @@ async fn a_body_that_does_not_match_the_actions_input_is_refused_before_the_plug
     install
         .probe(
             "watch",
-            granted("operator"),
+            granted("project_admin"),
             json!({"on_act": "panic called"}),
         )
         .await;
     install.flag("radio").await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
 
     for (body, said) in [
         (json!({"flag": "radio"}), "\"count\" is required"),
@@ -2146,10 +2185,12 @@ async fn a_body_that_does_not_match_the_actions_input_is_refused_before_the_plug
 #[tokio::test]
 async fn an_action_that_says_it_changes_nothing_and_tries_to_is_refused_and_changes_nothing() {
     let install = Install::new().await;
-    install.probe("watch", granted("operator"), json!({})).await;
+    install
+        .probe("watch", granted("project_admin"), json!({}))
+        .await;
     install.flag("radio").await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
     let acting = |commands: &str| {
         let install = &install;
         let commands = commands.to_owned();
@@ -2220,11 +2261,11 @@ async fn an_action_that_says_it_changes_nothing_only_reads_from_another_host() {
         .mount(&server)
         .await;
     let install = Install::new().await;
-    let mut grant = granted("operator");
+    let mut grant = granted("project_admin");
     grant["hosts"] = json!([server.address().to_string()]);
     install.probe("watch", grant, json!({})).await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
 
     for method in ["POST", "PUT", "PATCH", "DELETE"] {
         let commands = format!("fetch {method} {}/hit body", server.uri());

@@ -98,6 +98,19 @@ pub struct Event {
     pub data: Value,
 }
 
+/// What an operator may do in a project (`design/roles.md`). A system admin is a project
+/// admin in every project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// Reads flags, devices, groups, fields and the change log.
+    Viewer,
+    /// A viewer that also creates flags and changes those they or one of their teams own.
+    Member,
+    /// Everything in the project.
+    ProjectAdmin,
+}
+
 /// An operator's request for one of a plugin's actions.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Request {
@@ -109,10 +122,10 @@ pub struct Request {
     /// Who asked, and whether a person or a key.
     pub by: String,
     pub by_kind: String,
-    /// The device groups the operator is limited to, or `None` when it is not limited.
-    /// An action that shows what the project holds shows only what these reach.
+    /// The operator's level in the project. The server has already held the operator to
+    /// the action's `needs`.
     #[serde(default)]
-    pub groups: Option<Vec<String>>,
+    pub level: Option<Level>,
     /// The operator's JSON.
     pub body: Value,
 }
@@ -289,7 +302,7 @@ macro_rules! export {
                 "{\"name\":\"",
                 $name,
                 // The version of wit/plugin.wit, as `the_declared_interface_is_the_wits` holds.
-                "\",\"interface\":\"0.5.0\",\"memory_bytes\":",
+                "\",\"interface\":\"0.6.0\",\"memory_bytes\":",
                 $memory,
                 ",\"call_timeout_ms\":",
                 $timeout,
@@ -302,7 +315,7 @@ macro_rules! export {
     };
 }
 
-/// The plugin's setting `name`, as an install admin gave it.
+/// The plugin's setting `name`, as a system admin gave it.
 pub fn setting(name: &str) -> Option<String> {
     host::settings()
         .into_iter()

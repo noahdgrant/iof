@@ -2,8 +2,8 @@
 //! way. See "Sign-in" in `design/ui.md`.
 //!
 //! A person is known by the issuer and subject of their ID token. A person with a live
-//! session is a caller like an operator key, with a role and groups, so the operator API
-//! checks them the same way. Session tokens are returned once and only their SHA-256
+//! session is a caller like an operator key, with a level in each project, so the operator
+//! API checks them the same way. Session tokens are returned once and only their SHA-256
 //! fingerprints are stored, as with keys.
 
 use serde::Serialize;
@@ -12,9 +12,9 @@ use sqlx::{AnyConnection, Connection};
 
 use crate::config::Mapping;
 use crate::database::Bit;
-use crate::keys::{self, Caller, Holder, Kind};
+use crate::keys::{Caller, Holder, Kind};
 use crate::oidc::Identity;
-use crate::roles::{self, Access, Role};
+use crate::roles::Level;
 use crate::teams;
 
 /// A person as an admin lists them.
@@ -24,27 +24,23 @@ pub struct Listed {
     pub issuer: String,
     pub subject: String,
     pub name: String,
-    pub role: Option<Role>,
-    pub groups: Option<Vec<String>>,
-    pub own_flags: bool,
-    /// `provider` when each sign-in sets the role and limits from the identity provider's
-    /// groups, `iof` when an admin sets them.
+    pub level: Option<Level>,
+    /// `provider` when each sign-in sets the level from the identity provider's groups,
+    /// `iof` when a project admin sets it.
     pub access_from: &'static str,
     pub first_sign_in: i64,
     pub last_sign_in: i64,
-    /// Left out of the JSON for a person who does not manage the install.
+    /// Left out of the JSON for a person who does not manage the server.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub install_admin: bool,
+    pub system_admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// No person has this ID.
     NotFound(i64),
-    /// The access refused, as a key's would be.
-    Access(keys::Error),
-    /// The person manages the install, so no project's role of theirs can be set.
-    InstallAdmin(i64),
+    /// The person manages the server, so no project's level of theirs can be set.
+    SystemAdmin(i64),
     Database(String),
 }
 
@@ -52,10 +48,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotFound(id) => write!(f, "no person has the ID {id}"),
-            Error::Access(error) => error.fmt(f),
-            Error::InstallAdmin(id) => write!(
+            Error::SystemAdmin(id) => write!(
                 f,
-                "the person {id} is an install admin, who has the admin role in every project"
+                "the person {id} is a system admin, who is a project admin in every project"
             ),
             Error::Database(message) => write!(f, "database error: {message}"),
         }
@@ -83,30 +78,9 @@ fn mapped<'a>(
     })
 }
 
-/// The role, groups and flag limit as the person_access table stores them. The configuration
-/// can name a role that does not exist; it is stored, and grants nothing until it does.
-fn stored(access: Option<&Mapping>) -> (Option<String>, Option<String>, bool) {
-    match access {
-        None => (None, None, false),
-        Some(entry) => {
-            let groups = entry.groups.as_ref().map(|groups| {
-                let mut groups = groups.clone();
-                groups.sort();
-                groups.dedup();
-                serde_json::to_string(&groups).expect("names are JSON")
-            });
-            (
-                Some(entry.role.as_str().to_owned()),
-                groups,
-                entry.own_flags,
-            )
-        }
-    }
-}
-
 /// Records a sign-in and returns the person's ID. A new person takes their access from
-/// the provider when `map` has entries, and otherwise starts with no role until an admin
-/// gives them one. In each project where a person's access comes from the provider, they
+/// the provider when `map` has entries, and otherwise starts with no level until a project
+/// admin gives them one. In each project where a person's access comes from the provider, they
 /// get it again from `map` at each sign-in. Teams linked to a provider group take the
 /// person in or let them go. `now` is Unix milliseconds.
 pub async fn sign_in(
@@ -161,18 +135,15 @@ pub async fn sign_in(
         if set_by != "provider" {
             continue;
         }
-        let (role, groups, own_flags) = stored(mapped(map, identity, project, &default));
+        let level = mapped(map, identity, project, &default).map(|entry| entry.level);
         sqlx::query(
-            "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
-             VALUES ($1, $2, $3, $4, $5, 'provider')
-             ON CONFLICT (person, project) DO UPDATE SET
-                 role = excluded.role, groups = excluded.groups, own_flags = excluded.own_flags",
+            "INSERT INTO person_access (person, project, level, access_from)
+             VALUES ($1, $2, $3, 'provider')
+             ON CONFLICT (person, project) DO UPDATE SET level = excluded.level",
         )
         .bind(id)
         .bind(project)
-        .bind(role)
-        .bind(groups)
-        .bind(i64::from(own_flags))
+        .bind(level.map(Level::as_str))
         .execute(&mut *transaction)
         .await
         .map_err(database)?;
@@ -218,8 +189,8 @@ pub async fn session(
     session_in(connection, token, &project, now).await
 }
 
-/// The person whose session `token` is, while it has not expired, with the role and limits
-/// they have in `project`. An install admin has the admin role there whatever it is. `now`
+/// The person whose session `token` is, while it has not expired, with the level they have
+/// in `project`. A system admin is a project admin there whatever it is. `now`
 /// is Unix milliseconds. Expired sessions are deleted as they are met.
 pub async fn session_in(
     connection: &mut AnyConnection,
@@ -232,17 +203,10 @@ pub async fn session_in(
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    /// ID, name, install admin, role, groups and own flags.
-    type Row = (
-        i64,
-        String,
-        Bit,
-        Option<String>,
-        Option<String>,
-        Option<Bit>,
-    );
+    /// ID, name, system admin and level.
+    type Row = (i64, String, Bit, Option<String>);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT p.id, p.name, p.install_admin, a.role, a.groups, a.own_flags
+        "SELECT p.id, p.name, p.system_admin, a.level
          FROM sessions s JOIN people p ON p.id = s.person
          LEFT JOIN person_access a ON a.person = p.id AND a.project = $2
              AND $2 IN (SELECT name FROM projects)
@@ -253,35 +217,22 @@ pub async fn session_in(
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let Some((id, name, Bit(install_admin), role, groups, own_flags)) = row else {
+    let Some((id, name, Bit(system_admin), level)) = row else {
         return Ok(None);
     };
-    let (role, groups, own_flags) = if install_admin {
-        (Some(Role::Admin), None, false)
+    let level = if system_admin {
+        Some(Level::ProjectAdmin)
     } else {
-        (
-            role.map(Role::from),
-            groups.map(|text| keys::parse_groups(&text)),
-            own_flags.is_some_and(bool::from),
-        )
-    };
-    let permissions = match &role {
-        Some(role) => roles::permissions_of(connection, project, role)
-            .await
-            .map_err(database)?,
-        None => None,
+        level.as_deref().and_then(Level::named)
     };
     Ok(Some(Caller {
         id,
         name,
         kind: Kind::Operator,
-        role,
-        permissions,
-        groups,
-        own_flags,
+        level,
         holder: Holder::Person,
         project: project.to_owned(),
-        install_admin,
+        system_admin,
     }))
 }
 
@@ -345,8 +296,8 @@ pub async fn take_sign_in(
         .map_err(database)
 }
 
-/// Every person, ordered by ID, with the role and limits each has in `project`. An install
-/// admin has the admin role there, with no limits.
+/// Every person, ordered by ID, with the level each has in `project`. A system admin is a
+/// project admin there.
 pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Listed>, Error> {
     type Row = (
         i64,
@@ -354,8 +305,6 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
         String,
         String,
         Option<String>,
-        Option<String>,
-        Bit,
         String,
         i64,
         i64,
@@ -365,9 +314,9 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
         .await
         .map_err(database)?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.id, p.issuer, p.subject, p.name, a.role, a.groups, coalesce(a.own_flags, 0),
+        "SELECT p.id, p.issuer, p.subject, p.name, a.level,
                 coalesce(a.access_from, CASE WHEN $1 = $2 THEN p.access_from ELSE 'provider' END),
-                p.first_sign_in, p.last_sign_in, p.install_admin
+                p.first_sign_in, p.last_sign_in, p.system_admin
          FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = $1
          ORDER BY p.id",
     )
@@ -379,21 +328,19 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
     Ok(rows
         .into_iter()
         .map(
-            |(id, issuer, subject, name, role, groups, own_flags, from, first, last, install)| {
-                let (own_flags, install) = (bool::from(own_flags), bool::from(install));
-                let (role, groups, own_flags) = if install {
-                    (Some(Role::Admin.as_str().to_owned()), None, false)
+            |(id, issuer, subject, name, level, from, first, last, system)| {
+                let system = bool::from(system);
+                let level = if system {
+                    Some(Level::ProjectAdmin)
                 } else {
-                    (role, groups, own_flags)
+                    level.as_deref().and_then(Level::named)
                 };
                 Listed {
                     id,
                     issuer,
                     subject,
                     name,
-                    role: role.map(Role::from),
-                    groups: groups.map(|text| keys::parse_groups(&text)),
-                    own_flags,
+                    level,
                     access_from: if from == "provider" {
                         "provider"
                     } else {
@@ -401,82 +348,52 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
                     },
                     first_sign_in: first,
                     last_sign_in: last,
-                    install_admin: install,
+                    system_admin: system,
                 }
             },
         )
         .collect())
 }
 
-/// The groups the person with this ID reaches in `project` (`None` for every device), and
-/// whether they change only their own flags there.
-pub async fn reach(
-    connection: &mut AnyConnection,
-    project: &str,
-    id: i64,
-) -> Result<(Option<Vec<String>>, bool), Error> {
-    let row: Option<(Option<String>, Bit)> = sqlx::query_as(
-        "SELECT a.groups, coalesce(a.own_flags, 0)
-         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = $1
-         WHERE p.id = $2",
-    )
-    .bind(project)
-    .bind(id)
-    .fetch_optional(connection)
-    .await
-    .map_err(database)?;
-    let (groups, own_flags) = row.ok_or(Error::NotFound(id))?;
-    Ok((groups.map(|text| keys::parse_groups(&text)), own_flags.0))
-}
-
-/// Sets the person's role and limits in `project`, so sign-in leaves them alone there from
-/// now on.
+/// Sets the person's level in `project`, so sign-in leaves it alone there from now on.
 pub async fn set_access(
     connection: &mut AnyConnection,
     project: &str,
     id: i64,
-    access: &Access,
+    level: Level,
 ) -> Result<(), Error> {
-    reach(connection, project, id).await?;
-    let Bit(install_admin) = sqlx::query_scalar("SELECT install_admin FROM people WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(database)?;
-    if install_admin {
-        return Err(Error::InstallAdmin(id));
+    let system_admin: Option<Bit> =
+        sqlx::query_scalar("SELECT system_admin FROM people WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(database)?;
+    let Bit(system_admin) = system_admin.ok_or(Error::NotFound(id))?;
+    if system_admin {
+        return Err(Error::SystemAdmin(id));
     }
-    keys::known(connection, project, &access.role)
-        .await
-        .map_err(Error::Access)?;
-    let groups = keys::stored_groups(connection, project, access.groups.as_deref())
-        .await
-        .map_err(Error::Access)?;
     sqlx::query(
-        "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
-         VALUES ($1, $2, $3, $4, $5, 'iof')
-         ON CONFLICT (person, project) DO UPDATE SET role = excluded.role,
-             groups = excluded.groups, own_flags = excluded.own_flags, access_from = 'iof'",
+        "INSERT INTO person_access (person, project, level, access_from)
+         VALUES ($1, $2, $3, 'iof')
+         ON CONFLICT (person, project) DO UPDATE SET level = excluded.level, access_from = 'iof'",
     )
     .bind(id)
     .bind(project)
-    .bind(access.role.as_str())
-    .bind(groups)
-    .bind(i64::from(access.own_flags))
+    .bind(level.as_str())
     .execute(connection)
     .await
     .map_err(database)?;
     Ok(())
 }
 
-/// Makes the person an install admin, or no longer one (IOF-239).
-pub async fn set_install_admin(
+/// Makes the person a system admin, or no longer one (IOF-239).
+pub async fn set_system_admin(
     connection: &mut AnyConnection,
     id: i64,
-    install_admin: bool,
+    system_admin: bool,
 ) -> Result<(), Error> {
-    let found = sqlx::query("UPDATE people SET install_admin = $1 WHERE id = $2")
-        .bind(i64::from(install_admin))
+    let found = sqlx::query("UPDATE people SET system_admin = $1 WHERE id = $2")
+        .bind(i64::from(system_admin))
         .bind(id)
         .execute(connection)
         .await

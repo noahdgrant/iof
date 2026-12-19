@@ -139,7 +139,7 @@ def test_a_new_secret_is_shown_though_the_page_cannot_be_read_again(app, seeded)
 def test_a_webhook_is_the_projects_own(app, seeded):
     seeded.api("POST", "/v1/projects", {"name": "acme"})
     sign_in(app)
-    app.limit(ADMIN, {"role": "admin", "groups": None, "own_flags": False}, project="acme")
+    app.give(ADMIN, "project_admin", project="acme")
     app.open("webhooks?project=acme")
     app.heading("Webhooks")
     app.button("Register").click()
@@ -161,15 +161,12 @@ def test_signing_in_returns_to_a_webhooks_page(app, seeded):
     app.sign_in(path="webhooks/1", heading="127.0.0.1:1")
 
 
-def test_only_an_admin_not_limited_to_groups_is_offered_webhooks(app, seeded):
+def test_only_a_project_admin_is_offered_webhooks(app, seeded):
     seeded.api("POST", "/v1/webhooks", {"url": URL, "events": ["plugin"]})
     app.sign_in(VIEWER)
     pages = app.page.get_by_role("navigation", name="Pages")
-    for access in [
-        {"role": "viewer", "groups": None, "own_flags": False},
-        {"role": "admin", "groups": ["lab"], "own_flags": False},
-    ]:
-        app.limit(VIEWER, access)
+    for level in ["viewer", "member"]:
+        app.give(VIEWER, level)
         for path, heading in [("webhooks", "Webhooks"), ("webhooks/1", "Webhook 1")]:
             app.open(path)
             app.heading(heading)
@@ -178,8 +175,7 @@ def test_only_an_admin_not_limited_to_groups_is_offered_webhooks(app, seeded):
             expect(pages.get_by_role("link", name="Webhooks")).to_have_count(0)
     app.check("not-an-admin")
 
-    # A limit to their own flags takes nothing of webhooks away.
-    app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": True})
+    app.give(VIEWER, "project_admin")
     app.settle()
     pages.get_by_role("link", name="Webhooks").click()
     expect(app.row(URL)).to_be_visible()

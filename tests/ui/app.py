@@ -138,14 +138,15 @@ class App:
         people = self.server.api("GET", "/v1/people")["people"]
         return next(each["id"] for each in people if each["name"] == person["name"])
 
-    def limit(self, person, access, project="default"):
-        """Gives `person`, who has signed in before, the `access` of `PUT /v1/people/{id}/access`."""
-        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/access", access, project=project)
+    def give(self, person, level, project="default"):
+        """Gives `person`, who has signed in before, the `level` in the project: viewer, member
+        or project_admin."""
+        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/access", {"level": level}, project=project)
         self.settle()
         self.page.reload()
 
-    def install_admin(self, person):
-        """Makes `person`, who has signed in before, an install admin."""
-        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/install-admin", {"install_admin": True})
+    def system_admin(self, person):
+        """Makes `person`, who has signed in before, a system admin."""
+        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/system-admin", {"system_admin": True})
         self.settle()
         self.page.reload()

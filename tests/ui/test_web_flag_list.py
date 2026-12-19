@@ -110,32 +110,6 @@ def test_neither_the_list_nor_a_change_waits_for_the_counts(app, seeded):
     app.settle()
 
 
-def test_a_person_limited_to_a_group_sees_their_devices_and_no_last_change(app, seeded):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-
-    # Not sensor-2, which confirmed it and is in no group.
-    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 on trial")
-    expect(app.row("new-ui").locator("time")).to_have_count(0)
-    app.settle()
-    app.check("limited")
-
-
-def test_a_person_who_may_not_read_devices_is_shown_and_asks_for_no_counts(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set"]})
-    app.sign_in(VIEWER)
-    app.settle()
-    asked = []
-    app.page.on("request", lambda request: asked.append(counting(request)))
-
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-
-    expect(app.names()).to_have_text(["fast-boot", "new-ui"])
-    app.settle()
-    expect(app.page.locator("tbody").get_by_role("img")).to_have_count(0)
-    assert asked and not any(asked)
-
-
 def test_another_projects_flag_of_the_same_name_never_shows_these_counts(app, seeded):
     seeded.api("POST", "/v1/projects", {"name": "barn"})
     seeded.api("POST", "/v1/flags", {"name": "new-ui"}, project="barn")
@@ -145,7 +119,7 @@ def test_another_projects_flag_of_the_same_name_never_shows_these_counts(app, se
         app.page.get_by_role("menuitem", name=project).click()
 
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     # A page that reads no flags, so the list of the first project is not at hand below.
     app.open("teams")
     app.heading("Teams")
@@ -231,12 +205,12 @@ def test_the_switch_is_for_those_who_may_change_the_flag_for_every_device(app, s
     seeded.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
     switch = app.page.get_by_role("switch")
 
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
     app.listed()
     for name in ["new-ui on", "fast-boot on"]:
         expect(switch.and_(app.page.get_by_label(name, exact=True))).to_be_disabled()
 
-    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+    # A member changes only the flags they own.
+    app.give(VIEWER, "member")
     app.listed()
     expect(switch.and_(app.page.get_by_label("new-ui on", exact=True))).to_be_enabled()
     expect(switch.and_(app.page.get_by_label("fast-boot on", exact=True))).to_be_disabled()
@@ -294,11 +268,7 @@ def test_only_those_who_may_narrow_a_flag_s_limits_can_choose_it(app, seeded):
     app.listed()
     expect(boxes).to_have_count(0)
 
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    app.listed()
-    expect(boxes).to_have_count(0)
-
-    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+    app.give(VIEWER, "member")
     app.listed()
     expect(app.page.get_by_label("Choose new-ui", exact=True)).to_be_enabled()
     expect(app.page.get_by_label("Choose fast-boot", exact=True)).to_be_disabled()

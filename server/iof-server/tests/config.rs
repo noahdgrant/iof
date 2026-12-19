@@ -8,7 +8,7 @@ use std::num::NonZeroU64;
 
 use iof_server::config::{Config, Mapping, Oidc, RateLimit, SignerConfig, Transport, Webhooks};
 use iof_server::plugins::Configured;
-use iof_server::roles::Role;
+use iof_server::roles::Level;
 
 /// Writes `body` to a configuration file and loads it.
 fn load_file(body: &str) -> Result<Config, String> {
@@ -322,9 +322,8 @@ fn sign_in_is_off_without_an_oidc_table() {
 fn reads_an_oidc_table_with_its_map_in_order() {
     let config = load_oidc(&format!(
         "{OIDC}groups_claim = \"groups\"\n\
-         [[oidc.map]]\nprovider_group = \"iof-admins\"\nrole = \"admin\"\n\
-         [[oidc.map]]\nprovider_group = \"lab-team\"\nrole = \"rollout\"\ngroups = [\"lab\"]\n\
-         own_flags = true\n"
+         [[oidc.map]]\nprovider_group = \"iof-admins\"\nlevel = \"project_admin\"\n\
+         [[oidc.map]]\nprovider_group = \"lab-team\"\nlevel = \"member\"\nproject = \"lab\"\n"
     ))
     .unwrap();
 
@@ -340,17 +339,13 @@ fn reads_an_oidc_table_with_its_map_in_order() {
             map: vec![
                 Mapping {
                     provider_group: "iof-admins".to_owned(),
-                    role: Role::Admin,
-                    groups: None,
-                    own_flags: false,
+                    level: Level::ProjectAdmin,
                     project: None,
                 },
                 Mapping {
                     provider_group: "lab-team".to_owned(),
-                    role: Role::Custom("rollout".to_owned()),
-                    groups: Some(vec!["lab".to_owned()]),
-                    own_flags: true,
-                    project: None,
+                    level: Level::Member,
+                    project: Some("lab".to_owned()),
                 },
             ],
         })
@@ -379,15 +374,29 @@ fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
             "missing field `session_seconds`",
         ),
         (
-            format!("{OIDC}[[oidc.map]]\nprovider_group = \"x\"\nrole = \"admin\"\n"),
+            format!("{OIDC}[[oidc.map]]\nprovider_group = \"x\"\nlevel = \"viewer\"\n"),
             "[[oidc.map]] needs groups_claim",
         ),
         (
             format!(
                 "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
-                 role = \"admin\"\ngroups = []\n"
+                 level = \"project_admin\"\ngroups = [\"lab\"]\n"
             ),
-            "an [[oidc.map]] entry's groups needs at least one",
+            "unknown field `groups`",
+        ),
+        (
+            format!(
+                "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
+                 role = \"admin\"\n"
+            ),
+            "unknown field `role`",
+        ),
+        (
+            format!(
+                "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
+                 level = \"operator\"\n"
+            ),
+            "unknown variant `operator`",
         ),
         (
             format!("{OIDC}client_secret = \"s\"\n"),
@@ -512,7 +521,7 @@ fn an_oidc_map_entry_for_a_name_no_project_can_have_is_refused() {
         "{SIGNER}[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
          client_secret_file = \"secret\"\nredirect_url = \"https://iof.example/callback\"\n\
          session_seconds = 60\ngroups_claim = \"groups\"\n\
-         [[oidc.map]]\nprovider_group = \"g\"\nrole = \"viewer\"\nproject = \"a b\"\n"
+         [[oidc.map]]\nprovider_group = \"g\"\nlevel = \"viewer\"\nproject = \"a b\"\n"
     ));
 
     assert_eq!(

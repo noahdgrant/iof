@@ -16,7 +16,7 @@ use tower::ServiceExt;
 
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
@@ -62,12 +62,12 @@ impl Fleet {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let admin = Access::unlimited(Role::Admin);
+        let admin = Level::ProjectAdmin;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",
             keys::Kind::Operator,
-            Some(&admin),
+            Some(admin),
             "test",
             0,
         )
@@ -477,23 +477,15 @@ async fn a_group_is_removed_only_when_nothing_names_it() {
     );
     fleet.set("groups/beta", "unset").await;
 
-    let limited = json!({"name": "bob", "kind": "operator", "role": "operator",
-                           "groups": ["beta"]});
-    let bob = fleet.done(Method::POST, "/v1/keys", limited).await;
-    let (status, answer) = fleet.call(Method::DELETE, "/v1/groups/beta", None).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-
-    // A caller limited to groups removes none.
+    // A member removes none.
+    let member = json!({"name": "bob", "kind": "operator", "level": "member"});
+    let bob = fleet.done(Method::POST, "/v1/keys", member).await;
     let bob_key = bob["key"].as_str().unwrap();
-    let (status, _) = fleet
+    let (status, answer) = fleet
         .call_as(bob_key, Method::DELETE, "/v1/groups/beta", None)
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
 
-    let id = bob["id"].as_i64().unwrap();
-    fleet
-        .done(Method::DELETE, &format!("/v1/keys/{id}"), Value::Null)
-        .await;
     fleet
         .done(Method::DELETE, "/v1/groups/beta", Value::Null)
         .await;

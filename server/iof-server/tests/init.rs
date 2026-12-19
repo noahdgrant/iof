@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 use iof_server::database;
 use iof_server::keys::{self, Kind};
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 
 struct Workspace {
     dir: tempfile::TempDir,
@@ -82,7 +82,10 @@ fn prints_the_first_admin_key_once_on_stdout() {
     })
     .unwrap();
     assert_eq!(caller.name, "alice");
-    assert_eq!((caller.role, caller.groups), (Some(Role::Admin), None));
+    assert_eq!(
+        (caller.level, caller.system_admin),
+        (Some(Level::ProjectAdmin), true)
+    );
     let created_by: String = block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
         sqlx::query_scalar("SELECT created_by FROM api_keys WHERE id = $1")
@@ -95,7 +98,7 @@ fn prints_the_first_admin_key_once_on_stdout() {
 }
 
 #[test]
-fn refuses_when_an_admin_key_for_every_device_exists() {
+fn refuses_when_a_system_admin_key_exists() {
     let workspace = Workspace::new();
     let config = workspace.config();
     assert_eq!(init(&config, "alice").status.code(), Some(0));
@@ -106,30 +109,26 @@ fn refuses_when_an_admin_key_for_every_device_exists() {
     assert_eq!(text(&again.stdout), "");
     assert_eq!(
         text(&again.stderr),
-        "iof-server: an admin key for every device already exists, so init created none. \
-         An admin creates more keys with the operator API.\n"
+        "iof-server: a system admin key already exists, so init created none. \
+         A system admin creates more keys with the operator API.\n"
     );
 }
 
 #[test]
-fn works_again_once_no_admin_key_reaches_every_device() {
+fn works_again_once_no_system_admin_key_is_left() {
     let workspace = Workspace::new();
     let config = workspace.config();
     assert_eq!(init(&config, "alice").status.code(), Some(0));
     block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
-        sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
-            .execute(&mut connection)
-            .await
-            .unwrap();
-        keys::set_access(&mut connection, 1, &Access::limited(Role::Admin, &["lab"]))
+        keys::set_access(&mut connection, 1, Level::ProjectAdmin)
             .await
             .unwrap();
         keys::create(
             &mut connection,
             "bob",
             Kind::Operator,
-            Some(&Access::unlimited(Role::Operator)),
+            Some(Level::ProjectAdmin),
             "alice",
             2,
         )

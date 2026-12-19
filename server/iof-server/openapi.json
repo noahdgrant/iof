@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request but those of IoF's guides needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, devices, keys, people, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request but those of IoF's guides needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's level there (viewer, member or project admin, or a system admin), and a member changes only the flags they or one of their teams own: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, level, ownership or project the request needed."
   },
   "security": [
     {
@@ -41,7 +41,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -57,7 +57,7 @@
       "get": {
         "operationId": "listFlagTemplates",
         "summary": "Every flag template of the project",
-        "description": "What a new flag can start from. A caller limited to groups sees the group settings of its own groups.",
+        "description": "What a new flag can start from.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -96,7 +96,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -106,7 +106,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -120,7 +120,7 @@
       "post": {
         "operationId": "createFlagTemplate",
         "summary": "Create a flag template",
-        "description": "Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "description": "Needs the permission flag-templates.manage: a project admin's.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -168,7 +168,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -178,7 +178,7 @@
             }
           },
           "404": {
-            "description": "No group, flag field or owner is as the template names it, or an install admin named a project that does not exist",
+            "description": "No group, flag field or owner is as the template names it, or a system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -236,7 +236,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -274,7 +274,7 @@
       "put": {
         "operationId": "editFlagTemplate",
         "summary": "Replace a flag template",
-        "description": "The whole template is replaced: a part left out is gone. No flag made from it changes. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "description": "The whole template is replaced: a part left out is gone. No flag made from it changes. Needs the permission flag-templates.manage: a project admin's.",
         "requestBody": {
           "required": true,
           "content": {
@@ -317,7 +317,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -355,7 +355,7 @@
       "delete": {
         "operationId": "deleteFlagTemplate",
         "summary": "Delete a flag template",
-        "description": "The flags made from it keep what they were given and its name. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "description": "The flags made from it keep what they were given and its name. Needs the permission flag-templates.manage: a project admin's.",
         "responses": {
           "204": {
             "description": "Done"
@@ -381,7 +381,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -432,7 +432,7 @@
         "operationId": "previewFlagTemplate",
         "x-iof-read-only": true,
         "summary": "Say how many devices a flag created from the template would be on for, without creating it",
-        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs flags.create, and refuses what creating the flag from the template would refuse before a decision hook is asked: a flag of that name, a template that names what is gone, limits that leave the template's no firmware version or no hardware revision, or for a caller limited to groups a setting past them. It counts the devices the new flag would turn on and off at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs flags.create, and refuses what creating the flag from the template would refuse before a decision hook is asked: a flag of that name, a template that names what is gone, limits that leave the template's no firmware version or no hardware revision. It counts the devices the new flag would turn on and off at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
         "parameters": [
           {
             "name": "name",
@@ -480,7 +480,7 @@
                   "type": "object",
                   "properties": {
                     "effect": {
-                      "description": "How many devices the new flag would be on for at their next check-in. For a caller limited to groups, among the devices it reaches. Absent without devices.read",
+                      "description": "How many devices the new flag would be on for at their next check-in. Absent without devices.read",
                       "$ref": "#/components/schemas/FlagEffect"
                     }
                   },
@@ -546,7 +546,7 @@
       "post": {
         "operationId": "createFlag",
         "summary": "Create a flag",
-        "description": "With a `template`, the flag has what the template gives it from the start, and with `limits` it has those limits, narrowing the template's; with either, the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
+        "description": "With a `template`, the flag has what the template gives it from the start, and with `limits` it has those limits, narrowing the template's; with either, the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
         "requestBody": {
           "required": true,
           "content": {
@@ -599,7 +599,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -609,7 +609,7 @@
             }
           },
           "404": {
-            "description": "No flag template has that name, or an install admin named a project that does not exist",
+            "description": "No flag template has that name, or a system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -628,7 +628,7 @@
       "get": {
         "operationId": "listFlags",
         "summary": "Every flag with its owners, limits, settings, last change and whether it is disabled or frozen",
-        "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches. With `counts`, each flag also has its `counts` and `rollouts`.",
+        "description": "With `counts`, each flag also has its `counts` and `rollouts`.",
         "responses": {
           "200": {
             "description": "The flags, ordered by name",
@@ -680,7 +680,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -690,7 +690,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -789,7 +789,7 @@
             "name": "group",
             "in": "query",
             "required": false,
-            "description": "Flags with a setting for this group. A caller limited to groups names one of its own.",
+            "description": "Flags with a setting for this group.",
             "schema": {
               "type": "string"
             }
@@ -798,7 +798,7 @@
             "name": "counts",
             "in": "query",
             "required": false,
-            "description": "Whether to count each flag's devices, and those each percentage takes in. It takes the longer the larger the fleet, and callers who reach the same devices may share a count: a change is in every count asked for after it, and a device's report soon after. Without the permission devices.read nothing is counted.",
+            "description": "Whether to count each flag's devices, and those each percentage takes in. It takes the longer the larger the fleet, and callers may share a count: a change is in every count asked for after it, and a device's report soon after. Without the permission devices.read nothing is counted.",
             "schema": {
               "type": "string",
               "enum": [
@@ -879,7 +879,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -889,7 +889,7 @@
             }
           },
           "404": {
-            "description": "No flag template has that name, or an install admin named a project that does not exist",
+            "description": "No flag template has that name, or a system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -957,7 +957,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1040,7 +1040,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1056,7 +1056,7 @@
       "get": {
         "operationId": "showFlagStatus",
         "summary": "A flag's state across devices",
-        "description": "Counts of the devices the caller reaches. Needs `devices.read`.",
+        "description": "Counts of the project's devices. Needs `devices.read`.",
         "parameters": [
           {
             "name": "name",
@@ -1103,7 +1103,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1129,7 +1129,7 @@
       "get": {
         "operationId": "showFlagReverts",
         "summary": "What the devices that reverted a flag have in common",
-        "description": "How many of the devices the caller reaches report the flag reverted, by the reason reported, by firmware version and by hardware revision. It reads only those devices: `GET /v1/devices?flag=NAME&state=reverted` lists them. Needs `devices.read`.",
+        "description": "How many devices report the flag reverted, by the reason reported, by firmware version and by hardware revision. It reads only those devices: `GET /v1/devices?flag=NAME&state=reverted` lists them. Needs `devices.read`.",
         "parameters": [
           {
             "name": "name",
@@ -1176,7 +1176,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1262,7 +1262,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1298,7 +1298,7 @@
       "post": {
         "operationId": "narrowLimits",
         "summary": "Narrow the limits of many flags in one change",
-        "description": "Narrows the firmware and hardware limits of every flag `flags` chooses by `limits`, in one transaction: each flag may then run only where both its own limits and these allow, as creating a flag from a template narrows the template's. A flag with no limits of a kind takes those given. It only narrows: no flag is let run where it could not before. It needs flags.limits and no limit to groups, and a caller limited to its own flags must own every flag chosen. It moves devices only toward off, so no decision hook is asked. The change log has one `narrow_limits` entry naming each flag with its limits before and after. Flags created later are not narrowed. previewNarrowing counts what it would do first.",
+        "description": "Narrows the firmware and hardware limits of every flag `flags` chooses by `limits`, in one transaction: each flag may then run only where both its own limits and these allow, as creating a flag from a template narrows the template's. A flag with no limits of a kind takes those given. It only narrows: no flag is let run where it could not before. It needs flags.limits, and a member must own every flag chosen. It moves devices only toward off, so no decision hook is asked. The change log has one `narrow_limits` entry naming each flag with its limits before and after. Flags created later are not narrowed. previewNarrowing counts what it would do first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -1346,7 +1346,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks flags.limits, is limited to groups, or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names",
+            "description": "The caller lacks flags.limits, or is a connector key; or it is a member and chose flags it does not own, which `flags` names",
             "content": {
               "application/json": {
                 "schema": {
@@ -1431,7 +1431,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks flags.limits, is limited to groups, or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names",
+            "description": "The caller lacks flags.limits, or is a connector key; or it is a member and chose flags it does not own, which `flags` names",
             "content": {
               "application/json": {
                 "schema": {
@@ -1467,7 +1467,7 @@
       "post": {
         "operationId": "setFlags",
         "summary": "Set one setting on many flags in one change",
-        "description": "Sets `value` for all devices, for `group` or for `device` on every flag `flags` chooses, chosen as narrowLimits chooses them, in one transaction. With `skip_set`, a chosen flag that has a setting of its own for that target keeps it and is answered in `skipped`. Every chosen flag must be active. It needs what setting one flag at that target needs, and a caller limited to its own flags must own every flag chosen. A change that turns no device on, such as `off`, is put to no decision hook; one that can turn devices on is put to them flag by flag, as an import's changes are, and one denial refuses it whole. The change log has one `set_settings` entry naming each flag with its setting before and after, and each flag's `flag.setting_set` event is sent. Flags created later are not set. previewSetFlags counts what it would do first.",
+        "description": "Sets `value` for all devices, for `group` or for `device` on every flag `flags` chooses, chosen as narrowLimits chooses them, in one transaction. With `skip_set`, a chosen flag that has a setting of its own for that target keeps it and is answered in `skipped`. Every chosen flag must be active. It needs what setting one flag at that target needs, and a member must own every flag chosen. A change that turns no device on, such as `off`, is put to no decision hook; one that can turn devices on is put to them flag by flag, as an import's changes are, and one denial refuses it whole. The change log has one `set_settings` entry naming each flag with its setting before and after, and each flag's `flag.setting_set` event is sent. Flags created later are not set. previewSetFlags counts what it would do first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -1515,7 +1515,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device it reaches, flags.set-all and no limit to groups for all devices), or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is a member and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
             "content": {
               "application/json": {
                 "schema": {
@@ -1600,7 +1600,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device it reaches, flags.set-all and no limit to groups for all devices), or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is a member and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
             "content": {
               "application/json": {
                 "schema": {
@@ -1695,7 +1695,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1800,7 +1800,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1905,7 +1905,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2025,7 +2025,7 @@
             }
           },
           "403": {
-            "description": "The key lacks the permission or the reach for this, or is a connector key",
+            "description": "The key's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2041,7 +2041,7 @@
       "get": {
         "operationId": "listStaleFlags",
         "summary": "Report each flag's age, the share of devices that have it on and the firmware versions that declare it, and which are stale",
-        "description": "A flag is stale when it meets any criterion given, and IoF sets no default, so with none no flag is stale. Counts cover the devices the caller reaches. A closed flag is judged by its age and by the firmware that declares it. Needs devices.read.",
+        "description": "A flag is stale when it meets any criterion given, and IoF sets no default, so with none no flag is stale. Counts cover the project's devices. A closed flag is judged by its age and by the firmware that declares it. Needs devices.read.",
         "parameters": [
           {
             "name": "active_days",
@@ -2143,7 +2143,7 @@
             }
           },
           "403": {
-            "description": "The key lacks the permission or the reach for this, or is a connector key",
+            "description": "The key's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2209,7 +2209,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2273,7 +2273,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2366,7 +2366,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2430,7 +2430,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2514,7 +2514,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow the change, or it is a connector key",
+            "description": "The caller's level does not allow the change, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2633,7 +2633,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2669,7 +2669,7 @@
       "post": {
         "operationId": "importProject",
         "summary": "Make the project match a file, whole or not at all",
-        "description": "Creates what the file names, changes what exists to match it and removes nothing: docs/import.md. The caller is not limited to groups or to its own flags, and needs the permission for each kind of change the file makes, and devices.read for a file that says what a group holds, a value of a device or a device's setting. Every change that can turn a flag on is put to the project's decision hooks, and one denial refuses the file. It is one entry in the change log.",
+        "description": "Creates what the file names, changes what exists to match it and removes nothing: docs/import.md. The caller needs the permission for each kind of change the file makes, and devices.read for a file that says what a group holds, a value of a device or a device's setting. Every change that can turn a flag on is put to the project's decision hooks, and one denial refuses the file. It is one entry in the change log.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -2736,7 +2736,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -2851,7 +2851,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -2945,7 +2945,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -2981,7 +2981,7 @@
       "get": {
         "operationId": "exportProject",
         "summary": "The project's current state, as a file an import takes",
-        "description": "The same state always gives the same text, so two exports can be compared. It needs devices.read, and is refused to a caller limited to groups. It holds no keys, people, roles, teams, owners, history, hooks or plugins, and no values devices reported.",
+        "description": "The same state always gives the same text, so two exports can be compared. It needs devices.read. It holds no keys, people, teams, owners, history, hooks or plugins, and no values devices reported.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -3009,7 +3009,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3019,7 +3019,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -3097,7 +3097,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3107,7 +3107,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -3126,7 +3126,7 @@
       "get": {
         "operationId": "listGroups",
         "summary": "Every group and its devices",
-        "description": "A caller limited to groups sees only its own.",
+        "description": "Every group of the project.",
         "responses": {
           "200": {
             "description": "The groups, ordered by name",
@@ -3178,7 +3178,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3188,7 +3188,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -3239,7 +3239,7 @@
       "get": {
         "operationId": "listGroupDevices",
         "summary": "The group's devices, those that have not checked in yet among them",
-        "description": "Each device the group lists or its conditions take in, with what it reported. A caller limited to groups names one of its own.",
+        "description": "Each device the group lists or its conditions take in, with what it reported.",
         "parameters": [
           {
             "name": "group",
@@ -3333,7 +3333,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3429,7 +3429,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3449,12 +3449,12 @@
             }
           }
         },
-        "description": "A device it lets out of a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them."
+        "description": "A device it lets out of a standing exclusion's group also needs standing-exclusions.manage, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them."
       },
       "patch": {
         "operationId": "editGroupDevices",
         "summary": "Add devices to the group's list and remove others",
-        "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one. Removing a device from a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for it.",
+        "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one. Removing a device from a standing exclusion's group also needs standing-exclusions.manage, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for it.",
         "parameters": [
           {
             "name": "group",
@@ -3555,7 +3555,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3632,7 +3632,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3642,7 +3642,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -3724,7 +3724,7 @@
             "name": "group",
             "in": "query",
             "required": false,
-            "description": "Devices in this group. A caller limited to groups names one of its own.",
+            "description": "Devices in this group.",
             "schema": {
               "type": "string"
             }
@@ -3824,7 +3824,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3878,7 +3878,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -3953,7 +3953,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3968,7 +3968,7 @@
     "/v1/keys": {
       "post": {
         "operationId": "createKey",
-        "summary": "Create an operator key with a role, or a connector key",
+        "summary": "Create an operator key with a level, or a connector key",
         "requestBody": {
           "required": true,
           "content": {
@@ -3990,25 +3990,9 @@
                       "connector"
                     ]
                   },
-                  "role": {
-                    "$ref": "#/components/schemas/Role",
+                  "level": {
+                    "$ref": "#/components/schemas/Level",
                     "description": "Required for an operator key; refused for a connector key"
-                  },
-                  "groups": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "description": "Limit an operator key to these groups. Leave out for every device"
-                  },
-                  "own_flags": {
-                    "type": "boolean",
-                    "description": "Limit an operator key to the flags it owns. Leave out for every flag"
-                  },
-                  "install_admin": {
-                    "type": "boolean",
-                    "description": "Make an install admin key, as an install admin: an operator key with the admin role in every project and no limits"
                   }
                 },
                 "additionalProperties": false
@@ -4058,17 +4042,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No role or group has the name given",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4138,7 +4112,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4148,7 +4122,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -4263,7 +4237,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4330,7 +4304,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4340,7 +4314,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -4417,7 +4391,7 @@
     "/v1/keys/{id}/access": {
       "put": {
         "operationId": "setKeyAccess",
-        "summary": "Replace an operator key's role and limits",
+        "summary": "Replace an operator key's level",
         "parameters": [
           {
             "name": "id",
@@ -4439,23 +4413,11 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "role"
+                  "level"
                 ],
                 "properties": {
-                  "role": {
-                    "$ref": "#/components/schemas/Role"
-                  },
-                  "groups": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "description": "Limit the key to these groups. Leave out for every device"
-                  },
-                  "own_flags": {
-                    "type": "boolean",
-                    "description": "Limit it to the flags it owns. Leave out for every flag"
+                  "level": {
+                    "$ref": "#/components/schemas/Level"
                   }
                 },
                 "additionalProperties": false
@@ -4478,7 +4440,7 @@
             }
           },
           "404": {
-            "description": "No key has that ID, or no role or group has the name given",
+            "description": "No key has that ID",
             "content": {
               "application/json": {
                 "schema": {
@@ -4498,7 +4460,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4508,7 +4470,7 @@
             }
           },
           "409": {
-            "description": "The key is an install admin key, whose access can't be changed",
+            "description": "The key is a system admin key, whose access can't be changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4575,7 +4537,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4585,7 +4547,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -4639,7 +4601,7 @@
     "/v1/people/{id}/access": {
       "put": {
         "operationId": "setPersonAccess",
-        "summary": "Set a person's role and limits in IoF, so sign-in no longer takes them from the identity provider",
+        "summary": "Set a person's level in IoF, so sign-in no longer takes it from the identity provider",
         "parameters": [
           {
             "name": "id",
@@ -4661,23 +4623,11 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "role"
+                  "level"
                 ],
                 "properties": {
-                  "role": {
-                    "$ref": "#/components/schemas/Role"
-                  },
-                  "groups": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "minItems": 1,
-                    "description": "Limit the key to these groups. Leave out for every device"
-                  },
-                  "own_flags": {
-                    "type": "boolean",
-                    "description": "Limit it to the flags it owns. Leave out for every flag"
+                  "level": {
+                    "$ref": "#/components/schemas/Level"
                   }
                 },
                 "additionalProperties": false
@@ -4700,7 +4650,7 @@
             }
           },
           "404": {
-            "description": "No person has that ID, or no role or group has the name given",
+            "description": "No person has that ID",
             "content": {
               "application/json": {
                 "schema": {
@@ -4720,7 +4670,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4730,339 +4680,7 @@
             }
           },
           "409": {
-            "description": "The person is an install admin, who has the admin role in every project",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/roles": {
-      "get": {
-        "operationId": "listRoles",
-        "summary": "Every role: the built-in ones, then the custom ones",
-        "responses": {
-          "200": {
-            "description": "The roles",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "roles"
-                  ],
-                  "properties": {
-                    "roles": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RoleDetail"
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The key is missing, unknown or revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "An install admin named a project that does not exist",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Project"
-          }
-        ]
-      },
-      "post": {
-        "operationId": "createRole",
-        "summary": "Create a custom role",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "name",
-                  "permissions"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "permissions": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/Permission"
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoleDetail"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body or a path parameter is malformed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A role has that name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The key is missing, unknown or revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "An install admin named a project that does not exist",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Project"
-          }
-        ]
-      }
-    },
-    "/v1/roles/{name}": {
-      "put": {
-        "operationId": "editRole",
-        "summary": "Replace a custom role's permissions",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "description": "The role's name",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Project"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "permissions"
-                ],
-                "properties": {
-                  "permissions": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/Permission"
-                    }
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Done"
-          },
-          "400": {
-            "description": "The body or a path parameter is malformed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No role has that name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The role is built in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The key is missing, unknown or revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteRole",
-        "summary": "Delete a custom role that no key, person or OIDC mapping entry uses",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "description": "The role's name",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Project"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done"
-          },
-          "400": {
-            "description": "The body or a path parameter is malformed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No role has that name",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The role is built in or in use",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The key is missing, unknown or revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The person is a system admin, who is a project admin in every project",
             "content": {
               "application/json": {
                 "schema": {
@@ -5150,7 +4768,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5236,7 +4854,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5285,7 +4903,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5295,7 +4913,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -5383,7 +5001,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5393,7 +5011,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -5500,7 +5118,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5573,7 +5191,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5660,7 +5278,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5704,7 +5322,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5714,7 +5332,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -5730,7 +5348,7 @@
       "get": {
         "operationId": "listProjects",
         "summary": "The projects the caller can act in",
-        "description": "Every project for an install admin, a key's own project, or those a person has a role in. The IoF-Project header is ignored.",
+        "description": "Every project for a system admin, a key's own project, or those a person has a level in. The IoF-Project header is ignored.",
         "responses": {
           "200": {
             "description": "The projects, ordered by name",
@@ -5764,7 +5382,7 @@
             }
           },
           "403": {
-            "description": "A person with a role in no project, or a connector key",
+            "description": "A person with a level in no project, or a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5777,7 +5395,7 @@
       },
       "post": {
         "operationId": "createProject",
-        "summary": "Create a project, as an install admin",
+        "summary": "Create a project, as a system admin",
         "description": "The IoF-Project header is ignored. The project's devices get flag sets once the server's configuration gives it a signing key.",
         "requestBody": {
           "required": true,
@@ -5831,7 +5449,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5856,8 +5474,8 @@
     "/v1/projects/{name}/name": {
       "put": {
         "operationId": "renameProject",
-        "summary": "Rename a project, as an install admin",
-        "description": "Everything the project holds moves to the new name in one transaction: its keys, people's roles, flags, devices and change log. The default project stays the default under its new name. The IoF-Project header is ignored. Refused while the server's configuration names the project, in its signer table or an [[oidc.map]] entry's project, while a plugin is granted it, and for the default project while the configuration has a signer table of the new name. The old name is free afterwards.",
+        "summary": "Rename a project, as a system admin",
+        "description": "Everything the project holds moves to the new name in one transaction: its keys, people's levels, flags, devices and change log. The default project stays the default under its new name. The IoF-Project header is ignored. Refused while the server's configuration names the project, in its signer table or an [[oidc.map]] entry's project, while a plugin is granted it, and for the default project while the configuration has a signer table of the new name. The old name is free afterwards.",
         "parameters": [
           {
             "name": "name",
@@ -5921,7 +5539,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin",
+            "description": "The caller is not a system admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -5956,8 +5574,8 @@
     "/v1/install/change-log": {
       "get": {
         "operationId": "installChangeLog",
-        "summary": "Every change to the install, oldest first, as an install admin",
-        "description": "Projects created, install admin keys created and revoked, who was made or stopped being an install admin, and plugins installed, changed and removed. The IoF-Project header is ignored.",
+        "summary": "Every change to the install, oldest first, as a system admin",
+        "description": "Projects created, system admin keys revoked, who was made or stopped being a system admin, and plugins installed, changed and removed. The IoF-Project header is ignored.",
         "responses": {
           "200": {
             "description": "The log",
@@ -5991,7 +5609,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6003,10 +5621,10 @@
         }
       }
     },
-    "/v1/people/{id}/install-admin": {
+    "/v1/people/{id}/system-admin": {
       "put": {
-        "operationId": "setInstallAdmin",
-        "summary": "Make a person an install admin, or stop them being one, as an install admin",
+        "operationId": "setSystemAdmin",
+        "summary": "Make a person a system admin, or stop them being one, as a system admin",
         "parameters": [
           {
             "name": "id",
@@ -6028,10 +5646,10 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "install_admin"
+                  "system_admin"
                 ],
                 "properties": {
-                  "install_admin": {
+                  "system_admin": {
                     "type": "boolean"
                   }
                 },
@@ -6065,7 +5683,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6108,7 +5726,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -6128,7 +5746,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6236,7 +5854,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -6266,7 +5884,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6350,7 +5968,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6444,7 +6062,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6454,7 +6072,7 @@
             }
           }
         },
-        "description": "Values that let the device out of a standing exclusion's group also need standing-exclusions.manage and no limit to groups, and are put to the decision hooks as a standing_exclusion.left question for each flag they turn on for it."
+        "description": "Values that let the device out of a standing exclusion's group also need standing-exclusions.manage, and are put to the decision hooks as a standing_exclusion.left question for each flag they turn on for it."
       }
     },
     "/v1/flags/{name}/fields": {
@@ -6529,7 +6147,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6545,7 +6163,7 @@
       "put": {
         "operationId": "setGroupMatch",
         "summary": "Define the group by conditions on its devices' fields. Give match, for fields that each equal a value, or conditions; either one empty removes them",
-        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. A version is one or more dot-separated numbers, such as 38.30 or 1.2.3.4, compared number by number as numbers with a missing number counting as 0, then a pre-release and build metadata as in SemVer 2.0.0, so every semantic version keeps its order. A value in any other form meets no comparison. A match that lets a device out of a standing exclusion's group also needs standing-exclusions.manage and no limit to groups, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them.",
+        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. A version is one or more dot-separated numbers, such as 38.30 or 1.2.3.4, compared number by number as numbers with a missing number counting as 0, then a pre-release and build metadata as in SemVer 2.0.0, so every semantic version keeps its order. A value in any other form meets no comparison. A match that lets a device out of a standing exclusion's group also needs standing-exclusions.manage, and is put to the decision hooks as a standing_exclusion.left question for each flag it turns on for one of them.",
         "parameters": [
           {
             "name": "group",
@@ -6644,7 +6262,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6698,7 +6316,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6787,7 +6405,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6890,7 +6508,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6953,7 +6571,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7036,7 +6654,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7123,7 +6741,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7195,7 +6813,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7280,7 +6898,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7343,7 +6961,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "description": "The caller is not a project admin, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7358,7 +6976,7 @@
     "/v1/publishers": {
       "get": {
         "operationId": "listPublishers",
-        "summary": "List the publishers whose signature a plugin may carry, as an install admin",
+        "summary": "List the publishers whose signature a plugin may carry, as a system admin",
         "description": "The IoF-Project header is ignored.",
         "responses": {
           "200": {
@@ -7393,7 +7011,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7406,7 +7024,7 @@
       },
       "post": {
         "operationId": "addPublisher",
-        "summary": "Trust a publisher, by its key and the fingerprint seen for it, as an install admin",
+        "summary": "Trust a publisher, by its key and the fingerprint seen for it, as a system admin",
         "description": "The IoF-Project header is ignored.",
         "requestBody": {
           "required": true,
@@ -7460,7 +7078,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7475,7 +7093,7 @@
     "/v1/publishers/{name}": {
       "delete": {
         "operationId": "removePublisher",
-        "summary": "Stop trusting a publisher, as an install admin",
+        "summary": "Stop trusting a publisher, as a system admin",
         "description": "The plugins it signed stay installed, and on or off as they were. The IoF-Project header is ignored.",
         "parameters": [
           {
@@ -7541,7 +7159,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7556,7 +7174,7 @@
     "/v1/plugins": {
       "get": {
         "operationId": "listPlugins",
-        "summary": "List the installed plugins, as an install admin",
+        "summary": "List the installed plugins, as a system admin",
         "description": "The IoF-Project header is ignored.",
         "responses": {
           "200": {
@@ -7591,7 +7209,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7604,7 +7222,7 @@
       },
       "post": {
         "operationId": "installPlugin",
-        "summary": "Install a plugin, off and granted nothing, as an install admin",
+        "summary": "Install a plugin, off and granted nothing, as a system admin",
         "description": "The body is held to the server's max_body_bytes: see docs/plugins.md. The IoF-Project header is ignored.",
         "requestBody": {
           "required": true,
@@ -7658,7 +7276,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7708,7 +7326,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7759,7 +7377,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7784,8 +7402,8 @@
     "/v1/plugins/{name}/upgrade": {
       "post": {
         "operationId": "upgradePlugin",
-        "summary": "Upgrade a plugin installed from a repository to its newest release, as an install admin",
-        "description": "The new component passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. Its grant, whether it is on, its storage, the settings it still describes and the limits an install admin gave are kept. The IoF-Project header is ignored.",
+        "summary": "Upgrade a plugin installed from a repository to its newest release, as a system admin",
+        "description": "The new component passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. Its grant, whether it is on, its storage, the settings it still describes and the limits a system admin gave are kept. The IoF-Project header is ignored.",
         "parameters": [
           {
             "name": "name",
@@ -7849,7 +7467,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7931,7 +7549,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8004,7 +7622,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8077,7 +7695,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8162,7 +7780,7 @@
             }
           },
           "403": {
-            "description": "The caller is not an install admin, or it is a connector key",
+            "description": "The caller is not a system admin, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8188,7 +7806,7 @@
       "post": {
         "operationId": "actPlugin",
         "summary": "Ask a plugin that is on in the project to do one of its actions",
-        "description": "Unlike the other plugin routes, this is for operators of the project, held to what the action needs: an action that needs reading needs devices.read, and one that needs setting a flag needs the permission and the reach of setting that flag, for the group the body's `group` names or for all devices, and a flag the caller may change. The body is the action's own JSON, and so is the answer. The plugin's own changes are made with its role and limits, go through the project's decision hooks, and are in the change log under its name.",
+        "description": "Unlike the other plugin routes, this is for operators of the project, held to what the action needs: an action that needs reading needs a viewer, one that needs setting a flag needs the permission of setting that flag, for the group the body's `group` names or for all devices, on a flag the caller may change (a member's own), and one that needs managing groups needs a project admin. The body is the action's own JSON, and so is the answer. The plugin's own changes are made with its level, go through the project's decision hooks, and are in the change log under its name.",
         "parameters": [
           {
             "name": "name",
@@ -8253,7 +7871,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8372,7 +7990,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8382,7 +8000,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -8396,7 +8014,7 @@
       "put": {
         "operationId": "setFlagTemplateRequirement",
         "summary": "Require a template for every new flag, or stop",
-        "description": "With it on, creating a flag with no template is refused, through the API, the `iof` tool, the MCP server and an import alike. It can't be turned on while the project has no template, and the project's last template can't be deleted while it is on. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags. The change log records a change.",
+        "description": "With it on, creating a flag with no template is refused, through the API, the `iof` tool, the MCP server and an import alike. It can't be turned on while the project has no template, and the project's last template can't be deleted while it is on. Needs the permission flag-templates.manage: a project admin's. The change log records a change.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -8444,7 +8062,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8454,7 +8072,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "A system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -8564,7 +8182,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8664,7 +8282,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8690,7 +8308,7 @@
       "delete": {
         "operationId": "deleteGroup",
         "summary": "Delete a group, with its devices or conditions",
-        "description": "Refused while a flag has a setting or percentage for the group, or a key or person is limited to it. A group a field made is made again at the next check-in that brings its value.",
+        "description": "Refused while a flag has a setting or percentage for the group. A group a field made is made again at the next check-in that brings its value.",
         "parameters": [
           {
             "name": "group",
@@ -8750,7 +8368,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8766,7 +8384,7 @@
       "get": {
         "operationId": "listGuides",
         "summary": "List IoF's guides, and with a key the guides of the project's plugins, or search them",
-        "description": "Needs no key: IoF's guides, as of the server's version, say nothing of a project. With a key, the guides of the plugins granted the project, whether on or off there, are listed too, and an install admin's key lists every installed plugin's guide.",
+        "description": "Needs no key: IoF's guides, as of the server's version, say nothing of a project. With a key, the guides of the plugins granted the project, whether on or off there, are listed too, and a system admin's key lists every installed plugin's guide.",
         "security": [
           {},
           {
@@ -8838,7 +8456,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key, or of no role in the project",
+            "description": "The key is a connector key, or has no level in the project",
             "content": {
               "application/json": {
                 "schema": {
@@ -8920,7 +8538,7 @@
       "get": {
         "operationId": "readPluginGuide",
         "summary": "Read the guide of a plugin the project is granted",
-        "description": "A plugin granted the project has its guide read there whether it is on or off. An install admin reads any installed plugin's.",
+        "description": "A plugin granted the project has its guide read there whether it is on or off. A system admin reads any installed plugin's.",
         "parameters": [
           {
             "name": "plugin",
@@ -8967,7 +8585,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key, or of no role in the project",
+            "description": "The key is a connector key, or has no level in the project",
             "content": {
               "application/json": {
                 "schema": {
@@ -8983,7 +8601,7 @@
       "get": {
         "operationId": "listStandingExclusions",
         "summary": "The project's standing exclusions, by group",
-        "description": "Every role reads them. A caller with `devices.read` that is limited to no groups also gets the devices each holds, the open flags each keeps from closing as kept, and `devices`, the devices they hold in all.",
+        "description": "Every level reads them. A caller with `devices.read` also gets the devices each holds, the open flags each keeps from closing as kept, and `devices`, the devices they hold in all.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -9044,7 +8662,7 @@
       "put": {
         "operationId": "addStandingExclusion",
         "summary": "Make the group a standing exclusion, or give one a new note",
-        "description": "Every flag of the project, those made later included, is off on each device the group holds, before a freeze, a closing as kept, the device's own setting, group settings and percentages. While it holds a device that declares a flag, that flag can't be closed as kept. It only turns devices off, so no decision hook is asked. Needs standing-exclusions.manage and no limit to groups. previewStandingExclusion counts what it turns off.",
+        "description": "Every flag of the project, those made later included, is off on each device the group holds, before a freeze, a closing as kept, the device's own setting, group settings and percentages. While it holds a device that declares a flag, that flag can't be closed as kept. It only turns devices off, so no decision hook is asked. Needs standing-exclusions.manage. previewStandingExclusion counts what it turns off.",
         "parameters": [
           {
             "name": "group",
@@ -9131,7 +8749,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks standing-exclusions.manage, is limited to groups, or holds a connector key",
+            "description": "The caller lacks standing-exclusions.manage, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9145,7 +8763,7 @@
       "delete": {
         "operationId": "removeStandingExclusion",
         "summary": "Remove a standing exclusion, once the decision hooks allow it",
-        "description": "Each flag it turns on for some device is put to the decision hooks as a standing_exclusion.removed question with the group and the devices it turns on; one denial refuses it. Needs standing-exclusions.manage and no limit to groups.",
+        "description": "Each flag it turns on for some device is put to the decision hooks as a standing_exclusion.removed question with the group and the devices it turns on; one denial refuses it. Needs standing-exclusions.manage.",
         "parameters": [
           {
             "name": "group",
@@ -9225,7 +8843,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks standing-exclusions.manage or is limited to groups, it holds a connector key, or a decision hook denied it",
+            "description": "The caller lacks standing-exclusions.manage, it holds a connector key, or a decision hook denied it",
             "content": {
               "application/json": {
                 "schema": {
@@ -9242,7 +8860,7 @@
         "operationId": "previewStandingExclusion",
         "x-iof-read-only": true,
         "summary": "What adding or removing a standing exclusion does, without doing it",
-        "description": "Refuses what the change would but for a hook's denial, changes and logs nothing, and asks no hook. Needs standing-exclusions.manage, devices.read and no limit to groups.",
+        "description": "Refuses what the change would but for a hook's denial, changes and logs nothing, and asks no hook. Needs standing-exclusions.manage and devices.read.",
         "parameters": [
           {
             "name": "group",
@@ -9321,7 +8939,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks standing-exclusions.manage or devices.read, is limited to groups, or holds a connector key",
+            "description": "The caller lacks standing-exclusions.manage or devices.read, or holds a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9392,7 +9010,7 @@
       "put": {
         "operationId": "setFlagAttachment",
         "summary": "Set one of a plugin's attachments of the flag",
-        "description": "The body is the value. It is refused when it does not match the attachment's schema, and, while the plugin is on, when the plugin's check refuses it, with the plugin's reason. Needs what setting the flag's field values needs: `flags.create`, not limited to groups, and on owned flags only for a caller limited to its own. Tells webhooks `flag.attachment_set`.",
+        "description": "The body is the value. It is refused when it does not match the attachment's schema, and, while the plugin is on, when the plugin's check refuses it, with the plugin's reason. Needs what setting the flag's field values needs: `flags.create`, and for a member a flag they own. Tells webhooks `flag.attachment_set`.",
         "parameters": [
           {
             "name": "name",
@@ -9480,7 +9098,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9552,7 +9170,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9663,7 +9281,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9742,7 +9360,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's level does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -10144,13 +9762,13 @@
           "devices": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many devices that is, among those the caller reaches. Absent without devices.read"
+            "description": "How many devices that is. Absent without devices.read"
           },
           "picked": {
             "$ref": "#/components/schemas/Rollout"
           },
           "effect": {
-            "description": "How many devices the change turns the flag on and off for at their next check-in, by what each last reported. For a caller limited to groups, among the devices it reaches, as `devices` and `picked` are. Absent without devices.read",
+            "description": "How many devices the change turns the flag on and off for at their next check-in, by what each last reported. Absent without devices.read",
             "$ref": "#/components/schemas/FlagEffect"
           },
           "keeps": {
@@ -11196,7 +10814,7 @@
                 },
                 "devices": {
                   "type": "integer",
-                  "description": "The devices the caller reaches that have checked in"
+                  "description": "The devices of the project that have checked in"
                 },
                 "declaring": {
                   "type": "integer",
@@ -11571,9 +11189,7 @@
           "id",
           "name",
           "kind",
-          "role",
-          "groups",
-          "own_flags",
+          "level",
           "key"
         ],
         "properties": {
@@ -11589,30 +11205,19 @@
               "connector"
             ]
           },
-          "role": {
+          "level": {
             "description": "Null for a connector key",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "$ref": "#/components/schemas/Level"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "groups": {
-            "$ref": "#/components/schemas/Groups"
-          },
-          "own_flags": {
-            "type": "boolean",
-            "description": "Changes only the flags it owns"
-          },
           "key": {
             "type": "string"
-          },
-          "install_admin": {
-            "type": "boolean",
-            "description": "Present, and true, for an install admin"
           }
         }
       },
@@ -11647,7 +11252,7 @@
             ]
           },
           "by_id": {
-            "description": "The key's, person's or plugin's ID, 0 for the configuration file; null in entries made before roles",
+            "description": "The key's, person's or plugin's ID, 0 for the configuration file; null in entries made before the change log recorded IDs",
             "oneOf": [
               {
                 "type": "integer"
@@ -11683,9 +11288,6 @@
               "revoke_key",
               "set_key_access",
               "set_person_access",
-              "create_role",
-              "edit_role",
-              "delete_role",
               "add_owner",
               "remove_owner",
               "create_team",
@@ -11719,7 +11321,7 @@
               "plugin_action",
               "create_project",
               "rename_project",
-              "set_install_admin",
+              "set_system_admin",
               "install_plugin",
               "upgrade_plugin",
               "delete_plugin",
@@ -11741,34 +11343,13 @@
           }
         }
       },
-      "Role": {
-        "type": "string",
-        "description": "A role's name: viewer, operator, admin or a custom role"
-      },
-      "Groups": {
-        "description": "The groups a key is limited to, sorted, or null for every device",
-        "oneOf": [
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
       "Key": {
         "type": "object",
         "required": [
           "id",
           "name",
           "kind",
-          "role",
-          "groups",
-          "own_flags",
+          "level",
           "created_by",
           "created_at",
           "revoked_at"
@@ -11786,23 +11367,16 @@
               "connector"
             ]
           },
-          "role": {
-            "description": "Null for a connector key, and for an operator key made before roles",
+          "level": {
+            "description": "Null for a connector key, and for an operator key no one has given a level",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "$ref": "#/components/schemas/Level"
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "groups": {
-            "$ref": "#/components/schemas/Groups"
-          },
-          "own_flags": {
-            "type": "boolean",
-            "description": "Changes only the flags it owns"
           },
           "created_by": {
             "type": "string"
@@ -11820,9 +11394,9 @@
               }
             ]
           },
-          "install_admin": {
+          "system_admin": {
             "type": "boolean",
-            "description": "Present, and true, for an install admin"
+            "description": "Present, and true, for a system admin, who is a project admin in every project"
           }
         }
       },
@@ -11953,7 +11527,7 @@
             "$ref": "#/components/schemas/FlagStatus"
           },
           "last_change": {
-            "description": "The change log's last entry about the flag, other than one of a change a decision hook refused. Of an import's `detail` it has only the flag, under `flags`. Left out for a caller who may not read the log, which needs the permission change-log.read and no limit to groups",
+            "description": "The change log's last entry about the flag, other than one of a change a decision hook refused. Of an import's `detail` it has only the flag, under `flags`. Left out for a caller who may not read the log, which needs the permission change-log.read",
             "$ref": "#/components/schemas/LogEntry"
           },
           "group_sizes": {
@@ -12069,9 +11643,7 @@
           "issuer",
           "subject",
           "name",
-          "role",
-          "groups",
-          "own_flags",
+          "level",
           "access_from",
           "first_sign_in",
           "last_sign_in"
@@ -12090,30 +11662,23 @@
             "type": "string",
             "description": "The name the ID token gave at the last sign-in"
           },
-          "role": {
-            "description": "Null until an admin or the identity provider's groups give one",
+          "level": {
+            "description": "Null until a project admin or the identity provider's groups give one. A system admin is listed as a project admin",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "$ref": "#/components/schemas/Level"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "groups": {
-            "$ref": "#/components/schemas/Groups"
-          },
-          "own_flags": {
-            "type": "boolean",
-            "description": "Changes only the flags it owns"
-          },
           "access_from": {
             "enum": [
               "iof",
               "provider"
             ],
-            "description": "provider: each sign-in sets the role and limits from the identity provider's groups. iof: an admin sets them"
+            "description": "provider: each sign-in sets the level from the identity provider's groups. iof: a project admin sets it"
           },
           "first_sign_in": {
             "$ref": "#/components/schemas/Time"
@@ -12121,9 +11686,9 @@
           "last_sign_in": {
             "$ref": "#/components/schemas/Time"
           },
-          "install_admin": {
+          "system_admin": {
             "type": "boolean",
-            "description": "Present, and true, for an install admin"
+            "description": "Present, and true, for a system admin, who is a project admin in every project"
           }
         }
       },
@@ -12145,34 +11710,10 @@
           "devices.request-report",
           "keys.manage",
           "people.manage",
-          "roles.manage",
           "teams.manage",
           "flag-templates.manage",
           "standing-exclusions.manage"
         ]
-      },
-      "RoleDetail": {
-        "type": "object",
-        "required": [
-          "name",
-          "built_in",
-          "permissions"
-        ],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "built_in": {
-            "type": "boolean",
-            "description": "A built-in role can't be edited or deleted"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Permission"
-            }
-          }
-        }
       },
       "Party": {
         "type": "object",
@@ -12334,7 +11875,7 @@
           },
           "devices": {
             "type": "integer",
-            "description": "How many devices the percentage decides for: for all devices, those that have checked in, that the caller reaches and that no group or device setting of the flag decides for; for a group, its members"
+            "description": "How many devices the percentage decides for: for all devices, those that have checked in and that no group or device setting of the flag decides for; for a group, its members"
           }
         },
         "additionalProperties": false
@@ -12849,35 +12390,16 @@
             },
             "description": "The projects it acts in"
           },
-          "role": {
+          "level": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Role"
+                "$ref": "#/components/schemas/Level"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Its role in each of them; without one it calls no operation"
-          },
-          "groups": {
-            "oneOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "minItems": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The groups it is limited to; null for every device"
-          },
-          "own_flags": {
-            "type": "boolean",
-            "description": "Limited to the flags it owns"
+            "description": "Its level in each of them; without one it calls no operation"
           },
           "events": {
             "type": "array",
@@ -13163,11 +12685,11 @@
           },
           "memory_bytes": {
             "type": "integer",
-            "description": "What it is held to: what it declared, or what an install admin gave instead"
+            "description": "What it is held to: what it declared, or what a system admin gave instead"
           },
           "call_timeout_ms": {
             "type": "integer",
-            "description": "What it is held to: what it declared, or what an install admin gave instead"
+            "description": "What it is held to: what it declared, or what a system admin gave instead"
           },
           "declared": {
             "type": "object",
@@ -13191,7 +12713,7 @@
               "memory_bytes",
               "call_timeout_ms"
             ],
-            "description": "What an install admin gave in place of what it declares, which an update keeps. A null is a limit nobody gave",
+            "description": "What a system admin gave in place of what it declares, which an update keeps. A null is a limit nobody gave",
             "properties": {
               "memory_bytes": {
                 "type": [
@@ -13525,7 +13047,7 @@
           "devices": {
             "type": "integer",
             "minimum": 0,
-            "description": "For a preview, how many devices have checked in that the caller reaches. Absent without devices.read and for a narrowing made"
+            "description": "For a preview, how many devices have checked in. Absent without devices.read and for a narrowing made"
           },
           "flags": {
             "type": "array",
@@ -13597,7 +13119,7 @@
           "devices": {
             "type": "integer",
             "minimum": 0,
-            "description": "For a preview, how many devices have checked in that the caller reaches. Absent without devices.read and for a change made"
+            "description": "For a preview, how many devices have checked in. Absent without devices.read and for a change made"
           },
           "flags": {
             "type": "array",
@@ -13848,7 +13370,7 @@
               "setting_a_flag",
               "managing_groups"
             ],
-            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups, limited to none"
+            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups"
           },
           "applies_to": {
             "enum": [
@@ -13901,7 +13423,7 @@
               "setting_a_flag",
               "managing_groups"
             ],
-            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups, limited to none"
+            "description": "What the operator must be allowed to do: read devices; set the flag the body's `flag` names, for the group its `group` names or for all devices; or manage groups"
           },
           "applies_to": {
             "enum": [
@@ -13951,7 +13473,7 @@
           "devices": {
             "type": "integer",
             "minimum": 0,
-            "description": "The devices the group holds, whether or not they have checked in; given to a caller with `devices.read` and no limit to groups"
+            "description": "The devices the group holds, whether or not they have checked in; given to a caller with `devices.read`"
           },
           "keeps_open": {
             "type": "integer",
@@ -14112,6 +13634,14 @@
             "description": "Whether the plugin is on in the project and checks a value it is given"
           }
         }
+      },
+      "Level": {
+        "enum": [
+          "viewer",
+          "member",
+          "project_admin"
+        ],
+        "description": "A level in a project: a viewer reads; a member also creates flags and changes the flags they or one of their teams own; a project admin does everything in the project"
       }
     },
     "parameters": {
@@ -14119,7 +13649,7 @@
         "name": "IoF-Project",
         "in": "header",
         "required": false,
-        "description": "The project the call acts in. Left out, the key's own project: the default one for an install admin key. A key of one project is refused every other with 403; an install admin that names a project that does not exist gets 404.",
+        "description": "The project the call acts in. Left out, the key's own project: the default one for a system admin key. A key of one project is refused every other with 403; a system admin that names a project that does not exist gets 404.",
         "schema": {
           "type": "string"
         }

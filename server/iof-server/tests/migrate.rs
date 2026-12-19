@@ -120,7 +120,6 @@ fn creates_the_database_with_every_table_in_the_design() {
             "projects",
             "publishers",
             "retries",
-            "roles",
             "sessions",
             "settings",
             "sign_ins",
@@ -142,7 +141,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 46);
+    assert_eq!(tables(&workspace.database()).len(), 45);
 }
 
 #[test]

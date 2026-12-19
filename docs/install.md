@@ -98,7 +98,7 @@ The keys below are not flags. Add them to `/etc/iof/iof.toml` by hand:
 |---|---|
 | `[signer]` | `configure` writes `kind = "file"` with the key's `path` and its `key_id`. To keep the key in a signing service you run instead, replace them with `kind = "service"`, `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, and delete the key file; the [server design](../design/server.md) gives the service's two calls. |
 | `restore_on_enable` | Optional. When a disabled flag is enabled, IoF deletes the flag's settings, so it stays off until an operator chooses who gets it. `true` keeps them instead. |
-| `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
+| `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their level from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `level` (`viewer`, `member` or `project_admin`) and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise a project admin sets each person's level with `iof person set`. The [web UI design](../design/ui.md) has the details. |
 | `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
 
 ## 4. Install the TLS certificate
@@ -112,7 +112,7 @@ sudo install -o iof -g iof -m 600 privkey.pem /etc/iof/tls-key.pem
 
 ## 5. Create the first operator key
 
-`iof-server init` creates the database and the first operator key, an install admin: it has the admin role for every device in every [project](#projects), and creates projects. `init` prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
+`iof-server init` creates the database and the first operator key, a system admin: it is a project admin in every [project](#projects), and creates projects. `init` prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
 
 ```sh
 IOF_KEY="$(sudo -u iof iof-server init /etc/iof/iof.toml alice)"
@@ -120,7 +120,7 @@ export IOF_KEY
 echo "$IOF_KEY"
 ```
 
-`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key create <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role create` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles.md) says what each permission and limit allows.
+`init` refuses to make a second system admin key while one is live. Make more, one per person, with `iof key create <name> <level>`: `viewer` reads, `member` creates flags and changes the flags it or its teams own, and `project-admin` does everything in the project. No other key is a system admin: make a person one with `iof system-admin add <id>` once they have signed in. The [access levels design](../design/roles.md#levels) says what each level allows.
 
 ## 6. Start the server
 
@@ -180,7 +180,7 @@ Give the `key` it prints to whoever runs the connector: the [Leshan connector](.
 
 ## Projects
 
-One server can serve several independent products, each in a project of its own: its flags, devices, groups, settings, keys, roles and change log, which nothing done in another project reaches. An install has the project `default`, and with one product there is nothing to do. An install admin makes another:
+One server can serve several independent products, each in a project of its own: its flags, devices, groups, settings, keys, levels and change log, which nothing done in another project reaches. An install has the project `default`, and with one product there is nothing to do. A system admin makes another:
 
 ```sh
 iof project create sensor
@@ -208,7 +208,7 @@ path = "/etc/iof/sensor-signing-key.pem"
 key_id = 1
 ```
 
-An install admin renames a project with `iof project rename sensor heat-pump`, or on the Projects page, and its keys, people's roles, flags and devices go with it. Where the configuration names the project, in its signer table or an `[[oidc.map]]` entry, change the name there and restart the server first: the rename is refused until then. A plugin granted the project carries on under the new name, with its schedules and other keys in the project. Scripts, `IOF_PROJECT` and saved links that name the old name are refused afterwards. The default project can be renamed too, and stays the default: `iof` and scripts that name no project go on acting in it.
+A system admin renames a project with `iof project rename sensor heat-pump`, or on the Projects page, and its keys, people's levels, flags and devices go with it. Where the configuration names the project, in its signer table or an `[[oidc.map]]` entry, change the name there and restart the server first: the rename is refused until then. A plugin granted the project carries on under the new name, with its schedules and other keys in the project. Scripts, `IOF_PROJECT` and saved links that name the old name are refused afterwards. The default project can be renamed too, and stays the default: `iof` and scripts that name no project go on acting in it.
 
 The [projects design](../design/projects.md) says what belongs to a project and what belongs to the install.
 

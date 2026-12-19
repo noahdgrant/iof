@@ -19,8 +19,8 @@ file = "/usr/local/lib/iof/iof-plugin-rollout-schedules.wasm"
 enabled = true
 '
 start_server http://127.0.0.1:8080
-# The grant docs/plugins.md gives it, by the first key, an install admin's.
-iof plugin grant rollout-schedules --in-project default --role operator \
+# The grant docs/plugins.md gives it, by the first key, a system admin's.
+iof plugin grant rollout-schedules --in-project default --level project-admin \
   --event flag.setting_set --event flag.limits_set --event flag.disabled \
   --event flag.enabled --event flag.deleted --event flag.state_set \
   --event flag.frozen \

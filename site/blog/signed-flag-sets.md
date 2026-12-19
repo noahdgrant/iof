@@ -107,22 +107,20 @@ Every request needs a key, or a person signed in to the web UI through your OIDC
 
 A **connector key** reaches the check-in call and nothing else. Taking over a connector doesn't let anyone create or change a flag.
 
-Every other key and person has one **role**, a named set of permissions. `viewer`, `operator` and `admin` are built in, and you can make your own. Two limits narrow a key further: to some device groups, and to the flags it owns. For example, a key for a script that rolls out one team's flag to test devices:
+Every other key and person has one **level** in each project: viewer, member or project admin. A viewer reads. A member creates flags and changes only the flags it, or one of its teams, owns. A project admin does everything in the project. A system admin is a project admin in every project and manages the server. For example, a key for a script that rolls out one team's flag:
 
 ```sh
-iof group create beta
-iof role create rollout devices.read flags.set flags.retry
-iof key create ci rollout --group beta --own-flags
+iof key create ci member
 iof flag own new-filter key 3   # 3 stands for the ID of the key just made
 ```
 
-That key sets and retries `new-filter` for the `beta` group and its devices. It can't disable it, set it for every device or touch a flag it doesn't own. A refusal says what was needed:
+That key sets, disables and retries `new-filter`. It can't touch a flag it doesn't own, or change a group, a device's values or who has access. A refusal says what was needed:
 
 ```text
-this needs the permission flags.disable, and the key "ci" has the role "rollout"
+this needs ownership of the flag "other-flag", and the key "ci" is a member, who changes only the flags they or their teams own
 ```
 
-Nobody gives out a permission they don't hold. The [roles design](../../design/roles.md) lists every permission, and what each limit does on each route.
+Nobody gives more than project admin within a project. The [access levels design](../../design/roles.md) lists what each level may do on each route.
 
 ## What signing doesn't do
 
@@ -138,7 +136,7 @@ Each design says what it defends against and who it trusts:
 - [Protocol security](../../design/protocol.md#security): the signature, the keys and the path to the device.
 - [Server security](../../design/server.md#security): the signing key and API keys.
 - [Agent security](../../design/agent.md#security): bytes from the network, and what is kept in flash.
-- [Roles security](../../design/roles.md#security): what a limited key can't reach.
+- [Access levels security](../../design/roles.md#security): what a member's key can't reach.
 - [Web UI security](../../design/ui.md#security): sign-in and sessions.
 
 To report a vulnerability, follow the [security policy](../../SECURITY.md).

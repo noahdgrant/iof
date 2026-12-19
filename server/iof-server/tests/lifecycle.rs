@@ -99,14 +99,28 @@ fn details(log: &[(String, String, String, Value)], action: &str) -> Vec<Value> 
         .collect()
 }
 
-/// A key with the role `role` in the default project, and the rest of `access`.
-async fn key(install: &Install, name: &str, role: &str, access: Value) -> String {
-    let mut body = access;
-    body["name"] = json!(name);
-    body["kind"] = json!("operator");
-    body["role"] = json!(role);
+/// A key with `level` in the default project.
+async fn key(install: &Install, name: &str, level: &str) -> String {
+    let body = json!({"name": name, "kind": "operator", "level": level});
     let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
     created["key"].as_str().unwrap().to_owned()
+}
+
+/// A member's key in the default project that owns `flag`.
+async fn owner(install: &Install, name: &str, flag: &str) -> String {
+    let body = json!({"name": name, "kind": "operator", "level": "member"});
+    let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+    let path = format!("/v1/flags/{flag}/owners/key/{}", created["id"]);
+    install.ok(Method::PUT, &path, None).await;
+    created["key"].as_str().unwrap().to_owned()
+}
+
+/// The refusal of a change to `flag` by the member `name`, who does not own it.
+fn not_owned(flag: &str, name: &str) -> String {
+    format!(
+        "this needs ownership of the flag \"{flag}\", and the key \"{name}\" is a member, who \
+         changes only the flags they or their teams own"
+    )
 }
 
 /// What the device `d1` gets of its first flag, and what decided it.
@@ -279,38 +293,21 @@ async fn closing_needs_flags_close_and_what_can_turn_it_on_needs_flags_set_all_t
     let (status, _) = move_to(&install, "missing", json!({"state": "kept"})).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    for (name, permissions) in [
-        ("closer", json!(["flags.close"])),
-        ("setter", json!(["flags.set-all", "flags.delete"])),
-        ("both", json!(["flags.close", "flags.set-all"])),
-    ] {
-        let role = json!({"name": name, "permissions": permissions});
-        install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    }
-    let closer = key(&install, "closer", "closer", json!({})).await;
-    let setter = key(&install, "setter", "setter", json!({})).await;
-    let both = key(&install, "both", "both", json!({})).await;
-    let limited = key(&install, "limited", "both", json!({"groups": ["beta"]})).await;
-    let owner = key(&install, "owner", "both", json!({"own_flags": true})).await;
-    let close = "this needs the permission flags.close, and the key \"setter\" has the role \
-                 \"setter\"";
-    let set_all = "this needs the permission flags.set-all, and the key \"closer\" has the role \
-                   \"closer\"";
-    let groups = "this needs a role not limited to groups, and the key \"limited\" is limited to \
-                  \"beta\"";
-    let owned = "this needs ownership of the flag \"radio\", and the key \"owner\" is limited to \
-                 the flags it owns";
+    let viewer = key(&install, "vic", "viewer").await;
+    let member = key(&install, "mo", "member").await;
+    let ann = owner(&install, "ann", "radio").await;
+    let owned = not_owned("radio", "mo");
     let ask = async |token: &str, path: &str, method: Method, body: Value| {
         let path = format!("/v1/flags/radio/{path}");
         install
             .call(token, "default", method, &path, Some(body))
             .await
     };
-    for (from, to, refused) in [
-        ("active", "kept", true),
-        ("active", "dropped", false),
-        ("kept", "active", true),
-        ("dropped", "active", true),
+    for (from, to) in [
+        ("active", "kept"),
+        ("active", "dropped"),
+        ("kept", "active"),
+        ("dropped", "active"),
     ] {
         moved(&install, "radio", "active").await;
         moved(&install, "radio", from).await;
@@ -322,20 +319,16 @@ async fn closing_needs_flags_close_and_what_can_turn_it_on_needs_flags_set_all_t
             ("preview", Method::POST, preview),
             ("state", Method::PUT, json!({"state": to})),
         ] {
-            for (token, said) in [(&setter, close), (&limited, groups), (&owner, owned)] {
-                let (status, answer) = ask(token, path, method.clone(), body.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}: {answer}");
-                assert_eq!(answer["error"], said);
-            }
-            if refused {
-                let (status, answer) = ask(&closer, path, method.clone(), body.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}");
-                assert_eq!(answer["error"], set_all);
-            }
+            let (status, answer) = ask(&viewer, path, method.clone(), body.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}: {answer}");
+            let said = answer["error"].as_str().unwrap();
+            assert!(said.ends_with("and the key \"vic\" is a viewer"), "{said}");
+            let (status, answer) = ask(&member, path, method.clone(), body.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}: {answer}");
+            assert_eq!(answer["error"], owned);
         }
         assert_eq!(listed(&install, "radio").await["state"], from);
-        let may = if refused { &both } else { &closer };
-        let (status, answer) = ask(may, "state", Method::PUT, json!({"state": to})).await;
+        let (status, answer) = ask(&ann, "state", Method::PUT, json!({"state": to})).await;
         assert!(status.is_success(), "{from} to {to}: {answer}");
         assert_eq!(listed(&install, "radio").await["state"], to);
     }
@@ -654,17 +647,13 @@ async fn enabling_a_flag_closed_as_kept_turns_it_on_again_with_its_settings() {
     let path = "/v1/flags/radio/disable";
     install.ok(Method::PUT, path, None).await;
     assert_eq!(resolved(&install).await.0, "disabled");
-    for (name, permissions) in [
-        ("disabler", json!(["flags.disable"])),
-        ("setter", json!(["flags.set-all"])),
-    ] {
-        let role = json!({"name": name, "permissions": permissions});
-        install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    }
-    let disabler = key(&install, "disabler", "disabler", json!({})).await;
-    let setter = key(&install, "setter", "setter", json!({})).await;
+    let viewer = key(&install, "vic", "viewer").await;
+    let member = key(&install, "mo", "member").await;
     let preview = json!({"change": "enable"});
-    for (caller, lacks) in [(&disabler, "flags.set-all"), (&setter, "flags.disable")] {
+    for (caller, sentence) in [
+        (&viewer, "and the key \"vic\" is a viewer".to_owned()),
+        (&member, not_owned("radio", "mo")),
+    ] {
         for (method, path, body) in [
             (Method::DELETE, path, None),
             (
@@ -675,7 +664,10 @@ async fn enabling_a_flag_closed_as_kept_turns_it_on_again_with_its_settings() {
         ] {
             let (status, said) = install.call(caller, "default", method, path, body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{said}");
-            assert!(said["error"].as_str().unwrap().contains(lacks), "{said}");
+            assert!(
+                said["error"].as_str().unwrap().ends_with(&sentence),
+                "{said}"
+            );
         }
     }
 
@@ -706,11 +698,12 @@ async fn enabling_a_flag_closed_as_kept_turns_it_on_again_with_its_settings() {
     let counts = install.ok(Method::GET, path_of_counts, None).await;
     assert_eq!(counts["on_for"], 3);
 
-    // Any other flag is enabled with flags.disable alone, and stays off.
+    // Any other flag is enabled, by its owner too, and stays off.
     moved(&install, "radio", "active").await;
     install.ok(Method::PUT, path, None).await;
+    let ann = owner(&install, "ann", "radio").await;
     let (status, said) = install
-        .call(&disabler, "default", Method::DELETE, path, None)
+        .call(&ann, "default", Method::DELETE, path, None)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
     assert_eq!(resolved(&install).await.0, "off");
@@ -902,20 +895,6 @@ async fn deleting_a_declared_flag_needs_force_and_its_name_is_never_used_again()
         );
     }
     assert_eq!(listed(&install, "radio").await["state"], "active");
-    // Who may not read devices is told that some declare it, and no more of them.
-    let role = json!({"name": "deleter", "permissions": ["flags.delete"]});
-    install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    let deleter = key(&install, "deleter", "deleter", json!({})).await;
-    let (status, said) = install
-        .call(&deleter, "default", Method::DELETE, "/v1/flags/radio", None)
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(
-        said["error"],
-        "devices still report declaring the flag \"radio\"; close the flag to finish with it, or \
-         delete it with force to turn it off on them"
-    );
-
     let path = "/v1/flags/radio?force=true";
     install.ok(Method::DELETE, path, None).await;
 
@@ -1215,50 +1194,6 @@ async fn each_measure_marks_the_flags_that_meet_it() {
         let everyone = found.iter().any(|(name, _)| name == "everyone");
         assert_eq!(everyone, stale_everyone, "{from}");
     }
-}
-
-#[tokio::test]
-async fn a_caller_limited_to_groups_counts_only_its_groups_devices() {
-    let install = aged().await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
-        .await;
-    install
-        .ok(
-            Method::PUT,
-            "/v1/groups/beta/devices",
-            Some(json!({"devices": ["d2"]})),
-        )
-        .await;
-    let key = install
-        .ok(
-            Method::POST,
-            "/v1/keys",
-            Some(json!({"name": "beta", "kind": "operator", "role": "viewer",
-                "groups": ["beta"]})),
-        )
-        .await;
-
-    let (status, report) = install
-        .call(
-            key["key"].as_str().unwrap(),
-            "default",
-            Method::GET,
-            "/v1/stale-flags",
-            None,
-        )
-        .await;
-
-    assert_eq!(status, StatusCode::OK);
-    let half = &report["flags"][2];
-    assert_eq!(
-        (&half["devices"], &half["declaring"], &half["on"]),
-        (&json!(1), &json!(1), &json!(0))
-    );
-    assert_eq!(
-        half["versions"],
-        json!([{"firmware_version": "2.0.0-rc.1", "devices": 1}])
-    );
 }
 
 #[tokio::test]

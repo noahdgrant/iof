@@ -14,13 +14,13 @@ import { ShownOnce } from "../components/secret.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { reach, type Holder, type Key, type Person } from "./describe.ts";
-import { CreateKey, RevokeKey, SetAccess, SetInstallAdmin } from "./dialogs.tsx";
+import { shownLevel, type Holder, type Key, type Person } from "./describe.ts";
+import { CreateKey, RevokeKey, SetAccess, SetSystemAdmin } from "./dialogs.tsx";
 import { keysQuery, keysSearch, peopleQuery, peopleSearch, type KeysSearch, type PeopleSearch } from "./search.ts";
 
 type Ask =
   | { kind: "person"; person: Person }
-  | { kind: "install-admin"; person: Person }
+  | { kind: "system-admin"; person: Person }
   | { kind: "key"; operatorKey: Key }
   | { kind: "revoke"; revoked: Key }
   | { kind: "create" }
@@ -40,23 +40,17 @@ const Named = ({ name, id, title = name }: { name: string; id: number; title?: s
   </div>
 );
 
-function Role({ holder }: { holder: Holder & { kind?: Key["kind"] } }) {
-  const { role } = reach(holder);
-  if (holder.install_admin) return <Badge kind="good">{role}</Badge>;
-  return holder.role === null ? <Badge>{role}</Badge> : <Line>{role}</Line>;
+function LevelOf({ holder }: { holder: Holder & { kind?: Key["kind"] } }) {
+  const level = shownLevel(holder);
+  if (holder.system_admin) return <Badge kind="good">{level}</Badge>;
+  return holder.level === null ? <Badge>{level}</Badge> : <Line>{level}</Line>;
 }
 
-/** The three columns that say what a person or a key may do. */
-const reaches = <Row extends Holder & { kind?: Key["kind"] }>() => {
-  const column = createColumnHelper<Features, Row>();
-  return [
-    column.display({ id: "role", header: "Role", cell: ({ row: { original } }) => <Role holder={original} /> }),
-    column.display({ id: "devices", header: "Devices", cell: ({ row: { original } }) => <Line>{reach(original).devices}</Line> }),
-    column.display({ id: "flags", header: "Flags", cell: ({ row: { original } }) => <Line>{reach(original).flags}</Line> }),
-  ];
-};
+/** The column that says what a person or a key may do in the project. */
+const levels = <Row extends Holder & { kind?: Key["kind"] }>() =>
+  createColumnHelper<Features, Row>().display({ id: "level", header: "Level", cell: ({ row: { original } }) => <LevelOf holder={original} /> });
 
-const WIDTHS = { role: "14%", devices: "17%", flags: "13%", from: "15%", last_sign_in: "13%", created_by: "15%", created_at: "13%", changes: "52px" };
+const WIDTHS = { level: "20%", from: "18%", last_sign_in: "16%", created_by: "20%", created_at: "16%", changes: "52px" };
 
 const person = createColumnHelper<Features, Person>();
 
@@ -66,13 +60,13 @@ const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
       header: "Person",
       cell: ({ row: { original } }) => <Named name={original.name} id={original.id} title={`${original.subject} at ${original.issuer}`} />,
     }),
-    ...reaches<Person>(),
+    levels<Person>(),
     person.display({
       id: "from",
       header: "Access from",
       cell: ({ row: { original } }) =>
-        // An install admin's access comes from neither, and neither does that of no role.
-        original.install_admin || original.role === null ? "—" : original.access_from === "provider" ? "Identity provider" : "IoF",
+        // A system admin's access comes from neither, and neither does that of no level.
+        original.system_admin || original.level === null ? "—" : original.access_from === "provider" ? "Identity provider" : "IoF",
     }),
     person.accessor("last_sign_in", {
       header: "Last sign-in",
@@ -83,13 +77,13 @@ const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
       header: () => <span className="sr-only">Changes</span>,
       cell: ({ row: { original } }) => {
         const changes: RowChange[] = [];
-        // The role of an install admin is not set in a project.
-        if (!original.install_admin) changes.push({ label: "Set access", onSelect: () => ask({ kind: "person", person: original }) });
-        if (session.install_admin) {
+        // The level of a system admin is not set in a project.
+        if (!original.system_admin) changes.push({ label: "Set access", onSelect: () => ask({ kind: "person", person: original }) });
+        if (session.system_admin) {
           changes.push({
-            label: original.install_admin ? "Remove install admin" : "Make install admin",
-            danger: original.install_admin,
-            onSelect: () => ask({ kind: "install-admin", person: original }),
+            label: original.system_admin ? "Remove system admin" : "Make system admin",
+            danger: original.system_admin,
+            onSelect: () => ask({ kind: "system-admin", person: original }),
           });
         }
         return <RowMenu of={original.name} changes={changes} />;
@@ -102,7 +96,7 @@ const key = createColumnHelper<Features, Key>();
 const keyColumns = (ask: (asked: Ask) => void) =>
   key.columns([
     key.accessor("name", { header: "Key", cell: ({ row: { original } }) => <Named name={original.name} id={original.id} /> }),
-    ...reaches<Key>(),
+    levels<Key>(),
     key.accessor("created_by", { header: "Created by", cell: ({ row: { original } }) => <Line>{original.created_by}</Line> }),
     key.accessor("created_at", { header: "Created", cell: ({ row: { original } }) => <Ago at={original.created_at} /> }),
     key.display({
@@ -110,8 +104,8 @@ const keyColumns = (ask: (asked: Ask) => void) =>
       header: () => <span className="sr-only">Changes</span>,
       cell: ({ row: { original } }) => {
         const changes: RowChange[] = [{ label: "Revoke", danger: true, onSelect: () => ask({ kind: "revoke", revoked: original }) }];
-        // A connector key and an install admin key have no role to set.
-        if (original.kind === "operator" && !original.install_admin) {
+        // A connector key and a system admin key have no level to set.
+        if (original.kind === "operator" && !original.system_admin) {
           changes.unshift({ label: "Set access", onSelect: () => ask({ kind: "key", operatorKey: original }) });
         }
         return <RowMenu of={original.name} changes={changes} />;
@@ -154,8 +148,8 @@ function People({ session, ask }: { session: Session; ask: (asked: Ask) => void 
           widths={WIDTHS}
           sorts={{ name: "name", last_sign_in: "last_sign_in" }}
           unsorted="name"
-          className="min-w-[52rem]"
-          empty={search.q ? "No people match." : "Nobody within your limits has signed in."}
+          className="min-w-[44rem]"
+          empty={search.q ? "No people match." : "Nobody has signed in yet."}
           noun={(total) => (total === 1 ? "person" : "people")}
         />
       )}
@@ -193,7 +187,7 @@ function Keys({ ask, children }: { ask: (asked: Ask) => void; children: ReactNod
           widths={WIDTHS}
           sorts={{ name: "name", created_at: "created_at" }}
           unsorted="name"
-          className="min-w-[52rem]"
+          className="min-w-[44rem]"
           empty={search.q ? "No keys match." : "No keys yet."}
           noun={(total) => (total === 1 ? "key" : "keys")}
         />
@@ -224,7 +218,7 @@ export function AccessPage() {
       {!people && !keys && <p>You can't see who has access.</p>}
       {asked?.kind === "person" && <SetAccess {...context} person={asked.person} />}
       {asked?.kind === "key" && <SetAccess {...context} operatorKey={asked.operatorKey} />}
-      {asked?.kind === "install-admin" && <SetInstallAdmin {...context} person={asked.person} />}
+      {asked?.kind === "system-admin" && <SetSystemAdmin {...context} person={asked.person} />}
       {asked?.kind === "revoke" && <RevokeKey {...context} revoked={asked.revoked} />}
       {asked?.kind === "create" && <CreateKey {...context} onMade={({ name, key }) => setAsked({ kind: "made", name, key })} />}
       {asked?.kind === "made" && <ShownOnce label={`Key ${asked.name}`} value={asked.key} onClose={context.onClose} />}

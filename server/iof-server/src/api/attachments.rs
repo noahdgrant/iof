@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{AnyConnection, Transaction};
 
-use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
+use super::{Answer, Api, Body, Error, allowed, may_own, needs, no_content};
 use crate::keys::Caller;
 use crate::plugins::{self, Installed, State as PluginState};
 use crate::roles::{self, Permission};
@@ -334,10 +334,9 @@ async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Call
 }
 
 /// Refuses a caller that may not set the flag's attachments: those who may set its field
-/// values, `flags.create` not limited to groups, on owned flags only for a caller limited to
-/// its own.
+/// values: `flags.create`, on owned flags only for a member.
 async fn may_attach(api: &Api, caller: &Caller, flag: &str) -> Result<(), Error> {
-    unlimited(caller, Permission::FlagsCreate)?;
+    needs(caller, Permission::FlagsCreate)?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, caller, flag).await
 }
@@ -377,7 +376,7 @@ async fn remove(
     path: Result<AttachmentPath, PathRejection>,
 ) -> Answer {
     let Path((flag, plugin, name)) = path?;
-    unlimited(&caller, Permission::FlagsCreate)?;
+    needs(&caller, Permission::FlagsCreate)?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     let removed = sqlx::query(

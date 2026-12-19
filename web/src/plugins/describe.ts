@@ -1,9 +1,11 @@
 /** Plugins in words, and their grant and settings as forms hold them (design/plugins.md). */
+import type { Level } from "../api/client.ts";
 import type { components } from "../api/schema";
 import type { Kind } from "../components/ui/badge.tsx";
 import { bytes, bytesIn } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import type { EventType } from "../lib/events.ts";
+import { levelWords } from "../lib/person.ts";
 
 export type Plugin = components["schemas"]["Plugin"];
 export type Publisher = components["schemas"]["Publisher"];
@@ -56,12 +58,8 @@ export function supplies({ field_source: source, projects }: Grant): string | un
   return `Asked for device field values at check-ins in ${where}, which wait up to ${count(source.timeout_ms)} ms, with at most ${count(source.max_concurrent)} at once`;
 }
 
-/** The role a plugin calls the API with and what that is limited to, where it has one. */
-export function acts({ role, groups, own_flags }: Grant): { role: string; limits: string } | undefined {
-  if (role === null) return undefined;
-  const limits = [groups && `only the groups ${groups.join(", ")}`, own_flags && "only the flags it owns"];
-  return { role, limits: limits.filter(Boolean).join(", ") };
-}
+/** The level a plugin calls the API with in its projects, where it has one. */
+export const acts = ({ level }: Grant): string | undefined => (level === null ? undefined : levelWords(level));
 
 /** What a person should know of who made a plugin before it runs. */
 export function unproven(signed: Plugin["signed_by"]): string | undefined {
@@ -72,11 +70,8 @@ export function unproven(signed: Plugin["signed_by"]): string | undefined {
 /** A grant as its form holds it. */
 export interface GrantDraft {
   projects: string[];
-  role: string;
-  /** Whether it is limited to `groups`, one a line. */
-  limited: boolean;
-  groups: string;
-  own_flags: boolean;
+  /** Its level in each project, or none. */
+  level: Level | "";
   events: EventType[];
   storage: string;
   clock: boolean;
@@ -91,10 +86,7 @@ export interface GrantDraft {
 
 export const draftOf = (grant: Grant): GrantDraft => ({
   projects: grant.projects,
-  role: grant.role ?? "",
-  limited: grant.groups !== null,
-  groups: grant.groups?.join("\n") ?? "",
-  own_flags: grant.own_flags,
+  level: grant.level ?? "",
   events: grant.events,
   storage: grant.storage_bytes === null ? "" : bytes(grant.storage_bytes),
   clock: grant.clock,
@@ -113,22 +105,16 @@ export const wrongAbove0 = (typed: string): string | false => above0(typed) === 
 
 const linesIn = (typed: string) => [...new Set(typed.split("\n").map((line) => line.trim()).filter(Boolean))];
 
-/** The grant a form holds, or nothing while a part of it is wrong. A form that limits the
- * plugin to groups and names none is not one for every device. */
+/** The grant a form holds, or nothing while a part of it is wrong. */
 export function grantOf(draft: GrantDraft): Grant | undefined {
   const storage = draft.storage.trim() === "" ? null : bytesIn(draft.storage);
-  const limited = draft.role !== "" && draft.limited;
-  const groups = limited ? linesIn(draft.groups) : null;
-  if (storage === undefined || groups?.length === 0) return undefined;
+  if (storage === undefined) return undefined;
   const timeout = above0(draft.sourceTimeout);
   const concurrent = above0(draft.sourceConcurrent);
   if (draft.source && (timeout === undefined || concurrent === undefined)) return undefined;
   return {
     projects: draft.projects,
-    role: draft.role || null,
-    groups,
-    // A limit needs a role to limit.
-    own_flags: draft.role !== "" && draft.own_flags,
+    level: draft.level || null,
     events: draft.events,
     storage_bytes: storage,
     clock: draft.clock,

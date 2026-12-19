@@ -9,12 +9,12 @@ from people import ADMIN
 @pytest.mark.changes("POST /v1/projects")
 def test_a_project_is_made_and_opened_and_the_installs_changes_listed(app, seeded):
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.page.get_by_role("link", name="Projects").click()
     app.heading("Projects")
     expect(app.names()).to_have_text(["default"])
     changes = app.page.get_by_role("list", name="Changes to the install").get_by_role("listitem")
-    expect(changes.first).to_contain_text("made Ada Admin an install admin")
+    expect(changes.first).to_contain_text("made Ada Admin a system admin")
 
     dialog = app.dialog()
     app.button("Create").click()
@@ -55,7 +55,7 @@ def test_a_project_is_renamed_and_keeps_what_it_holds(app, server):
     server.api("POST", "/v1/projects", {"name": "demo"})
     server.api("POST", "/v1/flags", {"name": "new-ui"}, project="demo")
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.open("projects")
     app.heading("Projects")
     expect(app.row("default")).to_contain_text("Default")
@@ -80,7 +80,7 @@ def test_older_changes_to_the_install_are_shown_on_request(app, server):
     for number in range(25):
         server.api("POST", "/v1/projects", {"name": f"site-{number:02}"})
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.open("projects")
     app.heading("Projects")
     changes = app.page.get_by_role("list", name="Changes to the install").get_by_role("listitem")
@@ -95,16 +95,16 @@ def test_a_projects_admin_does_not_manage_the_install(app, server):
     expect(app.page.get_by_role("navigation", name="Pages").get_by_text("Projects")).to_have_count(0)
     app.open("projects")
     app.heading("Projects")
-    expect(app.page.get_by_role("main")).to_contain_text("Only install admins manage projects.")
+    expect(app.page.get_by_role("main")).to_contain_text("Only system admins manage projects.")
     expect(app.button("Create")).to_have_count(0)
-    app.check("not-an-install-admin")
+    app.check("not-a-system-admin")
 
 
 @pytest.mark.changes("PUT /v1/projects/{name}/name")
 def test_the_default_project_is_renamed_and_stays_the_default(app, server):
     server.api("POST", "/v1/flags", {"name": "new-ui"})
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.open("projects")
     app.heading("Projects")
 

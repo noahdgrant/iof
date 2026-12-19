@@ -172,34 +172,15 @@ Devices need not have checked in: their groups, settings and field values wait f
 
 A name that is misspelt, given twice or not part of the format is refused, so a typo never passes for "leave it as it is".
 
-The export holds no keys, people, roles, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it. A template's owners are the one exception, kept as their kind and ID: a file whose templates name owners imports into a project that has them, or once they are taken out.
+The export holds no keys, people, levels, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it. A template's owners are the one exception, kept as their kind and ID: a file whose templates name owners imports into a project that has them, or once they are taken out.
 
 ## What it needs
 
-You need a key or sign-in that isn't limited to groups or to its own flags, with the [permission](../design/roles.md) for each kind of change the file makes:
-
-| Change | Needs |
-|---|---|
-| Define a field, or mark one as making groups | The `admin` role |
-| Make or replace a flag template, or require one | `flag-templates.manage` |
-| Make a group a standing exclusion, or change its note | `standing-exclusions.manage` |
-| Make or change a group, or set a device's field values | `groups.manage` |
-| Edit a group, or a device's field values, so that a device leaves a standing exclusion's group | `groups.manage` and `standing-exclusions.manage` |
-| Create a flag, from a template or not, or change its description or field values | `flags.create` |
-| Limits | `flags.limits` |
-| A setting for all devices | `flags.set-all` |
-| A setting for a group or a device | `flags.set` |
-| Disable or freeze a flag | `flags.disable` |
-| Close a flag as `dropped` | `flags.close` |
-| Close a flag as `kept`, or reopen one | `flags.close` and `flags.set-all` |
-
-A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.
-
-The built-in `operator` role has all but the first, the templates and the standing exclusions. The dry run needs the same as the import, and its counts `devices.read` too. Exporting needs `devices.read` and no limit to groups.
+You need to be a [project admin](../design/roles.md#levels) of the project, who holds the permission for every kind of change a file makes. A member may import a file that only creates flags, since a new flag is off everywhere. The dry run needs the same as the import. Exporting needs any level, which reads devices.
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. What a template turns on for a new flag is put to them too, with the template's name. The dry run doesn't ask them.
 
-A file can require a template for every new flag and never stop requiring one: a project's admins do that with `iof template unrequire`.
+A file can require a template for every new flag and never stop requiring one: a project admin does that with `iof template unrequire`.
 
 ## A large fleet
 
@@ -271,4 +252,4 @@ When you write one:
 - **Map rules to groups.** A list of devices becomes `devices`, and a rule on a property becomes a field with `match` or `conditions`. Say so when a rule has no equal here, since leaving it out can turn a flag on for more devices.
 - **Leave out what you don't know.** The import keeps what the file doesn't name.
 
-To convert on the server, such as on a schedule, write a [plugin](plugins.md): with its tool's host and a role granted, it fetches from the tool and calls `POST /v1/import` itself. It is held to the same permissions and decision hooks as anyone.
+To convert on the server, such as on a schedule, write a [plugin](plugins.md): with its tool's host and a level granted, it fetches from the tool and calls `POST /v1/import` itself. It is held to the same permissions and decision hooks as anyone.

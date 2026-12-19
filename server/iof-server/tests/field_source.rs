@@ -57,7 +57,7 @@ fn lists_on(answer: &Value) -> bool {
 fn source(timeout_ms: u64, max_concurrent: u64, hosts: &[String]) -> Value {
     json!({
         "projects": ["default"],
-        "role": "viewer",
+        "level": "viewer",
         "storage_bytes": 65536,
         "hosts": hosts,
         "field_source": {"timeout_ms": timeout_ms, "max_concurrent": max_concurrent},
@@ -449,7 +449,7 @@ async fn an_answer_that_names_a_field_twice_takes_none_of_them() {
 async fn a_supply_keeps_its_storage_and_reads_the_api_and_changes_nothing_else() {
     let install = fleet().await;
     let mut grant = source(TIMEOUT - 1, 1, &[]);
-    grant["role"] = json!("admin");
+    grant["level"] = json!("project_admin");
     grant["clock"] = json!(true);
     let commands = "set mine kept\ntimer later 60000\nemit default hello {}\n\
                     call default POST /v1/groups {\"name\":\"made\"}\n\
@@ -760,7 +760,7 @@ async fn a_plugin_field_is_a_device_field_of_one_source_that_says_whether_it_mus
 }
 
 #[tokio::test]
-async fn a_managing_groups_action_needs_groups_manage_and_no_limit_to_groups() {
+async fn a_managing_groups_action_needs_a_project_admin() {
     let install = Install::new().await;
     install
         .probe("probe", json!({"projects": ["default"]}), json!({}))
@@ -778,20 +778,17 @@ async fn a_managing_groups_action_needs_groups_manage_and_no_limit_to_groups() {
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
     let path = "/v1/plugins/probe/actions/regroup";
-    for (role, groups, allowed) in [
-        ("admin", None, true),
-        ("viewer", None, false),
-        ("admin", Some(json!(["beta"])), false),
+    for (level, allowed) in [
+        ("project_admin", true),
+        ("member", false),
+        ("viewer", false),
     ] {
-        let mut body = json!({"name": format!("k-{role}-{}", groups.is_some()), "kind": "operator", "role": role});
-        if let Some(groups) = groups {
-            body["groups"] = groups;
-        }
+        let body = json!({"name": format!("k-{level}"), "kind": "operator", "level": level});
         let key = install.ok(Method::POST, "/v1/keys", Some(body)).await;
         let token = key["key"].as_str().unwrap();
         let (status, answer) = install
             .call(token, "default", Method::POST, path, Some(json!({})))
             .await;
-        assert_eq!(status.is_success(), allowed, "{role}: {status} {answer}");
+        assert_eq!(status.is_success(), allowed, "{level}: {status} {answer}");
     }
 }

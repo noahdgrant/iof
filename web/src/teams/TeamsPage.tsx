@@ -5,7 +5,7 @@ import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { RowMenu } from "../components/row-menu.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
-import { mayUnlimited, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useTeams } from "../lib/reads.ts";
 import { DeleteTeam, EditTeam, SetMembers } from "./dialogs.tsx";
@@ -46,7 +46,7 @@ export function TeamsPage() {
   const { data, error } = useTeams(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Teams" />;
-  const manages = mayUnlimited(session, "teams.manage");
+  const manages = may(session, "teams.manage");
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   const last = asked && "team" in asked ? data?.teams.find(({ id }) => id === asked.team.id) : undefined;
   return (

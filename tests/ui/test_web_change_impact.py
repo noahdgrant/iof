@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from app import App
-from people import ADMIN, VIEWER
+from people import ADMIN
 
 LATER = "About 10% of devices that check in later get it."
 
@@ -108,27 +108,12 @@ def test_a_confirmation_counts_the_devices_a_change_turns_on_and_off(app, fleet)
     assert app.logged("disable_flag")[1]["flag"] == "rollout"
 
 
-def test_a_person_limited_to_a_group_is_told_what_its_change_does(app, fleet):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    app.settle()
-    app.open("flags/rollout")
-    app.heading("rollout")
-
-    app.button("Add group").click()
-    app.page.get_by_role("dialog").get_by_label("Group", exact=True).fill("lab")
-    expect(app.page.get_by_role("dialog")).to_contain_text(does(4, 0))
-    app.check("limited-does")
-    app.confirm("Add group")
-    assert app.logged("set_setting") == ("Vic Viewer", {"flag": "rollout", "scope": "group", "group": "lab", "value": "on"})
-
-
-def test_the_rail_names_an_install_admin_as_one(app, fleet):
+def test_the_rail_names_a_system_admin_as_one(app, fleet):
     app.sign_in()
-    expect(app.account()).to_contain_text("Ada Admin (admin)")
-    app.install_admin(ADMIN)
-    expect(app.account()).to_contain_text("Ada Admin (install admin; admin in this project)")
-    app.check("install-admin")
+    expect(app.account()).to_contain_text("Ada Admin (project admin)")
+    app.system_admin(ADMIN)
+    expect(app.account()).to_contain_text("Ada Admin (system admin)")
+    app.check("system-admin")
 
 
 def test_the_suggestions_are_a_list_of_iofs_own_under_their_field(app, fleet):

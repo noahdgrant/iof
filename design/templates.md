@@ -9,15 +9,15 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/templates.rs`](../server/iof-server/src/api/templates.rs), [`0027_flag_templates.sql`](../server/iof-server/migrations/0027_flag_templates.sql); the web UI's in `web/src/templates` |
-| Related | [Server design](server.md); [roles design](roles.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [MCP server design](mcp.md) |
+| Related | [Server design](server.md); [access levels design](roles.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [MCP server design](mcp.md) |
 
 ## Summary
 
-A project's admins make **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from, and changing a template changes no flag, but the web UI offers a change that only turns flags off to the open flags made from it. A project's admins can require that every new flag comes from one, which the API, `iof`, the MCP server and an [import](import.md) all keep to.
+A project admin makes **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from, and changing a template changes no flag, but the web UI offers a change that only turns flags off to the open flags made from it. A project's admins can require that every new flag comes from one, which the API, `iof`, the MCP server and an [import](import.md) all keep to.
 
 ## Requirements
 
-- IOF-353: a project's admins make, change, read and delete templates.
+- IOF-353: a project admin makes, changes, reads and deletes templates.
 - IOF-354, IOF-355: a flag is created with what its template gives, copied and not linked.
 - IOF-356: the flag records its template, and decision hooks are told it.
 - IOF-357: decision hooks are asked before a template turns a flag on.
@@ -52,17 +52,17 @@ A template can name only what the project has: its groups, flag fields and owner
 
 The `limits` given [narrow](server.md#narrowing-limits) the template's: the flag may run only where both allow, so a creator can tighten what a template gives and never widen it (IOF-369). Limits that would leave the flag no firmware version or no hardware revision are refused with 409, naming the flag and which is empty, before any hook is asked (IOF-370). The request has no other way to change what the template gives: the flag changes as usual once it exists.
 
-A group, field or owner a template names can be removed after the template is written. Creating from the template is then refused with 409, which names the template and what is gone. No part is dropped, since the flag would be missing a restriction an admin chose. The admin sets the template again.
+A group, field or owner a template names can be removed after the template is written. Creating from the template is then refused with 409, which names the template and what is gone. No part is dropped, since the flag would be missing a restriction a project admin chose. A project admin sets the template again.
 
 ### Who may
 
-| Action | Needs | Limited to groups | Limited to own flags |
-|---|---|---|---|
-| List and read templates | any role | Sees the settings of its own groups only | — |
-| Make, change and delete templates, and require one | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
-| Create a flag from one | `flags.create` | Refused a template with an all-devices setting or a group outside its own (IOF-358) | Allowed |
+| Action | Level | Needs |
+|---|---|---|
+| List and read templates | any level | — |
+| Make, change and delete templates, and require one | project admin (IOF-359): a template reaches every flag made from it | `flag-templates.manage` |
+| Create a flag from one | member (IOF-358) | `flags.create` |
 
-Using a template needs no permission for what it sets, since an admin chose it (IOF-358). Managing one is not covered by that: it needs `flag-templates.manage` (see [Security](#security)).
+Using a template needs no permission for what it sets, since a project admin chose it (IOF-358). Managing one is not covered by that: it needs `flag-templates.manage` (see [Security](#security)).
 
 ### Decision hooks
 
@@ -95,7 +95,7 @@ The offer reads both previews first and shows each setting with the flags it cha
 
 ### Requiring a template
 
-`GET /v1/flag-template-requirement` answers `{"required": false}` to any role, and `PUT` with `{"required": true}` or `false` sets it. A new project does not require one, so a project works as before until its admins turn it on. Setting it takes `flag-templates.manage` and is refused to a caller limited to groups or to owned flags, as managing a template is (IOF-359): it decides what every later flag starts with.
+`GET /v1/flag-template-requirement` answers `{"required": false}` to any level, and `PUT` with `{"required": true}` or `false` sets it. A new project does not require one, so a project works as before until its project admins turn it on. Setting it takes `flag-templates.manage`, a project admin's, as managing a template does (IOF-359): it decides what every later flag starts with.
 
 With it on, `POST /v1/flags` with no `template` is refused with 400, which is the one place the API, `iof` and the MCP server create a flag; an [import](import.md#a-flag-in-a-file) keeps to it in its own comparison. Two refusals keep it from meaning nothing:
 
@@ -108,11 +108,11 @@ Saying the setting it already has changes nothing and writes no log entry. A cha
 
 ### What a new flag would turn on
 
-`POST /v1/flag-templates/{name}/preview` with `{"flag": "<name>"}`, and the `limits` the flag would be given, counts the devices a flag of that name, created from the template, would turn on at their next check-in, as `POST /v1/flags/{name}/preview` counts a change: `{"effect": {...}}`, with no effect for a caller that may not read devices, and among the devices it reaches for one limited to groups. The flag's name is needed, since a percentage picks devices by it. It takes `flags.create`, refuses what creating the flag would refuse before the hooks are asked, asks no hook and writes nothing ([decision](templates/decisions/2026-12-15-templates-in-the-web-ui.md)).
+`POST /v1/flag-templates/{name}/preview` with `{"flag": "<name>"}`, and the `limits` the flag would be given, counts the devices a flag of that name, created from the template, would turn on at their next check-in, as `POST /v1/flags/{name}/preview` counts a change: `{"effect": {...}}`, with no effect for a caller that may not read devices. The flag's name is needed, since a percentage picks devices by it. It takes `flags.create`, refuses what creating the flag would refuse before the hooks are asked, asks no hook and writes nothing ([decision](templates/decisions/2026-12-15-templates-in-the-web-ui.md)).
 
 ### The web UI
 
-`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template's form gives the flags made from it their details: each flag field the project has, a list of its choices or a box of text, one left empty having no value, or where the fields are defined when the project has none. A template is changed in a form that starts from all it has, since saving replaces it whole: its attachments are a section each under the plugin's title, after its details, made from the schema, and one whose plugin is off is kept as it is or removed, and a saved change that only turns flags off is then offered to the open flags made from it ([above](#a-change-applied-to-the-flags-made-from-it)). The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
+`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a project admin, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template's form gives the flags made from it their details: each flag field the project has, a list of its choices or a box of text, one left empty having no value, or where the fields are defined when the project has none. A template is changed in a form that starts from all it has, since saving replaces it whole: its attachments are a section each under the plugin's title, after its details, made from the schema, and one whose plugin is off is kept as it is or removed, and a saved change that only turns flags off is then offered to the open flags made from it ([above](#a-change-applied-to-the-flags-made-from-it)). The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
 
 The new-flag form offers the project's templates, and only them while the project requires one. It takes the flag's limits, a row for each firmware version or range and one for each hardware revision, with Add firmware and Add hardware revision, which narrow a chosen template's (IOF-373). A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on with those limits, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
 
@@ -122,7 +122,7 @@ The new-flag form offers the project's templates, and only them while the projec
 
 ## Security
 
-A template is applied with nobody's permission for its settings but the admin's who wrote it. `flag-templates.manage` is therefore worth as much as the permissions for what a template can set: whoever holds it and `flags.create` can make a flag that is on for every device, or owned by a team, without `flags.set-all` or `flags.owners`. Only the `admin` role holds it among the built-in roles. A custom role given it should be trusted that far. Decision hooks are still asked, and the change log names who wrote the template and who used it.
+A template is applied with nobody's permission for its settings but the project admin's who wrote it. `flag-templates.manage` is therefore worth as much as the permissions for what a template can set: whoever holds it and `flags.create` can make a flag that is on for every device, or owned by a team, without `flags.set-all` or `flags.owners`. Only a project admin holds it. Decision hooks are still asked, and the change log names who wrote the template and who used it.
 
 ## Alternatives considered
 

@@ -472,27 +472,15 @@ async fn a_file_that_reaches_no_device_has_no_flag_to_count() {
     }
 }
 
-/// Counting is refused to whoever may not import the file, and to one who may not read
-/// devices, whatever the file holds.
+/// Counting is refused to whoever may not import the file, whatever the file holds.
 #[tokio::test]
-async fn only_a_caller_that_may_import_and_read_devices_is_told_the_counts() {
+async fn only_a_caller_that_may_import_is_told_the_counts() {
     let install = with_a_site().await;
-    let roles = [
-        ("blind", json!(["flags.set-all", "flags.set"])),
-        ("closer", json!(["flags.close", "devices.read"])),
-    ];
-    for (name, permissions) in roles {
-        let role = json!({"name": name, "permissions": permissions});
-        install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    }
     let file =
         json!({"version": 1, "flags": [{"name": "radio", "settings": {"all_devices": "on"}}]});
     for (access, needed) in [
-        (json!({"role": "blind"}), "devices.read"),
-        (json!({"role": "closer"}), "flags.set-all"),
-        (json!({"role": "viewer"}), "flags.create"),
-        (json!({"role": "operator", "groups": ["oslo"]}), "limited"),
-        (json!({"role": "operator", "own_flags": true}), "own"),
+        (json!({"level": "viewer"}), "flags.create"),
+        (json!({"level": "member"}), "a project admin"),
     ] {
         let mut key = access.clone();
         key["name"] = json!(access.to_string());

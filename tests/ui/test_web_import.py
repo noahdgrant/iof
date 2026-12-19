@@ -367,23 +367,6 @@ def test_a_project_that_changes_while_its_devices_are_counted_is_compared_again(
     assert imports(fleet) == []
 
 
-def test_someone_who_may_not_see_devices_is_told_so_and_not_refused(app, fleet):
-    fleet.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set-all", "flags.close", "groups.manage"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.heading("Flags")
-    app.settle()
-    asked = []
-    app.page.on("request", lambda request: "/preview/counts" in request.url and asked.append(request.url))
-    start(app, written(flags=[{"name": "old-radio", "state": "dropped"}]))
-    expect(app.dialog().get_by_role("status")).to_have_text("Your role can't see devices, so how many get or lose a flag is not shown.")
-    expect(section(app, "1 flag is set for fewer")).to_contain_text("Closed as dropped")
-    expect(app.dialog()).not_to_contain_text("2 devices")
-    app.check("no-devices-read")
-    app.settle()
-    assert asked == []
-
-
 def test_an_answer_that_is_lost_is_followed_by_what_is_still_to_change(app, fleet):
     app.sign_in()
     start(app, written(groups=[{"name": "south"}]))
@@ -560,7 +543,7 @@ def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):
 def test_an_export_imports_to_the_same_state_in_another_project(app, fleet, tmp_path):
     app.sign_in()
     fleet.api("POST", "/v1/projects", {"name": "copy"})
-    fleet.api("PUT", f"/v1/people/{app.id_of(ADMIN)}/access", {"role": "admin", "groups": None, "own_flags": False}, project="copy")
+    fleet.api("PUT", f"/v1/people/{app.id_of(ADMIN)}/access", {"level": "project_admin"}, project="copy")
     app.settle()
     app.page.reload()
     app.listed()
@@ -598,35 +581,18 @@ def test_an_export_imports_to_the_same_state_in_another_project(app, fleet, tmp_
 
 
 def test_who_is_offered_an_import_and_an_export(app, fleet):
-    fleet.api("POST", "/v1/roles", {"name": "blind", "permissions": ["groups.manage"]})
     app.sign_in(VIEWER)
-    access = {"role": "viewer", "groups": None, "own_flags": False}
-    for offered, change in [
-        (["Export"], {}),
-        (["Export", "Import"], {"role": "operator"}),
-        (["Import"], {"role": "blind"}),
-        # An import may change anything, so a limited person makes none.
-        (["Export"], {"role": "operator", "own_flags": True}),
-        ([], {"role": "operator", "groups": ["lab"]}),
+    for offered, level in [
+        (["Export"], "viewer"),
+        # An import may change any flag and group, so a member makes none.
+        (["Export"], "member"),
+        (["Export", "Import"], "project_admin"),
     ]:
-        app.limit(VIEWER, {**access, **change})
+        app.give(VIEWER, level)
         app.heading("Flags")
         app.settle()
         for button in ["Export", "Import"]:
             expect(app.button(button)).to_have_count(1 if button in offered else 0)
-
-
-def test_a_change_the_person_may_not_make_refuses_the_file(app, fleet):
-    fleet.api("POST", "/v1/roles", {"name": "blind", "permissions": ["groups.manage"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.heading("Flags")
-    app.settle()
-    app.watch.expect_refusal(f"{fleet.url}/api/v1/import/preview", 403)
-    start(app, written(flags=[{"name": "new-ui", "settings": {"all_devices": "on"}}]))
-    expect(app.dialog().get_by_role("alert")).to_contain_text("line 7")
-    app.settle()
-    assert imports(fleet) == []
 
 
 def test_a_denied_import_says_so_and_can_be_tried_again(app, fleet):
@@ -695,14 +661,14 @@ def test_a_file_is_imported_with_the_keyboard_alone_and_by_dropping_it(app, flee
 
 def test_an_export_that_fails_says_why(app, seeded):
     app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "viewer", "groups": None, "own_flags": False})
     app.heading("Flags")
     app.settle()
-    # Their access is cut after the page was read.
-    seeded.api("PUT", f"/v1/people/{app.id_of(VIEWER)}/access", {"role": "viewer", "groups": ["lab"], "own_flags": False})
+    # The server refuses it after the page was read.
+    refused = "this needs the permission devices.read, and the person \"Vic Viewer\" has no level: a project admin gives it one"
     app.watch.expect_refusal(f"{seeded.url}/api/v1/export", 403)
+    app.page.route("**/api/v1/export", lambda route: route.fulfill(status=403, json={"error": refused}))
     app.button("Export").click()
-    expect(app.page.get_by_role("dialog", name="Not exported").get_by_role("alert")).to_contain_text("limited")
+    expect(app.page.get_by_role("dialog", name="Not exported").get_by_role("alert")).to_contain_text("has no level")
     app.check("not-exported")
     app.confirm("Close")
     expect(app.button("Export")).to_be_focused()

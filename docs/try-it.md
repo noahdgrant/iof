@@ -12,7 +12,7 @@ Run IoF with its web UI, sign in, and look at sample flags and simulated devices
 docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 ghcr.io/noahdgrant/iof-try
 ```
 
-Port 8080 is the web UI and 5556 [Dex](https://dexidp.io), the identity provider you sign in with. Both are published on your own machine's loopback address alone, so nothing else on your network reaches them. Keep the `127.0.0.1:` in front of each: without it, anyone on your network could sign in as the install admin with the password below. Your browser reaches both, and the server reaches Dex at the same address, so publish each port as itself.
+Port 8080 is the web UI and 5556 [Dex](https://dexidp.io), the identity provider you sign in with. Both are published on your own machine's loopback address alone, so nothing else on your network reaches them. Keep the `127.0.0.1:` in front of each: without it, anyone on your network could sign in as the system admin with the password below. Your browser reaches both, and the server reaches Dex at the same address, so publish each port as itself.
 
 The image makes its keys, builds three simulated devices with the new signing key's public half, starts the server, Dex and the devices, and creates the sample flags. When it is ready its log says:
 
@@ -22,7 +22,7 @@ iof-try: ready: open http://localhost:8080 and sign in as you@example.com with t
 
 ## 2. Sign in
 
-Open <http://localhost:8080>, choose to sign in, and give Dex `you@example.com` and the password `try-iof`. That person is an install admin, so every page and action is open to you. Use `localhost`, not `127.0.0.1`: the sign-in comes back to `http://localhost:8080`. Chromium and Firefox keep the sign-in over plain HTTP on `localhost`; Safari may not, so use one of the other two.
+Open <http://localhost:8080>, choose to sign in, and give Dex `you@example.com` and the password `try-iof`. That person is a system admin, so every page and action is open to you. Use `localhost`, not `127.0.0.1`: the sign-in comes back to `http://localhost:8080`. Chromium and Firefox keep the sign-in over plain HTTP on `localhost`; Safari may not, so use one of the other two.
 
 ## 3. Look around
 

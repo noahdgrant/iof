@@ -16,7 +16,7 @@ import { offeredOf, useDeclaredAttachments, type Offered } from "./attachments.t
 
 /** `changes` is whether the person may change the flag's attachments, as its fields. */
 export function FlagAttachments({ flag, project, session, changes }: { flag: Flag; project: string | undefined; session: Session; changes: boolean }) {
-  const declared = useDeclaredAttachments(project, { enabled: session.role !== null });
+  const declared = useDeclaredAttachments(project, { enabled: session.level !== null });
   const [asked, setAsked] = useState<{ offered: Offered; change: "edit" | "detach" }>();
   if (declared.isError) return <p role="alert">{declared.error.message}</p>;
   const offered = offeredOf(declared.data ?? [], flag.attachments ?? []);

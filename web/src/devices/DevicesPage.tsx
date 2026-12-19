@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { DeviceList } from "./DeviceList.tsx";
 import { RemoveDevice, RequestReport, SetDeviceFields } from "./dialogs.tsx";
@@ -19,7 +19,7 @@ export function DevicesPage() {
     <>
       <PageHeader title="Devices">
         {/* With no list to open a device from, its changes are made here by its ID. */}
-        {!reads && mayEverywhere(session, "groups.manage") && (
+        {!reads && may(session, "groups.manage") && (
           <ChangeButton offer="Set the fields of a device" onClick={() => setAsked("fields")}>
             Set fields
           </ChangeButton>

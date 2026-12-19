@@ -16,7 +16,7 @@ use super::lifecycle::{self, Lifecycle};
 use super::moves::{self, Effect, Moves, Regrouped};
 use super::{
     Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_disable, may_enable, may_limit,
-    may_retry, may_set, reached_devices,
+    may_retry, may_set, project_devices,
 };
 use crate::keys::Caller;
 use crate::must_know;
@@ -234,7 +234,7 @@ async fn reached(
     };
     let (reach, devices, picked) = match reach {
         Reach::AllDevices if counts => {
-            let ids = reached_devices(transaction, caller).await?;
+            let ids = project_devices(transaction, caller).await?;
             let picked = match share {
                 Some(_) => picked(&remaining(transaction, caller, flag, &ids).await?),
                 None => None,
@@ -257,9 +257,8 @@ async fn reached(
         Reach::Reverted(device) => {
             let reach = device.map_or("reverted", |_| "device");
             let reverted = if counts {
-                let groups = caller.groups.as_deref();
                 let project = &caller.project;
-                let count = reports::retriable(transaction, project, flag, device, groups);
+                let count = reports::retriable(transaction, project, flag, device);
                 Some(count.await? as usize)
             } else {
                 None
@@ -275,10 +274,6 @@ async fn reached(
             let after = becoming(&before, to);
             let flags = [(flag, Some(&before), after.as_ref())];
             let mut moves = Moves::of(project, &flags, Regrouped::default());
-            // A caller limited to groups is told only of the devices it reaches.
-            if caller.groups.is_some() {
-                moves = moves.only(reached_devices(transaction, caller).await?);
-            }
             while moves.slice(transaction).await? {}
             let (_, effect, kept) = moves.found().next().expect("one flag is counted");
             (Some(effect), keeps.then_some(kept))

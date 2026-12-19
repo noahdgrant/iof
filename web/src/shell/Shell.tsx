@@ -13,11 +13,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
-import { useSession } from "../lib/person.ts";
+import { standing, useSession } from "../lib/person.ts";
 import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { signInPage } from "../signin/back.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
-import { railFor, standing } from "./rail.ts";
+import { railFor } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
@@ -61,9 +61,9 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
     );
   }
   const { data } = session;
-  // A person with no role in the default project, who asked for no other, goes to their first.
+  // A person with no level in the default project, who asked for no other, goes to their first.
   const first = data.projects[0];
-  if (!openToAnyone && project === undefined && data.role === null && first !== undefined && first !== data.default_project) {
+  if (!openToAnyone && project === undefined && data.level === null && first !== undefined && first !== data.default_project) {
     return <Navigate to="/flags" search={{ project: first }} replace />;
   }
   const sections = railFor(data, places);

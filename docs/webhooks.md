@@ -19,7 +19,7 @@ allow_http = false            # true lets an endpoint be http, which anyone on t
 
 ## 2. Register an endpoint
 
-You need the admin role in the project, not limited to groups.
+You need to be a project admin in the project.
 
 ```sh
 iof webhook create https://hooks.example.net/iof flag.disabled device.flag_reverted

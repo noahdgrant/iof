@@ -6,16 +6,16 @@ IoF is an [MCP](https://modelcontextprotocol.io) server. Each action of the [ope
 
 ## 1. Give the agent a key of its own
 
-The agent can do what its key can, and the change log names the key. Make one with the least [role and limits](../design/roles.md) that do the job. A viewer reads and changes nothing:
+The agent can do what its key can, and the change log names the key. Make one with the least [level](../design/roles.md#levels) that does the job. A viewer reads and changes nothing:
 
 ```sh
 iof key create agent viewer
 ```
 
-An operator limited to one group changes flags there only:
+A member creates flags and changes only those it owns:
 
 ```sh
-iof key create agent operator --group beta
+iof key create agent member
 ```
 
 The command prints the key once.

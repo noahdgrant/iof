@@ -70,7 +70,7 @@ function RenameProject({ csrf, onClose, from, isDefault }: Pick<Context, "csrf" 
         <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
       </Labelled>
       <p className="text-ink-muted">
-        Its flags, devices, keys and people's roles go with it. Saved links and scripts that name {from} stop working, and the name is
+        Its flags, devices, keys and people's levels go with it. Saved links and scripts that name {from} stop working, and the name is
         free for a new project. Where the server's configuration names {from}, name the new name there and restart the server first.
         {isDefault && " It stays the default project, which a page or call that names no project is of."}
       </p>
@@ -170,11 +170,11 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<{ name: string; isDefault: boolean }>();
   if (!session) return <PageHeader title="Projects" />;
-  if (!session.install_admin) {
+  if (!session.system_admin) {
     return (
       <>
         <PageHeader title="Projects" />
-        <p>Only install admins manage projects.</p>
+        <p>Only system admins manage projects.</p>
       </>
     );
   }

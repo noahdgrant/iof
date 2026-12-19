@@ -98,10 +98,6 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof key revoke",
             "iof person list",
             "iof person set",
-            "iof role list",
-            "iof role create",
-            "iof role edit",
-            "iof role delete",
             "iof team list",
             "iof team create",
             "iof team edit",
@@ -148,8 +144,8 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof project list",
             "iof project create",
             "iof project rename",
-            "iof install-admin add",
-            "iof install-admin remove",
+            "iof system-admin add",
+            "iof system-admin remove",
             "iof install-log show",
             "iof api show",
             "iof mcp",
@@ -221,7 +217,6 @@ fn no_command_has_a_replaced_verb() {
         "flag new",
         "template remove",
         "template set",
-        "role set",
         "webhook remove",
         "plugin update",
         "device remove",
@@ -254,5 +249,52 @@ fn no_command_has_a_replaced_verb() {
             !["New", "Update", "Change", "Start"].contains(&verb),
             "{path}: {about}"
         );
+    }
+}
+
+/// #656: four fixed levels replace custom roles, and a system admin an install admin, with no
+/// alias for the old commands or their flags.
+#[test]
+fn roles_and_install_admins_are_gone() {
+    for old in [["iof", "role", "list"], ["iof", "install-admin", "add"]] {
+        let error = Cli::try_parse_from(old)
+            .err()
+            .unwrap_or_else(|| panic!("{old:?} still parses"));
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::InvalidSubcommand,
+            "{old:?}"
+        );
+    }
+    for old in [
+        &["iof", "key", "create", "bob", "operator"][..],
+        &["iof", "key", "create", "bob", "install-admin"],
+        &["iof", "key", "create", "bob", "system-admin"],
+        &["iof", "key", "set", "3", "admin"],
+        &["iof", "person", "set", "2", "operator"],
+        &["iof", "key", "create", "bob", "member", "--group", "beta"],
+        &["iof", "key", "set", "3", "member", "--own-flags"],
+        &["iof", "person", "set", "2", "member", "--group", "beta"],
+        &["iof", "plugin", "grant", "watch", "--role", "operator"],
+        &["iof", "plugin", "grant", "watch", "--own-flags"],
+        &["iof", "plugin", "grant", "watch", "--group", "beta"],
+    ] {
+        assert!(Cli::try_parse_from(old).is_err(), "{old:?} still parses");
+    }
+    for level in ["viewer", "member", "project-admin", "connector"] {
+        let parsed = Cli::try_parse_from(["iof", "key", "create", "bob", level]);
+        assert!(parsed.is_ok(), "{level}: {:?}", parsed.err());
+    }
+    for level in ["viewer", "member", "project-admin"] {
+        for noun in ["key", "person"] {
+            let parsed = Cli::try_parse_from(["iof", noun, "set", "3", level]);
+            assert!(parsed.is_ok(), "{noun} {level}: {:?}", parsed.err());
+        }
+        let parsed = Cli::try_parse_from(["iof", "plugin", "grant", "watch", "--level", level]);
+        assert!(parsed.is_ok(), "grant {level}: {:?}", parsed.err());
+    }
+    for noun in ["key", "person"] {
+        let parsed = Cli::try_parse_from(["iof", noun, "set", "3", "system-admin"]);
+        assert!(parsed.is_err(), "{noun} set system-admin parses");
     }
 }
