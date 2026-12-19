@@ -2,7 +2,7 @@
 
 <!-- group: Add to firmware -->
 
-This page is for the firmware developer, on any platform. It says what is the same everywhere: the flags you declare, the settings IoF gives no default, how you read and confirm a flag, and what your transport tells the agent. Your platform's guide says how to build the agent in, what the platform needs from your device and what records a crash:
+Declare a firmware's flags, set the settings IoF gives no default, read and confirm a flag, and tell the agent what your transport does. This is the same on every platform, for the firmware developer on any of them. Your platform's guide says how to build the agent in, what the platform needs from your device and what records a crash:
 
 | Platform | Guide |
 |---|---|

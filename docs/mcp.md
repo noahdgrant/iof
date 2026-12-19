@@ -2,7 +2,7 @@
 
 <!-- group: Operate a fleet -->
 
-IoF is an [MCP](https://modelcontextprotocol.io) server. Each action of the [operator API](../design/server.md#operator-api) is a tool, so an AI agent can read your flags and devices and change them. IoF's guides, as of the version your server runs, and those of the plugins its project is granted, are resources it can list and read, `iof://guides/<name>` and `iof://plugin-guides/<plugin>`. The [MCP server design](../design/mcp.md) says how it behaves.
+Each action of the [operator API](../design/server.md#operator-api) is a tool of IoF's [MCP](https://modelcontextprotocol.io) server, so an AI agent can read your flags and devices and change them. IoF's guides, as of the version your server runs, and those of the plugins its project is granted, are resources it can list and read, `iof://guides/<name>` and `iof://plugin-guides/<plugin>`. The [MCP server design](../design/mcp.md) says how it behaves.
 
 ## 1. Give the agent a key of its own
 

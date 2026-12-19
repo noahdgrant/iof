@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-If your devices read their flags from [flagd](https://flagd.dev), `iof convert flagd` turns flagd's flag definition file into an [import file](import.md). It changes nothing in IoF and needs no key. The [converters design](../design/converters.md) says how every converter works.
+Turn the [flagd](https://flagd.dev) flag definition file your devices read their flags from into an IoF [import file](import.md). `iof convert flagd` does it. It changes nothing in IoF and needs no key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

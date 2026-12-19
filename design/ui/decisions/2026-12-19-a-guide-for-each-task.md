@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Rejected |
 | Date | 2026-12-19 |
 | Author | Noah Grant |
 | Design | [web UI design](../../ui.md#tasks) |

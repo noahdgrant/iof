@@ -1,20 +1,36 @@
 /** The groups of IoF's guides on the Docs page (design/ui.md, "Guides"): each a section
- * under its heading, shown as the kind of card its name calls for. */
+ * under its heading, shown as the kind of card its name calls for, and the groups a newcomer
+ * starts from, each with the guide to read first. */
 import type { ReactNode } from "react";
 
 import type { components } from "../api/schema";
 
 export type GuideGroup = components["schemas"]["GuideGroup"];
+type Listed = components["schemas"]["GuideListed"];
 
-/** How a group's guides are shown: numbered cards in the order to read them, one card of
- * links by the tool each leaves, or a list of titles with what each is about. */
-export type Kind = "steps" | "tools" | "list";
+/** How a group's guides are shown: one card of links by the tool each leaves, or its start
+ * guide first with the others listed by title and what each is about. */
+export type Kind = "tools" | "list";
 
 /** The kind of card for the group named `name`. A group the page does not know is a list. */
 export function kind(name: string): Kind {
-  if (name === "Get started") return "steps";
-  if (name === "Migrate") return "tools";
-  return "list";
+  return name === "Migrate" ? "tools" : "list";
+}
+
+/** A group's guides: the one to read first, where it has one, and the rest in their order. */
+export function split(group: GuideGroup, guides: Listed[]): { start: Listed | undefined; rest: Listed[] } {
+  const of = guides.filter((guide) => guide.group === group.name);
+  const start = group.start === null ? undefined : of.find((guide) => guide.name === group.start);
+  return { start, rest: of.filter((guide) => guide !== start) };
+}
+
+/** The places a newcomer starts from, in the groups' order: each group with a goal, and its
+ * start guide. A group whose start guide is not listed is left out. */
+export function goals(groups: GuideGroup[], guides: Listed[]): { group: GuideGroup; goal: string; start: Listed }[] {
+  return groups.flatMap((group) => {
+    const { start } = split(group, guides);
+    return group.goal !== null && start ? [{ group, goal: group.goal, start }] : [];
+  });
 }
 
 /** The ID of a group's heading: its name in lower case, with a `-` for each run of

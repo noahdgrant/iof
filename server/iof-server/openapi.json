@@ -8419,7 +8419,7 @@
                   "properties": {
                     "groups": {
                       "type": "array",
-                      "description": "The groups of IoF's guides, in the order every surface shows them: Get started, Firmware, Run the server, Migrate",
+                      "description": "The groups of IoF's guides, in the order every surface shows them, each with its line, its goal and its start guide",
                       "items": {
                         "$ref": "#/components/schemas/GuideGroup"
                       }

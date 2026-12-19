@@ -120,9 +120,8 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
         names(Group::ExtendIof),
         ["plugins", "decision-hooks", "webhooks"]
     );
-    let fleet = names(Group::OperateAFleet);
     assert_eq!(
-        fleet[..7],
+        names(Group::OperateAFleet),
         [
             "flags",
             "devices",
@@ -303,7 +302,7 @@ fn a_guide_has_a_title_and_a_line_on_what_it_is() {
     let guide = iof_guides::find("connector").unwrap();
     assert_eq!(guide.title(), "Write a connector");
     let summary = iof_guides::summary(guide.source);
-    assert!(summary.starts_with("A connector carries"), "{summary}");
+    assert!(summary.starts_with("Carry the flag set from IoF"), "{summary}");
     assert!(
         summary.ends_with('.') && !summary.contains(". "),
         "{summary}"
@@ -316,6 +315,23 @@ fn a_guide_has_a_title_and_a_line_on_what_it_is() {
         );
         assert!(iof_guides::title(guide.source).is_some(), "{}", guide.name);
     }
+}
+
+#[test]
+fn each_guide_s_line_says_what_it_does_and_not_whom_it_is_for() {
+    let mut wrong = Vec::new();
+    for guide in iof_guides::all() {
+        let summary = iof_guides::summary(guide.source);
+        if summary.is_empty() || summary.starts_with("This guide") || summary.starts_with("This page")
+        {
+            wrong.push(format!("{}: {summary:?}", guide.name));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "each guide's first sentence is its line under the title, and says what it does:\n{}",
+        wrong.join("\n")
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 <!-- group: Run the server -->
 
-This guide takes an operator from a clean Linux machine to a running IoF server, with an operator key for the `iof` command-line tool and a connector key for a connector. Everything runs on your machine; IoF calls no service run by its author.
+Go from a clean Linux machine to a running IoF server. The operator who does it ends with an operator key for the `iof` command-line tool and a connector key for a connector. Everything runs on your machine; IoF calls no service run by its author.
 
 It installs the release binaries and runs the server under systemd. [Run it in a container](#run-it-in-a-container) does the same with the server image. `scripts/test-guides.sh` follows this guide on a clean Debian machine, block by block.
 

@@ -1,15 +1,13 @@
 # The web UI's pages, the web application, and the browser tests of them with their
 # configuration. tests/ui/test_decision_hook_example.py runs the decision hooks guide's example, and tests/ui/test_web_docs.py the titles, links and words of the guides it
-# names. The task tests (tests/ui/test_tasks_doc.py) read the Tasks and Pages tables of design/ui.md, and the
-# task guides, docs/task-*.md, that the Tasks table names, which tests/ui/test_web_docs.py opens.
+# names. The task tests (tests/ui/test_tasks_doc.py) read the Tasks and Pages tables of design/ui.md.
 ^\.github/actions/rust-cache/
 ^\.github/workflows/check-ui\.yml$
 ^design/ui\.md$
-^docs/(esp-idf|firmware|migrate-from-flagd)\.md$
+^docs/(esp-idf|firmware|migrate-from-flagd|migrate-from-generic|plugins|quickstart)\.md$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
 ^docs/decision-hooks\.md$
-^docs/task-[^/]+\.md$
 ^scripts/(build-web|fetch-node)\.sh$
 ^scripts/fetch-pinned\.py$
 ^scripts/python-env\.sh$

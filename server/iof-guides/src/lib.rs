@@ -829,28 +829,6 @@ static GUIDES: &[Guide] = &[
         name: "mcp",
         source: include_str!("../docs/mcp.md"),
     },
-    Guide {
-        name: "task-freeze-a-flag-from-a-support-case",
-        source: include_str!("../docs/task-freeze-a-flag-from-a-support-case.md"),
-    },
-    Guide {
-        name: "task-turn-a-templates-flags-off-for-a-group",
-        source: include_str!("../docs/task-turn-a-templates-flags-off-for-a-group.md"),
-    },
-    Guide {
-        name: "task-roll-out-a-templates-flags-by-a-schedule-template",
-        source: include_str!("../docs/task-roll-out-a-templates-flags-by-a-schedule-template.md"),
-    },
-    Guide {
-        name: "task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out",
-        source: include_str!(
-            "../docs/task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out.md"
-        ),
-    },
-    Guide {
-        name: "task-add-a-standing-exclusion",
-        source: include_str!("../docs/task-add-a-standing-exclusion.md"),
-    },
     // Extend IoF
     Guide {
         name: "plugins",

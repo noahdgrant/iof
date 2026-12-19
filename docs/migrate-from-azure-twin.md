@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-If your firmware reads its flags from its device twin, as booleans under one property of the desired properties, `iof convert azure-twin` turns each device's flags into an [import file](import.md): each flag becomes an IoF flag, and each device's value its own setting, so every device keeps what it runs. It changes nothing in IoF or in the hub, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the boolean flags in your device twins into an IoF [import file](import.md), so every device keeps what it runs. Your firmware reads them as booleans under one property of the desired properties, and `iof convert azure-twin` makes each flag an IoF flag, and each device's value its own setting. It changes nothing in IoF or in the hub, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

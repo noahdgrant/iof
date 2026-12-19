@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-If your product turns behaviour on and off with Particle environment variables, `iof convert particle` reads them from Particle's API and turns them into an [import file](import.md). It changes nothing in Particle or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the Particle environment variables that turn your product's behaviour on and off into an IoF [import file](import.md). `iof convert particle` reads them from Particle's API. It changes nothing in Particle or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 
