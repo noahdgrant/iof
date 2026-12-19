@@ -208,7 +208,8 @@ def test_the_release_notes_open_from_help_with_the_running_versions_release_firs
     app.heading("Release notes")
     expect(app.page).to_have_url(re.compile(r"/release-notes(\?|$)"))
     first_release(app)
-    assert centred(app, app.page.locator(".docs"))
+    # Its text, not only the frame, is centred: it has no contents beside it to fill the frame.
+    assert centred(app, app.page.get_by_role("article"))
     app.settle()
     app.check("release-notes")
 

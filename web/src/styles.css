@@ -165,6 +165,8 @@
   .reader {
     display: grid;
     grid-template-columns: minmax(0, 860px);
+    /* A page with no contents beside it, such as the release notes, centres its column. */
+    justify-content: center;
     gap: 40px;
     align-items: start;
   }

@@ -6,7 +6,7 @@
 | Date | 2026-12-19 |
 | Author | Noah Grant |
 | Design | [web UI design](../../ui.md#release-notes) |
-| Requirements | IOF-59, IOF-396 |
+| Requirements | IOF-59, IOF-396 ([amended](../../../requirements/iof/decisions/2026-12-19-release-notes.md)) |
 
 ## Decision
 

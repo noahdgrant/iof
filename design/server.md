@@ -188,7 +188,7 @@ The server runs installed plugins in a WebAssembly sandbox (IOF-196). A plugin's
 
 ### Operator API
 
-Version 1, JSON over HTTPS, described by a published OpenAPI document. Every request but those of IoF's [guides](#guides) needs an operator key, and acts in the project its `IoF-Project` header names, or the key's own. The routes for projects and system admins are in the [projects design](projects.md).
+Version 1, JSON over HTTPS, described by a published OpenAPI document. Every request but those of IoF's [guides](#guides) and its release notes needs an operator key, and acts in the project its `IoF-Project` header names, or the key's own. The routes for projects and system admins are in the [projects design](projects.md).
 
 | Route | Does | Requirement |
 |---|---|---|
