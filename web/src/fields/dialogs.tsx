@@ -108,9 +108,10 @@ function ChoiceList({ choices, onChange, example, note }: { choices: string[]; o
   );
 }
 
-export function CreateField({ project, csrf, onClose }: Context) {
+/** Creates a field of devices, from Fleet's Device fields, or of flags, from Project settings
+ * (design/ui.md). */
+export function CreateField({ on, project, csrf, onClose }: Context & { on: Field["on"] }) {
   const [typed, setTyped] = useState("");
-  const [on, setOn] = useState<Field["on"]>("device");
   const [holds, setHolds] = useState<"text" | "version">("text");
   const [setBy, setSetBy] = useState<"operators" | "device" | "connector" | "plugin">("operators");
   // A field the connector or a plugin sets has no default: either answer is wrong for some fields.
@@ -131,7 +132,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
   };
   return (
     <ChangeDialog
-      title="Create field"
+      title={device ? "Create device field" : "Create flag field"}
       project={project}
       onClose={onClose}
       label="Create"
@@ -154,9 +155,17 @@ export function CreateField({ project, csrf, onClose }: Context) {
       }
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" spellCheck={false} className={box} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="site" />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          spellCheck={false}
+          className={cn(box, "font-mono")}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder={device ? "site" : "ticket"}
+        />
       </Labelled>
-      <Choice label="On" value={on} onPick={setOn} options={{ device: "Devices", flag: "Flags" }} />
       {device && (
         <>
           <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
@@ -166,7 +175,12 @@ export function CreateField({ project, csrf, onClose }: Context) {
         </>
       )}
       {choosing ? (
-        <ChoiceList choices={listed} onChange={setListed} example={device ? "oslo" : "pending"} note="An operator then picks one of them, and IoF refuses any other value." />
+        <ChoiceList
+          choices={listed}
+          onChange={setListed}
+          example={device ? "oslo" : "pending"}
+          note={device ? "An operator then picks one of them, and IoF refuses any other value." : "Each flag's details, and each template's, then offer them as a list."}
+        />
       ) : (
         <p className="mb-3 text-ink-muted">{setBy === "device" ? "A field the device reports" : setBy === "connector" ? "A field the connector sets" : "A field a plugin sets"} takes no choices: IoF does not choose its values.</p>
       )}
@@ -181,7 +195,7 @@ export function MakeGroups({ field, project, csrf, onClose }: Context & { field:
   const [groups, setGroups] = useState<Making>({ makes: field.makesGroups ? "each" : "none", max: field.maxGroups?.toString() ?? "" });
   return (
     <ChangeDialog
-      title={`Groups of ${name}`}
+      title={`Edit ${name}`}
       project={project}
       onClose={onClose}
       label="Save"
@@ -216,7 +230,7 @@ export function SetChoices({ field, project, csrf, onClose }: Context & { field:
   const changes = choices.length !== before.length || choices.some((choice, at) => choice !== before[at]);
   return (
     <ChangeDialog
-      title={`Choices of ${name}`}
+      title={`Edit ${name}`}
       project={project}
       onClose={onClose}
       label="Save"
@@ -243,21 +257,22 @@ export function SetChoices({ field, project, csrf, onClose }: Context & { field:
   );
 }
 
-export function RemoveField({ field: { on, name }, project, csrf, onClose }: Context & { field: Field }) {
+/** Deletes a field and its values. Remove is for an entry of a list, such as a choice. */
+export function DeleteField({ field: { on, name }, project, csrf, onClose }: Context & { field: Field }) {
   return (
     <ChangeDialog
-      title={`Remove ${name}`}
+      title={`Delete ${name}`}
       project={project}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
       change={() =>
         operator(project).DELETE("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf } })
       }
     >
       <p>
-        Removes the {on} field and its value on every {on} that has one.
-        {on === "device" && " A field that defines a group can't be removed."}
+        Deletes the {on} field and its value on every {on} that has one.
+        {on === "device" && " A field that defines a group can't be deleted."}
       </p>
     </ChangeDialog>
   );

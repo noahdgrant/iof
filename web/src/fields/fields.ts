@@ -24,8 +24,11 @@ export interface Field {
 /** Whether operators set the field's values, so it can take choices. */
 export const operatorsSet = ({ reported, connector, plugin }: Field): boolean => !reported && !connector && !plugin;
 
-/** The project's fields, those of devices first. */
-export const definitions = ({
+/** The project's fields, those of devices first, or only those `on` devices or flags. */
+export const definitions = (defined: components["schemas"]["FieldDefinitions"], on?: Field["on"]): Field[] =>
+  all(defined).filter((field) => on === undefined || field.on === on);
+
+const all = ({
   device,
   flag,
   versions = [],
@@ -92,3 +95,6 @@ export const setBy = ({ reported, connector, plugin }: Field): string => (report
 /** What groups the field makes, in words. */
 export const groupsMade = ({ makesGroups, maxGroups }: Field): string =>
   !makesGroups ? "No" : maxGroups === undefined ? "One for each value" : `One for each value, up to ${maxGroups}`;
+
+/** What sets the field apart from one that holds text and may be unknown, in words. */
+export const marks = ({ version, mustBeKnown }: Field): string[] => [...(version ? ["Version"] : []), ...(mustBeKnown ? ["Must be known"] : [])];

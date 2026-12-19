@@ -1,4 +1,5 @@
-/** A flag's custom fields, and setting them (design/fields.md). */
+/** A flag's details, its values of the project's flag fields, and setting them (design/fields.md). */
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { operator } from "../api/client.ts";
@@ -10,31 +11,49 @@ import { choicesOn } from "../fields/fields.ts";
 import { FieldValue } from "../fields/value.tsx";
 import { useFields } from "../lib/reads.ts";
 import type { Flag } from "./describe.ts";
+import { details } from "./details.ts";
 import { Editing, type Held } from "./editing.tsx";
 
-export function Fields({ flag, onEdit }: { flag: Flag; onEdit: (() => void) | undefined }) {
-  const fields = Object.entries(flag.fields ?? {});
+/** Each field the project gives its flags, with the flag's value or "No value"; where the
+ * project has none, says where they are defined. */
+export function Details(props: { flag: Flag; project: string | undefined; readsFields: boolean; onEdit: (() => void) | undefined }) {
+  const { flag, project, readsFields, onEdit } = props;
+  const defined = useFields(project, { enabled: readsFields });
+  // Whoever may not read the project's fields sees the flag's values alone.
+  const rows = details(defined.data?.flag, flag.fields ?? {});
   return (
-    <section aria-label="Fields" className="flex flex-col gap-3">
+    <section aria-label="Details" className="flex flex-col gap-3">
       <div className="flex min-h-8 items-end gap-2.5">
         <div className="mr-auto">
-          <SectionHeading>Fields</SectionHeading>
+          <SectionHeading>Details</SectionHeading>
         </div>
         {onEdit && (
-          <ChangeButton offer="Edit fields" onClick={onEdit}>
+          <ChangeButton offer="Edit details" aria-label="Edit details" onClick={onEdit}>
             Edit
           </ChangeButton>
         )}
       </div>
       <div className="rounded-lg border border-line bg-surface">
-        {fields.length === 0 ? (
-          <p className="px-4 py-2.5">No fields are set.</p>
+        {rows.length === 0 ? (
+          <p className="px-4 py-2.5">
+            {defined.data ? (
+              <>
+                The project has no flag fields. They are defined in{" "}
+                <Link to="/project-settings" search={{ project }}>
+                  Project settings
+                </Link>
+                .
+              </>
+            ) : (
+              "No details are set."
+            )}
+          </p>
         ) : (
           <dl>
-            {fields.map(([name, value]) => (
+            {rows.map(({ name, value }) => (
               <div key={name} className="grid min-h-10 grid-cols-[2fr_3fr] items-center gap-4 border-b border-line px-4 py-1.5 last:border-b-0">
-                <dt className="break-words text-ink-muted">{name}</dt>
-                <dd className="break-words">{value}</dd>
+                <dt className="break-words font-mono text-ink-muted">{name}</dt>
+                <dd className="break-words">{value ?? <span className="text-ink-muted">No value</span>}</dd>
               </div>
             ))}
           </dl>
@@ -48,9 +67,9 @@ type Values = Record<string, string>;
 
 const valuesIn = (flag: Flag): Values => flag.fields ?? {};
 
-/** Sets the values of every field the project gives its flags, starting with those set. */
-export function SetFields(props: Context & { name: string }) {
-  const title = `Edit the fields of ${props.name}`;
+/** Sets the flag's value of every field the project gives its flags, starting with those set. */
+export function EditDetails(props: Context & { name: string }) {
+  const title = "Edit details";
   return (
     <Editing {...props} title={title} values={valuesIn}>
       {(before, held) => <FieldsForm {...props} title={title} before={before} held={held} />}
@@ -84,16 +103,26 @@ function FieldsForm(props: Context & { name: string; title: string; before: Valu
         })
       }
     >
-      {names?.length === 0 ? (
-        <p>The project has no fields for flags.</p>
-      ) : (
-        <p className="mb-3 text-ink-muted">They describe the flag and change nothing on a device. One left empty has no value.</p>
-      )}
+      {names?.length === 0 && <p className="mb-3">The project has no flag fields.</p>}
       {names?.map((name) => (
         <Labelled key={name} label={name}>
           <FieldValue value={given[name] ?? ""} choices={choices[name]} onChange={(value) => setGiven({ ...given, [name]: value })} />
         </Labelled>
       ))}
+      <WhereDefined project={project} />
     </ChangeDialog>
+  );
+}
+
+/** Where the project's flag fields, and their choices, are defined. */
+export function WhereDefined({ project }: { project: string | undefined }) {
+  return (
+    <p className="text-xs text-ink-muted">
+      Which fields there are, and their choices, is set in{" "}
+      <Link to="/project-settings" search={{ project }}>
+        Project settings
+      </Link>
+      .
+    </p>
   );
 }

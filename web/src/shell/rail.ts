@@ -32,7 +32,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     pages: [
       { to: "/devices", label: "Devices" },
       { to: "/groups", label: "Groups" },
-      { to: "/fields", label: "Fields", shown: ({ role, groups }) => role !== null && groups === null },
+      { to: "/device-fields", label: "Device fields", shown: ({ role, groups }) => role !== null && groups === null },
     ],
   },
   {

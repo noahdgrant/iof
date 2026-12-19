@@ -79,7 +79,7 @@ export function TemplatesPage() {
       {templates && (
         <div className="rounded-lg border border-line bg-surface">
           {templates.length === 0 ? (
-            <p className="px-3 py-4">No templates yet. A template gives each new flag made from it the same limits, owners, fields and settings.</p>
+            <p className="px-3 py-4">No templates yet. A template gives each new flag made from it the same limits, owners, details and settings.</p>
           ) : (
             <Table aria-label="Flag templates" className="min-w-[40rem] [&_tr:last-child>td]:border-b-0">
               <colgroup>

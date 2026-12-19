@@ -30,7 +30,7 @@ export type Ask =
   | { kind: "add"; add: "group" | "device" }
   | { kind: "retry"; device?: string; asks?: boolean }
   | { kind: "limits" }
-  | { kind: "fields" }
+  | { kind: "details" }
   | { kind: "add-owner" }
   | { kind: "remove-owner"; owner: Owner };
 

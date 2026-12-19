@@ -41,7 +41,7 @@ export function gives(template: Template): string[] {
   if (limited(limits)) said.push(`Limits: ${limitsWords(limits)}`);
   if (owners.length > 0) said.push(`Owners: ${owners.map(ownerWords).join(", ")}`);
   const values = Object.entries(fields ?? {});
-  if (values.length > 0) said.push(`Fields: ${values.map(([name, value]) => `${name} ${value}`).join(", ")}`);
+  if (values.length > 0) said.push(`Details: ${values.map(([name, value]) => `${name}=${value}`).join(", ")}`);
   const all = settings.all_devices;
   if (all) said.push(`All devices: ${all}`);
   for (const [group, value] of Object.entries(settings.groups ?? {})) said.push(`Group ${group}: ${value}`);

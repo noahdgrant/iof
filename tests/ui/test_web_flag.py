@@ -319,33 +319,42 @@ def test_a_flags_limits_are_set(app, seeded):
 
 
 @pytest.mark.changes("PUT /v1/flags/{name}/fields")
-def test_a_flags_fields_are_set(app, seeded):
+def test_a_flags_details_are_set(app, seeded):
     app.open_flag("new-ui")
-    fields, dialog = app.region("Fields"), app.dialog()
-    expect(fields).to_contain_text("No fields are set.")
-    fields.get_by_role("button", name="Edit").click()
-    app.confirms("The project has no fields for flags.")
+    details, dialog = app.region("Details"), app.dialog()
+    # With no flag fields, the section says where they are defined.
+    expect(details).to_contain_text("The project has no flag fields. They are defined in Project settings.")
+    expect(details.get_by_role("link", name="Project settings")).to_be_visible()
+    app.check("no-details")
+    details.get_by_role("button", name="Edit details").click()
+    app.confirms("The project has no flag fields.")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     dialog.get_by_role("button", name="Cancel").click()
 
     for name in ["ticket", "area"]:
         app.server.api("POST", "/v1/fields", {"on": "flag", "name": name})
-    app.settle()
-    fields.get_by_role("button", name="Edit").click()
+    app.page.reload()
+    # Every flag field is listed, with No value for one the flag has not set.
+    expect(details.locator("dt")).to_have_text(["area", "ticket"])
+    expect(details.locator("dd")).to_have_text(["No value", "No value"])
+    details.get_by_role("button", name="Edit details").click()
+    expect(dialog.get_by_role("heading", name="Edit details")).to_be_visible()
+    expect(dialog.get_by_role("link", name="Project settings")).to_be_visible()
     dialog.get_by_label("ticket").fill("FW-212")
     dialog.get_by_label("area").fill("display")
-    app.check("fields")
+    app.check("edit-details")
     app.confirm("Save")
     app.made("set_flag_fields", {"fields": {"ticket": "FW-212", "area": "display"}}, says="set the fields of the flag to area = display, ticket = FW-212")
-    expect(fields).to_contain_text("FW-212")
+    expect(details.locator("dd")).to_have_text(["display", "FW-212"])
+    app.check("details")
 
     # It starts with what is there, so changing one keeps the other.
-    fields.get_by_role("button", name="Edit").click()
+    details.get_by_role("button", name="Edit details").click()
     expect(dialog.get_by_label("area")).to_have_value("display")
     dialog.get_by_label("ticket").fill("")
     app.confirm("Save")
     app.made("set_flag_fields", {"fields": {"area": "display"}})
-    expect(fields).not_to_contain_text("FW-212")
+    expect(details.locator("dd")).to_have_text(["display", "No value"])
 
 
 def test_limits_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
@@ -379,10 +388,10 @@ def test_limits_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded
     app.made("set_limits", {"firmware": [{"min": "1.4.0"}], "hardware": ["rev-b", "rev-c"]})
 
 
-def test_fields_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
+def test_details_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
     app.open_flag("new-ui")
-    fields, dialog = app.region("Fields"), app.dialog()
+    details, dialog = app.region("Details"), app.dialog()
     ticket, save = dialog.get_by_label("ticket"), dialog.get_by_role("button", name="Save")
     defined = app.server.api("GET", "/v1/fields")
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "area"})
@@ -390,7 +399,7 @@ def test_fields_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded
     # The definitions are older than the flag, and lack the field it has a value of.
     app.page.route("**/api/v1/fields", lambda route: route.fulfill(json=defined))
 
-    fields.get_by_role("button", name="Edit").click()
+    details.get_by_role("button", name="Edit details").click()
     expect(dialog.get_by_label("area")).to_have_value("display")
     ticket.fill("FW-1")
 
@@ -798,6 +807,17 @@ def test_a_viewer_is_offered_no_change(app, seeded):
     app.check("viewer")
 
 
+def test_details_show_the_flags_values_alone_to_a_person_limited_to_groups(app, seeded):
+    app.server.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    # The server tells the project's fields to nobody limited to groups, so the page does not ask.
+    app.open("flags/new-ui")
+    app.heading("new-ui")
+    expect(app.region("Details")).to_contain_text("No details are set.")
+    app.check("details-limited")
+
+
 def test_a_person_limited_to_a_group_changes_the_flag_for_it_alone(app, seeded):
     app.server.api("POST", "/v1/groups", {"name": "field"})
     app.sign_in(VIEWER)
@@ -806,7 +826,7 @@ def test_a_person_limited_to_a_group_changes_the_flag_for_it_alone(app, seeded):
     app.open("flags/fast-boot")
     app.heading("fast-boot")
 
-    for barred in ["Close", "Disable", "Edit limits", "Add owner", "Edit", "Delete", "Turn on"]:
+    for barred in ["Close", "Disable", "Edit limits", "Add owner", "Edit details", "Delete", "Turn on"]:
         expect(app.button(barred)).to_have_count(0)
     app.button("Add group").click()
     # The server suggests only the groups they reach.
@@ -833,7 +853,7 @@ def test_a_person_limited_to_their_own_flags_changes_those_alone(app, seeded):
     app.server.api("PUT", f"/v1/flags/new-ui/owners/person/{vic}")
     app.page.reload()
 
-    for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit", "Delete"]:
+    for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit details", "Delete"]:
         expect(app.button(offered)).to_be_visible()
     app.settle()
     # They may not list people, so they name one by ID.
@@ -1167,12 +1187,13 @@ def test_a_visible_page_reads_again_every_10_seconds_and_when_it_is_shown(app, s
 def test_a_flag_field_with_choices_is_set_from_a_list_of_them(app, seeded):
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "state", "choices": ["open", "done"]})
     app.open_flag("new-ui")
-    fields, dialog = app.region("Fields"), app.dialog()
-    fields.get_by_role("button", name="Edit").click()
+    details, dialog = app.region("Details"), app.dialog()
+    expect(details).to_contain_text("No value")
+    details.get_by_role("button", name="Edit details").click()
     state = dialog.get_by_label("state")
     expect(state.locator("option")).to_have_text(["No value", "open", "done"])
     state.select_option("done")
     app.check("fields-choices")
     app.confirm("Save")
     app.made("set_flag_fields", {"fields": {"state": "done"}})
-    expect(fields).to_contain_text("done")
+    expect(details).to_contain_text("done")
