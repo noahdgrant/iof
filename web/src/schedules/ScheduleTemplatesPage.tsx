@@ -7,7 +7,7 @@ import { useState } from "react";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Breadcrumb, PageHeading } from "../components/page-heading.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
-import { may, mayUnlimited, useSession } from "../lib/person.ts";
+import { admin, may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { RemoveScheduleTemplate, SaveScheduleTemplate, scheduleTemplatesQuery } from "./dialogs.tsx";
 import { ladder, rule, type ScheduleTemplate } from "./schedule.ts";
@@ -78,9 +78,8 @@ export function ScheduleTemplatesPage() {
       </>
     );
   }
-  // The server holds these to setting any flag at all devices, limited neither to groups nor
-  // to owned flags.
-  const manages = on && mayUnlimited(session, "flags.set-all");
+  // A schedule template reaches every flag, so the server holds it to a project admin.
+  const manages = on && admin(session);
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   const scheduleTemplates = read.data?.schedule_templates;
   return (
@@ -96,7 +95,7 @@ export function ScheduleTemplatesPage() {
         )}
       </header>
       <p className="text-ink-muted">A schedule template is the steps, share and revert limit a new schedule can copy. A schedule copies them when it is created.</p>
-      {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}
+      {!on && <p>Rollout schedules are not on in this project. A system admin turns on their plugin.</p>}
       {on && !reads && <p>You can't see schedule templates.</p>}
       {read.isError && <p role="alert">{read.error.message}</p>}
       {on && reads && read.isPending && <p>Loading…</p>}

@@ -29,7 +29,7 @@ def test_the_project_its_creation_and_its_signing_key_are_shown(app, seeded):
 
     # A project the server's configuration gives no signer says so.
     seeded.api("POST", "/v1/projects", {"name": "meters"})
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.open("project-settings?project=meters")
     app.heading("Project settings")
     expect(about).to_contain_text("meters")
@@ -79,19 +79,18 @@ def test_the_page_is_in_the_rail_for_those_who_may_set_the_project(app, seeded):
     sign_in(app, person=VIEWER)
     rail = app.page.get_by_role("navigation", name="Pages")
     about = app.page.get_by_role("region", name="Project")
-    # Anyone with a role may read the page, and is offered no change on it.
-    for access in [None, {"role": "admin", "groups": ["lab"], "own_flags": False}, {"role": "admin", "groups": None, "own_flags": True}]:
-        if access:
-            app.limit(VIEWER, access)
+    # Anyone with a level may read the page, and is offered no change on it.
+    for level in [None, "member"]:
+        if level:
+            app.give(VIEWER, level)
         expect(about).to_contain_text("Key ID 1, from a key file")
         app.settle()
         for change in ["Require", "Stop requiring"]:
             expect(app.button(change)).to_have_count(0)
-        if access is None:
-            expect(rail.get_by_text("Project settings")).to_have_count(0)
+        expect(rail.get_by_text("Project settings")).to_have_count(0)
     app.check("viewer")
 
-    app.limit(VIEWER, {"role": "admin", "groups": None, "own_flags": False})
+    app.give(VIEWER, "project_admin")
     expect(rail.get_by_text("Project settings")).to_have_count(1)
     expect(app.button("Require")).to_have_count(1)
 
@@ -158,19 +157,18 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     assert detail(app, "delete_field") == {"on": "flag", "name": "ticket", "values_removed": 0}
 
 
-def test_only_an_unlimited_admin_is_offered_changes_to_flag_fields(app, seeded):
+def test_only_a_project_admin_is_offered_changes_to_flag_fields(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
     sign_in(app, person=VIEWER)
-    for access in [None, {"role": "admin", "groups": None, "own_flags": True}]:
-        if access:
-            app.limit(VIEWER, access)
+    for level in [None, "member"]:
+        if level:
+            app.give(VIEWER, level)
         expect(flag_field(app, "ticket")).to_have_count(1)
         app.settle()
         for change in ["Create flag field", "Edit ticket", "Delete ticket"]:
             expect(app.button(change)).to_have_count(0)
     app.check("flag-fields-viewer")
 
-    # The server tells the fields to nobody limited to groups, so the page does not ask for them.
-    app.limit(VIEWER, {"role": "admin", "groups": ["lab"], "own_flags": False})
-    expect(app.page.get_by_role("region", name="Project")).to_contain_text("Key ID 1")
-    expect(app.page.get_by_role("region", name="Flag fields")).to_have_count(0)
+    app.give(VIEWER, "project_admin")
+    expect(flag_field(app, "ticket")).to_have_count(1)
+    expect(app.button("Create flag field")).to_be_visible()

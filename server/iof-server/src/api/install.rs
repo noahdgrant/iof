@@ -23,14 +23,14 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/projects/{name}/name", put(rename_project))
         .route("/v1/project", get(show_project))
         .route("/v1/install/change-log", get(install_log))
-        .route("/v1/people/{id}/install-admin", put(set_install_admin))
+        .route("/v1/people/{id}/system-admin", put(set_system_admin))
 }
 
-/// Lists the projects the caller can act in: every one for an install admin, a key's own,
-/// or those a person has a role in. A person with a role in none is refused.
+/// Lists the projects the caller can act in: every one for a system admin, a key's own,
+/// or those a person has a level in. A person with a level in none is refused.
 async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     let mut connection = api.pool.acquire().await?;
-    let listed: Vec<Project> = if caller.install_admin {
+    let listed: Vec<Project> = if caller.system_admin {
         projects::list(&mut connection).await?
     } else {
         match caller.holder {
@@ -88,7 +88,7 @@ async fn create_project(
     Extension(caller): Extension<Caller>,
     Body(project): Body<NewProject>,
 ) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut transaction = api.begin().await?;
     let created = projects::create(&mut transaction, &project.name, (api.clock)())
         .await
@@ -119,7 +119,7 @@ async fn rename_project(
     Body(asked): Body<NewName>,
 ) -> Answer {
     let Path(from) = name?;
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let to = asked.name;
     let configured = |place: &str| {
         Error::Conflict(format!(
@@ -132,9 +132,9 @@ async fn rename_project(
         return Err(configured(&format!("[projects.{from}.signer]")));
     }
     if api
-        .mapped_roles
+        .mapped_projects
         .iter()
-        .any(|(project, _)| project.as_deref() == Some(from.as_str()))
+        .any(|project| project.as_deref() == Some(from.as_str()))
     {
         return Err(configured("an [[oidc.map]] entry"));
     }
@@ -169,7 +169,7 @@ async fn rename_project(
 }
 
 async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let rows: Vec<LogRow> = sqlx::query_as(
         "SELECT id, at, by_name, by_kind, by_id, action, detail FROM install_log ORDER BY id",
@@ -181,20 +181,20 @@ async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct InstallAdmin {
-    install_admin: bool,
+struct SystemAdmin {
+    system_admin: bool,
 }
 
-async fn set_install_admin(
+async fn set_system_admin(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
-    Body(asked): Body<InstallAdmin>,
+    Body(asked): Body<SystemAdmin>,
 ) -> Answer {
     let Path(id) = id?;
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut transaction = api.begin().await?;
-    people::set_install_admin(&mut transaction, id, asked.install_admin)
+    people::set_system_admin(&mut transaction, id, asked.system_admin)
         .await
         .map_err(person_error)?;
     let person = Party {
@@ -204,8 +204,8 @@ async fn set_install_admin(
     let name = teams::name(&mut transaction, person)
         .await
         .map_err(|error| Error::Internal(error.to_string()))?;
-    let detail = json!({"id": id, "name": name, "install_admin": asked.install_admin});
-    api.log_install(&mut transaction, &caller, "set_install_admin", detail)
+    let detail = json!({"id": id, "name": name, "system_admin": asked.system_admin});
+    api.log_install(&mut transaction, &caller, "set_system_admin", detail)
         .await?;
     transaction.commit().await?;
     no_content()

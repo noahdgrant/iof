@@ -70,7 +70,7 @@ export function DecisionHooksPage() {
       <p className="-mt-1.5 text-ink-muted">
         Each is asked before a change that can turn a flag on, and can refuse it. Turning a flag off is never held back.
       </p>
-      {!manages && <p>Only the project's admins, not limited to groups, can see decision hooks.</p>}
+      {!manages && <p>Only the project's admins can see decision hooks.</p>}
       {error && <p role="alert">{error.message}</p>}
       {manages && !data && !error && <p>Loading…</p>}
       {data && (

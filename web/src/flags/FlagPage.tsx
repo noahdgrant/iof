@@ -14,7 +14,7 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { count, devicesWord } from "../lib/count.ts";
-import { may as holds, mayEverywhere, useSession } from "../lib/person.ts";
+import { may as holds, mayOnFlag, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { FlagActions } from "../plugin-actions/FlagActions.tsx";
 import { CreateSchedule, MoveSchedule, type Move } from "../schedules/dialogs.tsx";
@@ -38,22 +38,20 @@ import { flagsSearch } from "./search.ts";
 const TAGS = { Disabled: "crit", "Rolling out": "warn", On: "good", Off: "neutral" } as const;
 
 function permissions(flag: Flag, session: Session): May {
-  // Some people change only the flags they own. A closed flag takes no change of setting,
-  // and one closed as dropped no disabling or retry either.
+  // A member changes only the flags they own. A closed flag takes no change of setting, and
+  // one closed as dropped no disabling or retry either.
   const lifecycle = flag.state;
-  const mine = !session.own_flags || flag.owned;
-  const holds = (permission: string) => mine && session.permissions.includes(permission);
+  const holds = (permission: string) => mayOnFlag(session, permission, flag);
   const has = (permission: string) => lifecycle !== "dropped" && holds(permission);
   const sets = (permission: string) => lifecycle === "active" && has(permission);
-  const unlimited = session.groups === null;
   return {
     // Enabling one closed as kept turns it on for every device that declares it.
-    disable: has("flags.disable") && unlimited && (!(flag.disabled && lifecycle === "kept") || holds("flags.set-all")),
+    disable: has("flags.disable") && (!(flag.disabled && lifecycle === "kept") || holds("flags.set-all")),
     // Only a flag that is on has devices to keep.
-    freeze: unlimited && (flag.frozen ? sets("flags.set-all") : isOn(flag) && sets("flags.disable")),
-    limits: holds("flags.limits") && unlimited,
-    setAll: sets("flags.set-all") && unlimited,
-    setGroup: (group) => sets("flags.set") && (session.groups?.includes(group) ?? true),
+    freeze: flag.frozen ? sets("flags.set-all") : isOn(flag) && sets("flags.disable"),
+    limits: holds("flags.limits"),
+    setAll: sets("flags.set-all"),
+    setGroup: () => sets("flags.set"),
     addGroup: sets("flags.set"),
     setDevice: sets("flags.set"),
     retry: has("flags.retry"),
@@ -178,8 +176,7 @@ export function FlagPage() {
   const may = permissions(flag, session.data);
   // Closing as kept and reopening can turn the flag on, so they need flags.set-all too.
   const lifecycle = flag.state;
-  const ends = (permission: string) =>
-    mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
+  const ends = (permission: string) => mayOnFlag(session.data, permission, flag);
   const closes = ends("flags.close");
   const setsAll = ends("flags.set-all");
   const word = status(flag);
@@ -187,8 +184,7 @@ export function FlagPage() {
   const done = counted?.of !== undefined && sameRules(flag, counted.of) && rolledOut(flag, counts);
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
   // Who owns a flag and what describes it can change once it is closed, however it was.
-  const describes = (permission: string) => mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
-  const everywhere = mayEverywhere(session.data, "flags.set-all");
+  const describes = (permission: string) => mayOnFlag(session.data, permission, flag);
   const schedules = scheduled && {
     creates: session.data.schedules && (may.setAll || may.addGroup),
     live: scheduled.live,
@@ -315,16 +311,16 @@ export function FlagPage() {
         <Details
           flag={flag}
           project={project}
-          // The server tells the project's fields to nobody limited to groups.
-          readsFields={session.data?.groups === null}
+          // The server tells the project's fields to anyone with a level.
+          readsFields={session.data.level !== null}
           onEdit={describes("flags.create") ? () => setAsked({ kind: "details" }) : undefined} />
       </div>
 
-      <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create") && session.data.groups === null} />
+      <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create")} />
 
       <FlagActions flag={flag} project={project} session={session.data} />
 
-      {mayEverywhere(session.data, "change-log.read") && (
+      {holds(session.data, "change-log.read") && (
         <>
           <div className="flex items-end gap-2.5">
             <div className="mr-auto">
@@ -411,9 +407,7 @@ export function FlagPage() {
         <CreateSchedule
           {...context}
           flag={flag.name}
-          everywhere={everywhere}
-          // A person limited to groups may give a schedule to those groups only.
-          groups={holds(session.data, "flags.set") ? (session.data.groups ?? undefined) : []}
+          everywhere={may.setAll}
           reads={readsDevices}
           onClose={() => setScheduling(undefined)}
         />

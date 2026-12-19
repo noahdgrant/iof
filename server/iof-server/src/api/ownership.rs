@@ -1,4 +1,4 @@
-//! The routes for custom roles, flag owners and teams (IOF-171 to IOF-179). See "Each
+//! The routes for flag owners and teams (IOF-176 to IOF-179). See "Each
 //! route" in `design/roles.md`.
 
 use axum::extract::rejection::PathRejection;
@@ -10,16 +10,13 @@ use axum::{Json, Router};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
-use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
+use super::{Answer, Api, Body, Error, allowed, may_own, needs, no_content};
 use crate::keys::Caller;
-use crate::projects;
-use crate::roles::{self, Permission, Role};
+use crate::roles::{self, Permission};
 use crate::teams::{self, Party};
 
 pub(super) fn routes() -> Router<Api> {
     Router::new()
-        .route("/v1/roles", get(list_roles).post(create_role))
-        .route("/v1/roles/{name}", put(edit_role).delete(delete_role))
         .route(
             "/v1/flags/{name}/owners/{kind}/{id}",
             put(add_owner).delete(remove_owner),
@@ -27,19 +24,6 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/teams", get(list_teams).post(create_team))
         .route("/v1/teams/{id}", put(edit_team).delete(delete_team))
         .route("/v1/teams/{id}/members", put(set_members))
-}
-
-fn role_error(error: roles::Error) -> Error {
-    match error {
-        roles::Error::EmptyName | roles::Error::ReservedName(_) => {
-            Error::BadRequest(error.to_string())
-        }
-        roles::Error::NameInUse(_) | roles::Error::BuiltIn(_) | roles::Error::InUse { .. } => {
-            Error::Conflict(error.to_string())
-        }
-        roles::Error::NotFound(_) => Error::NotFound(error.to_string()),
-        roles::Error::Database(message) => Error::Internal(message),
-    }
 }
 
 pub(super) fn team_error(error: teams::Error) -> Error {
@@ -58,118 +42,6 @@ pub(super) fn team_error(error: teams::Error) -> Error {
     }
 }
 
-/// Refuses a caller without `permission` or with either limit: what it changes reaches
-/// every device and every flag.
-fn everywhere(caller: &Caller, permission: Permission) -> Result<(), Error> {
-    unlimited(caller, permission)?;
-    allowed(roles::every_flag(caller))
-}
-
-// Roles: IOF-171, IOF-172, IOF-175.
-
-async fn list_roles(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
-    let listed = roles::list(&mut connection, &caller.project)
-        .await
-        .map_err(role_error)?;
-    Ok(Json(json!({"roles": listed})).into_response())
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewRole {
-    name: String,
-    permissions: Vec<Permission>,
-}
-
-/// Refuses a caller that would put a permission it does not hold into a role.
-fn puts(caller: &Caller, permissions: &[Permission]) -> Result<(), Error> {
-    allowed(roles::holds(caller, permissions, "to put it in a role"))
-}
-
-async fn create_role(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    Body(role): Body<NewRole>,
-) -> Answer {
-    everywhere(&caller, Permission::RolesManage)?;
-    puts(&caller, &role.permissions)?;
-    let mut transaction = api.begin().await?;
-    let created = roles::create(
-        &mut transaction,
-        &caller.project,
-        &role.name,
-        &role.permissions,
-        (api.clock)(),
-    )
-    .await
-    .map_err(role_error)?;
-    let detail = json!({"name": created.name, "permissions": created.permissions});
-    api.log(&mut transaction, &caller, "create_role", detail)
-        .await?;
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(created)).into_response())
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewPermissions {
-    permissions: Vec<Permission>,
-}
-
-async fn edit_role(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    name: Result<Path<String>, PathRejection>,
-    Body(role): Body<NewPermissions>,
-) -> Answer {
-    let Path(name) = name?;
-    everywhere(&caller, Permission::RolesManage)?;
-    puts(&caller, &role.permissions)?;
-    let mut transaction = api.begin().await?;
-    let permissions = roles::set(&mut transaction, &caller.project, &name, &role.permissions)
-        .await
-        .map_err(role_error)?;
-    let detail = json!({"name": name, "permissions": permissions});
-    api.log(&mut transaction, &caller, "edit_role", detail)
-        .await?;
-    transaction.commit().await?;
-    no_content()
-}
-
-async fn delete_role(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    name: Result<Path<String>, PathRejection>,
-) -> Answer {
-    let Path(name) = name?;
-    everywhere(&caller, Permission::RolesManage)?;
-    let mut transaction = api.begin().await?;
-    let default = projects::is_default(&mut transaction, &caller.project).await?;
-    let mapped: Vec<Role> = api
-        .mapped_roles
-        .iter()
-        .filter(|(project, _)| match project {
-            Some(project) => *project == caller.project,
-            None => default,
-        })
-        .map(|(_, role)| role.clone())
-        .collect();
-    roles::delete(&mut transaction, &caller.project, &name, &mapped)
-        .await
-        .map_err(role_error)?;
-    api.log(
-        &mut transaction,
-        &caller,
-        "delete_role",
-        json!({"name": name}),
-    )
-    .await?;
-    transaction.commit().await?;
-    no_content()
-}
-
 // Flag owners: IOF-176, IOF-177.
 
 type OwnerPath = Result<Path<(String, teams::Kind, i64)>, PathRejection>;
@@ -180,7 +52,7 @@ async fn add_owner(
     path: OwnerPath,
 ) -> Answer {
     let Path((flag, kind, id)) = path?;
-    unlimited(&caller, Permission::FlagsOwners)?;
+    needs(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
@@ -202,7 +74,7 @@ async fn remove_owner(
     path: OwnerPath,
 ) -> Answer {
     let Path((flag, kind, id)) = path?;
-    unlimited(&caller, Permission::FlagsOwners)?;
+    needs(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
@@ -256,7 +128,7 @@ async fn create_team(
     Extension(caller): Extension<Caller>,
     Body(team): Body<NewTeam>,
 ) -> Answer {
-    everywhere(&caller, Permission::TeamsManage)?;
+    needs(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
     let id = teams::create(
         &mut transaction,
@@ -284,7 +156,7 @@ async fn edit_team(
     Body(team): Body<TeamEdit>,
 ) -> Answer {
     let Path(id) = id?;
-    everywhere(&caller, Permission::TeamsManage)?;
+    needs(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
     let link = match &team.provider_group {
         None => teams::Link::Keep,
@@ -307,7 +179,7 @@ async fn delete_team(
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    everywhere(&caller, Permission::TeamsManage)?;
+    needs(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
     let name = teams::delete(&mut transaction, &caller.project, id)
         .await
@@ -333,7 +205,7 @@ async fn set_members(
     Body(members): Body<Members>,
 ) -> Answer {
     let Path(id) = id?;
-    everywhere(&caller, Permission::TeamsManage)?;
+    needs(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
     teams::set_members(&mut transaction, &caller.project, id, &members.members)
         .await

@@ -2,7 +2,7 @@
  * named here once; it becomes a link when its area adds the route (routes.ts), and until
  * then is marked as not built. */
 import type { Session } from "../api/client.ts";
-import { admin, may, mayEverywhere, mayUnlimited } from "../lib/person.ts";
+import { admin, may } from "../lib/person.ts";
 
 export interface RailPage {
   to: string;
@@ -15,14 +15,14 @@ export interface RailPage {
   plugin?: true;
 }
 
-const installAdmin = (session: Session) => session.install_admin;
+const systemAdmin = (session: Session) => session.system_admin;
 
 export const RAIL: { heading: string; pages: RailPage[] }[] = [
   {
     heading: "Release",
     pages: [
       { to: "/flags", label: "Flags" },
-      { to: "/flag-templates", label: "Flag templates", shown: (session) => mayUnlimited(session, "flag-templates.manage") },
+      { to: "/flag-templates", label: "Flag templates", shown: (session) => may(session, "flag-templates.manage") },
       { to: "/stale", label: "Stale flags", shown: (session) => may(session, "devices.read") },
       { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules, plugin: true },
     ],
@@ -32,24 +32,19 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     pages: [
       { to: "/devices", label: "Devices" },
       { to: "/groups", label: "Groups" },
-      { to: "/device-fields", label: "Device fields", shown: ({ role, groups }) => role !== null && groups === null },
+      { to: "/device-fields", label: "Device fields", shown: ({ level }) => level !== null },
     ],
   },
   {
     heading: "Govern",
     pages: [
-      { to: "/standards", label: "Standards", shown: ({ role }) => role !== null },
-      { to: "/change-log", label: "Change log", shown: (session) => mayEverywhere(session, "change-log.read") },
+      { to: "/standards", label: "Standards", shown: ({ level }) => level !== null },
+      { to: "/change-log", label: "Change log", shown: (session) => may(session, "change-log.read") },
       { to: "/access", label: "Access", shown: (session) => may(session, "people.manage") || may(session, "keys.manage") },
       { to: "/teams", label: "Teams" },
-      { to: "/roles", label: "Roles" },
       { to: "/webhooks", label: "Webhooks", shown: admin },
       { to: "/decision-hooks", label: "Decision hooks", shown: admin },
-      {
-        to: "/project-settings",
-        label: "Project settings",
-        shown: (session) => admin(session) || mayUnlimited(session, "flag-templates.manage"),
-      },
+      { to: "/project-settings", label: "Project settings", shown: admin },
     ],
   },
   {
@@ -59,8 +54,8 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
   {
     heading: "Install",
     pages: [
-      { to: "/plugins", label: "Plugins", shown: installAdmin },
-      { to: "/projects", label: "Projects", shown: installAdmin },
+      { to: "/plugins", label: "Plugins", shown: systemAdmin },
+      { to: "/projects", label: "Projects", shown: systemAdmin },
     ],
   },
 ];
@@ -82,11 +77,3 @@ export const pagesFor = (session: Session, built: object, places: RailPage[] = [
   railFor(session, places)
     .flatMap(({ pages }) => pages)
     .filter((page) => page.to in built);
-
-/** Who the person is here: an install admin as one, then their role and limits in the
- * project. */
-export function standing({ install_admin, role, groups, own_flags }: Session): string {
-  const limited = groups === null ? "" : `, limited to ${groups.join(", ")}`;
-  const here = `${role ?? "no role"}${limited}${own_flags ? ", own flags only" : ""}`;
-  return install_admin ? `install admin; ${here} in this project` : here;
-}

@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import/counts.rs`](../server/iof-server/src/api/import/counts.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
-| Related | [Server design](server.md); [roles design](roles.md); [templates design](templates.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
+| Related | [Server design](server.md); [access levels design](roles.md); [templates design](templates.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
 
 ## Summary
 
@@ -35,7 +35,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 ### Non-goals
 
 - **Reading other flag tools' files** (IOF-300). `iof convert` writes an import file from them, outside the server, as the [converters design](converters.md) says (IOF-378 to IOF-384, [decision](../requirements/iof/decisions/2026-12-16-converters-from-other-tools.md)).
-- **History, access and the install:** the change log, keys, people, roles, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
+- **History, access and the install:** the change log, keys, people, levels, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
 - **A backup.** It restores no device state, so `iof-server backup` stays the way to keep an install.
 - **Removing what the file leaves out** (IOF-276).
 
@@ -58,7 +58,7 @@ A flag in a file may name a `template`: one the file makes, or one the project h
 
 - **A new flag starts from it.** The flag has the template's description, limits, owners, field values and settings, and then the file's own values, as one import (IOF-361). The comparison does it by making the template's parts changes of their own, in order, before the file's: `create_flag` with the template's name and owners, then `set_limits`, `set_flag_fields` and a `set_setting` for each setting the template gives, all on the line that names the template. What the file says of the same thing is compared with what the template gave, so a value the file gives takes its place and a value it leaves out stays the template's. A setting the file gives for the same target is written once, not twice, since the settings are written in one statement.
 - **Why changes, and not a copy inside the creation.** The dry run shows what the template does, the counts of [how many devices a flag turns on](#the-counts) include it, the decision hooks are asked by the same code that asks about a file's own settings, and the change log's entry holds all of it. Each of them already reads a file as a list of changes.
-- **Who may.** The permission to create a flag and no other (IOF-358): the template's parts are written with `flags.create`, and a file's own parts need what they need. The import is refused to a caller limited to groups or owned flags in any case.
+- **Who may.** The permission to create a flag and no other (IOF-358): the template's parts are written with `flags.create`, and a file's own parts need what they need. An import that does more than create flags is a project admin's in any case.
 - **Hooks.** What a template turns on goes to the [decision hooks](decision-hooks.md) as the file's own settings do, and each question about the flag has the template's name, as one about a flag made from a template has (IOF-356). A template that turns nothing on asks nothing (IOF-224).
 - **What the template names can be gone.** A group or a flag field the template names that the project and the file lack refuses the file at the line that names the template, as using it would be refused with 409. The owners are checked as the flag is made.
 - **A flag that exists.** A flag keeps the template it was made from. A file may name that one, which is how an export imports into the project it came from, and is refused for another, or for one when the flag was made from none, at the line of `template`. Nothing is changed by it.
@@ -71,7 +71,7 @@ The export names each flag's template as the flag records it, which stays after 
 The file carries the project's templates, so that it imports into a new project and exports the same (IOF-278, IOF-361), and the requirement, which the file only turns on ([decision](../requirements/iof/decisions/2026-12-15-templates-and-made-groups-in-an-export.md)).
 
 - **`templates`.** Each is made, or replaces the project's of its name whole, as `PUT /v1/flag-templates/{name}` does, after the groups and fields and before the flags, so a flag of the file starts from the file's template. The flags made from one before keep what they were given. A group or flag field it names that the project and the file lack refuses it at its name's line. Its owners are a key's, person's, team's or plugin's ID, which are one install's, and are checked as it is written: a file whose templates name owners another project lacks is refused there with 409.
-- **`templates_required`.** Only `true`, and it is turned on after the file's flags, so an export of a project that required templates only after making some flags with none imports. A file that turns it on with no template in the project or the file is refused at its line. A file never turns it off: that undoes a decision of the project's admins, who make it with `iof template unrequire`.
+- **`templates_required`.** Only `true`, and it is turned on after the file's flags, so an export of a project that required templates only after making some flags with none imports. A file that turns it on with no template in the project or the file is refused at its line. A file never turns it off: that undoes a decision of the project admins, who make it with `iof template unrequire`.
 - **Who may.** Both need `flag-templates.manage`, as their routes do. They change what every later flag starts with, and turn nothing on themselves, so no hook is asked of them.
 
 ### Choices
@@ -122,15 +122,15 @@ Warnings refuse nothing. Closing or reopening a flag that a device has ever decl
 - **Not in the digest.** The counts move with every check-in, so a fleet that is in use would refuse every import.
 - **No hidden guess.** When counting fails, or takes longer than `request_timeout_seconds`, the changes are still true and can still be imported. The dialog says that the devices were not counted and why, and `iof` prints `counts` as `null`.
 
-It needs what the import needs, and `devices.read`, whatever the file holds. Like the import it is refused to a caller limited to groups or to its own flags, so nobody learns a number of devices outside their reach.
+It needs what the import needs, and `devices.read`, whatever the file holds. Like the import it is a project admin's.
 
 ### Who may
 
-An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, a field definition or its group mark the `admin` role (IOF-237), a template or the requirement `flag-templates.manage`, and a standing exclusion `standing-exclusions.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
+An import may change anything, so one that does more than create flags needs a project admin, and a member makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [access levels design](roles.md#each-route) lists, a field definition or its group mark a project admin (IOF-237), a template or the requirement `flag-templates.manage`, and a standing exclusion `standing-exclusions.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
 
 An answer shows what the project holds now, such as the devices that leave a group, and even which lines are changes tells what it holds. So a file that says what a group holds, a value of a device or a device's setting also needs `devices.read`, whether or not the line changes anything. That is checked before the file is compared.
 
-An export reads the settings and values of every device, so it needs `devices.read` and no limit to groups.
+An export reads the settings and values of every device, so it needs `devices.read`.
 
 ### An export
 
@@ -182,7 +182,7 @@ The file is input from an operator with power over the whole project. Its size i
 
 - `iof-server/tests/import.rs`: the guide's sample imported and checked against the schema, the guide's answers, each error at its line, the dry run, the round trip, of a project with templates, the requirement and groups a connector's field made too, each permission and limit, hooks that allow and deny, hooks asked about what a file's changes of who groups hold turn on and about nothing else, files of thousands of settings and devices, the digest, the one log entry and the events.
 - `iof-server/tests/import_counts.rs`: random files imported into random fleets, where each count is what the devices' own check-ins then show; a flag the file reaches only through a group; who is refused; a project that changes before and while it is counted.
-- The role table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
+- The level table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
 
 ## Open questions
 

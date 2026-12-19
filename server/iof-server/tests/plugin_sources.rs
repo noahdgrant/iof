@@ -432,13 +432,13 @@ async fn an_install_names_a_component_or_a_source() {
 }
 
 #[tokio::test]
-async fn only_an_install_admin_manages_publishers() {
+async fn only_a_system_admin_manages_publishers() {
     let install = Install::new().await;
     let key = install
         .ok(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "boss", "kind": "operator", "role": "admin"})),
+            Some(json!({"name": "boss", "kind": "operator", "level": "project_admin"})),
         )
         .await;
     let admin = key["key"].as_str().unwrap().to_owned();

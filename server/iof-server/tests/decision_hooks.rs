@@ -51,7 +51,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -110,7 +110,7 @@ impl Install {
         )
     }
 
-    /// As the install admin in the default project.
+    /// As the system admin in the default project.
     async fn send(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
         self.call(&self.root, "default", method, path, body).await
     }
@@ -700,7 +700,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
         .ok(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "ci", "kind": "operator", "role": "operator"})),
+            Some(json!({"name": "ci", "kind": "operator", "level": "project_admin"})),
         )
         .await;
     install.ok(Method::DELETE, &path, None).await;
@@ -851,19 +851,15 @@ async fn a_registration_that_lacks_or_misstates_something_is_refused() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// IOF-221, IOF-240: admins of the project, not limited to groups.
+/// IOF-221, IOF-240: the project's admins.
 #[tokio::test]
-async fn only_a_project_s_unlimited_admins_manage_its_hooks() {
+async fn only_a_project_admin_manages_its_hooks() {
     let install = Install::new().await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
-        .await;
     let (id, _) = install.hook("http://127.0.0.1:9/d", 100, "deny").await;
     let body = json!({"url": "https://b.example/d", "timeout_ms": 100, "on_no_answer": "deny"});
     for (name, access) in [
-        ("operator", json!({"role": "operator"})),
-        ("viewer", json!({"role": "viewer"})),
-        ("limited", json!({"role": "admin", "groups": ["beta"]})),
+        ("member", json!({"level": "member"})),
+        ("viewer", json!({"level": "viewer"})),
     ] {
         let mut key = access;
         key["name"] = json!(name);
@@ -944,22 +940,16 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
             "the key is missing, unknown or revoked",
         ),
         (
-            "role reduced",
+            "level reduced",
             all,
             StatusCode::FORBIDDEN,
             "this needs the permission flags.set-all",
         ),
         (
-            "narrowed",
-            all,
-            StatusCode::FORBIDDEN,
-            "this needs a role not limited to groups",
-        ),
-        (
-            "device moved",
+            "level reduced",
             device,
             StatusCode::FORBIDDEN,
-            "this needs a group that holds the device \"d1\"",
+            "this needs the permission flags.set",
         ),
         (
             "no longer an owner",
@@ -971,24 +961,7 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
     for (case, target, status, why) in cases {
         let install = Arc::new(Install::new().await);
         install.flag("radio").await;
-        for group in ["beta", "gamma"] {
-            install
-                .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
-                .await;
-        }
-        let members = "/v1/groups/beta/devices";
-        install
-            .ok(Method::PUT, members, Some(json!({"devices": ["d1"]})))
-            .await;
-        let role = json!({"name": "roller", "permissions": ["flags.set", "flags.set-all"]});
-        install.ok(Method::POST, "/v1/roles", Some(role)).await;
-        let mut key = json!({"name": "ci", "kind": "operator", "role": "roller"});
-        if case == "device moved" {
-            key["groups"] = json!(["beta"]);
-        }
-        if case == "no longer an owner" {
-            key["own_flags"] = json!(true);
-        }
+        let key = json!({"name": "ci", "kind": "operator", "level": "member"});
         let made = install.ok(Method::POST, "/v1/keys", Some(key)).await;
         let (key, token) = (
             made["id"].as_i64().unwrap(),
@@ -1016,20 +989,9 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
                 let path = format!("/v1/keys/{key}");
                 install.ok(Method::DELETE, &path, None).await;
             }
-            "role reduced" => {
-                let fewer = json!({"permissions": ["flags.set"]});
-                install
-                    .ok(Method::PUT, "/v1/roles/roller", Some(fewer))
-                    .await;
-            }
-            "narrowed" => {
-                let narrowed = json!({"role": "roller", "groups": ["gamma"]});
-                install.ok(Method::PUT, &access, Some(narrowed)).await;
-            }
-            "device moved" => {
-                install
-                    .ok(Method::PUT, members, Some(json!({"devices": []})))
-                    .await;
+            "level reduced" => {
+                let fewer = json!({"level": "viewer"});
+                install.ok(Method::PUT, &access, Some(fewer)).await;
             }
             _ => {
                 install.ok(Method::DELETE, &owner, None).await;

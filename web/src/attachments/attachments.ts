@@ -14,7 +14,7 @@ export type Attachment = components["schemas"]["Attachment"];
  * there where the server shows them. */
 export type Given = Attachment & { title?: string | null; plugin_on?: boolean };
 
-/** The attachments the plugins granted the project declare. Any role may read them. */
+/** The attachments the plugins granted the project declare. Any level may read them. */
 export const useDeclaredAttachments = (project: string | undefined, { enabled = true }: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: ["plugin-attachments", project],

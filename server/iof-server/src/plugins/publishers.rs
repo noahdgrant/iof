@@ -1,4 +1,4 @@
-//! The publishers an install admin trusts (IOF-309). See `design/plugin-sources.md`.
+//! The publishers a system admin trusts (IOF-309). See `design/plugin-sources.md`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -158,7 +158,7 @@ pub(crate) async fn remove(
     Ok(signed)
 }
 
-/// Whether an install admin has removed the key with this fingerprint.
+/// Whether a system admin has removed the key with this fingerprint.
 pub(crate) async fn removed(
     connection: &mut AnyConnection,
     fingerprint: &str,

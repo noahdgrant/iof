@@ -543,67 +543,31 @@ async fn a_deleted_flag_leaves_nothing_of_its_freeze() {
 #[tokio::test]
 async fn freezing_needs_what_disabling_does_and_unfreezing_what_setting_for_all_does() {
     let install = on_for(&["d1"]).await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
-        .await;
-    let both = json!(["flags.disable", "flags.set-all"]);
-    for (name, permissions) in [
-        ("disabler", json!(["flags.disable"])),
-        ("setter", json!(["flags.set-all"])),
-        ("both", both),
-    ] {
-        let role = json!({"name": name, "permissions": permissions});
-        install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    }
     let mut keys = Vec::new();
-    for (name, role, access) in [
-        ("disabler", "disabler", json!({})),
-        ("setter", "setter", json!({})),
-        ("limited", "both", json!({"groups": ["beta"]})),
-        ("owner", "both", json!({"own_flags": true})),
-    ] {
-        let mut body = access;
-        body["name"] = json!(name);
-        body["kind"] = json!("operator");
-        body["role"] = json!(role);
+    for (name, level) in [("vic", "viewer"), ("mo", "member"), ("ann", "member")] {
+        let body = json!({"name": name, "kind": "operator", "level": level});
         let key = install.ok(Method::POST, "/v1/keys", Some(body)).await;
         keys.push((name, key["key"].as_str().unwrap().to_owned()));
+        if name == "ann" {
+            let path = format!("/v1/flags/radio/owners/key/{}", key["id"]);
+            install.ok(Method::PUT, &path, None).await;
+        }
     }
-    // Each with the one who may, and what each other is told.
-    let lacks = |permission: &str, name: &str| {
-        format!(
-            "this needs the permission {permission}, and the key \"{name}\" has the role \"{name}\""
-        )
-    };
-    for (method, change, may, others) in [
-        (
-            Method::PUT,
-            "freeze",
-            "disabler",
-            ("setter", lacks("flags.disable", "setter")),
-        ),
-        (
-            Method::DELETE,
-            "unfreeze",
-            "setter",
-            ("disabler", lacks("flags.set-all", "disabler")),
-        ),
+    // A member who does not own the flag changes nothing of it.
+    let not_owner = "this needs ownership of the flag \"radio\", and the key \"mo\" is a member, \
+                     who changes only the flags they or their teams own"
+        .to_owned();
+    for (method, change, permission) in [
+        (Method::PUT, "freeze", "flags.disable"),
+        (Method::DELETE, "unfreeze", "flags.set-all"),
     ] {
         let preview = Some(json!({"change": change}));
         let refusals = [
-            others,
             (
-                "limited",
-                "this needs a role not limited to groups, and the key \"limited\" is limited to \
-                 \"beta\""
-                    .to_owned(),
+                "vic",
+                format!("this needs the permission {permission}, and the key \"vic\" is a viewer"),
             ),
-            (
-                "owner",
-                "this needs ownership of the flag \"radio\", and the key \"owner\" is limited to \
-                 the flags it owns"
-                    .to_owned(),
-            ),
+            ("mo", not_owner.clone()),
         ];
         let token = |name: &str| &keys.iter().find(|(key, _)| *key == name).unwrap().1;
         let previews = "/v1/flags/radio/preview";
@@ -621,11 +585,9 @@ async fn freezing_needs_what_disabling_does_and_unfreezing_what_setting_for_all_
         }
         for (method, path, body) in [(Method::POST, previews, preview), (method, FREEZE, None)] {
             let (status, answer) = install
-                .call(token(may), "default", method, path, body)
+                .call(token("ann"), "default", method, path, body)
                 .await;
-            assert!(status.is_success(), "{change} by {may}: {answer}");
-            // Neither may read devices, so a preview counts none.
-            assert_eq!(answer.get("keeps"), None, "{answer}");
+            assert!(status.is_success(), "{change} by ann: {answer}");
         }
     }
 }

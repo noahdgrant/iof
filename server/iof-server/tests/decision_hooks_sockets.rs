@@ -57,7 +57,7 @@ async fn short_of_files(hook: &str) {
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
-    let (_, key) = keys::create_install_admin(&mut connection, "root", "test", 1)
+    let (_, key) = keys::create_system_admin(&mut connection, "root", "test", 1)
         .await
         .unwrap();
     drop(connection);

@@ -7,7 +7,7 @@
 //! factory reset, still has the flag left out of its set (IOF-30). Only the end of a
 //! retry for that revert clears it.
 
-use crate::database::{self, Bit};
+use crate::database::Bit;
 use crate::freezes;
 use crate::webhooks;
 use serde_json::json;
@@ -669,50 +669,35 @@ async fn apply_state(
 }
 
 /// The reverts a retry of the flag `$2` of the project `$1` takes: those on the device
-/// `$3`, or on every device when it is null, among the devices the groups `$4` hold when
-/// they are given. A revert the device reported without a number cannot be named, so it is
-/// not retried.
-fn retried(connection: &AnyConnection) -> String {
-    format!(
-        "FROM device_flags
-         WHERE project = $1 AND flag = $2 AND revert_number IS NOT NULL
-           AND ($3 IS NULL OR device_id = $3)
-           AND ($4 IS NULL OR device_id IN (SELECT device_id FROM group_members
-                WHERE project = $1 AND {}))",
-        database::of_groups(connection, "$4")
-    )
-}
+/// `$3`, or on every device when it is null. A revert the device reported without a number
+/// cannot be named, so it is not retried.
+const RETRIED: &str = "FROM device_flags
+     WHERE project = $1 AND flag = $2 AND revert_number IS NOT NULL
+       AND ($3 IS NULL OR device_id = $3)";
 
-fn named_groups(groups: Option<&[String]>) -> Option<String> {
-    groups.map(|groups| serde_json::to_string(groups).expect("names are JSON"))
-}
-
-/// Retries `flag` of `project` on `device`, or on every device of it when `None`, that IoF knows reverted it
-/// (IOF-116, IOF-117), keeping to devices one of `groups` holds when it is given (IOF-161). Each retry names the device's revert number, so it clears that
-/// revert and no later one. Returns how many devices it retried.
+/// Retries `flag` of `project` on `device`, or on every device of it when `None`, that IoF
+/// knows reverted it (IOF-116, IOF-117). Each retry names the device's revert number, so it
+/// clears that revert and no later one. Returns how many devices it retried.
 pub async fn retry(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     device: Option<&str>,
-    groups: Option<&[String]>,
     requested_by: &str,
     now: i64,
 ) -> Result<u64, String> {
     let result = sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO retries
              (device_id, flag, revert_number, requested_by, requested_at, project)
-         SELECT device_id, flag, revert_number, $5, $6, $1 {}
+         SELECT device_id, flag, revert_number, $4, $5, $1 {RETRIED}
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,
              requested_by = excluded.requested_by,
-             requested_at = excluded.requested_at",
-        retried(connection)
+             requested_at = excluded.requested_at"
     )))
     .bind(project)
     .bind(flag)
     .bind(device)
-    .bind(named_groups(groups))
     .bind(requested_by)
     .bind(now)
     .execute(connection)
@@ -727,14 +712,12 @@ pub async fn retriable(
     project: &str,
     flag: &str,
     device: Option<&str>,
-    groups: Option<&[String]>,
 ) -> Result<i64, sqlx::Error> {
-    let sql = format!("SELECT count(*) {}", retried(connection));
+    let sql = format!("SELECT count(*) {RETRIED}");
     sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(project)
         .bind(flag)
         .bind(device)
-        .bind(named_groups(groups))
         .fetch_one(connection)
         .await
 }

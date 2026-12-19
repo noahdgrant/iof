@@ -11,9 +11,9 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 
 `iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide][docs/install.md#7-check-it-with-iof] sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.
 
-`iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
+`iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the level, permission or ownership it needed; exit 2 means `iof` could not run.
 
-A key has a role and may be limited to groups and to the flags it owns (the [roles design][design/roles.md]). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
+A key has a level: a viewer reads, a member creates flags and changes only the flags it or its teams own, and a project admin does everything in the project (the [access levels design][design/roles.md]). When a command is refused for a permission, a level or ownership, tell the person; do not look for another key.
 
 A project may have [decision hooks][docs/decision-hooks.md], which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin][docs/plugins.md]: do not turn it off or change its grant to get past it.
 
@@ -106,7 +106,7 @@ To finish with a flag, close it. Deleting is only for one made by mistake: it re
 
 IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag the server does not have, and warns of each closed one, or fails on those too with `--strict`; it is for the firmware repository's CI.
 
-`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which makes a role with only `flags.create` for the CI's key.
+`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which gives the CI's key the level member.
 
 ## Standing exclusions
 
@@ -116,7 +116,7 @@ iof standing-exclusion add regulated --why "never on devices of a regulated kind
 iof standing-exclusion remove regulated
 ```
 
-A standing exclusion keeps a group's devices off every flag of the project, flags made later included, whatever a setting, a freeze or a closing as kept says. Only removing it turns them on there. While one holds a device that declares a flag, that flag can't be closed as kept: close it as dropped, or ask an admin to remove the exclusion. A group that is one can't be removed. Only an admin adds and removes them. `add` and `remove` say flag by flag how many devices they turn off or on, and do nothing without `--yes`: run them without it first and tell the person. Removing one is put to the decision hooks.
+A standing exclusion keeps a group's devices off every flag of the project, flags made later included, whatever a setting, a freeze or a closing as kept says. Only removing it turns them on there. While one holds a device that declares a flag, that flag can't be closed as kept: close it as dropped, or ask a project admin to remove the exclusion. A group that is one can't be removed. Only a project admin adds and removes them. `add` and `remove` say flag by flag how many devices they turn off or on, and do nothing without `--yes`: run them without it first and tell the person. Removing one is put to the decision hooks.
 
 ## Groups and devices
 
@@ -160,7 +160,7 @@ A field made with `--reported` is set by the devices themselves, through their c
 
 A field made with `--connector` is set by the connector with each check-in, from what the device server knows, and `iof device fields` and an import refuse it. It takes `--must-be-known` or `--may-be-unknown`, as no answer is right for every field. Its values show the source `connector`.
 
-A field made with `--plugin` is set by the project's field source, a plugin an install admin grants `field_source` (`iof plugin grant <name> --field-source-timeout 800 --field-source-max-concurrent 8`), which IoF asks at each check-in; `iof device fields` and an import refuse it, and it takes `--must-be-known` or `--may-be-unknown`. Its values show the source `plugin`. When the plugin is off, has failed or gives no answer in time, devices keep the values they have.
+A field made with `--plugin` is set by the project's field source, a plugin a system admin grants `field_source` (`iof plugin grant <name> --field-source-timeout 800 --field-source-max-concurrent 8`), which IoF asks at each check-in; `iof device fields` and an import refuse it, and it takes `--must-be-known` or `--may-be-unknown`. Its values show the source `plugin`. When the plugin is off, has failed or gives no answer in time, devices keep the values they have.
 
 Such a field made with `--makes-groups`, or marked later with `iof field make-groups <name>`, makes the group `name=value` at the check-in that brings a value no group is named for, defined by the field equal to it. `--max-groups N` limits how many it makes. A made group shows `made_by` and takes settings like any other; its condition can't change, and it keeps its settings when no device has its value. `iof field make-groups <name> --stop` leaves its groups as ordinary ones. `iof group delete <group> --yes` deletes a group nothing names; a made one comes back at the next check-in with its value.
 

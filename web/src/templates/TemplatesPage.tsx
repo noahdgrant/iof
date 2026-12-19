@@ -7,7 +7,7 @@ import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
-import { mayUnlimited, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { ApplyTemplate } from "./apply.tsx";
@@ -54,7 +54,7 @@ export function TemplatesPage() {
   const requirement = useTemplateRequirement(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Flag templates" />;
-  const manages = mayUnlimited(session, "flag-templates.manage");
+  const manages = may(session, "flag-templates.manage");
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   const templates = data?.templates;
   const required = requirement.data?.required;

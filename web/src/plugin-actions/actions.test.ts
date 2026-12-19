@@ -23,7 +23,7 @@ const ACTIONS = [
   action("b", "start", { needs: "setting_a_flag", applies_to: "flag" }),
 ];
 
-const session = (permissions: string[], groups: string[] | null = null) => ({ permissions, groups }) as Session;
+const session = (permissions: string[], level: Session["level"] = "member") => ({ permissions, level }) as Session;
 const names = (found: [string, PluginAction[]][]) => found.map(([plugin, actions]) => [plugin, actions.map(({ name }) => name)]);
 
 it("offers each placement's actions by plugin, in the server's order", () => {
@@ -38,22 +38,23 @@ it("offers each placement's actions by plugin, in the server's order", () => {
   ]);
 });
 
-it("offers only what the person's role allows", () => {
+it("offers only what the person's level allows", () => {
   expect(names(offered(ACTIONS, "project", session(["devices.read"])))).toEqual([
     ["a", ["look"]],
     ["b", ["list"]],
   ]);
   expect(names(offered(ACTIONS, "flag", session(["devices.read"])))).toEqual([]);
-  expect(names(offered(ACTIONS, "project", session(["flags.set"], ["lab"])))).toEqual([["a", ["change"]]]);
-  // Setting a flag for all devices is no one's who is limited to groups.
-  expect(names(offered(ACTIONS, "flag", session(["flags.set-all"], ["lab"])))).toEqual([]);
+  expect(names(offered(ACTIONS, "project", session(["devices.read", "flags.set"])))).toEqual([
+    ["a", ["look", "change"]],
+    ["b", ["list"]],
+  ]);
+  expect(names(offered(ACTIONS, "flag", session(["devices.read"], "viewer")))).toEqual([]);
 });
 
-it("offers an action that manages groups only to one who manages groups limited to none", () => {
+it("offers an action that manages groups only to a project admin", () => {
   const regroup = [action("a", "regroup", { needs: "managing_groups", changes: true })];
-  expect(names(offered(regroup, "project", session(["groups.manage"])))).toEqual([["a", ["regroup"]]]);
-  expect(names(offered(regroup, "project", session(["groups.manage"], ["beta"])))).toEqual([]);
-  expect(names(offered(regroup, "project", session(["devices.read", "flags.set"])))).toEqual([]);
+  expect(names(offered(regroup, "project", session(["groups.manage"], "project_admin")))).toEqual([["a", ["regroup"]]]);
+  expect(names(offered(regroup, "project", session(["devices.read", "flags.set", "flags.set-all"])))).toEqual([]);
 });
 
 it("reads a string's choices from the list the reading action answers, each by its label", () => {

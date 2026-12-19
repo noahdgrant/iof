@@ -15,7 +15,7 @@ Approved by Noah Grant's decisions of 2026-12-09.
 
 ## Summary
 
-An install admin installs a plugin from an `https` URL, from a repository's release or from an **index**, as well as from a file. The server downloads it, checks its SHA-256 checksum and its publisher's signature, and then installs it as the [plugins design](plugins.md) installs a file. A **publisher** is an Ed25519 key in [minisign](https://jedisct1.github.io/minisign/)'s format. A new install trusts IoF's key only; an install admin adds others after seeing their fingerprints. The signature also states the plugin's name and version, so one signed plugin can't pass as another or as a newer one. A file may be unsigned unless the install requires signatures. The server contacts a source only when it is asked to.
+A system admin installs a plugin from an `https` URL, from a repository's release or from an **index**, as well as from a file. The server downloads it, checks its SHA-256 checksum and its publisher's signature, and then installs it as the [plugins design](plugins.md) installs a file. A **publisher** is an Ed25519 key in [minisign](https://jedisct1.github.io/minisign/)'s format. A new install trusts IoF's key only; a system admin adds others after seeing their fingerprints. The signature also states the plugin's name and version, so one signed plugin can't pass as another or as a newer one. A file may be unsigned unless the install requires signatures. The server contacts a source only when it is asked to.
 
 ## Problem
 
@@ -29,7 +29,7 @@ A plugin published on GitHub has to be downloaded by hand and handed to the serv
 - IOF-304, IOF-309, IOF-310: signatures, whom to trust, and file installs.
 - IOF-305: update on request.
 - IOF-306 to IOF-308: indexes, the official one among them, with browse and search.
-- IOF-311, IOF-312: install admin only, logged, in every operator tool.
+- IOF-311, IOF-312: system admin only, logged, in every operator tool.
 - IOF-313: a server with no internet access works as before.
 - IOF-314: releases sign the first-party plugins.
 
@@ -59,11 +59,11 @@ minisign -S -s publisher.key -m iof-plugin-watch-1.2.0.wasm -t "iof-plugin name:
 
 The server verifies in its own process with the [`minisign-verify`](https://github.com/jedisct1/rust-minisign-verify) crate. It accepts only prehashed signatures (`ED`, the default of current minisign). Both the signature and the global signature over the trusted comment must pass. The trusted comment must be exactly `iof-plugin name:<name> version:<semantic version>`. The name must be the one the component declares in `iof:plugin-needs`, and the version the one asked for, where a release or an index entry names one. A plugin installed under another name (`--as`) is signed under its declared name.
 
-The trusted publishers are rows of a table, each with a name the install admin chooses and the key. The server tries the signature against the key whose key ID matches. `iof` names IoF's own key, which is built into the server and can be neither removed nor replaced; a new one comes with a new release.
+The trusted publishers are rows of a table, each with a name the system admin chooses and the key. The server tries the signature against the key whose key ID matches. `iof` names IoF's own key, which is built into the server and can be neither removed nor replaced; a new one comes with a new release.
 
 Adding a publisher takes the name, the key and the fingerprint, and is refused when the fingerprint is not the key's. `iof publisher add <name> <key>` with no `--fingerprint` prints the fingerprint, changes nothing and exits non-zero; run again with it, it adds the key. The web UI's confirmation shows the fingerprint, and a `[[publishers]]` entry of the configuration file carries `name`, `key` and `fingerprint`. The publisher is where a person checks the fingerprint.
 
-A removal outlasts the configuration file. The database remembers a removed key, and a `[[publishers]]` entry that still carries it, under any name, is skipped with a message on stderr naming the entry. Only an install admin adding the key through the API, `iof` or the web UI trusts it again.
+A removal outlasts the configuration file. The database remembers a removed key, and a `[[publishers]]` entry that still carries it, under any name, is skipped with a message on stderr naming the entry. Only a system admin adding the key through the API, `iof` or the web UI trusts it again.
 
 Removing a publisher leaves its plugins installed and on or off as they were, shown as signed by an untrusted key. The answer names them. Their config entries still apply while unchanged, since nothing new is taken up.
 
@@ -111,7 +111,7 @@ An entry that can't be applied stops the server from starting, an unreachable so
 - its version is higher than the installed one's;
 - it is signed by the same publisher key, unless `--publisher <fingerprint>` names another trusted one, for a publisher that changes its key.
 
-It then takes the old one's place as a new file from the configuration does: the grant, whether it is on, its storage and the settings the new one still describes are kept, and so is a limit an install admin gave. The new declared needs are checked against the maximum. A refusal changes nothing.
+It then takes the old one's place as a new file from the configuration does: the grant, whether it is on, its storage and the settings the new one still describes are kept, and so is a limit a system admin gave. The new declared needs are checked against the maximum. A refusal changes nothing.
 
 ### Indexes
 
@@ -157,15 +157,15 @@ The server reads an index with a shallow fetch over `https` into a temporary dir
 
 **The official index** is the `iof-plugins` repository beside IoF's own, whose address is built into the server under the name `iof`. It also holds `SHA256SUMS`, over every file in `plugins/`, and `SHA256SUMS.minisig`, signed with IoF's key with the trusted comment `iof-index`. The server refuses the whole index when the signature fails, or a file is missing, added or altered. Its CI checks each entry against the schema, downloads each version and checks its checksum and signature, and signs the list when a change is merged. Its first entry is `rollout-schedules`.
 
-**Other indexes** are not signed: each plugin in them still is. An install admin adds one by name and URL, and removes any, `iof` included, with `iof plugin index add` and `remove`, the web UI, or a `[[plugin_indexes]]` entry (`name` and `url`, or `name` and `remove = true`). Removing an entry from the file changes nothing, as for plugins. `iof plugin index add iof`, with no URL, puts the official one back.
+**Other indexes** are not signed: each plugin in them still is. A system admin adds one by name and URL, and removes any, `iof` included, with `iof plugin index add` and `remove`, the web UI, or a `[[plugin_indexes]]` entry (`name` and `url`, or `name` and `remove = true`). Removing an entry from the file changes nothing, as for plugins. `iof plugin index add iof`, with no URL, puts the official one back.
 
-As for publishers, what an install admin does through the API, `iof` or the web UI outlasts the file. The database remembers an index removed or added that way, and an entry that would undo it, one with `remove = true` included, is skipped with a message on stderr.
+As for publishers, what a system admin does through the API, `iof` or the web UI outlasts the file. The database remembers an index removed or added that way, and an entry that would undo it, one with `remove = true` included, is skipped with a message on stderr.
 
 **Search and browse** read every index when asked. The server then records, for each installed plugin that came from an index, the newest version that index has and when it looked. The Plugins page shows that record, so opening it contacts nothing; the Browse tab and a **Check for updates** button look again.
 
 ### Operator API
 
-Each route needs an install admin and ignores the `IoF-Project` header.
+Each route needs a system admin and ignores the `IoF-Project` header.
 
 | Route | Does |
 |---|---|
@@ -208,7 +208,7 @@ The install's change log gains `add_publisher`, `remove_publisher`, `add_plugin_
 
 ## Security
 
-What is downloaded is untrusted until its signature passes, and a signed plugin is still untrusted code, held to its grant by the sandbox. Names and descriptions from an index lose control characters, are cut short and are escaped on pages, as a plugin's own are. A source's address comes from an install admin or from an index: the server sends no credential with a request, accepts only `https`, and returns nothing of an answer that fails the checks, so an index entry that points inside the operator's network learns nothing. The official index being signed protects its list from whoever can write to the repository without the key; the key in the index's CI is as sensitive as the one in IoF's release.
+What is downloaded is untrusted until its signature passes, and a signed plugin is still untrusted code, held to its grant by the sandbox. Names and descriptions from an index lose control characters, are cut short and are escaped on pages, as a plugin's own are. A source's address comes from a system admin or from an index: the server sends no credential with a request, accepts only `https`, and returns nothing of an answer that fails the checks, so an index entry that points inside the operator's network learns nothing. The official index being signed protects its list from whoever can write to the repository without the key; the key in the index's CI is as sensitive as the one in IoF's release.
 
 ## Validation
 

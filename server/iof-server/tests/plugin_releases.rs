@@ -640,7 +640,7 @@ async fn a_second_plugin_in_a_newer_release_does_not_stop_an_update() {
 }
 
 #[tokio::test]
-async fn only_a_release_install_is_updated_and_only_by_an_install_admin() {
+async fn only_a_release_install_is_updated_and_only_by_a_system_admin() {
     let world = World::new().await;
     let url = world.source.publish(
         "/probe.wasm",

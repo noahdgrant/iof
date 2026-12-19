@@ -14,7 +14,7 @@ use support::{Attached, Install, TIMEOUT, text_plugin_declaring};
 
 /// The probe's grant: the default project, as an operator.
 fn granted() -> Value {
-    json!({"projects": ["default"], "role": "operator", "storage_bytes": 65536})
+    json!({"projects": ["default"], "level": "project_admin", "storage_bytes": 65536})
 }
 
 /// A server with the probe installed as `probe`, granted the default project and on, and
@@ -334,26 +334,15 @@ async fn a_value_its_schema_or_its_plugin_refuses_is_not_stored() {
 #[tokio::test]
 async fn whoever_may_set_a_flags_field_values_sets_its_attachments() {
     let install = probed().await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "lab"})))
-        .await;
-    let viewer = key(&install, "viewer", json!({"role": "viewer"})).await;
-    let grouped = key(
-        &install,
-        "grouped",
-        json!({"role": "admin", "groups": ["lab"]}),
-    )
-    .await;
-    let own = key(&install, "own", json!({"role": "admin", "own_flags": true})).await;
-    let operator = key(&install, "operator", json!({"role": "operator"})).await;
+    let viewer = key(&install, "viewer", json!({"level": "viewer"})).await;
+    let own = key(&install, "own", json!({"level": "member"})).await;
+    let operator = key(&install, "operator", json!({"level": "project_admin"})).await;
 
     let body = Some(json!({"text": "x"}));
     for (token, method) in [
         (&viewer, Method::PUT),
-        (&grouped, Method::PUT),
         (&own, Method::PUT),
         (&viewer, Method::DELETE),
-        (&grouped, Method::DELETE),
         (&own, Method::DELETE),
     ] {
         let (status, answer) = install
@@ -726,9 +715,9 @@ async fn one_attachment_of_a_template_is_set_and_taken_off_and_the_rest_stays() 
         .await;
     assert!(refused.contains("refuses the note of noted"), "{refused}");
 
-    let operator = key(&install, "operator", json!({"role": "operator"})).await;
+    let member = key(&install, "member", json!({"level": "member"})).await;
     let (status, _) = install
-        .call(&operator, "default", Method::DELETE, path, None)
+        .call(&member, "default", Method::DELETE, path, None)
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
@@ -752,7 +741,7 @@ async fn a_template_saved_whole_keeps_an_attachment_whose_plugin_lost_the_grant(
     .await;
     assert_eq!(status, StatusCode::CREATED);
     install
-        .grant("probe", json!({"projects": [], "role": "operator"}))
+        .grant("probe", json!({"projects": [], "level": "project_admin"}))
         .await;
 
     let saved = install
@@ -866,28 +855,19 @@ async fn an_export_and_an_import_carry_a_flags_attachments_held_to_their_schema(
     );
 }
 
-/// The routes of one attachment of a template are for whoever manages templates, limited
-/// neither to groups nor to owned flags (IOF-359, IOF-403).
+/// The routes of one attachment of a template are for whoever manages templates: a project
+/// admin (IOF-359, IOF-403).
 #[tokio::test]
-async fn only_an_unlimited_template_manager_sets_a_templates_attachment() {
+async fn only_a_project_admin_sets_a_templates_attachment() {
     let install = probed().await;
-    install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "lab"})))
-        .await;
     let (status, _) = template(&install, json!({"name": "noted"})).await;
     assert_eq!(status, StatusCode::CREATED);
-    let grouped = key(
-        &install,
-        "grouped",
-        json!({"role": "admin", "groups": ["lab"]}),
-    )
-    .await;
-    let own = key(&install, "own", json!({"role": "admin", "own_flags": true})).await;
-    let operator = key(&install, "operator", json!({"role": "operator"})).await;
-    let admin = key(&install, "admin", json!({"role": "admin"})).await;
+    let viewer = key(&install, "viewer", json!({"level": "viewer"})).await;
+    let own = key(&install, "own", json!({"level": "member"})).await;
+    let admin = key(&install, "admin", json!({"level": "project_admin"})).await;
     let path = "/v1/flag-templates/noted/attachments/probe/note";
     let body = Some(json!({"text": "x"}));
-    for token in [&grouped, &own, &operator] {
+    for token in [&viewer, &own] {
         for method in [Method::PUT, Method::DELETE] {
             let (status, answer) = install
                 .call(token, "default", method, path, body.clone())

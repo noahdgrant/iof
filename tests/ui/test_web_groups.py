@@ -4,7 +4,7 @@ import pathlib
 import pytest
 from playwright.sync_api import expect
 
-from people import VIEWER
+from people import MEMBER, VIEWER
 
 
 def sign_in(app, **options):
@@ -272,12 +272,12 @@ def test_no_groups_and_a_viewer(app, server):
         expect(app.button(change)).to_have_count(0)
 
 
-def test_a_person_limited_to_a_group_sees_it_alone_and_changes_nothing(app, sited):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+def test_a_member_sees_every_group_and_changes_none(app, sited):
+    app.sign_in(MEMBER)
     app.open("groups")
     app.listed("Groups")
-    expect(app.names()).to_have_text(["lab"])
+    expect(app.names()).to_have_text(["lab", "north"])
+    # Groups decide who every flag reaches, so they are a project admin's.
     expect(app.button("Create")).to_have_count(0)
 
     open_group(app, "lab")
@@ -286,49 +286,7 @@ def test_a_person_limited_to_a_group_sees_it_alone_and_changes_nothing(app, site
     expect(app.page.get_by_label("Choose sensor-1")).to_have_count(0)
     # What they may read they may save.
     expect(app.button("Export IDs")).to_be_visible()
-    app.check("limited-group")
-
-    app.open("groups/north")
-    expect(app.page.get_by_role("alert")).to_have_text('No group you can see has the name "north".')
-    app.check("out-of-reach")
-
-
-def test_a_person_who_may_change_groups_they_cannot_see_names_them(app, sited):
-    sited.api("POST", "/v1/roles", {"name": "blind", "permissions": ["groups.manage"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.open("groups")
-    app.heading("Groups")
-    expect(app.page.get_by_role("main")).to_contain_text("You can't see groups.")
-    app.settle()
-    app.check("cannot-read")
-
-    app.button("Create").click()
-    app.dialog().get_by_label("Name").fill("south")
-    app.confirm("Create")
-    app.heading("Groups")
-    app.button("Add devices").click()
-    dialog = app.dialog()
-    dialog.get_by_label("Group").fill("south")
-    dialog.get_by_label("Device IDs").fill("sensor-2\nsensor-3")
-    # What the group holds is not theirs to read.
-    expect(dialog).to_contain_text("Read 2 IDs.")
-    app.check("add-by-name")
-    app.confirm("Add")
-    app.button("Remove devices").click()
-    dialog.get_by_label("Group").fill("south")
-    dialog.get_by_label("Device IDs").fill("sensor-3")
-    app.confirm("Remove")
-    app.button("Set conditions").click()
-    app.dialog().get_by_label("Group", exact=True).fill("north")
-    app.dialog().get_by_label("Field").select_option("site")
-    app.dialog().get_by_label("Value").fill("oslo")
-    app.confirm("Save")
-
-    assert app.logged("create_group")[1]["name"] == "south"
-    assert app.logged("add_group_devices") == ("Vic Viewer", {"group": "south", "devices": ["sensor-2", "sensor-3"]})
-    assert app.logged("remove_group_devices") == ("Vic Viewer", {"group": "south", "devices": ["sensor-3"]})
-    assert app.logged("set_group_match") == ("Vic Viewer", {"group": "north", "match": {"site": "oslo"}})
+    app.check("member-group")
 
 
 @pytest.mark.changes("DELETE /v1/groups/{group}")

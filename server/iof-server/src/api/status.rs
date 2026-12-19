@@ -2,7 +2,7 @@
 //! report it in each state (IOF-319) and how many each percentage takes in. See "A flag's
 //! state across devices" in `design/server.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::AddAssign;
 
 use iof_protocol::report::{FlagState, RevertReason};
@@ -190,15 +190,14 @@ impl AddAssign<GroupSetting> for Share {
     }
 }
 
-/// What counting finds of one flag, over the devices the caller reaches.
+/// What counting finds of one flag, over the project's devices.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Found {
     counts: Counts,
     /// Of the percentage for all devices, when there is one: over the devices no setting
     /// for a group or a device decides for.
     all_devices: Option<Share>,
-    /// Of each percentage for a group the caller reaches. A member counts whether or not
-    /// it has checked in.
+    /// Of each percentage for a group. A member counts whether or not it has checked in.
     groups: BTreeMap<String, Share>,
 }
 
@@ -258,7 +257,7 @@ struct Many {
     devices: u64,
 }
 
-/// Counts the devices the caller reaches that report the flag reverted, by reason, firmware
+/// Counts the devices that report the flag reverted, by reason, firmware
 /// version and hardware revision. It reads only those devices, so it stays cheap on a large
 /// fleet with few reverts.
 async fn flag_reverts(
@@ -270,18 +269,6 @@ async fn flag_reverts(
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut transaction = api.pool.begin().await?;
     flag_exists(&mut transaction, &caller.project, &name).await?;
-    let reached = match &caller.groups {
-        Some(_) => format!(
-            " AND f.device_id IN (SELECT device_id FROM group_members \
-             WHERE project = $1 AND {})",
-            database::of_groups(&transaction, "$3")
-        ),
-        None => String::new(),
-    };
-    let own = caller
-        .groups
-        .as_ref()
-        .map(|groups| serde_json::to_string(groups).expect("names are JSON"));
     let mut reverts = Reverts::default();
     for column in [
         "f.revert_reason",
@@ -291,17 +278,15 @@ async fn flag_reverts(
         let sql = format!(
             "SELECT {column}, count(*) FROM device_flags f \
              JOIN devices d ON d.project = f.project AND d.id = f.device_id \
-             WHERE f.project = $1 AND f.flag = $2 AND f.state = 'reverted'{reached} \
+             WHERE f.project = $1 AND f.flag = $2 AND f.state = 'reverted' \
              GROUP BY {column}"
         );
         // The column is one of the three above, and every value is bound.
-        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        let counted: Vec<(Option<String>, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(&caller.project)
-            .bind(&name);
-        if let Some(own) = &own {
-            query = query.bind(own);
-        }
-        let counted: Vec<(Option<String>, i64)> = query.fetch_all(&mut *transaction).await?;
+            .bind(&name)
+            .fetch_all(&mut *transaction)
+            .await?;
         let mut many: Vec<Many> = counted
             .into_iter()
             .map(|(value, devices)| Many {
@@ -345,15 +330,13 @@ async fn whole(
     Ok(count.found.pop().expect("one flag is counted"))
 }
 
-/// The counts of a page of flags, kept for others who reach the same devices.
+/// The counts of a page of flags, kept for others who ask for the same.
 pub(crate) type PageCounts = Shared<Asked, Vec<Found>>;
 
 /// Whose devices are counted, and for which flags.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Asked {
     project: String,
-    /// `None` for every device.
-    groups: Option<Vec<String>>,
     flags: Vec<String>,
 }
 
@@ -376,13 +359,8 @@ pub(super) async fn add_counts(
         .iter()
         .filter_map(|flag| flag["name"].as_str().map(str::to_owned))
         .collect();
-    let groups = caller.groups.clone().map(|mut groups| {
-        groups.sort();
-        groups
-    });
     let asked = Asked {
         project: caller.project.clone(),
-        groups,
         flags: names.clone(),
     };
     let work = async {
@@ -413,8 +391,6 @@ pub(super) async fn add_counts(
 /// A count of some flags at once, under way: the devices are read once for all of them.
 struct Count {
     project: String,
-    /// The groups the caller is limited to, or `None` for every device.
-    groups: Option<HashSet<String>>,
     flags: Vec<String>,
     /// In the order of `flags`.
     found: Vec<Found>,
@@ -435,10 +411,6 @@ impl Count {
     fn of(caller: &Caller, flags: Vec<String>) -> Self {
         Self {
             project: caller.project.clone(),
-            groups: caller
-                .groups
-                .as_ref()
-                .map(|groups| groups.iter().cloned().collect()),
             found: vec![Found::default(); flags.len()],
             flags,
             after: String::new(),
@@ -481,7 +453,7 @@ impl Count {
         }
         for (group, settings) in &of_groups {
             for (flag, value) in settings {
-                if self.sees(group) && resolve::percentage(value).is_some() {
+                if resolve::percentage(value).is_some() {
                     self.found[*flag].groups.entry(group.clone()).or_default();
                 }
             }
@@ -500,12 +472,14 @@ impl Count {
         let values = part.values(transaction, &asked).await?;
 
         let mut grouped: HashMap<String, Vec<(usize, GroupSetting)>> = HashMap::new();
-        let mut reached: HashSet<String> = HashSet::new();
         // The standing exclusions that hold each device, which keep it off every flag.
         let standing = crate::standing::groups(transaction, &self.project).await?;
         let mut held: HashMap<String, Vec<String>> = HashMap::new();
-        let groups = of_groups.keys().chain(self.groups.iter().flatten());
-        let groups = groups.chain(&standing).map(String::as_str).collect();
+        let groups = of_groups
+            .keys()
+            .chain(&standing)
+            .map(String::as_str)
+            .collect();
         for (group, device) in part.members(transaction, &groups).await? {
             if standing.contains(&group) {
                 held.entry(device.clone()).or_default().push(group.clone());
@@ -522,9 +496,6 @@ impl Count {
                     .or_default()
                     .push((*flag, setting));
             }
-            if self.groups.is_some() && self.sees(&group) {
-                reached.insert(device);
-            }
         }
 
         let kept = part.kept(transaction).await?;
@@ -534,9 +505,6 @@ impl Count {
         let places = places(&self.flags);
         let mut of_the_groups: Vec<Vec<GroupSetting>> = vec![Vec::new(); self.flags.len()];
         for device in devices {
-            if self.groups.is_some() && !reached.contains(&device.0) {
-                continue;
-            }
             let shared = fleet::runs(&device);
             let gates = match alike.gates.entry(shared) {
                 std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
@@ -605,13 +573,6 @@ impl Count {
         let more = until.is_some();
         self.after = until.unwrap_or_default();
         Ok(more)
-    }
-
-    /// Whether the caller reaches the devices of `group`.
-    fn sees(&self, group: &str) -> bool {
-        self.groups
-            .as_ref()
-            .is_none_or(|groups| groups.contains(group))
     }
 
     fn names(&self) -> String {

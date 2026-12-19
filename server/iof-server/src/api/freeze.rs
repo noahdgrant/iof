@@ -9,9 +9,9 @@ use axum::{Json, Router};
 use serde_json::json;
 use sqlx::{Any, Transaction};
 
-use super::hooks::{Needs, Proposed, Reach};
+use super::hooks::{Needs, Proposed};
 use super::lifecycle::{self, Takes};
-use super::{Answer, Api, Error, may_change, may_own, no_content, unlimited};
+use super::{Answer, Api, Error, may_change, may_own, needs, no_content};
 use crate::decision_hooks::Change;
 use crate::freezes;
 use crate::keys::Caller;
@@ -46,7 +46,7 @@ pub(super) async fn may_freeze(
     caller: &Caller,
     flag: &str,
 ) -> Result<Option<i64>, Error> {
-    unlimited(caller, Permission::FlagsDisable)?;
+    needs(caller, Permission::FlagsDisable)?;
     may_own(transaction, caller, flag).await?;
     let project = &caller.project;
     let current = freezes::current(transaction, project, flag).await?;
@@ -135,8 +135,8 @@ pub(super) async fn may_unfreeze<'a>(
     flag: &'a str,
 ) -> Result<Needs<'a>, Error> {
     const PERMISSIONS: &[Permission] = &[Permission::FlagsSetAll];
-    let needs = Needs::of_flag(PERMISSIONS, Reach::Unlimited, flag, Takes::Any);
-    needs.access(transaction, caller).await?;
+    let needs = Needs::of_flag(PERMISSIONS, None, flag, Takes::Any);
+    needs.access(caller)?;
     may_change(transaction, caller, flag, Takes::Any).await?;
     if freezes::current(transaction, &caller.project, flag)
         .await?

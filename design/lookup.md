@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
-| Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
+| Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [access levels design](roles.md) |
 
 Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes), [the event of a first check-in](webhooks.md#events), and the [fields a plugin sets](fields.md#fields-a-plugin-sets) with the field source that sets them at a check-in, interface 0.4.0's `supply`, `timeout-ms` and `managing-groups`, and the [decisions that build left open](lookup/decisions/2026-12-18-field-source-at-check-ins.md). It replaces the lookup service that was part of the server, approved the same day and never built.
 
@@ -152,7 +152,7 @@ The interface becomes version 0.4.0, with:
 
 - the `supply` export, which [`iof-plugin`](../server/iof-plugin) answers `unchanged` unless a plugin writes it;
 - `timeout-ms: option<u32>` on an HTTP request, so that a plugin can give up on a service and remember that it did;
-- an action access `managing-groups`: `groups.manage` and no limit to groups.
+- an action access `managing-groups`: `groups.manage`, which only a project admin has.
 
 ### The first check-in
 
@@ -160,7 +160,7 @@ The check-in that first records a device queues `device.first_check_in`, with th
 
 ### The lookup plugin
 
-A first-party plugin, `lookup`, shipped with each release as [rollout schedules](rollout-schedules.md) is and off until an install admin installs, grants and enables it. Its settings:
+A first-party plugin, `lookup`, shipped with each release as [rollout schedules](rollout-schedules.md) is and off until a system admin installs, grants and enables it. Its settings:
 
 | Setting | Meaning |
 |---|---|
@@ -209,9 +209,9 @@ Its storage keeps, for each device, what the last request said, when it failed a
 | `try` | `{"device"}` | Asks about one device and answers the status and what IoF would take, storing nothing |
 | `changed` | `{"devices": [id]}` or `{"all": true}` | Marks them, to be asked about at their next check-in |
 
-Both need `managing-groups`, since what the service says decides which devices a group holds. A connector's key has no role and is refused (IOF-301). The web UI has both when the plugin is on; `iof plugin act` and the MCP server call them as they call any action.
+Both need `managing-groups`, since what the service says decides which devices a group holds. A connector's key has no level and is refused (IOF-301). The web UI has both when the plugin is on; `iof plugin act` and the MCP server call them as they call any action.
 
-The plugin is granted the projects, `field_source`, a role that reads devices, storage, the clock and the service's host. A guide in `docs/` sets it up and has a sample service.
+The plugin is granted the projects, `field_source`, a level that reads devices, `viewer`, storage, the clock and the service's host. A guide in `docs/` sets it up and has a sample service.
 
 ### What else changes when this is built
 
@@ -226,7 +226,7 @@ The [server design](server.md) takes step 6a, `fields` and the wait at a check-i
 - **One source kind for connector and plugin.** A consumer could move between them without redefining a field, but two writers would need an order of precedence.
 - **The mark on every `connector` and `plugin` field, with no choice.** Safest, and a field that only some devices have would turn flags off across the rest.
 - **Drop values when the plugin gives no answer.** Nothing stale is used, but an outage would turn flags off across the fleet.
-- **Stop the plugin when a check-in's wait runs out**, as for its other limits. One slow service would end lookups for every device until an install admin noticed.
+- **Stop the plugin when a check-in's wait runs out**, as for its other limits. One slow service would end lookups for every device until a system admin noticed.
 
 ## Failure modes and risks
 
@@ -244,9 +244,9 @@ The [server design](server.md) takes step 6a, `fields` and the wait at a check-i
 
 ## Security
 
-A connector already delivers reported values; now it also sets `connector` fields, so whoever takes it over can move devices between the groups that match those, and so turn on a flag an operator set on for such a group. It can create no flag, change no setting and set no `operator` field (IOF-301). The same holds for whoever controls the service or the field plugin. A caller limited to groups that match `connector` or `plugin` fields reaches the devices those sources put in them.
+A connector already delivers reported values; now it also sets `connector` fields, so whoever takes it over can move devices between the groups that match those, and so turn on a flag an operator set on for such a group. It can create no flag, change no setting and set no `operator` field (IOF-301). The same holds for whoever controls the service or the field plugin.
 
-A field source runs in a check-in's path. It is installed and granted by an install admin, reaches only the hosts granted, and is held to its limits and the check-in's `timeout_ms`. The `secret` setting is readable by install admins. Field values are shown to every reader of a device, so they are no place for secrets or personal data.
+A field source runs in a check-in's path. It is installed and granted by a system admin, reaches only the hosts granted, and is held to its limits and the check-in's `timeout_ms`. The `secret` setting is readable by system admins. Field values are shown to every reader of a device, so they are no place for secrets or personal data.
 
 ## Validation
 

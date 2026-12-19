@@ -11,7 +11,7 @@ import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-head
 import { Badge } from "../components/ui/badge.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { decided, health, pending, refusalWords, reported, type Device, type DeviceFlag } from "./describe.ts";
 import { RemoveDevice, RequestReport, SetDeviceFields } from "./dialogs.tsx";
@@ -244,7 +244,7 @@ export function DevicePage() {
         <div className="mr-auto">
           <SectionHeading>Fields</SectionHeading>
         </div>
-        {mayEverywhere(session, "groups.manage") && (
+        {may(session, "groups.manage") && (
           <ChangeButton offer="Edit fields" onClick={() => setAsked("fields")}>
             Edit
           </ChangeButton>

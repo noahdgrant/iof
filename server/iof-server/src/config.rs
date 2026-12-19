@@ -15,7 +15,7 @@ use crate::database::Location;
 use crate::plugins::publishers::Entry as Publisher;
 use crate::plugins::{Configured, Maximum};
 use crate::projects;
-use crate::roles::Role;
+use crate::roles::Level;
 use crate::signer::Credential;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -125,7 +125,7 @@ struct WebhooksTable {
 }
 
 /// The `[oidc]` table: the OIDC provider people sign in to the web UI with (IOF-163), and
-/// how their role and groups come from it (IOF-164). See "Sign-in" in `design/ui.md`.
+/// how their level comes from it (IOF-164). See "Sign-in" in `design/ui.md`.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Oidc {
@@ -147,18 +147,13 @@ pub struct Oidc {
     pub map: Vec<Mapping>,
 }
 
-/// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `role`,
-/// built in or custom, in one project, limited to `groups` when it is given and to the
-/// flags they own when `own_flags` is true.
+/// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `level`
+/// in one project.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Mapping {
     pub provider_group: String,
-    pub role: Role,
-    #[serde(default)]
-    pub groups: Option<Vec<String>>,
-    #[serde(default)]
-    pub own_flags: bool,
+    pub level: Level,
     /// The project the entry gives access in; the default one when left out.
     #[serde(default)]
     pub project: Option<String>,
@@ -407,16 +402,6 @@ fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
     if !oidc.map.is_empty() && oidc.groups_claim.is_none() {
         return Err(
             "[[oidc.map]] needs groups_claim, the ID token claim that lists a person's groups"
-                .to_owned(),
-        );
-    }
-    if oidc
-        .map
-        .iter()
-        .any(|entry| entry.groups.as_ref().is_some_and(Vec::is_empty))
-    {
-        return Err(
-            "an [[oidc.map]] entry's groups needs at least one; leave it out for every device"
                 .to_owned(),
         );
     }

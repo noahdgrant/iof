@@ -101,23 +101,21 @@ def test_a_field_that_defines_a_group_is_kept(app, seeded):
     expect(row(app, "site")).to_have_count(1)
 
 
-def test_only_an_unlimited_admin_is_offered_changes(app, seeded):
+def test_only_a_project_admin_is_offered_changes(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
     sign_in(app, person=VIEWER)
-    for access in [None, {"role": "admin", "groups": None, "own_flags": True}]:
-        if access:
-            app.limit(VIEWER, access)
+    for level in [None, "member"]:
+        if level:
+            app.give(VIEWER, level)
         expect(row(app, "site")).to_have_count(1)
         app.settle()
         for change in ["Create", "Delete site", "Edit site"]:
             expect(app.button(change)).to_have_count(0)
     app.check("viewer")
 
-    # The server tells the fields to nobody limited to groups, so the rail does not lead here.
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields", 403)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    expect(app.page.get_by_role("alert")).to_be_visible()
-    expect(app.page.get_by_role("navigation", name="Pages").get_by_text("Device fields")).to_have_count(0)
+    app.give(VIEWER, "project_admin")
+    expect(row(app, "site")).to_have_count(1)
+    expect(app.button("Create")).to_be_visible()
 
 
 @pytest.mark.changes("POST /v1/fields", "PUT /v1/fields/{on}/{name}/makes-groups")

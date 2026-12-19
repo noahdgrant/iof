@@ -38,7 +38,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -102,7 +102,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -494,21 +494,15 @@ async fn a_change_that_can_turn_devices_on_is_asked_flag_by_flag() {
     }
 }
 
-/// IOF-390: it needs what setting each flag alone needs. A caller limited to groups sets only
-/// its own, and one limited to its own flags is refused the whole change when it chooses
-/// a flag it does not own, naming those flags.
+/// IOF-390: it needs what setting each flag alone needs. A member is refused the whole change
+/// when it chooses a flag it does not own, naming those flags.
 #[tokio::test]
 async fn it_needs_what_each_flag_alone_needs() {
     let install = Install::new().await;
     install.group("beta", &[]).await;
-    install.group("gamma", &[]).await;
-    let viewer = install.key("v", json!({"role": "viewer"})).await;
-    let limited = install
-        .key("g", json!({"role": "operator", "groups": ["beta"]}))
-        .await;
-    let owner = install
-        .key("own", json!({"role": "operator", "own_flags": true}))
-        .await;
+    let viewer = install.key("v", json!({"level": "viewer"})).await;
+    let admin = install.key("a", json!({"level": "project_admin"})).await;
+    let owner = install.key("own", json!({"level": "member"})).await;
     install.flag("theirs").await;
     install.flag("others").await;
     let (status, _) = install
@@ -521,15 +515,8 @@ async fn it_needs_what_each_flag_alone_needs() {
         .await;
     assert_eq!(status, StatusCode::CREATED);
     let beta = json!({"flags": {"all": true}, "group": "beta", "value": "off"});
-    let gamma = json!({"flags": {"all": true}, "group": "gamma", "value": "off"});
-    let every = json!({"flags": {"all": true}, "value": "off"});
 
-    for (token, body) in [
-        (&viewer, &beta),
-        (&limited, &gamma),
-        (&limited, &every),
-        (&owner, &beta),
-    ] {
+    for (token, body) in [(&viewer, &beta), (&owner, &beta)] {
         for path in [PREVIEW, SET] {
             let (got, answer) = install
                 .call(token, Method::POST, path, Some(body.clone()))
@@ -550,7 +537,7 @@ async fn it_needs_what_each_flag_alone_needs() {
     let mine = json!({"flags": {"names": ["mine"]}, "group": "beta", "value": "off"});
     let (status, answer) = install.call(&owner, Method::POST, SET, Some(mine)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let (status, answer) = install.call(&limited, Method::POST, SET, Some(beta)).await;
+    let (status, answer) = install.call(&admin, Method::POST, SET, Some(beta)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     for (flag, setting) in install.of_group("beta").await {
         assert_eq!(setting, "off", "{flag}");
@@ -643,15 +630,4 @@ async fn a_dry_run_counts_what_it_would_do_and_changes_nothing() {
     for (flag, setting) in install.of_group("beta").await {
         assert_eq!(setting, Value::Null, "{flag}");
     }
-
-    // Without devices.read there are no counts.
-    let role = json!({"name": "setter", "permissions": ["flags.set"]});
-    install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    let setter = install.key("s", json!({"role": "setter"})).await;
-    let (status, preview) = install
-        .call(&setter, Method::POST, PREVIEW, Some(body))
-        .await;
-    assert_eq!(status, StatusCode::OK, "{preview}");
-    assert!(preview.get("devices").is_none(), "{preview}");
-    assert!(preview["flags"][0].get("effect").is_none(), "{preview}");
 }

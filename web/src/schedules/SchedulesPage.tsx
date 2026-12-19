@@ -13,17 +13,15 @@ import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
 import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
 type Ask = (schedule: Schedule, move: Move) => void;
 
-/** Whether the person may set the schedule's flag where the schedule does, as far as their
- * role and groups say. */
-const maySet = (session: Session, { group }: Schedule) =>
-  group === null ? mayEverywhere(session, "flags.set-all") : may(session, "flags.set") && (session.groups?.includes(group) ?? true);
+/** Whether the person's level lets them set the schedule's flag where the schedule does. */
+const maySet = (session: Session, { group }: Schedule) => may(session, group === null ? "flags.set-all" : "flags.set");
 
 /** The schedule's steps in order, with the one it is at. */
 function Steps({ schedule }: { schedule: Schedule }) {
@@ -55,12 +53,13 @@ function Steps({ schedule }: { schedule: Schedule }) {
 
 function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
-  // Some people change only the flags they own, which the flag says.
+  // A member changes only the flags they own, which the flag says.
+  const member = session.level === "member";
   const owned = useQuery({
     ...flagQuery(schedule.flag, project),
-    enabled: sets && session.own_flags,
+    enabled: sets && member,
   });
-  if (!sets || (session.own_flags && !owned.data?.owned)) return null;
+  if (!sets || (member && !owned.data?.owned)) return null;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
     <span className="flex justify-end gap-1.5">
@@ -177,13 +176,10 @@ export function SchedulesPage() {
   const reads = may(session, "devices.read");
   const on = session?.schedules ?? false;
   if (!session) return <PageHeader title="Rollout schedules" />;
-  const everywhere = mayEverywhere(session, "flags.set-all");
+  const everywhere = may(session, "flags.set-all");
   const creates = on && (everywhere || may(session, "flags.set"));
   const close = () => setAsked(undefined);
   const context = { project, csrf: session.csrf, onClose: close };
-  // A person limited to groups may give a schedule to those groups only, and one without
-  // flags.set to none.
-  const groups = may(session, "flags.set") ? (session.groups ?? undefined) : [];
   return (
     <>
       <PageHeader title="Rollout schedules">
@@ -200,9 +196,9 @@ export function SchedulesPage() {
           </ChangeButton>
         )}
       </PageHeader>
-      {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}
+      {!on && <p>Rollout schedules are not on in this project. A system admin turns on their plugin.</p>}
       {on && (reads ? <List session={session} project={project} ask={(schedule, move) => setAsked({ schedule, move })} /> : <p>You can't see schedules.</p>)}
-      {asked === "create" && <CreateSchedule {...context} everywhere={everywhere} groups={groups} reads={reads} />}
+      {asked === "create" && <CreateSchedule {...context} everywhere={everywhere} reads={reads} />}
       {typeof asked === "object" && <MoveSchedule {...context} {...asked} />}
     </>
   );

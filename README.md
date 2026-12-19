@@ -26,11 +26,11 @@ To see the web UI, the [try-it guide](docs/try-it.md) runs IoF with sample flags
 - **Flag lifecycle:** close a flag once its behaviour is proven or given up, as kept, which leaves it on, or dropped, which leaves it off, for firmware that still asks. Reopen it if that was wrong, report the stale ones, and check a firmware's flags in its CI, where [a GitHub Action or GitLab CI file](docs/ci.md) creates its new flags, off.
 - **Operator tools:** disabling a flag on every device at once, a change log, an API, the `iof` command-line tool and a web UI.
 - **[Import and export](docs/import.md):** a project's flags, groups, settings and field values as one file, with a dry run that says what it would change.
-- **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's role and limits.
+- **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's level.
 - **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes and device reports.
 - **[Decision hooks](docs/decision-hooks.md):** your own services allow or deny a change that would turn a flag on, before it takes effect.
 - **[Plugins](docs/plugins.md):** add to the server with WebAssembly components it runs in a sandbox, with only what you grant them, written in any language that builds to one. One ships with the server, off until you turn it on: [rollout schedules](docs/plugins.md#rollout-schedules), which raise a percentage in steps.
-- **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
+- **Access control:** four levels (viewer, member, project admin and system admin), teams that own flags, and single sign-on (OIDC) for the web UI.
 - **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. IoF includes connectors to copy or adapt, such as one for LwM2M (Eclipse Leshan), and the server depends on no device protocol.
 - **Projects:** one server serves several independent products, each with its own flags, devices, access and signing key.
 - **Self-hosted** and open source: one server program and one data file.

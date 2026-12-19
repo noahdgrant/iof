@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::process::{Child, Command};
 
 use iof_client::Client;
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::{api, database, keys};
 
 struct Server {
@@ -42,11 +42,10 @@ impl Server {
         }
     }
 
-    async fn key(&self, name: &str, role: Role) -> String {
-        let access = Access::unlimited(role);
+    async fn key(&self, name: &str, level: Level) -> String {
         let mut connection = self.pool.acquire().await.unwrap();
         let kind = keys::Kind::Operator;
-        keys::create(&mut connection, name, kind, Some(&access), "test", 0)
+        keys::create(&mut connection, name, kind, Some(level), "test", 0)
             .await
             .unwrap()
             .1
@@ -111,7 +110,7 @@ async fn call(
 async fn it_lists_the_servers_actions_and_calls_them_with_the_key() {
     let server = Server::start().await;
     let (mut child, client) = server
-        .connect(&server.key("release-bot", Role::Operator).await)
+        .connect(&server.key("release-bot", Level::Member).await)
         .await;
     let tools = client.list_all_tools().await.unwrap();
     assert!(tools.iter().any(|tool| tool.name == "listFlags"));
@@ -142,7 +141,7 @@ async fn it_lists_the_servers_actions_and_calls_them_with_the_key() {
 async fn a_refused_call_answers_the_apis_refusal() {
     let server = Server::start().await;
     let (_child, client) = server
-        .connect(&server.key("dashboard", Role::Viewer).await)
+        .connect(&server.key("dashboard", Level::Viewer).await)
         .await;
     let refused = call(
         &client,
@@ -161,7 +160,7 @@ async fn a_refused_call_answers_the_apis_refusal() {
 async fn a_call_acts_in_the_tools_project_else_iof_project() {
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -308,7 +307,7 @@ async fn without_a_key_it_does_not_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_leaves_without_connecting_exits_2() {
     let server = Server::start().await;
-    let key = server.key("release-bot", Role::Operator).await;
+    let key = server.key("release-bot", Level::Member).await;
     let output = server
         .iof(&key)
         .stdin(Stdio::null())

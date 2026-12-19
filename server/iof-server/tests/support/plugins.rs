@@ -156,7 +156,7 @@ pub struct Install {
     pub plugins: Plugins,
     /// The operator API, the check-in call and the MCP server.
     pub router: Router,
-    /// An install admin's key.
+    /// A system admin's key.
     pub root: String,
     /// A connector's key in the default project.
     pub connector: String,
@@ -167,7 +167,7 @@ pub struct Install {
 pub fn options(request_timeout: Option<Duration>) -> Options {
     Options {
         restore_on_enable: false,
-        mapped_roles: Vec::new(),
+        mapped_projects: Vec::new(),
         webhooks: Some(Registration { allow_http: true }),
         decision_hooks: Settings {
             allow_http: true,
@@ -195,7 +195,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         let (_, connector) =
@@ -291,7 +291,7 @@ impl Install {
         )
     }
 
-    /// As the install admin in the default project.
+    /// As the system admin in the default project.
     pub async fn send(
         &self,
         method: Method,

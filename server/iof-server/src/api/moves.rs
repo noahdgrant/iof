@@ -374,8 +374,6 @@ pub(super) struct Moves {
     keeps: Vec<u64>,
     /// The last device counted.
     after: String,
-    /// The devices counted, where they are not all of the project's.
-    only: Option<HashSet<String>>,
     /// Where it is asked, of each of `flags`, the settings that turn it on for a device it
     /// was off for, each with the first such device by ID.
     reached: Option<Vec<BTreeMap<Target, String>>>,
@@ -415,7 +413,6 @@ impl Moves {
             effects: vec![Effect::default(); flags.len()],
             keeps: vec![0; flags.len()],
             after: String::new(),
-            only: None,
             reached: None,
             listed: None,
             released: BTreeMap::new(),
@@ -451,12 +448,6 @@ impl Moves {
     pub(super) fn reached(self) -> impl Iterator<Item = (String, BTreeMap<Target, String>)> {
         let reached = self.reached.unwrap_or_default();
         self.flags.into_iter().zip(reached)
-    }
-
-    /// Counts only the devices `ids`, which a caller limited to groups reaches.
-    pub(super) fn only(mut self, ids: impl IntoIterator<Item = String>) -> Self {
-        self.only = Some(ids.into_iter().collect());
-        self
     }
 
     /// What the change does to each flag, and how many devices keep it.
@@ -564,9 +555,6 @@ impl Moves {
         let nowhere = HashSet::new();
         for device in &devices {
             let id = device.0.as_str();
-            if self.only.as_ref().is_some_and(|only| !only.contains(id)) {
-                continue;
-            }
             let now = within.get(id).unwrap_or(&nowhere);
             let now: HashSet<&str> = now.iter().map(String::as_str).collect();
             let untouched = |group: &&str| !self.regrouped.groups.contains_key(*group);

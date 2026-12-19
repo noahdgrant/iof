@@ -19,7 +19,7 @@ use iof_protocol::flag_set::flag_id;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::{self, open_sign1};
 use iof_server::config::SignerConfig;
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, conditions, database, keys, sets};
@@ -45,7 +45,7 @@ impl Fleet {
             &mut connection,
             "alice",
             keys::Kind::Operator,
-            Some(&Access::unlimited(Role::Admin)),
+            Some(Level::ProjectAdmin),
             "test",
             0,
         )
@@ -133,7 +133,7 @@ impl Fleet {
         assert_eq!(got, (status, json!({"error": sentence})), "{method} {path}");
     }
 
-    /// An operator key with `access` (`role`, `groups`, `own_flags`).
+    /// An operator key with `access`, such as `{"level": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = access;
         body["name"] = json!(name);
@@ -704,22 +704,13 @@ async fn each_change_to_fields_is_logged() {
     );
 }
 
-/// IOF-237: of the built-in roles only admin manages definitions, and no permission does,
-/// so a custom role with every permission is refused too.
+/// IOF-237: only a project admin manages definitions.
 #[tokio::test]
 async fn only_a_projects_admins_define_and_remove_fields() {
     let fleet = Fleet::new().await;
     fleet.define("device", "site").await;
-    let permissions = fleet.read("/v1/roles").await["roles"][2]["permissions"].clone();
-    fleet
-        .done(
-            Method::POST,
-            "/v1/roles",
-            json!({"name": "everything", "permissions": permissions}),
-        )
-        .await;
-    for role in ["viewer", "operator", "everything"] {
-        let token = fleet.key(role, json!({"role": role})).await;
+    for level in ["viewer", "member"] {
+        let token = fleet.key(level, json!({"level": level})).await;
         let (status, listed) = fleet.call_as(&token, Method::GET, "/v1/fields", None).await;
         assert_eq!(
             (status, listed),
@@ -734,13 +725,12 @@ async fn only_a_projects_admins_define_and_remove_fields() {
             (Method::DELETE, "/v1/fields/device/site", None),
         ] {
             let got = fleet.call_as(&token, method, path, body).await;
-            let sentence = format!(
-                "this needs the admin role, and the key \"{role}\" has the role \"{role}\""
-            );
+            let sentence =
+                format!("this needs a project admin, and the key \"{level}\" is a {level}");
             assert_eq!(got, (StatusCode::FORBIDDEN, json!({"error": sentence})));
         }
     }
-    let admin = fleet.key("boss", json!({"role": "admin"})).await;
+    let admin = fleet.key("boss", json!({"level": "project_admin"})).await;
     for (method, path, body) in [
         (
             Method::POST,
@@ -752,146 +742,36 @@ async fn only_a_projects_admins_define_and_remove_fields() {
         let (status, answer) = fleet.call_as(&admin, method, path, body).await;
         assert!(status.is_success(), "{status} {answer}");
     }
-
-    let own = fleet
-        .key("own", json!({"role": "admin", "own_flags": true}))
-        .await;
-    let got = fleet
-        .call_as(&own, Method::DELETE, "/v1/fields/device/site", None)
-        .await;
-    assert_eq!(
-        got,
-        (
-            StatusCode::FORBIDDEN,
-            json!({"error": "this needs access to every flag, and the key \"own\" is limited \
-                             to the flags it owns"})
-        )
-    );
 }
 
-/// IOF-238 and IOF-240: limited to groups, even an admin changes no value, match or
-/// definition and reads no definition, on a device inside its groups or outside them.
 #[tokio::test]
-async fn a_caller_limited_to_groups_changes_no_field_and_reads_no_definition() {
+async fn setting_values_needs_a_project_admin_for_a_device_and_ownership_for_a_flag() {
     let fleet = Fleet::new().await;
-    fleet.define("device", "site").await;
-    fleet.define("flag", "ticket").await;
-    fleet.device_fields("d1", json!({"site": "oslo"})).await;
-    fleet.matching("oslo", json!({"site": "oslo"})).await;
-    let limited = fleet
-        .key("lab", json!({"role": "admin", "groups": ["oslo"]}))
-        .await;
-    let sentence = "this needs a role not limited to groups, and the key \"lab\" is limited to \
-                    \"oslo\"";
-
-    for (method, path, body) in [
-        (Method::GET, "/v1/fields", None),
-        (
-            Method::POST,
-            "/v1/fields",
-            Some(json!({"on": "device", "name": "tier"})),
-        ),
-        (Method::DELETE, "/v1/fields/device/site", None),
-        (
-            Method::PUT,
-            "/v1/devices/d1/fields",
-            Some(json!({"fields": {}})),
-        ),
-        (
-            Method::PUT,
-            "/v1/devices/d2/fields",
-            Some(json!({"fields": {"site": "oslo"}})),
-        ),
-        (
-            Method::PUT,
-            "/v1/flags/new-radio/fields",
-            Some(json!({"fields": {}})),
-        ),
-        (
-            Method::PUT,
-            "/v1/groups/oslo/match",
-            Some(json!({"match": {}})),
-        ),
-    ] {
-        let got = fleet.call_as(&limited, method.clone(), path, body).await;
-        assert_eq!(
-            got,
-            (StatusCode::FORBIDDEN, json!({"error": sentence})),
-            "{method} {path}"
-        );
-    }
-
-    // It reaches the members of its field group, and sees their values.
-    let (_, listed) = fleet
-        .call_as(&limited, Method::GET, "/v1/devices", None)
-        .await;
-    assert_eq!(listed["devices"].as_array().unwrap().len(), 1);
-    assert_eq!(listed["devices"][0]["fields"], json!({"site": "oslo"}));
+    let viewer = fleet.key("v", json!({"level": "viewer"})).await;
+    let own = fleet.key("o", json!({"level": "member"})).await;
+    let admin = fleet.key("a", json!({"level": "project_admin"})).await;
     let (status, _) = fleet
-        .call_as(&limited, Method::GET, "/v1/devices/d2", None)
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn a_limited_retry_reaches_the_members_of_a_field_group() {
-    let fleet = Fleet::new().await;
-    fleet.define("device", "site").await;
-    fleet.device_fields("d1", json!({"site": "oslo"})).await;
-    fleet.matching("oslo", json!({"site": "oslo"})).await;
-    for device in ["d1", "d2"] {
-        sqlx::query(
-            "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number) \
-             VALUES ($1, 'new-radio', 'reverted', 'reset', 1)",
-        )
-        .bind(device)
-        .execute(&fleet.pool)
-        .await
-        .unwrap();
-    }
-    let limited = fleet
-        .key("lab", json!({"role": "operator", "groups": ["oslo"]}))
-        .await;
-
-    let got = fleet
         .call_as(
-            &limited,
+            &own,
             Method::POST,
-            "/v1/flags/new-radio/retries",
-            Some(json!({})),
+            "/v1/flags",
+            Some(json!({"name": "mine"})),
         )
         .await;
-
-    assert_eq!(got, (StatusCode::OK, json!({"retried": 1})));
-}
-
-#[tokio::test]
-async fn setting_values_needs_groups_manage_for_a_device_and_flags_create_for_a_flag() {
-    let fleet = Fleet::new().await;
-    for (role, permission) in [("labels", "groups.manage"), ("describes", "flags.create")] {
-        fleet
-            .done(
-                Method::POST,
-                "/v1/roles",
-                json!({"name": role, "permissions": [permission]}),
-            )
-            .await;
-    }
-    let labels = fleet.key("l", json!({"role": "labels"})).await;
-    let describes = fleet.key("f", json!({"role": "describes"})).await;
-    let own = fleet
-        .key("o", json!({"role": "describes", "own_flags": true}))
-        .await;
+    assert_eq!(status, StatusCode::CREATED);
     let device = ("/v1/devices/d1/fields", json!({"fields": {}}));
     let flag = ("/v1/flags/new-radio/fields", json!({"fields": {}}));
+    let mine = ("/v1/flags/mine/fields", json!({"fields": {}}));
 
     for (token, (path, body), allowed) in [
-        (&labels, &device, true),
-        (&labels, &flag, false),
-        (&describes, &device, false),
-        (&describes, &flag, true),
+        (&viewer, &device, false),
+        (&viewer, &flag, false),
+        (&own, &device, false),
         // alice made the flag, so this key does not own it.
         (&own, &flag, false),
+        (&own, &mine, true),
+        (&admin, &device, true),
+        (&admin, &flag, true),
     ] {
         let (status, answer) = fleet
             .call_as(token, Method::PUT, path, Some(body.clone()))
@@ -949,7 +829,7 @@ async fn a_removed_device_loses_its_values_and_a_deleted_flag_its_own() {
 async fn fields_of_one_project_are_unseen_in_another() {
     let fleet = Fleet::new().await;
     let mut connection = fleet.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", NOW)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", NOW)
         .await
         .unwrap();
     drop(connection);
@@ -2694,25 +2574,19 @@ async fn a_reported_connector_or_plugin_field_takes_no_choices_and_its_values_ar
 
 /// IOF-237, IOF-240: choices are a definition's, for a project's admins alone.
 #[tokio::test]
-async fn only_an_unlimited_admin_gives_a_field_choices() {
+async fn only_a_project_admin_gives_a_field_choices() {
     let fleet = Fleet::new().await;
     fleet.define("device", "tier").await;
-    fleet.matching("vips", json!({"tier": "vip"})).await;
     for (name, access, sentence) in [
         (
             "ops",
-            json!({"role": "operator"}),
-            "this needs the admin role, and the key \"ops\" has the role \"operator\"",
+            json!({"level": "member"}),
+            "this needs a project admin, and the key \"ops\" is a member",
         ),
         (
-            "lab",
-            json!({"role": "admin", "groups": ["vips"]}),
-            "this needs a role not limited to groups, and the key \"lab\" is limited to \"vips\"",
-        ),
-        (
-            "own",
-            json!({"role": "admin", "own_flags": true}),
-            "this needs access to every flag, and the key \"own\" is limited to the flags it owns",
+            "eve",
+            json!({"level": "viewer"}),
+            "this needs a project admin, and the key \"eve\" is a viewer",
         ),
     ] {
         let token = fleet.key(name, access).await;

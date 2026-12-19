@@ -4,7 +4,6 @@ import pytest
 from playwright.sync_api import expect
 
 from app import App
-from people import VIEWER
 from server import CONFIRMED, FAILURE, LOST_CONTACT, RESET, REVERTED
 
 RULE = "Devices that reverted it stay off"
@@ -107,17 +106,3 @@ def test_a_flag_no_device_reverted_shows_no_breakdown(app, fleet):
 
     expect(app.rule()).to_contain_text("Not in use")
     expect(app.rule().get_by_role("region")).to_have_count(0)
-
-
-def test_a_person_limited_to_a_group_counts_only_its_devices(app, fleet):
-    fleet.api("POST", "/v1/groups", {"name": "lab"})
-    fleet.api("PUT", "/v1/groups/lab/devices", {"devices": ["pump-001", "pump-041", "pump-056"]})
-    app.open_flag("fast-boot", person=VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-
-    expect(app.part("Why")).to_have_text(["Failed its check2", "Reset1"])
-    expect(app.part("Hardware")).to_have_text(["rev-c2", "rev-b1"])
-    expect(app.rule().locator("tbody tr")).to_have_count(3)
-    # All three are on the page, so it leads nowhere else.
-    expect(app.rule().get_by_role("link", name="on the Devices page")).to_have_count(0)
-    app.check("limited")

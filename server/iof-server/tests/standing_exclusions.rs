@@ -239,7 +239,7 @@ async fn exclusions_are_listed_logged_and_only_an_admin_adds_or_removes_one() {
         .await;
     assert!(said.contains("no group"), "{said}");
 
-    let key = json!({"name": "ops", "kind": "operator", "role": "operator"});
+    let key = json!({"name": "ops", "kind": "operator", "level": "member"});
     let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
     let key = key["key"].as_str().unwrap();
     let body = Some(json!({"why": "x"}));
@@ -309,21 +309,6 @@ async fn the_list_counts_the_devices_each_holds_and_the_open_flags_it_keeps_from
     let listed = install.ok(Method::GET, EXCLUSIONS, None).await;
     assert_eq!(listed["devices"], 2, "{listed}");
     assert_eq!(listed["standing_exclusions"][0]["devices"], 2, "{listed}");
-
-    // Counting devices needs `devices.read`, so a role without it gets the exclusions alone.
-    let role = json!({"name": "setter", "permissions": ["flags.set"]});
-    install.ok(Method::POST, "/v1/roles", Some(role)).await;
-    let key = json!({"name": "ci", "kind": "operator", "role": "setter"});
-    let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
-    let key = key["key"].as_str().unwrap();
-    let (status, listed) = install
-        .call(key, "default", Method::GET, EXCLUSIONS, None)
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(listed.get("devices").is_none(), "{listed}");
-    let first = &listed["standing_exclusions"][0];
-    assert_eq!(first["group"], "loaners");
-    assert!(first.get("devices").is_none() && first.get("keeps_open").is_none());
 }
 
 #[tokio::test]
@@ -656,9 +641,9 @@ async fn an_import_that_adds_an_exclusion_counts_what_it_turns_off_and_refuses_a
     );
 }
 
-/// The key of an operator, who manages groups and not standing exclusions.
-async fn operator(install: &Install) -> String {
-    let key = json!({"name": "ops", "kind": "operator", "role": "operator"});
+/// The key of a member, who manages neither groups nor standing exclusions.
+async fn member(install: &Install) -> String {
+    let key = json!({"name": "ops", "kind": "operator", "level": "member"});
     let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
     key["key"].as_str().unwrap().to_owned()
 }
@@ -700,29 +685,27 @@ async fn letting_a_device_out_of_an_exclusions_list_is_the_admins_and_the_hooks(
     let install = fleet().await;
     set(&install, "all", "on").await;
     exclude(&install).await;
-    let ops = operator(&install).await;
+    let ops = member(&install).await;
     let devices = "/v1/groups/regulated/devices";
 
-    // Adding devices to the group only holds more off, so it stays the operator's.
-    let add = json!({"add": ["d3"]});
-    let (status, said) = as_key(&install, &ops, Method::PATCH, devices, add).await;
-    assert_eq!(status, StatusCode::OK, "{said}");
-    let more = json!({"devices": ["d1", "d3", "d4"]});
-    let (status, said) = as_key(&install, &ops, Method::PUT, devices, more).await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
-
-    // Letting one out is not, whether by the list or by taking it off it; d3 and d4 have
-    // not checked in, and are let out too.
+    // A member changes no group's devices, whether it holds more off or lets one out.
     for (method, body) in [
-        (Method::PUT, json!({"devices": ["d3"]})),
+        (Method::PATCH, json!({"add": ["d3"]})),
+        (Method::PUT, json!({"devices": ["d1", "d3"]})),
         (Method::PATCH, json!({"remove": ["d1"]})),
-        (Method::PATCH, json!({"remove": ["d4"]})),
     ] {
         let (status, said) = as_key(&install, &ops, method.clone(), devices, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method}: {said}");
-        assert!(said.contains("standing-exclusions.manage"), "{said}");
+        assert!(said.contains("groups.manage"), "{said}");
     }
     assert!(!gets(&install, "d1", "radio", false).await);
+
+    // Adding devices to the group only holds more off, so no hook is asked.
+    install
+        .ok(Method::PATCH, devices, Some(json!({"add": ["d3"]})))
+        .await;
+    let more = json!({"devices": ["d1", "d3", "d4"]});
+    install.ok(Method::PUT, devices, Some(more)).await;
 
     // An admin's is put to the hooks, and a denial refuses it.
     let service = deciding(&install, false).await;
@@ -796,32 +779,27 @@ async fn fleet_by_kind() -> Install {
 #[tokio::test]
 async fn a_match_or_values_that_let_a_device_out_are_the_admins_and_the_hooks() {
     let install = fleet_by_kind().await;
-    let ops = operator(&install).await;
+    let ops = member(&install).await;
     let matched = "/v1/groups/regulated/match";
 
-    // A device given the kind joins the group, which is the operator's to do.
+    // A member sets no device's values and no group's match.
     let medical = json!({"fields": {"kind": "medical"}});
-    let (status, said) = as_key(
-        &install,
-        &ops,
-        Method::PUT,
-        "/v1/devices/d2/fields",
-        medical,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
-    assert!(!gets(&install, "d2", "radio", false).await);
-
     let other = json!({"match": {"kind": "other"}});
     let none = json!({"fields": {}});
     for (path, body) in [
+        ("/v1/devices/d2/fields", medical.clone()),
         (matched, other.clone()),
         ("/v1/devices/d1/fields", none.clone()),
     ] {
         let (status, said) = as_key(&install, &ops, Method::PUT, path, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {said}");
-        assert!(said.contains("standing-exclusions.manage"), "{said}");
     }
+
+    // A device given the kind joins the group, which holds it off, and asks no hook.
+    install
+        .ok(Method::PUT, "/v1/devices/d2/fields", Some(medical))
+        .await;
+    assert!(!gets(&install, "d2", "radio", false).await);
 
     let service = deciding(&install, false).await;
     for (path, body, change) in [
@@ -927,18 +905,18 @@ async fn an_import_that_lets_a_device_out_of_an_exclusion_is_the_admins() {
     let install = fleet().await;
     set(&install, "all", "on").await;
     exclude(&install).await;
-    let ops = operator(&install).await;
+    let ops = member(&install).await;
 
-    let more = json!({"version": 1, "groups": [{"name": "regulated", "devices": ["d1", "d2"]}]});
-    let (status, said) = as_key(&install, &ops, Method::POST, "/v1/import", more).await;
-    assert_eq!(status, StatusCode::OK, "{said}");
-    assert!(!gets(&install, "d2", "radio", false).await);
-
+    // A member imports no group.
     let fewer = json!({"version": 1, "groups": [{"name": "regulated", "devices": ["d2"]}]});
     let (status, said) = as_key(&install, &ops, Method::POST, "/v1/import", fewer.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{said}");
-    assert!(said.contains("standing-exclusions.manage"), "{said}");
     assert!(!gets(&install, "d1", "radio", false).await);
+
+    // An import that only holds more off asks no hook.
+    let more = json!({"version": 1, "groups": [{"name": "regulated", "devices": ["d1", "d2"]}]});
+    install.ok(Method::POST, "/v1/import", Some(more)).await;
+    assert!(!gets(&install, "d2", "radio", false).await);
 
     // An admin's is asked of the hooks with the settings it brings to turn a flag on.
     let service = deciding(&install, false).await;

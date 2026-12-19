@@ -183,9 +183,9 @@ async fn a_bad_key_is_refused_even_for_a_guide() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-/// A key in `project` with the viewer role.
+/// A key in `project` who is a viewer.
 async fn viewer(install: &Install, project: &str, name: &str) -> String {
-    let body = json!({"name": name, "kind": "operator", "role": "viewer"});
+    let body = json!({"name": name, "kind": "operator", "level": "viewer"});
     let (status, made) = install
         .call(&install.root, project, Method::POST, "/v1/keys", Some(body))
         .await;
@@ -279,7 +279,7 @@ async fn a_plugins_guide_is_read_where_it_is_granted_on_or_off_and_gone_once_rem
     let (status, _) = open(&install, "/v1/plugin-guides/probe").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // An install admin reads every installed plugin's, in any project.
+    // A system admin reads every installed plugin's, in any project.
     let (status, _) = install
         .call(
             &install.root,

@@ -9,13 +9,13 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`decision_hooks.rs`](../server/iof-server/src/decision_hooks.rs), [`api/hooks.rs`](../server/iof-server/src/api/hooks.rs), [`0009_decision_hooks.sql`](../server/iof-server/migrations/0009_decision_hooks.sql) |
-| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md); [templates design](templates.md) |
+| Related | [Server design](server.md); [access levels design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md); [templates design](templates.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
 ## Summary
 
-A project's admins register **decision hooks**: HTTP services, each with a timeout and a rule for when it does not answer. Before a change that can turn a flag on takes effect, IoF asks every hook of the project, and one denial refuses the change. A change that can only move devices toward off is never asked about. Requests are signed as webhooks are. The database is let go while the hooks decide, so no check-in waits for them, and a flag that changed meanwhile refuses the change that waited.
+A project admin registers **decision hooks**: HTTP services, each with a timeout and a rule for when it does not answer. Before a change that can turn a flag on takes effect, IoF asks every hook of the project, and one denial refuses the change. A change that can only move devices toward off is never asked about. Requests are signed as webhooks are. The database is let go while the hooks decide, so no check-in waits for them, and a flag that changed meanwhile refuses the change that waited.
 
 ## Problem
 
@@ -25,7 +25,7 @@ An operator may have rules IoF does not know, such as a release freeze or a tick
 
 ### Goals
 
-- IOF-221, IOF-240, IOF-231: a project's admins, not limited to groups, register and manage its hooks, which are asked before a change takes effect.
+- IOF-221, IOF-240, IOF-231: a project admin registers and manages the project's hooks, which are asked before a change takes effect.
 - IOF-222: a denial refuses the change, and its reason is shown and recorded.
 - IOF-223: each hook has an operator-set timeout and rule, with no default.
 - IOF-224, IOF-372: a change that can only move devices toward off, narrowing many flags' limits among them, is never asked about.
@@ -72,7 +72,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | [Give many flags one setting](server.md#setting-many-flags) | For each flag, when setting it alone would be asked, all in one round as an import's changes are; one denial refuses the whole change (IOF-390) | `flag.setting_set` |
 | Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
 | Create a flag that is off everywhere | Never | |
-| Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
+| Keys, people, levels, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
 `on` counts as 100%. A percentage takes in the same devices at every target, so shares can be compared. What a target's devices get without its setting is:
 
@@ -124,7 +124,7 @@ A [plugin](plugins.md) granted as a decision hook is asked beside the registered
 
 ### While the hooks decide
 
-The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the template it is created from was changed or deleted, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
+The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a level, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-173). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the template it is created from was changed or deleted, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
 
 ### State
 
@@ -141,7 +141,7 @@ The request reads what it needs, ends its transaction, asks, and starts another.
 | `PUT /v1/decision-hooks/{id}` | Replaces the three; the secret stays |
 | `DELETE /v1/decision-hooks/{id}` | Removes it |
 
-Each needs the admin role in the project, not limited to groups (IOF-221, IOF-240). No permission grants it. The three fields are required. `on_no_answer` is `allow` or `deny`, and `timeout_ms` is above 0 and under the server's `request_timeout_seconds`, or the request would be given up before the rule could apply. The server warns at start when a registered hook no longer fits under it. A project has one hook for each URL. The change log records `create_decision_hook`, `edit_decision_hook` and `delete_decision_hook`, with the URL's origin only.
+Each needs a project admin (IOF-221, IOF-240). The three fields are required. `on_no_answer` is `allow` or `deny`, and `timeout_ms` is above 0 and under the server's `request_timeout_seconds`, or the request would be given up before the rule could apply. The server warns at start when a registered hook no longer fits under it. A project has one hook for each URL. The change log records `create_decision_hook`, `edit_decision_hook` and `delete_decision_hook`, with the URL's origin only.
 
 A URL is `https`, or `http` where the configuration says so. Decision hooks have no off switch: one that is registered is asked.
 
@@ -154,20 +154,20 @@ allow_http = false   # the default
 
 ### In the web UI
 
-`/decision-hooks` lists the hooks, and registers, changes and removes them, for a project's admins not limited to groups. The [Standards page](ui.md#standards) lists them for the same people with the plugins granted as one, beside what is asked about and what never is. The form for a new hook has no timeout or rule filled in.
+`/decision-hooks` lists the hooks, and registers, changes and removes them, for a project admin. The [Standards page](ui.md#standards) lists them for the same people with the plugins granted as one, beside what is asked about and what never is. The form for a new hook has no timeout or rule filled in.
 
 ## Alternatives considered
 
 - **Asking inside the change's transaction:** every check-in would wait for the slowest hook, since there is one database connection.
 - **Queueing the change until the hook answers:** the caller would not learn the outcome, and a late `on` could follow the flag being disabled.
 - **Applying an approved change over a newer one:** the last write would win, which is not safe when the newer one turned the flag off.
-- **A config table that turns hooks off:** a rule the admins set would stop applying without anyone seeing it.
+- **A config table that turns hooks off:** a rule the project admins set would stop applying without anyone seeing it.
 
 ## Security
 
-A hook can stop a project's flags from being turned on, and never stops them being turned off. A project's admin chooses where the server sends, an internal address included, as for webhooks. IoF reads at most 64 KiB of an answer and follows no redirect. The status and the reason of an answer are shown to the caller of the change and kept in the change log, which every role reads, so a hook should put no secret in a reason. URLs with a user name or password are refused, and only a URL's origin is shown in errors and the change log. Secrets are stored as they are, since signing needs them. A service verifies the signature and refuses an old `webhook-timestamp`.
+A hook can stop a project's flags from being turned on, and never stops them being turned off. A project admin chooses where the server sends, an internal address included, as for webhooks. IoF reads at most 64 KiB of an answer and follows no redirect. The status and the reason of an answer are shown to the caller of the change and kept in the change log, which every level reads, so a hook should put no secret in a reason. URLs with a user name or password are refused, and only a URL's origin is shown in errors and the change log. Secrets are stored as they are, since signing needs them. A service verifies the signature and refuses an old `webhook-timestamp`.
 
-Whoever can manage a project's hooks can remove them, which needs the admin role.
+Whoever can manage a project's hooks can remove them, which needs a project admin.
 
 ## Validation
 
@@ -177,7 +177,7 @@ Whoever can manage a project's hooks can remove them, which needs the admin role
 - With a hook that denies everything, an import that adds a device to a group set `on`, in the file or as stored, or gives it a value that puts it in one, or takes it out of a group set `off` where all devices are `on`, or changes a condition so that a field that must be known no longer holds it off, is refused whole, each asked about the setting that turns it on, at its line; one that widens a flag's limits is asked about the limits only, but about a group's setting too where the device's new group turns it on, as when it leaves one group set `on` for another; one that adds a device only to a group set `off`, or to one with no setting where all devices are off, is made unasked; and one whose group's new condition a device comes to meet while the hooks decide is refused with 409 (IOF-221, IOF-224, IOF-277).
 - Tests cover allow, deny with a reason, a timeout and an unreachable service under each rule, an answer that is no decision, retries and signatures (IOF-222, IOF-223).
 - Tests hold a hook open, then turn the flag off, remove the device, or take away the caller's key, session, permission, group, device or ownership, and then allow.
-- API, `iof` and web UI tests manage hooks and refuse every other role and a group-limited admin (IOF-240).
+- API, `iof` and web UI tests manage hooks and refuse a viewer and a member (IOF-240).
 
 ## Rollout and back-out
 

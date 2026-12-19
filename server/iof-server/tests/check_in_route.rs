@@ -18,14 +18,10 @@ use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::database;
 use iof_server::keys::{self, Kind};
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 
-/// An admin for every device.
-const ADMIN: Access = Access {
-    role: Role::Admin,
-    groups: None,
-    own_flags: false,
-};
+/// A project admin.
+const ADMIN: Level = Level::ProjectAdmin;
 use iof_server::server::{App, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -66,7 +62,7 @@ async fn api_with(dir: tempfile::TempDir, signer: Signer) -> Api {
         &mut connection,
         "alice",
         Kind::Operator,
-        Some(&ADMIN),
+        Some(ADMIN),
         "test",
         1,
     )

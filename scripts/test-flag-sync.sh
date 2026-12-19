@@ -40,7 +40,7 @@ wait_for() {
   done
 }
 
-# admin <iof arguments...>: iof as the install admin.
+# admin <iof arguments...>: iof as the system admin.
 admin() {
   IOF_SERVER="$(cat "$dir/url")" IOF_KEY="$(cat "$dir/operator-key")" "$iof" "$@"
 }
@@ -71,9 +71,9 @@ EOF
   sed -n 's/.*serving \(http:[^ ]*\).*/\1/p' "$dir/iof-server.log" | head -n 1 >"$dir/url"
   [ -s "$dir/url" ] || fail "iof-server did not say where it serves: $(cat "$dir/iof-server.log")"
 
-  # The firmware's CI has a key whose role may only create flags (docs/ci.md).
-  admin role create flag-creator flags.create >/dev/null
-  admin key create firmware-ci flag-creator | jq -r .key >"$dir/ci-key"
+  # The firmware's CI has a member's key, which creates flags and changes only its own
+  # (docs/ci.md).
+  admin key create firmware-ci member | jq -r .key >"$dir/ci-key"
   # A flag the firmware has had, one closed as kept that it still declares, and one it no
   # longer declares.
   for flag in shipped kept-one old-one; do

@@ -61,7 +61,7 @@ function Row({ plugin, project }: { plugin: Plugin; project: string | undefined 
 export function PluginsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const admin = session?.install_admin ?? false;
+  const admin = session?.system_admin ?? false;
   const { data, error } = usePlugins(admin);
   const [installing, setInstalling] = useState(false);
   if (!session) return <PageHeader title="Plugins" />;
@@ -69,7 +69,7 @@ export function PluginsPage() {
     return (
       <>
         <PageHeader title="Plugins" />
-        <p>Only install admins can see plugins.</p>
+        <p>Only system admins can see plugins.</p>
       </>
     );
   }

@@ -12,7 +12,7 @@ import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { Choices } from "../fields/choices.tsx";
 import { CreateField, DeleteField, SetChoices } from "../fields/dialogs.tsx";
 import { definitions, type Field } from "../fields/fields.ts";
-import { admin, mayUnlimited, useSession } from "../lib/person.ts";
+import { admin, may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useFields, useProjectDetail, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { SetRequirement } from "../templates/dialogs.tsx";
@@ -135,11 +135,10 @@ export function ProjectSettingsPage() {
   const templates = useTemplates(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Project settings" />;
-  const manages = mayUnlimited(session, "flag-templates.manage");
-  // The server tells the fields to nobody limited to groups, and lets only an admin who is not
-  // limited to their own flags define them.
-  const readsFields = session.role !== null && session.groups === null;
-  const managesFields = admin(session) && !session.own_flags;
+  const manages = may(session, "flag-templates.manage");
+  // The server tells the fields to anyone with a level, and lets only a project admin define them.
+  const readsFields = session.level !== null;
+  const managesFields = admin(session);
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   return (
     <>

@@ -9,13 +9,13 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`webhooks.rs`](../server/iof-server/src/webhooks.rs), [`webhooks/delivery.rs`](../server/iof-server/src/webhooks/delivery.rs), [`api/webhooks.rs`](../server/iof-server/src/api/webhooks.rs), [`0008_webhooks.sql`](../server/iof-server/migrations/0008_webhooks.sql) |
-| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [projects design](projects.md); [webhooks guide](../docs/webhooks.md) |
+| Related | [Server design](server.md); [access levels design](roles.md); [web UI design](ui.md); [projects design](projects.md); [webhooks guide](../docs/webhooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
 ## Summary
 
-A project's admins register **webhook endpoints**: a URL and the events it gets. IoF writes each event to a queue in its database, in the same transaction as what caused it, and a task of its own sends the queue, so a change or a check-in never waits for a receiver. A delivery is an HTTP POST of JSON, signed with the endpoint's own secret in the [Standard Webhooks](https://www.standardwebhooks.com) headers. A failure that can pass is retried with a doubling wait. Each event has an ID that stays the same across retries, and the last deliveries of each endpoint can be read. A receiver can get an event twice and out of order.
+A project admin registers **webhook endpoints**: a URL and the events it gets. IoF writes each event to a queue in its database, in the same transaction as what caused it, and a task of its own sends the queue, so a change or a check-in never waits for a receiver. A delivery is an HTTP POST of JSON, signed with the endpoint's own secret in the [Standard Webhooks](https://www.standardwebhooks.com) headers. A failure that can pass is retried with a doubling wait. Each event has an ID that stays the same across retries, and the last deliveries of each endpoint can be read. A receiver can get an event twice and out of order.
 
 ## Problem
 
@@ -25,7 +25,7 @@ Another system that wants to know that a flag was disabled or reverted has to po
 
 ### Goals
 
-- IOF-216, IOF-240, IOF-231, IOF-187: a project's admins, not limited to groups, register endpoints and choose their events; an endpoint gets only its project's.
+- IOF-216, IOF-240, IOF-231, IOF-187: a project admin registers endpoints and chooses their events; an endpoint gets only its project's.
 - IOF-217: each delivery is signed with the endpoint's secret.
 - IOF-218: each event has an ID.
 - IOF-219: a failed delivery is retried with backoff.
@@ -127,25 +127,24 @@ A finished delivery is dropped `keep_seconds` after its last attempt. Removing a
 
 A project has one endpoint for each URL, compared as written: registering or changing to a URL another has is refused with 409. So a registration sent twice, as by reloading the page that shows the secret, makes no second endpoint. A lost secret is replaced by removing the endpoint and registering it again.
 
-Each needs the admin role in the project, not limited to groups (IOF-216, IOF-240). No permission grants it, so a custom role can't have it. A limit to owned flags does not refuse it, since it changes no flag. Registering, changing and removing are in the change log, which every role reads, so an entry holds the URL's scheme, host and port only: a path or query often carries a token.
+Each needs a project admin (IOF-216, IOF-240). Registering, changing and removing are in the change log, which every level reads, so an entry holds the URL's scheme, host and port only: a path or query often carries a token.
 
 `iof` has `webhook list`, `new`, `set`, `remove` and `delivery list`. The web UI has `/webhooks` and a page for each endpoint with its deliveries.
 
 ## Alternatives considered
 
 - **Sending from the request that made the change:** a slow receiver would slow an operator disabling a flag, and a stopped server would lose the event.
-- **A permission `webhooks.manage`:** a custom role could then hold it, and the requirements keep this to a project's admins.
 - **A header of IoF's own:** Standard Webhooks has receiver libraries and signs the ID and time with the body.
 
 ## Security
 
-A project's admin chooses where the server sends, an internal address included, and IoF does not filter addresses: a receiver inside the operator's network is a normal setup. IoF reads only the status of an answer, follows no redirect and never shows an answer's body, which limits what an admin learns by pointing an endpoint inward. An operator who hosts projects for people they don't trust limits the server's outbound network. URLs with a user name or password are refused. Secrets are stored as they are, since signing needs them: the database and its backups hold them. Device IDs and flag names leave the server in events.
+A project admin chooses where the server sends, an internal address included, and IoF does not filter addresses: a receiver inside the operator's network is a normal setup. IoF reads only the status of an answer, follows no redirect and never shows an answer's body, which limits what a project admin learns by pointing an endpoint inward. An operator who hosts projects for people they don't trust limits the server's outbound network. URLs with a user name or password are refused. Secrets are stored as they are, since signing needs them: the database and its backups hold them. Device IDs and flag names leave the server in events.
 
 A receiver checks the signature, refuses an old `webhook-timestamp` and drops an ID it has seen.
 
 ## Validation
 
-- API tests register, change and remove endpoints as each role, and refuse a group-limited admin (IOF-216, IOF-240).
+- API tests register, change and remove endpoints as each level, and refuse a viewer and a member (IOF-216, IOF-240).
 - Delivery tests run a receiver on a local port and a clock the test sets: signature, event types, projects apart, backoff, permanent failures and the same ID on a retry (IOF-217 to IOF-219).
 - A test holds one receiver silent and makes a change and a check-in meanwhile.
 - API, `iof` and web UI tests read deliveries after a success and a failure (IOF-220).

@@ -1,5 +1,5 @@
 //! The routes that manage plugins. A plugin is part of the install and not of one project,
-//! so each route needs an install admin (IOF-198, IOF-199, IOF-239). See
+//! so each route needs a system admin (IOF-198, IOF-199, IOF-239). See
 //! `design/plugins.md`.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
-use super::hooks::{Needs, Reach};
+use super::hooks::Needs;
 use super::lifecycle::Takes;
 use super::{Answer, Api, Body, Error, allowed, group_exists, may_own, no_content};
 use crate::keys::Caller;
@@ -73,12 +73,12 @@ async fn managing(
     name: Result<Path<String>, PathRejection>,
 ) -> Result<(String, Transaction<'static, Any>), Error> {
     let Path(name) = name?;
-    allowed(roles::install_admin(caller))?;
+    allowed(roles::system_admin(caller))?;
     Ok((name, api.begin().await?))
 }
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let mut installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
     signers(&api, &mut connection, &mut installed).await?;
@@ -91,7 +91,7 @@ async fn show(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let mut installed = plugins::show(&mut connection, &name)
         .await
@@ -140,7 +140,7 @@ async fn install(
     Extension(caller): Extension<Caller>,
     Body(asked): Body<NewPlugin>,
 ) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let offered = match (asked.component, asked.source) {
         (Some(component), None) => Offered::File {
             component: BASE64
@@ -205,7 +205,7 @@ async fn upgrade(
     Body(asked): Body<NewVersion>,
 ) -> Answer {
     let Path(name) = name?;
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     // No connection is held while the new version is downloaded and checked.
     let update = api
         .plugins
@@ -232,7 +232,7 @@ async fn upgrade(
 }
 
 async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let listed = publishers::list(&mut connection, api.plugins.sources())
         .await
@@ -245,7 +245,7 @@ async fn add_publisher(
     Extension(caller): Extension<Caller>,
     Body(entry): Body<Entry>,
 ) -> Answer {
-    allowed(roles::install_admin(&caller))?;
+    allowed(roles::system_admin(&caller))?;
     let mut transaction = api.begin().await?;
     let added = publishers::add(
         &mut transaction,
@@ -413,7 +413,7 @@ async fn list_actions(State(api): State<Api>, Extension(caller): Extension<Calle
 }
 
 /// Calls an action of a plugin for an operator of the project, who needs what the action
-/// says it needs (IOF-236). Unlike the routes above it is not for install admins alone, and
+/// says it needs (IOF-236). Unlike the routes above it is not for system admins alone, and
 /// it reads the project header.
 async fn act(
     State(api): State<Api>,
@@ -455,7 +455,6 @@ async fn act(
         // What the action says decides which devices a group holds, so it reaches them all.
         Access::ManagingGroups => {
             allowed(roles::permission(&caller, Permission::GroupsManage))?;
-            allowed(roles::unlimited(&caller))?;
             None
         }
         // With no flag named, the action is about every flag at all devices, such as a
@@ -468,16 +467,11 @@ async fn act(
             }
             let needs = Needs {
                 permissions: &[Permission::FlagsSetAll],
-                reach: Reach::Unlimited,
+                device: None,
                 flag: None,
             };
-            needs.access(&mut transaction, &caller).await?;
-            if caller.own_flags {
-                return Err(Error::Forbidden(
-                    "this action reaches every flag, and you may change only the flags you own"
-                        .to_owned(),
-                ));
-            }
+            needs.access(&caller)?;
+            allowed(roles::admin(&caller))?;
             Some(json!({"plugin": name, "action": action, "flag": null, "group": null}))
         }
         Access::SettingAFlag => {
@@ -492,21 +486,12 @@ async fn act(
                     return Err(Error::BadRequest("\"group\" is a group's name".to_owned()));
                 }
             };
-            let needs = match group {
-                Some(group) => Needs::of_flag(
-                    &[Permission::FlagsSet],
-                    Reach::Group(group),
-                    flag,
-                    Takes::Any,
-                ),
-                None => Needs::of_flag(
-                    &[Permission::FlagsSetAll],
-                    Reach::Unlimited,
-                    flag,
-                    Takes::Any,
-                ),
+            let permissions: &[Permission] = match group {
+                Some(_) => &[Permission::FlagsSet],
+                None => &[Permission::FlagsSetAll],
             };
-            needs.access(&mut transaction, &caller).await?;
+            let needs = Needs::of_flag(permissions, None, flag, Takes::Any);
+            needs.access(&caller)?;
             may_own(&mut transaction, &caller, flag).await?;
             if let Some(group) = group {
                 group_exists(&mut transaction, &caller.project, group).await?;
@@ -521,7 +506,7 @@ async fn act(
         "project": caller.project,
         "by": caller.name,
         "by_kind": caller.holder.as_str(),
-        "groups": caller.groups,
+        "level": caller.level,
         "body": body,
     });
     let answer = api

@@ -16,10 +16,10 @@ use serde_json::json;
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::export;
-use super::hooks::{Needs, Proposed, Reach};
+use super::hooks::{Needs, Proposed};
 use super::lifecycle::held_by;
 use super::moves::{Effect, Moves, Regrouped};
-use super::{Answer, Api, Body, Error, allowed, group_exists, no_content, unlimited};
+use super::{Answer, Api, Body, Error, allowed, group_exists, needs, no_content};
 use crate::decision_hooks::Change;
 use crate::keys::Caller;
 use crate::resolve::{self, Outcome};
@@ -97,16 +97,14 @@ const KEPT_NOTE: &str = "a flag closed as kept stays off on these devices only w
 
 /// Refuses a caller that can't manage standing exclusions.
 fn manages(caller: &Caller) -> Result<(), Error> {
-    unlimited(caller, Permission::StandingExclusionsManage)
+    needs(caller, Permission::StandingExclusionsManage)
 }
 
-/// The exclusions, and to a caller that may read devices and is limited to no groups, the
-/// devices each holds, the open flags it keeps from closing as kept, and the devices they
-/// hold in all.
+/// The exclusions, and to a caller that may read devices, the devices each holds, the open
+/// flags it keeps from closing as kept, and the devices they hold in all.
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let counts =
-        roles::permission(&caller, Permission::DevicesRead).is_ok() && caller.groups.is_none();
+    let counts = roles::has(&caller, Permission::DevicesRead);
     if !counts {
         let mut connection = api.pool.acquire().await?;
         let listed = standing::list(&mut connection, &caller.project).await?;
@@ -223,7 +221,7 @@ async fn remove(
     const PERMISSIONS: &[Permission] = &[Permission::StandingExclusionsManage];
     let needs = Needs {
         permissions: PERMISSIONS,
-        reach: Reach::Unlimited,
+        device: None,
         flag: None,
     };
     let (mut transaction, caller) = api.decided(transaction, &caller, needs, proposed).await?;
@@ -439,7 +437,7 @@ impl<'a> Regrouping<'a> {
         ];
         let needs = Needs {
             permissions: PERMISSIONS,
-            reach: Reach::Unlimited,
+            device: None,
             flag: None,
         };
         let transaction = self.api.begin().await?;

@@ -34,9 +34,6 @@ INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES
 INSERT INTO devices (id, first_check_in, last_check_in, declared_flags) VALUES
     ('d1', 1, 2, '[["a-new",false],["b-shipped",false],["c-old",false],["d-gone",false],
                    ["e-new",false],["f-shipped",false],["g-old",false],["h-gone",false]]');
-INSERT INTO roles (project, name, permissions, created_at) VALUES
-    ('default', 'finisher', '["devices.read","flags.delete"]', 1),
-    ('default', 'setter', '["flags.set"]', 1);
 INSERT INTO change_log (at, key_name, action, detail) VALUES
     (1, 'boss', 'set_state', '{"flag":"b-shipped","from":"active","state":"made_default"}'),
     (2, 'boss', 'set_state', '{"flag":"c-old","from":"active","state":"deprecated"}'),
@@ -143,23 +140,6 @@ async fn each_flag_gives_a_device_what_it_gave_and_retired_becomes_dropped() {
         let flag = each(&device).into_iter().find(|flag| flag["name"] == name);
         assert_eq!(flag.unwrap()["resolution"], resolution, "{name}");
     }
-}
-
-#[tokio::test]
-async fn who_could_retire_a_flag_can_close_one() {
-    let dir = tempfile::tempdir().unwrap();
-    let pool = upgraded(&dir).await;
-
-    let roles = get(&pool, "/v1/roles").await;
-    let permissions = |name: &str| {
-        let roles = roles["roles"].as_array().unwrap();
-        roles.iter().find(|role| role["name"] == name).unwrap()["permissions"].clone()
-    };
-    assert_eq!(
-        permissions("finisher"),
-        json!(["devices.read", "flags.close", "flags.delete"])
-    );
-    assert_eq!(permissions("setter"), json!(["flags.set"]));
 }
 
 #[tokio::test]

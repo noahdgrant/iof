@@ -31,7 +31,7 @@ export function TurnOn({ plugin, csrf, onClose }: Props) {
       <p>
         {grant.projects.length === 0
           ? "It runs, but it is granted no project, so it hears and changes nothing."
-          : `It runs in ${grant.projects.join(", ")}, with ${as ? `the role ${[as.role, as.limits].filter(Boolean).join(", ")}` : "no role"}.`}
+          : `It runs in ${grant.projects.join(", ")}, ${as ? `as a ${as.toLowerCase()}` : "with no level"}.`}
       </p>
       {grant.hosts.length > 0 && <p className="mt-2 break-words">It may call {grant.hosts.join(", ")}.</p>}
       {asked && <p className="mt-2 font-medium">{asked}.</p>}

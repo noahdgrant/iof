@@ -124,14 +124,11 @@ def test_a_change_a_hook_refuses_says_why_in_its_confirmation(app, seeded):
     assert app.logged("deny_change")[0] == "Ada Admin"
 
 
-def test_only_an_admin_not_limited_to_groups_is_offered_decision_hooks(app, seeded):
+def test_only_a_project_admin_is_offered_decision_hooks(app, seeded):
     seeded.api("POST", "/v1/decision-hooks", {"url": URL, "timeout_ms": 2000, "on_no_answer": "deny"})
     app.sign_in(VIEWER)
-    for access in [
-        {"role": "viewer", "groups": None, "own_flags": False},
-        {"role": "admin", "groups": ["lab"], "own_flags": False},
-    ]:
-        app.limit(VIEWER, access)
+    for level in ["viewer", "member"]:
+        app.give(VIEWER, level)
         app.open("decision-hooks")
         app.heading("Decision hooks")
         main = app.page.get_by_role("main")

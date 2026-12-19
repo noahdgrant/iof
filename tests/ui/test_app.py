@@ -41,7 +41,7 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
     assert app.page.url == f"{app.server.url}/flags?q=boot"
     expect(app.page.get_by_label("Search")).to_have_value("boot")
     expect(app.names()).to_have_text(["fast-boot"])
-    expect(app.account()).to_contain_text("Ada Admin (admin)")
+    expect(app.account()).to_contain_text("Ada Admin (project admin)")
 
     app.settle()
     app.settings()
@@ -274,24 +274,6 @@ def test_teams_that_cannot_be_read_are_not_shown_as_none(app, seeded):
     expect(app.names()).to_have_count(2)
 
 
-def test_a_person_who_cannot_see_groups_names_the_one_they_set(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.settle()
-    expect(app.page.get_by_role("navigation", name="Pages", exact=True)).not_to_contain_text("Stale flags")
-
-    # The server refuses them the groups, so they are not asked for.
-    app.open("flags/fast-boot")
-    app.heading("fast-boot")
-    app.settle()
-    app.button("Add group").click()
-    app.dialog().get_by_label("Group").fill("lab")
-    app.confirm("Add group")
-
-    assert app.logged("set_setting")[0] == "Vic Viewer"
-
-
 def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
     app.server.api("PUT", "/v1/flags/fast-boot/settings/devices/sensor-2", {"value": "on"})
     app.sign_in()
@@ -311,19 +293,6 @@ def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
         rules.get_by_role("link", name=device, exact=True).click()
         app.heading(device)
         app.settle()
-
-
-def test_a_person_limited_to_a_group_has_a_flags_page_without_its_history(app, seeded):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    app.open("flags/new-ui")
-
-    # The log names devices and groups beyond their own, so the page does not ask for it.
-    app.heading("new-ui")
-    main = app.page.get_by_role("main")
-    expect(main.get_by_role("link", name="lab", exact=True)).to_be_visible()
-    app.settle()
-    expect(main.get_by_role("heading", name="History")).to_have_count(0)
 
 
 def test_a_flags_page_shows_its_rules(app, seeded):
@@ -490,23 +459,22 @@ def test_a_person_who_is_signed_in_goes_from_the_sign_in_page_to_the_flags(app, 
     assert app.page.url == f"{server.url}/flags"
 
 
-def test_a_limited_person_with_a_role_only_in_another_project_goes_to_it(app, server):
+def test_a_person_with_a_level_only_in_another_project_goes_to_it(app, server):
     server.api("POST", "/v1/projects", {"name": "meters"})
     server.api("POST", "/v1/groups", {"name": "lab"}, project="meters")
-    # Nia signs in with no role anywhere, and an admin of another project then gives one.
+    # Nia signs in with no level anywhere, and an admin of another project then gives one.
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
     app.sign_in(NOBODY)
     nia = server.api("GET", "/v1/people")["people"][0]["id"]
-    access = {"role": "viewer", "groups": ["lab"], "own_flags": True}
-    server.api("PUT", f"/v1/people/{nia}/access", access, project="meters")
+    server.api("PUT", f"/v1/people/{nia}/access", {"level": "viewer"}, project="meters")
 
     app.open()
 
     app.listed()
     assert app.page.url == f"{server.url}/flags?project=meters"
-    expect(app.account()).to_contain_text("Nia Nobody (viewer, limited to lab, own flags only)")
-    app.check("limited")
+    expect(app.account()).to_contain_text("Nia Nobody (viewer)")
+    app.check("level-elsewhere")
 
 
 def test_a_session_that_cannot_be_read_says_the_page_is_not_loaded(app, server):
@@ -553,15 +521,15 @@ def test_no_flags_and_a_viewer(app, server):
     app.check("no-flags")
 
 
-def test_a_person_with_no_role_is_told_what_they_need(app, server):
+def test_a_person_with_no_level_is_told_what_they_need(app, server):
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
 
     app.sign_in(NOBODY)
 
-    expect(app.page.get_by_role("alert")).to_contain_text("role")
-    expect(app.account()).to_contain_text("Nia Nobody (no role)")
-    app.check("no-role")
+    expect(app.page.get_by_role("alert")).to_contain_text("has no level")
+    expect(app.account()).to_contain_text("Nia Nobody (no level)")
+    app.check("no-level")
 
 
 def test_the_theme_follows_the_browser_until_the_person_chooses(app, server):
@@ -603,7 +571,7 @@ def test_each_project_shows_its_own_flags(app, seeded):
     app.server.api("POST", "/v1/flags", {"name": "meter-only"}, project="meters")
     app.sign_in()
     ada = app.server.api("GET", "/v1/people")["people"][0]["id"]
-    app.server.api("PUT", f"/v1/people/{ada}/install-admin", {"install_admin": True})
+    app.server.api("PUT", f"/v1/people/{ada}/system-admin", {"system_admin": True})
     app.settle()
     app.page.reload()
     projects = app.page.get_by_role("navigation", name="Project")

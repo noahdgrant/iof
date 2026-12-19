@@ -84,7 +84,7 @@ pub enum Error {
     NameInUse(String),
     /// No team, key or person has this ID.
     NotFound(Party),
-    /// A connector key has no role, so it can neither own a flag nor be a member.
+    /// A connector key has no level, so it can neither own a flag nor be a member.
     Connector(i64),
     /// A team's member is a team.
     TeamMember,
@@ -150,7 +150,7 @@ pub(crate) async fn exists(
 ) -> Result<(), Error> {
     let query = match party.kind {
         Kind::Key => {
-            "SELECT kind FROM api_keys WHERE id = $1 AND (project = $2 OR install_admin = 1)"
+            "SELECT kind FROM api_keys WHERE id = $1 AND (project = $2 OR system_admin = 1)"
         }
         Kind::Person => "SELECT 'person' FROM people WHERE id = $1 AND $2 IS NOT NULL",
         Kind::Team => "SELECT 'team' FROM teams WHERE id = $1 AND project = $2",

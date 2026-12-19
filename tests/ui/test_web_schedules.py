@@ -477,8 +477,8 @@ def test_a_reader_sees_the_schedule_templates_and_no_control(app, schedules_on):
         expect(app.button(change)).to_have_count(0)
     app.check("reader")
 
-    # One limited to groups may set flags, but not every flag for all devices.
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    # A member sets the flags they own, but a schedule template reaches every flag.
+    app.give(VIEWER, "member")
     expect(app.row("standard")).to_be_visible()
     expect(app.button("Create")).to_have_count(0)
 
@@ -516,20 +516,17 @@ def test_people_are_offered_the_schedules_they_may_change(app, schedules_on):
         expect(app.button(change)).to_have_count(0)
     app.check("viewer")
 
-    # One limited to a group sees and changes that group's alone.
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    expect(rows).to_have_count(1)
-    expect(rows.get_by_role("button", name="Stop")).to_be_visible()
-    app.button("Create").click()
-    expect(app.dialog().get_by_role("combobox", name="For", exact=True).locator("option")).to_have_text(["Choose a group", "Group lab"])
-    app.settle()
-    app.dialog().get_by_role("button", name="Cancel").click()
-
-    # One who changes only their own flags owns none of these.
-    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+    # A member owns none of these, so changes none.
+    app.give(VIEWER, "member")
     expect(rows).to_have_count(2)
     app.settle()
     expect(app.button("Stop")).to_have_count(0)
+
+    # Once they own the flag, they change both of its schedules.
+    schedules_on.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
+    app.settle()
+    app.page.reload()
+    expect(rows.get_by_role("button", name="Stop")).to_have_count(2)
 
 
 def test_schedules_off(app, seeded):
@@ -629,16 +626,6 @@ def test_a_flag_is_found_by_its_name_and_must_be_active(app, schedules_on):
     dialog.get_by_label("Flag").fill("none")
     expect(dialog.get_by_role("alert")).to_contain_text("none")
     expect(create).to_be_disabled()
-
-
-def test_a_person_who_cannot_read_devices_is_told_what_a_create_sets(app, schedules_on):
-    schedules_on.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set", "flags.set-all"]})
-    sign_in(app, person=VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    dialog, create = open_create(app, "new-ui", 100)
-    expect(dialog).to_contain_text("It has no setting for all devices now.")
-    expect(dialog).to_contain_text("Sets 100% for all devices now.")
-    expect(create).to_be_enabled()
 
 
 def test_groups_are_searched_for_only_while_a_schedule_is_created(app, schedules_on):

@@ -37,7 +37,7 @@ INSERT INTO webhook_deliveries (id, webhook, event_id, type, body, created_at, n
             '{"id":"evt_2","type":"flag.kill_lifted","created_at":1,"project":"default","data":{"flag":"new_ui"}}', 1, 1);
 INSERT INTO plugins (id, name, component, sha256, description, memory_bytes, call_timeout_ms, installed_at, enabled, settings, grants)
     VALUES (1, 'watch', SECRET, 'a', '{"summary":"","settings":[],"actions":[]}', 1, 1, 1, 1, '{"word":"flag.killed"}',
-            '{"projects":["default"],"role":"operator","groups":["flag.killed"],"own_flags":false,"events":["flag.killed","flag.kill_lifted"],"storage_bytes":9,"clock":true,"hosts":[],"decision_hook":null}'),
+            '{"projects":["default"],"role":"admin","groups":["flag.killed"],"own_flags":false,"events":["flag.killed","flag.kill_lifted"],"storage_bytes":9,"clock":true,"hosts":[],"decision_hook":null}'),
            (2, 'off', SECRET, 'b', '{"summary":"","settings":[],"actions":[]}', 1, 1, 1, 0, '{}',
             '{"projects":[],"role":null,"groups":null,"own_flags":false,"events":["flag.killed"],"storage_bytes":null,"clock":false,"hosts":[],"decision_hook":null}');
 INSERT INTO plugin_storage (plugin, key, value) VALUES (1, 'kept', SECRET);
@@ -124,7 +124,7 @@ async fn a_flag_killed_before_the_names_changed_stays_disabled() {
 }
 
 #[tokio::test]
-async fn roles_endpoints_and_plugins_keep_what_they_were_given_under_the_new_names() {
+async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
     let dir = tempfile::tempdir().unwrap();
     let location = location(dir.path());
     earlier(&location).await;
@@ -132,18 +132,6 @@ async fn roles_endpoints_and_plugins_keep_what_they_were_given_under_the_new_nam
     database::migrate(location.clone()).await.unwrap();
 
     let pool = database::pool(location).await.unwrap();
-    let roles = get(&pool, "/v1/roles").await;
-    let permissions = |name: &str| {
-        let roles = roles["roles"].as_array().unwrap();
-        roles.iter().find(|role| role["name"] == name).unwrap()["permissions"].clone()
-    };
-    assert_eq!(
-        permissions("stopper"),
-        json!(["devices.read", "flags.disable"])
-    );
-    // A name a person gave is left.
-    assert_eq!(permissions("flags.kill"), json!(["flags.set"]));
-
     let events: String = sqlx::query_scalar("SELECT events FROM webhooks")
         .fetch_one(&pool)
         .await
@@ -174,8 +162,9 @@ async fn roles_endpoints_and_plugins_keep_what_they_were_given_under_the_new_nam
     assert_eq!(
         grant(0),
         json!({
-            "projects": ["default"], "role": "operator", "groups": ["flag.killed"],
-            "own_flags": false, "events": ["flag.disabled", "flag.enabled"], "storage_bytes": 9,
+            // A grant limited to groups became a viewer's.
+            "projects": ["default"], "level": "viewer",
+            "events": ["flag.disabled", "flag.enabled"], "storage_bytes": 9,
             "clock": true, "hosts": [], "decision_hook": null,
         })
     );

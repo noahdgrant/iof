@@ -4,7 +4,7 @@ What the [try-it guide](../../docs/try-it.md) runs, and the `try` stage of the [
 
 | File | What it is |
 |---|---|
-| [`start.sh`](start.sh) | What the container runs: it makes a signing key and a client secret, starts Dex and the server, signs the guide's user in once and makes them an install admin, starts the devices and creates the sample flags |
+| [`start.sh`](start.sh) | What the container runs: it makes a signing key and a client secret, starts Dex and the server, signs the guide's user in once and makes them a system admin, starts the devices and creates the sample flags |
 | [`dex.yaml`](dex.yaml) | Dex's configuration, with the one user, `you@example.com`, password `try-iof` |
 | [`sign-in.py`](sign-in.py) | Signs in through Dex as a browser does, and prints what the web UI's session says of the person |
 | [`../quickstart/simulated.sh`](../quickstart/simulated.sh) | What it shares with the quickstart: the key, the server and the simulated devices |

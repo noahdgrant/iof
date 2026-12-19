@@ -512,17 +512,9 @@ async fn a_retry_on_one_device_names_its_revert() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
 
-    let retried = retry(
-        &mut connection,
-        "default",
-        "a",
-        Some("d"),
-        None,
-        "alice",
-        300,
-    )
-    .await
-    .unwrap();
+    let retried = retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+        .await
+        .unwrap();
 
     assert_eq!(retried, 1);
     let flags = record(&mut connection).await.flags;
@@ -534,17 +526,9 @@ async fn a_retry_on_one_device_names_its_revert() {
 async fn a_retry_stays_while_the_device_still_reports_that_revert() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(
-        &mut connection,
-        "default",
-        "a",
-        Some("d"),
-        None,
-        "alice",
-        300,
-    )
-    .await
-    .unwrap();
+    retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+        .await
+        .unwrap();
 
     let mut again = changes(2);
     again.states = vec![reverted("a", RevertReason::Failure, 3)];
@@ -560,17 +544,9 @@ async fn a_retry_ends_when_the_device_reports_another_state() {
     for other in [FlagState::Off, FlagState::OnTrial, FlagState::Confirmed] {
         let (_dir, mut connection) = migrated().await;
         reverted_device(&mut connection).await;
-        retry(
-            &mut connection,
-            "default",
-            "a",
-            Some("d"),
-            None,
-            "alice",
-            300,
-        )
-        .await
-        .unwrap();
+        retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+            .await
+            .unwrap();
 
         let mut report = changes(2);
         report.states = vec![state("a", other)];
@@ -585,17 +561,9 @@ async fn a_retry_ends_when_the_device_reports_another_state() {
 async fn a_retry_ends_when_the_device_reverts_again_and_the_new_revert_is_kept() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(
-        &mut connection,
-        "default",
-        "a",
-        Some("d"),
-        None,
-        "alice",
-        300,
-    )
-    .await
-    .unwrap();
+    retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+        .await
+        .unwrap();
 
     let mut report = changes(2);
     report.states = vec![reverted("a", RevertReason::Reset, 4)];
@@ -637,19 +605,11 @@ async fn a_reverted_state_without_a_number_is_kept_off() {
 async fn a_second_retry_of_the_same_revert_replaces_the_first() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(
-        &mut connection,
-        "default",
-        "a",
-        Some("d"),
-        None,
-        "alice",
-        300,
-    )
-    .await
-    .unwrap();
+    retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+        .await
+        .unwrap();
 
-    let retried = retry(&mut connection, "default", "a", Some("d"), None, "bob", 400)
+    let retried = retry(&mut connection, "default", "a", Some("d"), "bob", 400)
         .await
         .unwrap();
 
@@ -684,7 +644,7 @@ async fn a_retry_on_every_device_reaches_each_that_reverted_the_flag() {
             .unwrap();
     }
 
-    let retried = retry(&mut connection, "default", "a", None, None, "alice", 300)
+    let retried = retry(&mut connection, "default", "a", None, "alice", 300)
         .await
         .unwrap();
 
@@ -712,17 +672,9 @@ async fn a_retry_on_a_device_that_did_not_revert_the_flag_retries_nothing() {
     )
     .await;
 
-    let retried = retry(
-        &mut connection,
-        "default",
-        "a",
-        Some("d"),
-        None,
-        "alice",
-        300,
-    )
-    .await
-    .unwrap();
+    let retried = retry(&mut connection, "default", "a", Some("d"), "alice", 300)
+        .await
+        .unwrap();
 
     assert_eq!(retried, 0);
     assert_eq!(record(&mut connection).await.flags[0].retry, None);

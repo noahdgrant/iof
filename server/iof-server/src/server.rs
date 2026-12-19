@@ -37,7 +37,6 @@ use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::made_groups::Through;
 use crate::plugins::{Options, Plugins, source as sources};
-use crate::roles::Role;
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
 use crate::webhooks::Registration;
@@ -51,7 +50,7 @@ use crate::webhooks::delivery::Dispatcher;
 pub struct App {
     database: AnyPool,
     signers: Signers,
-    mapped_roles: Vec<(Option<String>, Role)>,
+    mapped_projects: Vec<Option<String>>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
@@ -67,7 +66,7 @@ impl App {
         Self {
             database,
             signers,
-            mapped_roles: Vec::new(),
+            mapped_projects: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             plugins: None,
@@ -89,7 +88,7 @@ impl App {
     }
 
     /// The plugin host the operator API manages. Its options then stand in place of
-    /// `webhooks`, `decision_hooks` and `mapped_roles`, and of `routes`' own
+    /// `webhooks`, `decision_hooks` and `mapped_projects`, and of `routes`' own
     /// `restore_on_enable`.
     pub fn plugins(mut self, plugins: Plugins) -> Self {
         self.plugins = Some(plugins);
@@ -102,10 +101,10 @@ impl App {
         Ok(self)
     }
 
-    /// The project and role of each `[[oidc.map]]` entry, which the operator API won't
-    /// delete; `None` for an entry that names no project, which is of the default one.
-    pub fn mapped_roles(mut self, roles: Vec<(Option<String>, Role)>) -> Self {
-        self.mapped_roles = roles;
+    /// The project of each `[[oidc.map]]` entry, which the operator API won't rename; `None`
+    /// for an entry that names no project, which is of the default one.
+    pub fn mapped_projects(mut self, projects: Vec<Option<String>>) -> Self {
+        self.mapped_projects = projects;
         self
     }
 }
@@ -120,7 +119,7 @@ pub fn routes(app: Arc<App>, restore_on_enable: bool) -> Router {
             app.database.clone(),
             restore_on_enable,
             Arc::new(crate::api::system_time),
-            app.mapped_roles.clone(),
+            app.mapped_projects.clone(),
             app.webhooks,
             app.decision_hooks,
             app.signers.signing(),
@@ -427,18 +426,18 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .await?;
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
     refuse_a_second_default_signer(&pool, &signers).await?;
-    let mapped_roles: Vec<(Option<String>, Role)> = config
+    let mapped_projects: Vec<Option<String>> = config
         .oidc
         .iter()
         .flat_map(|oidc| &oidc.map)
-        .map(|entry| (entry.project.clone(), entry.role.clone()))
+        .map(|entry| entry.project.clone())
         .collect();
     let plugins = Plugins::new(
         pool.clone(),
         Arc::new(crate::api::system_time),
         Options {
             restore_on_enable: config.restore_on_enable,
-            mapped_roles: mapped_roles.clone(),
+            mapped_projects: mapped_projects.clone(),
             webhooks: registration,
             decision_hooks: hooks,
             sources: sources::Settings {
@@ -495,7 +494,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         }
     };
     let app = App::with_signers(pool, signers)
-        .mapped_roles(mapped_roles)
+        .mapped_projects(mapped_projects)
         .webhooks(registration)
         .decision_hooks(hooks)
         .plugins(plugins.clone());

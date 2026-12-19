@@ -30,7 +30,7 @@ IoF may ask the same question twice, with the same `id`.
 
 ## 2. Register it
 
-You need the admin role in the project, not limited to groups.
+You need to be a project admin in the project.
 
 ```sh
 iof decision-hook create https://decide.example.net/iof 2000 deny
@@ -68,7 +68,7 @@ The server has at most 16 questions out at a time, for all projects together. Ot
 
 With the [rollout schedules](../design/rollout-schedules.md) plugin on, this hook makes every flag reach all devices on a schedule: it refuses each setting for all devices that the plugin did not make, by a person, a key or another plugin. A setting for a group or a device, and anything that is not a setting, goes through. A team that wants every flag on one standard schedule creates a schedule template (`iof schedule template create standard ...`) and creates each schedule from it.
 
-It answers by the question's `by` and `by_kind`. The plugin's steps are asked with `by_kind` `plugin` and `by` the name it is installed under, `rollout-schedules` unless your install admin chose another. A setting that lowers a percentage or turns a flag off is never asked about, so nothing here holds back a rollback.
+It answers by the question's `by` and `by_kind`. The plugin's steps are asked with `by_kind` `plugin` and `by` the name it is installed under, `rollout-schedules` unless your system admin chose another. A setting that lowers a percentage or turns a flag off is never asked about, so nothing here holds back a rollback.
 
 ```python
 """A decision hook that lets only the rollout schedules plugin set a flag for all devices.

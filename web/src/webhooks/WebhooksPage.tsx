@@ -63,7 +63,7 @@ export function WebhooksPage() {
           </ChangeButton>
         )}
       </PageHeader>
-      {!manages && <p>Only the project's admins, not limited to groups, can see webhooks.</p>}
+      {!manages && <p>Only the project's admins can see webhooks.</p>}
       {!session.webhooks && <WebhooksOff />}
       {error && <p role="alert">{error.message}</p>}
       {manages && !data && !error && <p>Loading…</p>}

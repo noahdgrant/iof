@@ -121,9 +121,8 @@ enum Command {
     },
     /// Create the database if needed and the first admin key, and print the key.
     ///
-    /// The key has the admin role for every device. It is printed once on stdout and only
-    /// its fingerprint is stored. Init refuses while an admin key for every device that is
-    /// not revoked exists, so running it again creates no second key; once none is left it
+    /// The key is a system admin's. It is printed once on stdout and only its fingerprint is
+    /// stored. Init refuses while a system admin key that is not revoked exists, so running it again creates no second key; once none is left it
     /// works again.
     ///
     /// Example: iof-server init /etc/iof/iof.toml alice

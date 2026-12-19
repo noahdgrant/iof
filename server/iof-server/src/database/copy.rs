@@ -40,7 +40,6 @@ const TABLES: &[&str] = &[
     "person_access",
     "sessions",
     "sign_ins",
-    "roles",
     "teams",
     "team_members",
     "flag_owners",

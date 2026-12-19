@@ -15,13 +15,12 @@ use sqlx::{Any, AnyConnection, Transaction};
 
 use super::attachments::{self, Attachment, On};
 use super::fields::{self, Target, Values};
-use super::hooks::{Needs, Proposed, Reach};
+use super::hooks::{Needs, Proposed};
 use super::listing::Page;
 use super::moves::{self, Moves, Regrouped};
 use super::{
     Answer, Api, Body, Error, Limits, SettingValue, allowed, distinct_identifier, group_exists,
-    listed, named, no_content, reached_devices, unique, unlimited, write_flag, write_limits,
-    write_setting,
+    listed, named, needs, no_content, unique, write_flag, write_limits, write_setting,
 };
 use crate::decision_hooks::{self, Change};
 use crate::keys::Caller;
@@ -154,13 +153,9 @@ async fn shown(
     connection: &mut AnyConnection,
     caller: &Caller,
     name: &str,
-    mut template: Template,
+    template: Template,
     created_at: i64,
 ) -> Result<Value, Error> {
-    template
-        .settings
-        .groups
-        .retain(|group, _| roles::group(caller, group).is_ok());
     let mut owners = Vec::with_capacity(template.owners.len());
     for Party { kind, id } in &template.owners {
         // One removed since has no name, and a flag can't be made from the template.
@@ -241,11 +236,10 @@ pub(super) async fn write(
     Ok(())
 }
 
-/// Refuses a caller that may not manage templates. A template reaches every flag anyone
-/// makes from it, so neither limit manages them.
+/// Refuses a caller that may not manage templates: a template reaches every flag anyone
+/// makes from it.
 fn manages(caller: &Caller) -> Result<(), Error> {
-    unlimited(caller, Permission::FlagTemplatesManage)?;
-    allowed(roles::every_flag(caller))
+    needs(caller, Permission::FlagTemplatesManage)
 }
 
 /// A template from a request's body, with its settings as they are stored.
@@ -578,17 +572,6 @@ async fn set_required(
 
 // Creating a flag from a template: IOF-354 to IOF-358.
 
-/// Refuses a caller limited to groups a template that sets the flag past them (IOF-358).
-fn reaches(caller: &Caller, template: &Template) -> Result<(), Error> {
-    if template.settings.all_devices.is_some() {
-        allowed(roles::unlimited(caller))?;
-    }
-    for group in template.settings.groups.keys() {
-        allowed(roles::group(caller, group))?;
-    }
-    Ok(())
-}
-
 /// Refuses whatever creating `flag` from `template`, named `from`, would be refused for.
 async fn may_use(
     transaction: &mut Transaction<'static, Any>,
@@ -597,7 +580,6 @@ async fn may_use(
     from: &str,
     template: &Template,
 ) -> Result<(), Error> {
-    reaches(caller, template)?;
     let held: Option<String> =
         sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 AND name = $2")
             .bind(&caller.project)
@@ -699,10 +681,6 @@ async fn preview(
             let after = made(&from, &template);
             let flags = [(flag.as_str(), None, Some(&after))];
             let mut moves = Moves::of(&caller.project, &flags, Regrouped::default());
-            // A caller limited to groups is told only of the devices it reaches.
-            if caller.groups.is_some() {
-                moves = moves.only(reached_devices(transaction, &caller).await?);
-            }
             while moves.slice(transaction).await? {}
             let (_, effect, _) = moves.found().next().expect("one flag is counted");
             Ok::<_, Error>(json!({"effect": effect}))
@@ -765,7 +743,7 @@ pub(super) async fn create_flags(
 ) -> Result<Vec<Value>, Error> {
     const NEEDS: Needs<'static> = Needs {
         permissions: &[Permission::FlagsCreate],
-        reach: Reach::Any,
+        device: None,
         flag: None,
     };
     let mut transaction = api.begin().await?;

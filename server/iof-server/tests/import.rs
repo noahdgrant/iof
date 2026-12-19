@@ -42,7 +42,7 @@ struct Install {
     _dir: tempfile::TempDir,
     router: Router,
     pool: AnyPool,
-    /// The key of an install admin.
+    /// The key of a system admin.
     root: String,
 }
 
@@ -59,7 +59,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -187,7 +187,7 @@ impl Install {
             .collect()
     }
 
-    /// An operator key with `access` (`role`, `groups`, `own_flags`).
+    /// An operator key with `access`, such as `{"level": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = access;
         body["name"] = json!(name);
@@ -949,87 +949,6 @@ async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_d
     }
 }
 
-/// IOF-277: the permission to close, and to set the flag for all where it can turn it on.
-#[tokio::test]
-async fn a_file_that_closes_or_reopens_a_flag_needs_the_permission_of_the_route() {
-    let install = with_closed_flags().await;
-    let mut keys = Vec::new();
-    for (name, permissions) in [
-        ("close", json!(["devices.read", "flags.close"])),
-        (
-            "set-all",
-            json!(["devices.read", "flags.set-all", "flags.delete"]),
-        ),
-        (
-            "both",
-            json!(["devices.read", "flags.close", "flags.set-all"]),
-        ),
-    ] {
-        let role = json!({"name": name, "permissions": permissions});
-        install.ok(Method::POST, "/v1/roles", role).await;
-        keys.push(install.key(name, json!({"role": name})).await);
-    }
-    let before = install.export_of("default").await;
-    for (flag, _, to, _, _, on) in MOVES {
-        let text = moving(flag, to);
-        // Reopening sets the flag for all devices again, whichever way it was closed.
-        let sets_all = on || to == "active";
-        for (key, needed) in [
-            (&keys[0], sets_all.then_some("flags.set-all")),
-            (&keys[1], Some("flags.close")),
-        ] {
-            let Some(needed) = needed else { continue };
-            for path in ["/v1/import/preview", "/v1/import"] {
-                let (status, answer) = install.post(key, path, &text).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{flag} to {to}: {answer}");
-                assert_eq!(answer["line"], 3);
-                assert!(
-                    answer["error"].as_str().unwrap().contains(needed),
-                    "{answer}"
-                );
-            }
-        }
-        assert_eq!(install.export_of("default").await, before);
-        let allowed = if sets_all { &keys[2] } else { &keys[0] };
-        let (status, answer) = install.post(allowed, "/v1/import", &text).await;
-        assert_eq!(status, StatusCode::OK, "{flag} to {to}: {answer}");
-        let back = "UPDATE flags SET state = CASE name WHEN 'was-kept' THEN 'kept' \
-                            WHEN 'was-dropped' THEN 'dropped' ELSE 'active' END";
-        sqlx::query(back).execute(&install.pool).await.unwrap();
-    }
-}
-
-/// Who may not read devices may close a flag, and is not told how many declare it or on
-/// which firmware, nor whether any does.
-#[tokio::test]
-async fn without_devices_read_a_file_that_closes_a_flag_tells_nothing_of_devices() {
-    let install = with_closed_flags().await;
-    install
-        .ok(Method::POST, "/v1/flags", json!({"name": "undeclared"}))
-        .await;
-    let role = json!({"name": "closer", "permissions": ["flags.close", "flags.set-all"]});
-    install.ok(Method::POST, "/v1/roles", role).await;
-    let key = install.key("closer", json!({"role": "closer"})).await;
-    for flag in ["radio", "undeclared"] {
-        let text = moving(flag, "dropped");
-        for path in ["/v1/import/preview", "/v1/import"] {
-            let (status, answer) = install.post(&key, path, &text).await;
-            assert_eq!(status, StatusCode::OK, "{answer}");
-            assert_eq!(
-                answer["warnings"],
-                json!([{"line": 3, "flag": flag, "message": format!(
-                    "closing the flag \"{flag}\" as dropped can turn it off for devices that \
-                     declare it; how many takes the permission devices.read")}])
-            );
-            assert_eq!(
-                answer["changes"],
-                json!([{"line": 3, "action": "set_state", "flag": flag, "state": "dropped",
-                        "from": "active"}])
-            );
-        }
-    }
-}
-
 /// IOF-224: what can turn a flag on is put to the hooks, and nothing else is.
 #[tokio::test]
 async fn a_hook_denies_a_file_that_closes_a_flag_as_kept_or_reopens_a_dropped_one() {
@@ -1105,189 +1024,44 @@ async fn a_disabled_flag_stays_disabled_with_a_warning() {
     assert_eq!(install.state().await["flags"][3]["disabled"], true);
 }
 
-/// Each kind of change needs the permission its own route needs, and a caller with every
-/// other is refused at its line (IOF-277).
 #[tokio::test]
-async fn each_change_needs_its_permission() {
+async fn only_a_project_admin_imports_a_field_definition() {
     let install = Install::new().await;
-    install.import(&sample()).await;
-    // What a template gives a new flag needs no permission but the one to create it (IOF-358).
-    let radio = json!({
-        "name": "radio",
-        "limits": {"hardware": ["B"]},
-        "settings": {"all_devices": "on", "groups": {"bench": "off"}},
-    });
-    install.ok(Method::POST, "/v1/flag-templates", radio).await;
-    let cases = [
-        (
-            "flags.create",
-            r#""flags": [{"name": "from-radio", "template": "radio"}]"#,
-        ),
-        ("groups.manage", r#""groups": [{"name": "new"}]"#),
-        (
-            "groups.manage",
-            r#""groups": [{"name": "bench", "devices": []}]"#,
-        ),
-        (
-            "groups.manage",
-            r#""groups": [{"name": "oslo", "match": {"site": "x"}}]"#,
-        ),
-        (
-            "groups.manage",
-            r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
-        ),
-        ("flags.create", r#""flags": [{"name": "new"}]"#),
-        (
-            "flags.create",
-            r#""flags": [{"name": "dark-mode", "description": "x"}]"#,
-        ),
-        (
-            "flags.create",
-            r#""flags": [{"name": "dark-mode", "fields": {"ticket": "x"}}]"#,
-        ),
-        (
-            "flags.limits",
-            r#""flags": [{"name": "dark-mode", "limits": {}}]"#,
-        ),
-        (
-            "flags.set-all",
-            r#""flags": [{"name": "dark-mode", "settings": {"all_devices": "off"}}]"#,
-        ),
-        (
-            "flags.set",
-            r#""flags": [{"name": "dark-mode", "settings": {"groups": {"bench": "off"}}}]"#,
-        ),
-        (
-            "flags.set",
-            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"d": "off"}}}]"#,
-        ),
-        (
-            "flags.disable",
-            r#""flags": [{"name": "dark-mode", "disabled": true}]"#,
-        ),
-        (
-            "flags.disable",
-            r#""flags": [{"name": "dark-mode", "frozen": true}]"#,
-        ),
-        (
-            "flags.close",
-            r#""flags": [{"name": "dark-mode", "state": "dropped"}]"#,
-        ),
-    ];
-    let all = [
-        "devices.read",
-        "flags.close",
-        "flags.create",
-        "flags.delete",
-        "flags.limits",
-        "flags.set",
-        "flags.set-all",
-        "flags.disable",
-        "groups.manage",
-    ];
-    let mut wrong = Vec::new();
-    for (number, (needed, part)) in cases.iter().enumerate() {
-        let others: Vec<&str> = all.into_iter().filter(|one| one != needed).collect();
-        let mut tokens = Vec::new();
-        for (name, permissions) in [("one", vec!["devices.read", *needed]), ("others", others)] {
-            let role = format!("{name}-{number}");
-            let body = json!({"name": role, "permissions": permissions});
-            install.ok(Method::POST, "/v1/roles", body).await;
-            tokens.push(install.key(&role, json!({"role": role})).await);
-        }
-        let text = file(&[part]);
-        let path = "/v1/import/preview";
-        let (allowed, answer) = install.post(&tokens[0], path, &text).await;
-        let (refused, refusal) = install.post(&tokens[1], path, &text).await;
-        let said = refusal["error"].as_str().unwrap_or_default();
-        if allowed != StatusCode::OK
-            || refused != StatusCode::FORBIDDEN
-            || refusal["line"] != 2
-            || !said.starts_with("line 2: ")
-            || !said.contains(needed)
-        {
-            wrong.push(format!("{part}: {allowed} {answer}, {refused} {refusal}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[tokio::test]
-async fn only_an_admin_imports_a_field_definition() {
-    let install = Install::new().await;
-    let operator = install.key("operator", json!({"role": "operator"})).await;
-    let admin = install.key("admin", json!({"role": "admin"})).await;
+    let member = install.key("member", json!({"level": "member"})).await;
+    let admin = install
+        .key("admin", json!({"level": "project_admin"}))
+        .await;
     let before = install.export_of("default").await;
     let text = file(&[
         r#""flags": [{"name": "a"}]"#,
         r#""fields": [{"on": "flag", "name": "ticket"}]"#,
     ]);
-    let (status, answer) = install.post(&operator, "/v1/import", &text).await;
+    let (status, answer) = install.post(&member, "/v1/import", &text).await;
     assert_eq!(
-        (status, &answer["line"]),
-        (StatusCode::FORBIDDEN, &json!(3))
+        (status, &answer["error"]),
+        (
+            StatusCode::FORBIDDEN,
+            &json!("this needs a project admin, and the key \"member\" is a member")
+        )
     );
     assert_eq!(install.export_of("default").await, before);
     let (status, answer) = install.post(&admin, "/v1/import", &text).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
 }
 
-/// A limited caller may import no file at all, and neither may one that changes nothing.
+/// A member may import no file at all, and neither may a viewer.
 #[tokio::test]
-async fn a_caller_limited_to_groups_or_its_own_flags_imports_nothing() {
+async fn a_member_or_a_viewer_imports_nothing() {
     let install = Install::new().await;
-    let lab = json!({"name": "lab"});
-    install.ok(Method::POST, "/v1/groups", lab).await;
     let empty = file(&[r#""flags": []"#]);
     for (name, access) in [
-        ("group", json!({"role": "admin", "groups": ["lab"]})),
-        ("own", json!({"role": "admin", "own_flags": true})),
-        ("viewer", json!({"role": "viewer"})),
+        ("own", json!({"level": "member"})),
+        ("viewer", json!({"level": "viewer"})),
     ] {
         let key = install.key(name, access).await;
         for path in ["/v1/import", "/v1/import/preview"] {
             let (status, answer) = install.post(&key, path, &empty).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {answer}");
-        }
-    }
-}
-
-/// What an import changes tells what the project held, so a file that states a group's
-/// contents, a device's values or a device's setting is for a caller that reads devices,
-/// right or wrong.
-#[tokio::test]
-async fn without_devices_read_no_file_tells_what_the_project_holds_of_devices() {
-    let install = Install::new().await;
-    install.import(&sample()).await;
-    let dropped = r#"{"version": 1, "flags": [{"name": "gone", "state": "dropped",
-        "settings": {"devices": {"d": "on"}}}]}"#;
-    install.import(dropped).await;
-    for permission in ["groups.manage", "flags.create", "flags.set"] {
-        let role = json!({"name": permission, "permissions": [permission]});
-        install.ok(Method::POST, "/v1/roles", role).await;
-        let key = install.key(permission, json!({"role": permission})).await;
-        for part in [
-            r#""groups": [{"name": "bench", "devices": ["sensor-1", "x", "y"]}]"#,
-            r#""groups": [{"name": "bench", "devices": ["sensor-1", "sensor-2"]}]"#,
-            r#""groups": [{"name": "oslo", "match": {"site": "oslo"}}]"#,
-            r#""groups": [{"name": "oslo", "match": {"site": "x"}}]"#,
-            r#""devices": [{"id": "sensor-1", "fields": {"site": "oslo"}}]"#,
-            r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
-            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "off"}}}]"#,
-            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "on"}}}]"#,
-            r#""flags": [{"name": "gone", "settings": {"devices": {"d": "on"}}}]"#,
-            r#""flags": [{"name": "gone", "settings": {"devices": {"d": "off"}}}]"#,
-        ] {
-            for path in ["/v1/import", "/v1/import/preview"] {
-                let (status, answer) = install.post(&key, path, &file(&[part])).await;
-                let said = answer["error"].as_str().unwrap_or_default();
-                assert!(
-                    status == StatusCode::FORBIDDEN
-                        && said.starts_with("line 2: ")
-                        && said.contains("devices.read"),
-                    "{permission} {part}: {status} {answer}"
-                );
-            }
         }
     }
 }
@@ -1789,21 +1563,11 @@ async fn what_a_file_says_of_a_device_waits_for_its_first_check_in() {
 }
 
 #[tokio::test]
-async fn a_caller_limited_to_groups_or_without_devices_read_exports_nothing() {
+async fn every_level_exports() {
     let install = Install::new().await;
-    install
-        .ok(Method::POST, "/v1/groups", json!({"name": "lab"}))
-        .await;
-    let role = json!({"name": "blind", "permissions": ["groups.manage"]});
-    install.ok(Method::POST, "/v1/roles", role).await;
     for (name, access, status) in [
-        (
-            "limited",
-            json!({"role": "admin", "groups": ["lab"]}),
-            StatusCode::FORBIDDEN,
-        ),
-        ("blind", json!({"role": "blind"}), StatusCode::FORBIDDEN),
-        ("viewer", json!({"role": "viewer"}), StatusCode::OK),
+        ("member", json!({"level": "member"}), StatusCode::OK),
+        ("viewer", json!({"level": "viewer"}), StatusCode::OK),
     ] {
         let key = install.key(name, access).await;
         let (got, _) = install

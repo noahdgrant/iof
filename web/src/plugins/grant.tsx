@@ -1,13 +1,14 @@
 /** What a plugin may do, replaced whole: it has only what its grant names. */
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { answered, operator } from "../api/client.ts";
+import { answered, operator, type Level } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { EventBoxes } from "../components/events.tsx";
 import { Checked, field, Labelled } from "../components/form.tsx";
 import { wrongSize } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
+import { levelWords } from "../lib/person.ts";
 import { draftOf, grantOf, type Grant, type GrantDraft, type Plugin, wrongAbove0 } from "./describe.ts";
 
 const HOOKS = {
@@ -16,25 +17,9 @@ const HOOKS = {
   allow: "Yes, and changes are made while it has failed",
 };
 
-// The projects and roles to choose from are read when the form opens, and not again.
+// The projects to choose from are read when the form opens, and not again.
 
-/** The roles that are in every one of `projects`, as a grant's role must be. Each is read as
- * lib/reads.ts reads it. */
-function useSharedRoles(projects: string[]) {
-  return useQueries({
-    queries: projects.map((project) => ({
-      queryKey: ["roles", project],
-      queryFn: () => answered(operator(project).GET("/v1/roles")),
-      refetchInterval: false as const,
-    })),
-    combine: (reads) => {
-      const [first = [], ...others] = reads.map(({ data }) => data?.roles.map((role) => role.name) ?? []);
-      return first.filter((name) => others.every((names) => names.includes(name)));
-    },
-  });
-}
-
-const BUILT_IN = ["viewer", "operator", "admin"];
+const LEVELS: Level[] = ["viewer", "member", "project_admin"];
 
 const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => (
   <label className="flex min-w-0 cursor-pointer items-baseline gap-2">
@@ -50,9 +35,6 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
   const [draft, setDraft] = useState(() => draftOf(plugin.grant as Grant));
   const set = (changes: Partial<GrantDraft>) => setDraft({ ...draft, ...changes });
   const projects = useQuery({ queryKey: ["projects"], refetchInterval: false, queryFn: () => answered(operator(undefined).GET("/v1/projects")) });
-  const shared = useSharedRoles(draft.projects);
-  // One it was granted stays to be seen, though a project added here may lack it.
-  const roles = [...new Set([...(draft.projects.length > 0 ? shared : BUILT_IN), ...(draft.role ? [draft.role] : [])])];
   const grant = grantOf(draft);
   return (
     <ChangeDialog
@@ -88,27 +70,16 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
           ))}
         </div>
       </fieldset>
-      <Labelled label="Role, with which it calls the API in them">
-        <select className={field} value={draft.role} onChange={(event) => set({ role: event.target.value })}>
+      <Labelled label="Level, with which it calls the API in them">
+        <select className={field} value={draft.level} onChange={(event) => set({ level: event.target.value as Level | "" })}>
           <option value="">None: it calls nothing</option>
-          {roles.map((role) => (
-            <option key={role}>{role}</option>
+          {LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {levelWords(level)}
+            </option>
           ))}
         </select>
       </Labelled>
-      {draft.role !== "" && (
-        <div className={cn(box, "-mt-1.5 mb-3 flex flex-col gap-1.5")}>
-          <Check label="Only the flags it owns" checked={draft.own_flags} onChange={(own_flags) => set({ own_flags })} />
-          <Check label="Only the devices of some groups" checked={draft.limited} onChange={(limited) => set({ limited })} />
-          {draft.limited && (
-            <Checked label="Groups, one a line" className="mb-0" wrong={draft.groups.trim() === "" && "Name at least one group."}>
-              {(given) => (
-                <textarea rows={3} spellCheck={false} className={cn(field, "block resize-y")} value={draft.groups} onChange={(event) => set({ groups: event.target.value })} {...given} />
-              )}
-            </Checked>
-          )}
-        </div>
-      )}
       <EventBoxes legend="Events it hears" chosen={draft.events} onChange={(events) => set({ events })} />
       <div className="grid gap-x-4 sm:grid-cols-2">
         <div>

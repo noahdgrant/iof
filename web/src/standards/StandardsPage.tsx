@@ -14,7 +14,7 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
-import { admin, may, mayEverywhere, mayUnlimited, useSession } from "../lib/person.ts";
+import { admin, may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useGroups, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { scheduleTemplatesQuery } from "../schedules/dialogs.tsx";
@@ -425,8 +425,8 @@ function Start({ to, project, children }: { to: string; project: Project; childr
 
 function Page({ session, project }: { session: Session; project: Project }) {
   const readsDevices = may(session, "devices.read");
-  // A standing exclusion reaches devices of every group, so it needs a role not limited to them.
-  const managesStanding = mayEverywhere(session, "standing-exclusions.manage");
+  // A standing exclusion decides every flag's reach, so it is a project admin's.
+  const managesStanding = may(session, "standing-exclusions.manage");
   const readsHooks = admin(session);
   const schedulesOn = session.schedules;
   const readsScheduleTemplates = schedulesOn && readsDevices;
@@ -516,7 +516,7 @@ function Page({ session, project }: { session: Session; project: Project }) {
         {!templates.data ? (
           <Loading error={templates.error} />
         ) : templates.data.templates.length === 0 ? (
-          <Empty start={mayUnlimited(session, "flag-templates.manage") && <Start to="/flag-templates" project={project}>Create flag template</Start>}>
+          <Empty start={may(session, "flag-templates.manage") && <Start to="/flag-templates" project={project}>Create flag template</Start>}>
             No flag templates. A template gives each new flag made from it the same limits, owners, fields, settings and rollout. Create one in{" "}
             <Link to="/flag-templates" search={{ project }}>
               Flag templates
@@ -552,7 +552,7 @@ function Page({ session, project }: { session: Session; project: Project }) {
         lead={approvalLead(readsHooks ? asking : undefined)}
       >
         {!readsHooks ? (
-          <Empty>Only the project's admins, not limited to groups, see which services approve changes.</Empty>
+          <Empty>Only the project's admins see which services approve changes.</Empty>
         ) : !asking ? (
           <Loading error={hooks.error} />
         ) : asking.length === 0 ? (
@@ -590,7 +590,7 @@ function Page({ session, project }: { session: Session; project: Project }) {
           ) : !listed ? (
             <Loading error={scheduleTemplates.error} />
           ) : listed.length === 0 ? (
-            <Empty start={mayUnlimited(session, "flags.set-all") && <Start to="/schedules/templates" project={project}>Create schedule template</Start>}>
+            <Empty start={admin(session) && <Start to="/schedules/templates" project={project}>Create schedule template</Start>}>
               No schedule templates. Create one, then choose it in a flag template, so each flag made from that template rolls out the same way.
             </Empty>
           ) : (

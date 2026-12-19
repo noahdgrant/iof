@@ -45,10 +45,9 @@ interface Detail {
   match?: Record<string, string>;
   conditions?: Condition[];
   any?: boolean;
-  role?: string | null;
-  groups?: string[] | null;
-  own_flags?: boolean;
-  install_admin?: boolean;
+  /** A key's or a person's level: viewer, member or project_admin. */
+  level?: string | null;
+  system_admin?: boolean;
   provider_group?: string | null;
   members?: unknown[];
   on?: string;
@@ -96,14 +95,11 @@ function target({ scope, group: to, device: on }: Detail): Phrase {
 
 const listed = (parts: Phrase[]): Phrase => parts.flatMap((part, at) => (at === 0 ? part : [", ", ...part]));
 
-/** A role with its limits. */
-function access({ role, groups, own_flags }: Detail): Phrase {
-  return [
-    ...(role ? say`the role ${other(role)}` : say`no role`),
-    ...(groups ? say`, limited to ${groups.length ? listed(groups.map((name) => [group(name)])) : "no group"}` : []),
-    ...(own_flags ? [", on its own flags only"] : []),
-  ];
-}
+const LEVELS: Record<string, string> = { viewer: "a viewer", member: "a member", project_admin: "a project admin" };
+
+/** What a key or a person was given: `made ... <level>`, or no level. */
+const access = (who: Phrase, { level }: Detail): Phrase =>
+  level ? say`made ${who} ${LEVELS[level] ?? level}` : say`gave ${who} no level`;
 
 function fields(of: Phrase, { fields = {} }: Detail): Phrase {
   const values = Object.entries(fields).map(([name, value]) => `${name} = ${value}`);
@@ -297,16 +293,12 @@ export const ACTIONS: Record<Action, Words> = {
 
   create_key: people("Key created", (given) => {
     if (given.kind === "connector") return say`created the connector key ${named(given)}`;
-    return given.install_admin
-      ? say`created the install admin key ${named(given)}`
-      : say`created the key ${named(given)} with ${access(given)}`;
+    if (given.system_admin) return say`created the system admin key ${named(given)}`;
+    return given.level ? say`created the key ${named(given)} as ${LEVELS[given.level] ?? given.level}` : say`created the key ${named(given)}`;
   }),
   revoke_key: people("Key revoked", (given) => say`revoked the key ${named(given)}`),
-  set_key_access: people("Key's access set", (given) => say`gave the key ${named(given)} ${access(given)}`),
-  set_person_access: people("Person's access set", (given) => say`gave ${named(given)} ${access(given)}`),
-  create_role: people("Role created", (given) => say`created the role ${named(given)}`),
-  edit_role: people("Role edited", (given) => say`edited the permissions of the role ${named(given)}`),
-  delete_role: people("Role deleted", (given) => say`deleted the role ${named(given)}`),
+  set_key_access: people("Key's access set", (given) => access(say`the key ${named(given)}`, given)),
+  set_person_access: people("Person's access set", (given) => access([named(given)], given)),
   create_team: people("Team created", (given) => say`created the team ${named(given)}${linked(given)}`),
   edit_team: people("Team edited", (given) => say`edited the team ${named(given)}${linked(given)}`),
   delete_team: people("Team deleted", (given) => say`deleted the team ${named(given)}`),
@@ -345,8 +337,8 @@ export const ACTIONS: Record<Action, Words> = {
 
   create_project: install((given) => say`created the project ${named(given)}`),
   rename_project: install(({ from = "", to = "" }) => say`renamed the project ${other(from)} to ${other(to)}`),
-  set_install_admin: install((given) =>
-    given.install_admin ? say`made ${named(given)} an install admin` : say`stopped ${named(given)} being an install admin`,
+  set_system_admin: install((given) =>
+    given.system_admin ? say`made ${named(given)} a system admin` : say`stopped ${named(given)} being a system admin`,
   ),
   install_plugin: install((given) => say`installed the plugin ${named(given)}`),
   upgrade_plugin: install((given) => say`upgraded the plugin ${named(given)}`),

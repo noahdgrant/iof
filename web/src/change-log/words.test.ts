@@ -101,10 +101,11 @@ it("says which field made a group, and which marked a field to make them", () =>
 });
 
 it("says who was given what access, by name", () => {
-  expect(words("create_key", { id: 3, name: "ci", kind: "operator", role: "operator", groups: ["lab", "beta"], own_flags: true })).toBe(
-    "created the key ci with the role operator, limited to lab, beta, on its own flags only",
-  );
-  expect(words("set_person_access", { id: 1, name: "Ada", role: null, groups: null, own_flags: false })).toBe("gave Ada no role");
+  expect(words("create_key", { id: 3, name: "ci", kind: "operator", level: "member" })).toBe("created the key ci as a member");
+  expect(words("set_key_access", { id: 3, name: "ci", level: "project_admin" })).toBe("made the key ci a project admin");
+  expect(words("set_person_access", { id: 1, name: "Ada", level: "viewer" })).toBe("made Ada a viewer");
+  expect(words("set_person_access", { id: 1, name: "Ada", level: null })).toBe("gave Ada no level");
+  expect(words("create_key", { id: 4, name: "root", kind: "operator", level: "project_admin", system_admin: true })).toBe("created the system admin key root");
   expect(words("add_owner", { flag: "new-ui", kind: "team", id: 2, name: "Modem" })).toBe("made the team Modem an owner of new-ui");
   // An entry from before the log kept names.
   expect(words("revoke_key", { id: 3 })).toBe("revoked the key 3");
@@ -153,8 +154,13 @@ it("says what a plugin's decision hook does without an answer, whether it is new
   );
 });
 
-it("names who became an install admin", () => {
-  expect(words("set_install_admin", { id: 2, name: "Vic Viewer", install_admin: true })).toBe("made Vic Viewer an install admin");
+it("names who became a system admin, and who stopped being one", () => {
+  expect(words("set_system_admin", { id: 2, name: "Vic Viewer", system_admin: true })).toBe("made Vic Viewer a system admin");
+  expect(words("set_system_admin", { id: 2, name: "Vic Viewer", system_admin: false })).toBe("stopped Vic Viewer being a system admin");
+});
+
+it("has no words for the roles there are no longer", () => {
+  for (const action of ["create_role", "edit_role", "delete_role", "set_install_admin"]) expect(ACTIONS).not.toHaveProperty(action);
 });
 
 it("says what an import changed, or the one flag it is asked of", () => {

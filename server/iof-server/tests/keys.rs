@@ -7,14 +7,10 @@ use sqlx::AnyConnection;
 
 use iof_server::database;
 use iof_server::keys::{self, Caller, Error, Holder, Kind};
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 
-/// An admin for every device.
-const ADMIN: Access = Access {
-    role: Role::Admin,
-    groups: None,
-    own_flags: false,
-};
+/// A project admin.
+const ADMIN: Option<Level> = Some(Level::ProjectAdmin);
 
 /// An `api_keys` row: name, kind, fingerprint, created by, created at, revoked at.
 type KeyRow = (String, String, Vec<u8>, String, i64, Option<i64>);
@@ -35,7 +31,7 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
         &mut connection,
         "alice",
         Kind::Operator,
-        Some(&ADMIN),
+        ADMIN,
         "root",
         1000,
     )
@@ -50,85 +46,27 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
             id,
             name: "alice".to_string(),
             kind: Kind::Operator,
-            role: Some(Role::Admin),
-            permissions: Role::Admin.built_in_permissions(),
-            groups: None,
-            own_flags: false,
+            level: Some(Level::ProjectAdmin),
             holder: Holder::Key,
             project: "default".to_string(),
-            install_admin: false,
+            system_admin: false,
         })
     );
 }
 
-// Roles and groups: IOF-68, IOF-161.
+// Levels: IOF-68, IOF-161.
 
 #[tokio::test]
-async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
+async fn a_key_with_a_level_that_does_not_fit_its_kind_is_refused() {
     let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1), ('beta', 1)")
-        .execute(&mut connection)
-        .await
-        .unwrap();
-    let access = Access::limited(Role::Viewer, &["lab", "beta", "lab"]);
-
-    let (id, token) = keys::create(
-        &mut connection,
-        "bob",
-        Kind::Operator,
-        Some(&access),
-        "alice",
-        1,
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        keys::authenticate(&mut connection, &token, Kind::Operator).await,
-        Ok(Caller {
-            id,
-            name: "bob".to_string(),
-            kind: Kind::Operator,
-            role: Some(Role::Viewer),
-            permissions: Role::Viewer.built_in_permissions(),
-            groups: Some(vec!["beta".to_string(), "lab".to_string()]),
-            own_flags: false,
-            holder: Holder::Key,
-            project: "default".to_string(),
-            install_admin: false,
-        })
-    );
-}
-
-#[tokio::test]
-async fn a_key_with_access_that_does_not_fit_its_kind_is_refused() {
-    let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
-        .execute(&mut connection)
-        .await
-        .unwrap();
-    let cases: [(Kind, Option<Access>, Error); 4] = [
-        (Kind::Operator, None, Error::RoleNeeded),
-        (
-            Kind::Connector,
-            Some(Access::unlimited(Role::Viewer)),
-            Error::ConnectorAccess,
-        ),
-        (
-            Kind::Operator,
-            Some(Access::limited(Role::Operator, &[])),
-            Error::NoGroups,
-        ),
-        (
-            Kind::Operator,
-            Some(Access::limited(Role::Operator, &["lab", "beta"])),
-            Error::UnknownGroup("beta".to_string()),
-        ),
+    let cases = [
+        (Kind::Operator, None, Error::LevelNeeded),
+        (Kind::Connector, Some(Level::Viewer), Error::ConnectorAccess),
     ];
 
-    for (kind, access, expected) in cases {
+    for (kind, level, expected) in cases {
         assert_eq!(
-            keys::create(&mut connection, "k", kind, access.as_ref(), "alice", 1).await,
+            keys::create(&mut connection, "k", kind, level, "alice", 1).await,
             Err(expected)
         );
     }
@@ -140,22 +78,11 @@ async fn a_key_with_access_that_does_not_fit_its_kind_is_refused() {
 }
 
 #[tokio::test]
-async fn an_admin_changes_an_operator_keys_access_but_not_a_connectors() {
+async fn a_project_admin_changes_an_operator_keys_level_but_not_a_connectors() {
     let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
-        .execute(&mut connection)
+    let (bob, token) = keys::create(&mut connection, "bob", Kind::Operator, ADMIN, "alice", 1)
         .await
         .unwrap();
-    let (bob, token) = keys::create(
-        &mut connection,
-        "bob",
-        Kind::Operator,
-        Some(&ADMIN),
-        "alice",
-        1,
-    )
-    .await
-    .unwrap();
     let (gateway, _) = keys::create(
         &mut connection,
         "gateway",
@@ -167,43 +94,32 @@ async fn an_admin_changes_an_operator_keys_access_but_not_a_connectors() {
     .await
     .unwrap();
 
-    keys::set_access(
-        &mut connection,
-        bob,
-        &Access::limited(Role::Operator, &["lab"]),
-    )
-    .await
-    .unwrap();
+    keys::set_access(&mut connection, bob, Level::Member)
+        .await
+        .unwrap();
     let caller = keys::authenticate(&mut connection, &token, Kind::Operator)
         .await
         .unwrap();
 
-    assert_eq!(caller.role, Some(Role::Operator));
-    assert_eq!(caller.groups, Some(vec!["lab".to_string()]));
+    assert_eq!(caller.level, Some(Level::Member));
+    assert!(caller.own_flags());
     assert_eq!(
-        keys::set_access(&mut connection, gateway, &ADMIN).await,
+        keys::set_access(&mut connection, gateway, Level::ProjectAdmin).await,
         Err(Error::ConnectorAccess)
     );
     assert_eq!(
-        keys::set_access(&mut connection, 99, &ADMIN).await,
+        keys::set_access(&mut connection, 99, Level::ProjectAdmin).await,
         Err(Error::NotFound(99))
     );
 }
 
 #[tokio::test]
-async fn a_key_made_before_roles_has_none() {
+async fn a_key_with_no_level_has_none() {
     let (_dir, mut connection) = migrated().await;
-    let (_, token) = keys::create(
-        &mut connection,
-        "old",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
-    sqlx::raw_sql("UPDATE api_keys SET role = NULL")
+    let (_, token) = keys::create(&mut connection, "old", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
+    sqlx::raw_sql("UPDATE api_keys SET level = NULL")
         .execute(&mut connection)
         .await
         .unwrap();
@@ -212,7 +128,7 @@ async fn a_key_made_before_roles_has_none() {
         .await
         .unwrap();
 
-    assert_eq!((caller.role, caller.groups), (None, None));
+    assert_eq!(caller.level, None);
 }
 
 #[tokio::test]
@@ -239,16 +155,9 @@ async fn only_a_fingerprint_of_the_key_is_stored() {
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
 
-    let (_, token) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (_, token) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
     let rows: Vec<KeyRow> = sqlx::query_as(
         "SELECT name, kind, fingerprint, created_by, created_at, revoked_at FROM api_keys",
     )
@@ -284,16 +193,9 @@ async fn only_a_fingerprint_of_the_key_is_stored() {
 #[tokio::test]
 async fn a_missing_or_wrong_key_is_refused() {
     let (_dir, mut connection) = migrated().await;
-    let (_, token) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (_, token) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
     let mut wrong = token.clone();
     wrong.pop();
     wrong.push(if token.ends_with('0') { '1' } else { '0' });
@@ -310,16 +212,9 @@ async fn a_missing_or_wrong_key_is_refused() {
 #[tokio::test]
 async fn a_revoked_key_is_refused() {
     let (_dir, mut connection) = migrated().await;
-    let (id, token) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (id, token) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
 
     keys::revoke(&mut connection, id, 2000).await.unwrap();
 
@@ -332,16 +227,9 @@ async fn a_revoked_key_is_refused() {
 #[tokio::test]
 async fn revoking_again_keeps_the_first_revocation_time() {
     let (_dir, mut connection) = migrated().await;
-    let (id, _) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (id, _) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
 
     keys::revoke(&mut connection, id, 2000).await.unwrap();
     keys::revoke(&mut connection, id, 3000).await.unwrap();
@@ -366,26 +254,12 @@ async fn revoking_a_key_that_does_not_exist_says_so() {
 #[tokio::test]
 async fn revoking_one_key_leaves_the_others_working() {
     let (_dir, mut connection) = migrated().await;
-    let (alice, _) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
-    let (_, bob) = keys::create(
-        &mut connection,
-        "bob",
-        Kind::Operator,
-        Some(&ADMIN),
-        "alice",
-        1,
-    )
-    .await
-    .unwrap();
+    let (alice, _) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
+    let (_, bob) = keys::create(&mut connection, "bob", Kind::Operator, ADMIN, "alice", 1)
+        .await
+        .unwrap();
 
     keys::revoke(&mut connection, alice, 2).await.unwrap();
 
@@ -413,16 +287,9 @@ async fn a_connector_key_is_refused_where_an_operator_key_is_needed() {
 #[tokio::test]
 async fn an_operator_key_is_refused_where_a_connector_key_is_needed() {
     let (_dir, mut connection) = migrated().await;
-    let (_, token) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (_, token) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
 
     assert_eq!(
         keys::authenticate(&mut connection, &token, Kind::Connector).await,
@@ -433,26 +300,12 @@ async fn an_operator_key_is_refused_where_a_connector_key_is_needed() {
 #[tokio::test]
 async fn two_operators_are_told_apart_by_their_keys() {
     let (_dir, mut connection) = migrated().await;
-    let (_, alice) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
-    let (_, bob) = keys::create(
-        &mut connection,
-        "bob",
-        Kind::Operator,
-        Some(&ADMIN),
-        "alice",
-        1,
-    )
-    .await
-    .unwrap();
+    let (_, alice) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
+    let (_, bob) = keys::create(&mut connection, "bob", Kind::Operator, ADMIN, "alice", 1)
+        .await
+        .unwrap();
 
     let mut names = Vec::new();
     for token in [&alice, &bob] {
@@ -467,20 +320,13 @@ async fn two_operators_are_told_apart_by_their_keys() {
 #[tokio::test]
 async fn two_live_keys_cannot_share_a_name() {
     let (_dir, mut connection) = migrated().await;
-    keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
 
-    for (kind, access) in [(Kind::Operator, Some(&ADMIN)), (Kind::Connector, None)] {
+    for (kind, level) in [(Kind::Operator, ADMIN), (Kind::Connector, None)] {
         assert_eq!(
-            keys::create(&mut connection, "alice", kind, access, "root", 2).await,
+            keys::create(&mut connection, "alice", kind, level, "root", 2).await,
             Err(Error::NameInUse("alice".to_string()))
         );
     }
@@ -489,28 +335,14 @@ async fn two_live_keys_cannot_share_a_name() {
 #[tokio::test]
 async fn the_name_of_a_revoked_key_can_be_used_again() {
     let (_dir, mut connection) = migrated().await;
-    let (old, _) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (old, _) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
     keys::revoke(&mut connection, old, 2).await.unwrap();
 
-    let (_, token) = keys::create(
-        &mut connection,
-        "alice",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        3,
-    )
-    .await
-    .unwrap();
+    let (_, token) = keys::create(&mut connection, "alice", Kind::Operator, ADMIN, "root", 3)
+        .await
+        .unwrap();
 
     assert_eq!(
         keys::authenticate(&mut connection, &token, Kind::Operator)
@@ -526,15 +358,7 @@ async fn a_key_needs_a_name() {
 
     for name in ["", "  "] {
         assert_eq!(
-            keys::create(
-                &mut connection,
-                name,
-                Kind::Operator,
-                Some(&ADMIN),
-                "root",
-                1
-            )
-            .await,
+            keys::create(&mut connection, name, Kind::Operator, ADMIN, "root", 1).await,
             Err(Error::EmptyName),
             "{name:?}"
         );
@@ -544,47 +368,22 @@ async fn a_key_needs_a_name() {
 #[tokio::test]
 async fn two_keys_are_never_the_same() {
     let (_dir, mut connection) = migrated().await;
-    let (_, first) = keys::create(
-        &mut connection,
-        "a",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
-    let (_, second) = keys::create(
-        &mut connection,
-        "b",
-        Kind::Operator,
-        Some(&ADMIN),
-        "root",
-        1,
-    )
-    .await
-    .unwrap();
+    let (_, first) = keys::create(&mut connection, "a", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
+    let (_, second) = keys::create(&mut connection, "b", Kind::Operator, ADMIN, "root", 1)
+        .await
+        .unwrap();
 
     assert_ne!(first, second);
 }
 
 #[tokio::test]
-async fn init_makes_an_admin_again_when_the_only_one_is_limited_to_its_flags() {
+async fn init_makes_a_system_admin_while_only_project_admins_exist() {
     let (_dir, mut connection) = migrated().await;
-    let limited = Access {
-        own_flags: true,
-        ..Access::unlimited(Role::Admin)
-    };
-    keys::create(
-        &mut connection,
-        "lead",
-        Kind::Operator,
-        Some(&limited),
-        "test",
-        1,
-    )
-    .await
-    .unwrap();
+    keys::create(&mut connection, "lead", Kind::Operator, ADMIN, "test", 1)
+        .await
+        .unwrap();
 
     let first = keys::create_first_admin(&mut connection, "admin", 2).await;
     let second = keys::create_first_admin(&mut connection, "again", 3).await;

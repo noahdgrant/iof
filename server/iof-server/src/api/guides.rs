@@ -91,10 +91,10 @@ fn read(name: &str, whose: Whose, markdown: String) -> Value {
 }
 
 /// The guides of the plugins the caller sees: those granted the caller's project, or for an
-/// install admin those of every installed plugin, each without its comments, as IoF's are.
+/// system admin those of every installed plugin, each without its comments, as IoF's are.
 async fn plugin_guides(api: &Api, caller: &Caller) -> Result<Vec<(String, String)>, Error> {
     let mut connection = api.pool.acquire().await?;
-    let project = (!caller.install_admin).then_some(caller.project.as_str());
+    let project = (!caller.system_admin).then_some(caller.project.as_str());
     let guides = crate::plugins::guides(&mut connection, project)
         .await
         .map_err(|error| Error::Internal(error.to_string()))?;
@@ -173,7 +173,7 @@ async fn read_guide(name: Result<Path<String>, PathRejection>) -> Answer {
 }
 
 /// `GET /v1/plugin-guides/{plugin}`: the guide of a plugin the caller's project is granted,
-/// or for an install admin of any installed plugin.
+/// or for a system admin of any installed plugin.
 async fn read_plugin_guide(
     State(api): State<Api>,
     caller: Option<Extension<Caller>>,

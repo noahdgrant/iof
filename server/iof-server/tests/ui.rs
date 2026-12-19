@@ -27,7 +27,7 @@ use tower::ServiceExt;
 
 use iof_server::config::{Mapping, Oidc};
 use iof_server::oidc::{Identity, Provider};
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::signer::Credential;
 use iof_server::ui::SignIn;
 use iof_server::{api, database, keys, people, reports};
@@ -59,8 +59,8 @@ struct Ui {
 }
 
 impl Ui {
-    /// A UI with sign-in through a test provider whose group "iof-ops" maps to operator,
-    /// "lab-team" to a viewer limited to "lab", and "iof-viewers" to viewer.
+    /// A UI with sign-in through a test provider whose groups "iof-ops" and "devs" map to
+    /// member, "lab-team" and "iof-viewers" to viewer, and "iof-admins" to project admin.
     async fn new() -> Self {
         Self::build(Some(TestProvider::start().await)).await
     }
@@ -80,7 +80,7 @@ impl Ui {
             &mut connection,
             "alice",
             keys::Kind::Operator,
-            Some(&Access::unlimited(Role::Admin)),
+            Some(Level::ProjectAdmin),
             "test",
             0,
         )
@@ -107,15 +107,11 @@ impl Ui {
             session_seconds: NonZeroU64::new(SESSION_SECONDS).unwrap(),
             groups_claim: Some("groups".to_owned()),
             map: vec![
-                mapping("iof-ops", Role::Operator, None),
-                mapping("lab-team", Role::Viewer, Some(&["lab"])),
-                mapping("iof-viewers", Role::Viewer, None),
-                mapping("iof-admins", Role::Admin, None),
-                Mapping {
-                    own_flags: true,
-                    ..mapping("devs", Role::Operator, None)
-                },
-                mapping("stoppers", Role::Custom("stopper".to_owned()), None),
+                mapping("iof-ops", Level::Member),
+                mapping("lab-team", Level::Viewer),
+                mapping("iof-viewers", Level::Viewer),
+                mapping("iof-admins", Level::ProjectAdmin),
+                mapping("devs", Level::Member),
             ],
         }
     }
@@ -334,12 +330,10 @@ impl Ui {
     }
 }
 
-fn mapping(provider_group: &str, role: Role, groups: Option<&[&str]>) -> Mapping {
+fn mapping(provider_group: &str, level: Level) -> Mapping {
     Mapping {
         provider_group: provider_group.to_owned(),
-        role,
-        groups: groups.map(|groups| groups.iter().map(|group| (*group).to_owned()).collect()),
-        own_flags: false,
+        level,
         project: None,
     }
 }
@@ -416,10 +410,10 @@ async fn a_person_signs_in_through_the_provider_and_gets_a_session() {
         .app_read("/api/session", set_cookie(&back, "iof_session"))
         .await;
     assert_eq!(signed_in.body["name"], "Ann", "{}", signed_in.body);
-    assert_eq!(signed_in.body["role"], "operator");
+    assert_eq!(signed_in.body["level"], "member");
     let listed = ui.api(Method::GET, "/v1/people", None).await;
     assert_eq!(listed["people"][0]["subject"], "ann");
-    assert_eq!(listed["people"][0]["role"], "operator");
+    assert_eq!(listed["people"][0]["level"], "member");
     assert_eq!(listed["people"][0]["access_from"], "provider");
 }
 
@@ -825,9 +819,9 @@ impl Ui {
         .unwrap();
     }
 
-    async fn give(&self, project: &str, person: i64, role: Role) {
+    async fn give(&self, project: &str, person: i64, level: Level) {
         let mut connection = self.pool.acquire().await.unwrap();
-        people::set_access(&mut connection, project, person, &Access::unlimited(role))
+        people::set_access(&mut connection, project, person, level)
             .await
             .unwrap();
     }
@@ -844,22 +838,9 @@ impl Ui {
         rows == 1
     }
 
-    /// Limits the person in `project` to `groups` and, when `own_flags`, to their flags.
-    async fn limit(&self, project: &str, person: i64, groups: Option<&[&str]>, own_flags: bool) {
-        let access = Access {
-            role: Role::Operator,
-            groups: groups.map(|groups| groups.iter().map(|group| (*group).to_owned()).collect()),
-            own_flags,
-        };
+    async fn system_admin(&self, person: i64) {
         let mut connection = self.pool.acquire().await.unwrap();
-        people::set_access(&mut connection, project, person, &access)
-            .await
-            .unwrap();
-    }
-
-    async fn install_admin(&self, person: i64) {
-        let mut connection = self.pool.acquire().await.unwrap();
-        people::set_install_admin(&mut connection, person, true)
+        people::set_system_admin(&mut connection, person, true)
             .await
             .unwrap();
     }
@@ -871,10 +852,9 @@ impl Ui {
 
     async fn install_plugin(&self, name: &str, built: &str) {
         let mut connection = self.pool.acquire().await.unwrap();
-        let (_, installer) =
-            keys::create_install_admin(&mut connection, "installer", "test", START)
-                .await
-                .unwrap();
+        let (_, installer) = keys::create_system_admin(&mut connection, "installer", "test", START)
+            .await
+            .unwrap();
         drop(connection);
         let body = json!({
             "name": name,
@@ -912,13 +892,13 @@ impl Ui {
             .await;
         let (_, root) = {
             let mut connection = self.pool.acquire().await.unwrap();
-            keys::create_install_admin(&mut connection, "granter", "test", START)
+            keys::create_system_admin(&mut connection, "granter", "test", START)
                 .await
                 .unwrap()
         };
         let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
         let grant = json!({
-            "projects": ["default"], "role": "operator", "storage_bytes": 1_048_576,
+            "projects": ["default"], "level": "project_admin", "storage_bytes": 1_048_576,
             "clock": true, "events": ["flag.setting_set", "flag.limits_set", "flag.disabled"],
         });
         for (path, body) in [
@@ -975,11 +955,9 @@ async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
             "project": "default",
             "projects": ["default"],
             "default_project": "default",
-            "role": "viewer",
+            "level": "viewer",
             "permissions": ["devices.read", "change-log.read"],
-            "groups": ["lab"],
-            "own_flags": false,
-            "install_admin": false,
+            "system_admin": false,
             "schedules": false,
             "refresh_seconds": 10,
             "webhooks": true,
@@ -1010,11 +988,11 @@ async fn the_session_route_says_when_webhooks_are_off() {
 }
 
 #[tokio::test]
-async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
+async fn each_level_is_allowed_and_refused_as_a_key_of_it_is() {
     let ui = Ui::new().await;
     ui.fleet().await;
     let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
-    let (_, operator) = ui.signed_in("Ops", "iof-ops").await;
+    let (_, member) = ui.signed_in("Ops", "iof-ops").await;
     let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
     let (_, nobody) = ui.signed_in("Noa", "no-such-group").await;
 
@@ -1023,18 +1001,18 @@ async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
     let viewer_made = ui
         .app_change(&viewer, Method::POST, "/api/v1/flags", flag.clone())
         .await;
-    let operator_made = ui
-        .app_change(&operator, Method::POST, "/api/v1/flags", flag)
+    let member_made = ui
+        .app_change(&member, Method::POST, "/api/v1/flags", flag)
         .await;
-    let key = Some(json!({"name": "ci", "kind": "operator", "role": "viewer"}));
-    let operator_keyed = ui
-        .app_change(&operator, Method::POST, "/api/v1/keys", key.clone())
+    let key = Some(json!({"name": "ci", "kind": "operator", "level": "viewer"}));
+    let member_keyed = ui
+        .app_change(&member, Method::POST, "/api/v1/keys", key.clone())
         .await;
     let admin_keyed = ui
         .app_change(&admin, Method::POST, "/api/v1/keys", key)
         .await;
-    let no_role = ui.app_read("/api/v1/flags", &nobody).await;
-    let no_role_session = ui.app_read("/api/session", &nobody).await;
+    let no_level = ui.app_read("/api/v1/flags", &nobody).await;
+    let no_level_session = ui.app_read("/api/session", &nobody).await;
 
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
     assert_eq!(read.headers[header::CACHE_CONTROL], "no-store");
@@ -1044,22 +1022,22 @@ async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
     );
     refused_needing(&viewer_made, "flags.create");
     assert_eq!(
-        operator_made.status,
+        member_made.status,
         StatusCode::CREATED,
         "{}",
-        operator_made.body
+        member_made.body
     );
-    refused_needing(&operator_keyed, "keys.manage");
+    refused_needing(&member_keyed, "keys.manage");
     assert_eq!(
         admin_keyed.status,
         StatusCode::CREATED,
         "{}",
         admin_keyed.body
     );
-    refused_needing(&no_role, "no role");
-    assert_eq!(no_role_session.body["role"], Value::Null);
-    assert_eq!(no_role_session.body["permissions"], json!([]));
-    assert_eq!(no_role_session.body["projects"], json!([]));
+    refused_needing(&no_level, "no level");
+    assert_eq!(no_level_session.body["level"], Value::Null);
+    assert_eq!(no_level_session.body["permissions"], json!([]));
+    assert_eq!(no_level_session.body["projects"], json!([]));
     let entry = ui.log().await.pop().unwrap();
     assert_eq!(entry["action"], "create_key", "{entry}");
     assert_eq!(entry["by"], "Ada", "{entry}");
@@ -1067,91 +1045,7 @@ async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
 }
 
 #[tokio::test]
-async fn a_custom_role_allows_only_its_permissions() {
-    let ui = Ui::new().await;
-    ui.fleet().await;
-    ui.api(
-        Method::POST,
-        "/v1/roles",
-        Some(json!({"name": "stopper", "permissions": ["flags.disable"]})),
-    )
-    .await;
-    let (_, cookie) = ui.signed_in("Kim", "stoppers").await;
-
-    let disabled = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/api/v1/flags/new-radio/disable",
-            None,
-        )
-        .await;
-    let made = ui
-        .app_change(
-            &cookie,
-            Method::POST,
-            "/api/v1/flags",
-            Some(json!({"name": "new-led"})),
-        )
-        .await;
-
-    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
-    refused_needing(&made, "flags.create");
-    assert_eq!(ui.flag("new-radio").await["disabled"]["by"], "Kim");
-}
-
-#[tokio::test]
-async fn a_person_limited_to_groups_reaches_only_their_groups() {
-    let ui = Ui::new().await;
-    ui.fleet().await;
-    let (person, cookie) = ui.signed_in("Gil", "iof-ops").await;
-    ui.api(
-        Method::PUT,
-        &format!("/v1/people/{person}/access"),
-        Some(json!({"role": "operator", "groups": ["lab"]})),
-    )
-    .await;
-
-    let devices = ui.app_read("/api/v1/devices", &cookie).await;
-    let on = Some(json!({"value": "on"}));
-    let for_group = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/api/v1/flags/new-radio/settings/groups/lab",
-            on.clone(),
-        )
-        .await;
-    let for_all = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/api/v1/flags/new-radio/settings/all",
-            on.clone(),
-        )
-        .await;
-    let outside = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/api/v1/flags/new-radio/settings/devices/d2",
-            on,
-        )
-        .await;
-
-    assert_eq!(names(&devices.body["devices"], "id"), ["d1"]);
-    assert_eq!(
-        for_group.status,
-        StatusCode::NO_CONTENT,
-        "{}",
-        for_group.body
-    );
-    refused_needing(&for_all, "not limited to groups");
-    refused_needing(&outside, "lab");
-}
-
-#[tokio::test]
-async fn a_person_limited_to_their_own_flags_changes_only_those() {
+async fn a_member_changes_only_the_flags_they_own() {
     let ui = Ui::new().await;
     ui.fleet().await;
     let (_, cookie) = ui.signed_in("Dee", "devs").await;
@@ -1180,11 +1074,11 @@ async fn a_person_limited_to_their_own_flags_changes_only_those() {
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
     assert_eq!(own.status, StatusCode::NO_CONTENT, "{}", own.body);
     refused_needing(&other, "own");
-    assert_eq!(session.body["own_flags"], true);
+    assert_eq!(session.body["level"], "member");
 }
 
 #[tokio::test]
-async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there() {
+async fn the_project_is_the_one_the_url_names_and_the_level_is_the_persons_there() {
     let ui = Ui::new().await;
     ui.fleet().await;
     let (person, ada) = ui.signed_in("Ada", "iof-viewers").await;
@@ -1192,7 +1086,7 @@ async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there(
     let not_yet = ui
         .app_change(&ada, Method::POST, "/api/v1/projects", project.clone())
         .await;
-    ui.install_admin(person).await;
+    ui.system_admin(person).await;
     let made = ui
         .app_change(&ada, Method::POST, "/api/v1/projects", project)
         .await;
@@ -1221,9 +1115,9 @@ async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there(
     let session = ui.app_read("/api/session?project=acme", &ada).await;
     let unknown = ui.app_read("/api/v1/flags?project=nope", &ada).await;
     let (_, vic) = ui.signed_in("Vic", "iof-viewers").await;
-    let no_role_there = ui.app_read("/api/v1/flags?project=acme", &vic).await;
+    let no_level_there = ui.app_read("/api/v1/flags?project=acme", &vic).await;
 
-    refused_needing(&not_yet, "install admin");
+    refused_needing(&not_yet, "system admin");
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
     assert_eq!(flag.status, StatusCode::CREATED, "{}", flag.body);
     assert_eq!(names(&there.body["flags"], "name"), ["acme-led"]);
@@ -1237,16 +1131,16 @@ async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there(
         passed_on.body,
         json!({"error": "\"nope\" is not a version"})
     );
-    assert_eq!(session.body["install_admin"], true);
+    assert_eq!(session.body["system_admin"], true);
     assert_eq!(session.body["project"], "acme");
-    assert_eq!(session.body["role"], "admin");
+    assert_eq!(session.body["level"], "project_admin");
     assert_eq!(session.body["projects"], json!(["acme", "default"]));
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
     assert_eq!(
         unknown.body,
         json!({"error": "no project is named \"nope\""})
     );
-    refused_needing(&no_role_there, "no role");
+    refused_needing(&no_level_there, "no level");
 }
 
 #[tokio::test]
@@ -1366,35 +1260,13 @@ async fn a_change_a_hook_allows_is_made_for_the_person() {
 }
 
 #[tokio::test]
-async fn a_role_the_provider_mapping_names_is_not_deleted() {
-    let ui = Ui::new().await;
-    for name in ["stopper", "spare"] {
-        let role = json!({"name": name, "permissions": ["flags.disable"]});
-        ui.api(Method::POST, "/v1/roles", Some(role)).await;
-    }
-    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
-
-    let named = ui
-        .app_change(&cookie, Method::DELETE, "/api/v1/roles/stopper", None)
-        .await;
-    let spare = ui
-        .app_change(&cookie, Method::DELETE, "/api/v1/roles/spare", None)
-        .await;
-
-    assert_eq!(named.status, StatusCode::CONFLICT, "{}", named.body);
-    let message = named.body["error"].as_str().unwrap();
-    assert!(message.contains("1 OIDC mapping entry"), "{message}");
-    assert_eq!(spare.status, StatusCode::NO_CONTENT, "{}", spare.body);
-}
-
-#[tokio::test]
 async fn a_name_with_markup_or_a_slash_reaches_its_own_flag() {
     let ui = Ui::new().await;
     for name in ["a", "a/<b>"] {
         ui.api(Method::POST, "/v1/flags", Some(json!({ "name": name })))
             .await;
     }
-    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-admins").await;
 
     let disabled = ui
         .app_change(
@@ -1408,19 +1280,6 @@ async fn a_name_with_markup_or_a_slash_reaches_its_own_flag() {
     assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
     assert_eq!(ui.flag("a/<b>").await["disabled"]["by"], "Ann");
     assert_eq!(ui.flag("a").await["disabled"], Value::Null);
-}
-
-#[tokio::test]
-async fn a_person_limited_to_groups_is_not_told_of_a_device_outside_them() {
-    let ui = Ui::new().await;
-    ui.fleet().await;
-    let (_, cookie) = ui.signed_in("Lee", "lab-team").await;
-
-    let inside = ui.app_read("/api/v1/devices/d1", &cookie).await;
-    let outside = ui.app_read("/api/v1/devices/d2", &cookie).await;
-
-    assert_eq!(inside.status, StatusCode::OK, "{}", inside.body);
-    refused_needing(&outside, "a group that holds the device \"d2\"");
 }
 
 // Projects: IOF-193, IOF-194, IOF-239.
@@ -1438,7 +1297,6 @@ async fn a_person_of_one_project_can_neither_read_nor_change_another() {
         "devices",
         "devices/lab-1",
         "change-log",
-        "roles",
         "teams",
         "people",
         "keys",
@@ -1446,7 +1304,7 @@ async fn a_person_of_one_project_can_neither_read_nor_change_another() {
         let read = ui
             .app_read(&format!("/api/v1/{path}?project=lab"), &cookie)
             .await;
-        refused_needing(&read, "no role");
+        refused_needing(&read, "no level");
     }
     let disable = "/api/v1/flags/new-radio/disable?project=lab";
     let disabled = ui.app_change(&cookie, Method::PUT, disable, None).await;
@@ -1458,42 +1316,15 @@ async fn a_person_of_one_project_can_neither_read_nor_change_another() {
             Some(json!({"name": "sneaky"})),
         )
         .await;
-    refused_needing(&disabled, "no role");
-    refused_needing(&made, "no role");
+    refused_needing(&disabled, "no level");
+    refused_needing(&made, "no level");
     assert!(!ui.disabled("lab").await && !ui.disabled("default").await);
 
-    // With a role there, the same calls reach that project and no other.
-    ui.give("lab", person, Role::Operator).await;
+    // With a level there, the same calls reach that project and no other.
+    ui.give("lab", person, Level::ProjectAdmin).await;
     let disabled = ui.app_change(&cookie, Method::PUT, disable, None).await;
     assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
     assert!(ui.disabled("lab").await && !ui.disabled("default").await);
-}
-
-#[tokio::test]
-async fn a_person_has_other_groups_in_each_project() {
-    let ui = Ui::new().await;
-    ui.fleet().await;
-    ui.lab().await;
-    sqlx::raw_sql(
-        "INSERT INTO groups (name, created_at, project) VALUES ('bench', 1, 'lab');
-         INSERT INTO group_devices (group_name, device_id, project)
-             VALUES ('bench', 'lab-1', 'lab');
-         INSERT INTO devices (id, first_check_in, last_check_in, project)
-             VALUES ('lab-2', 1, 1, 'lab');",
-    )
-    .execute(&ui.pool)
-    .await
-    .unwrap();
-    let (person, cookie) = ui.signed_in("Ann", "iof-ops").await;
-    // The group "lab" of the default project holds d1; lab's group "bench" holds lab-1.
-    ui.limit("default", person, Some(&["lab"]), false).await;
-    ui.limit("lab", person, Some(&["bench"]), false).await;
-
-    let here = ui.app_read("/api/v1/devices", &cookie).await;
-    let there = ui.app_read("/api/v1/devices?project=lab", &cookie).await;
-
-    assert_eq!(names(&here.body["devices"], "id"), ["d1"]);
-    assert_eq!(names(&there.body["devices"], "id"), ["lab-1"]);
 }
 
 #[tokio::test]
@@ -1502,8 +1333,7 @@ async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
     ui.fleet().await;
     ui.lab().await;
     let (person, cookie) = ui.signed_in("Ann", "iof-ops").await;
-    ui.limit("default", person, None, true).await;
-    ui.limit("lab", person, None, true).await;
+    ui.give("lab", person, Level::Member).await;
     let path = format!("/v1/flags/new-radio/owners/person/{person}");
     ui.api(Method::PUT, &path, None).await;
 

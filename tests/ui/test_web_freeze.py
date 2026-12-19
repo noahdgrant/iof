@@ -177,54 +177,29 @@ def test_disabling_closing_and_enabling_say_what_becomes_of_a_freeze(app, fleet)
     expect(app.badge()).to_have_count(0)
 
 
-def test_people_are_offered_a_freeze_as_their_access_allows(app, fleet):
-    roles = {
-        "stopper": ["flags.disable", "devices.read"],
-        "setter": ["flags.set", "flags.set-all"],
-    }
-    for name, permissions in roles.items():
-        fleet.api("POST", "/v1/roles", {"name": name, "permissions": permissions})
+def test_people_are_offered_a_freeze_as_their_level_allows(app, fleet):
     app.sign_in(VIEWER)
 
-    # Who may freeze, and who may unfreeze.
-    everyone = [
-        ({"role": "viewer"}, False, False),
-        ({"role": "stopper"}, True, False),
-        ({"role": "setter"}, False, True),
-        ({"role": "operator", "groups": ["lab"]}, False, False),
-        ({"role": "operator", "own_flags": True}, False, False),
-    ]
+    def offered(level, freezes, frozen):
+        app.give(VIEWER, level)
+        for path, name in (("flags", " new-ui"), ("flags/new-ui", "")):
+            app.open(path)
+            if name:
+                app.listed()
+            else:
+                app.heading("new-ui")
+                app.settle()
+            expect(app.button(f"Freeze{name}")).to_have_count(int(freezes and not frozen))
+            expect(app.button(f"Unfreeze{name}")).to_have_count(int(freezes and frozen))
+
+    # Who may freeze and unfreeze: a member only the flags they own.
     for frozen in (False, True):
         if frozen:
             fleet.api("PUT", "/v1/flags/new-ui/freeze")
-        for access, freezes, unfreezes in everyone:
-            app.limit(VIEWER, {"groups": None, "own_flags": False, **access})
-            for path, name in (("flags", " new-ui"), ("flags/new-ui", "")):
-                app.open(path)
-                if name:
-                    app.listed()
-                else:
-                    app.heading("new-ui")
-                    app.settle()
-                expect(app.button(f"Freeze{name}")).to_have_count(int(freezes and not frozen))
-                expect(app.button(f"Unfreeze{name}")).to_have_count(int(unfreezes and frozen))
-
-
-def test_a_person_who_cannot_see_devices_freezes_without_numbers(app, fleet):
-    fleet.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.disable"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.listed()
-
-    app.button("Freeze new-ui").click()
-    expect(app.dialog()).to_contain_text(KEEPS)
-    expect(app.dialog()).to_contain_text("You can't see devices, so there are no numbers to show.")
-    app.confirm("Freeze")
-
-    assert app.logged("freeze_flag")[0] == "Vic Viewer"
-    expect(app.row("new-ui")).to_contain_text("Frozen")
-    # Ending it needs the permission to set the flag for all devices.
-    expect(app.button("Unfreeze new-ui")).to_have_count(0)
+        for level, freezes in [("viewer", False), ("member", False), ("project_admin", True)]:
+            offered(level, freezes, frozen)
+    fleet.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
+    offered("member", True, True)
 
 
 def test_a_device_says_why_a_frozen_flag_is_on_or_off(app, fleet):

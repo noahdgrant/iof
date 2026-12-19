@@ -5,7 +5,7 @@ import urllib.parse
 import pytest
 from playwright.sync_api import expect
 
-from people import VIEWER
+from people import MEMBER, VIEWER
 from server import CONFIRMED, OFF, ON_TRIAL, REVERTED
 
 
@@ -387,55 +387,17 @@ def test_an_empty_fleet_and_a_viewer(app, server):
         expect(app.button(change)).to_have_count(0)
 
 
-def test_a_person_limited_to_a_group_sees_and_changes_its_devices_only(app, seeded):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+def test_a_member_sees_every_device_and_changes_none(app, seeded):
+    app.sign_in(MEMBER)
     app.open("devices")
     app.listed("Devices")
-    expect(app.names()).to_have_text(["sensor-1"])
+    expect(app.names()).to_have_text(["sensor-1", "sensor-2"])
 
     open_device(app, "sensor-1")
-    # Fields decide which groups hold a device, so a limited person sets none.
-    expect(app.button("Edit")).to_have_count(0)
-    expect(app.button("Request report")).to_be_visible()
-    app.button("Delete").click()
-    app.confirm("Delete")
-    app.heading("Devices")
-    assert app.logged("delete_device") == ("Vic Viewer", {"device": "sensor-1"})
-
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/devices/sensor-2")
-    app.open("devices/sensor-2")
-    expect(app.page.get_by_role("alert")).to_contain_text("limited to")
-    app.check("out-of-reach")
-
-
-def test_a_person_who_may_change_devices_they_cannot_see_names_them(app, seeded):
-    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
-    changes = ["devices.remove", "devices.request-report", "groups.manage"]
-    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": changes})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.open("devices")
-    app.heading("Devices")
-    expect(app.page.get_by_role("main")).to_contain_text("You can't see devices.")
-    app.settle()
-
-    app.button("Set fields").click()
-    app.dialog().get_by_label("Device ID").fill("sensor-1")
-    app.dialog().get_by_label("site").fill("oslo")
-    app.check("fields-by-id")
-    app.confirm("Save")
-    app.button("Request report").click()
-    app.dialog().get_by_label("Device ID").fill("sensor-1")
-    app.confirm("Request")
-    app.button("Delete").click()
-    app.dialog().get_by_label("Device ID").fill("sensor-1")
-    app.confirm("Delete")
-
-    # The admin's key reads the log, which this person may not.
-    assert app.logged("set_device_fields") == ("Vic Viewer", {"device": "sensor-1", "fields": {"site": "oslo"}})
-    assert app.logged("request_full_report") == ("Vic Viewer", {"device": "sensor-1"})
-    assert app.logged("delete_device") == ("Vic Viewer", {"device": "sensor-1"})
+    # Removing a device, asking for its report and setting its fields are a project admin's.
+    for change in ["Request report", "Delete", "Edit"]:
+        expect(app.button(change)).to_have_count(0)
+    app.check("member")
 
 
 @pytest.mark.changes("PUT /v1/devices/{id}/fields")

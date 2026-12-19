@@ -1,6 +1,6 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
-//! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles.md`), webhooks (`design/webhooks.md`), decision
+//! devices, keys and the people who sign in to the web UI with their levels, and teams
+//! (`design/roles.md`), webhooks (`design/webhooks.md`), decision
 //! hooks (`design/decision-hooks.md`), custom fields and the groups they define
 //! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), standing exclusions
 //! (IOF-400), import and export (`design/import.md`), and the change log.
@@ -54,8 +54,9 @@ pub enum Error {
     BadRequest(String),
     /// 401: the key is missing, unknown or revoked.
     Unauthorized(String),
-    /// 403: the key may not make this call: its permissions, groups or flag limit do not
-    /// allow it, or it is a connector key. The message says what the call needed.
+    /// 403: the key may not make this call: its level does not allow it, it is a member and
+    /// does not own the flag, or it is a connector key. The message says what the call
+    /// needed.
     Forbidden(String),
     /// 404: nothing has the name or ID given.
     NotFound(String),
@@ -516,42 +517,28 @@ fn decode<T: DeserializeOwned>(status: StatusCode, answer: Option<Value>) -> Res
     })
 }
 
-/// A role's name: one of the three built in, or a custom role.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What an operator key, a person or a plugin may do in a project (`design/roles.md`). A
+/// system admin is a project admin in every project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Role {
-    /// Reads, and revokes its own key.
+pub enum Level {
+    /// Reads flags, devices, groups, fields and the change log.
     Viewer,
-    /// A viewer that also changes flags, groups and devices.
-    Operator,
-    /// Every permission.
-    Admin,
-    /// A custom role, by its name.
-    #[serde(untagged)]
-    Custom(String),
+    /// A viewer that also creates flags and changes those they or one of their teams own.
+    Member,
+    /// Everything in the project.
+    ProjectAdmin,
 }
 
-/// The role of that name.
-impl From<&str> for Role {
-    fn from(name: &str) -> Self {
-        match name {
-            "viewer" => Role::Viewer,
-            "operator" => Role::Operator,
-            "admin" => Role::Admin,
-            custom => Role::Custom(custom.to_owned()),
+impl Level {
+    /// The level's name as the API spells it: `viewer`, `member` or `project_admin`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Viewer => "viewer",
+            Level::Member => "member",
+            Level::ProjectAdmin => "project_admin",
         }
     }
-}
-
-/// What an operator key or a person may do: its role, the groups it is limited to, or
-/// `None` for every device, and whether it changes only the flags it owns.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Access {
-    pub role: Role,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub groups: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub own_flags: bool,
 }
 
 /// What carries a custom field. Devices' and flags' fields are defined apart.
@@ -950,21 +937,6 @@ pub struct Owner {
     pub name: String,
 }
 
-/// Every role: the built-in ones, then the custom ones by name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Roles {
-    pub roles: Vec<RoleDetail>,
-}
-
-/// A role and its permissions, such as `flags.disable`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoleDetail {
-    pub name: String,
-    /// A built-in role can't be edited or deleted.
-    pub built_in: bool,
-    pub permissions: Vec<String>,
-}
-
 /// What [`Client::edit_team`] does to a team's link to a provider group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TeamLink<'a> {
@@ -1159,16 +1131,13 @@ pub struct Person {
     pub issuer: String,
     pub subject: String,
     pub name: String,
-    /// The role's name; `None` until one is given.
-    pub role: Option<String>,
-    /// The groups the person is limited to, or `None` for every device.
-    pub groups: Option<Vec<String>>,
-    /// The person changes only the flags they own.
-    pub own_flags: bool,
-    /// The person manages the install, with the admin role in every project.
+    /// The person's level in the project; `None` until one is given. A system admin's is
+    /// `project_admin`.
+    pub level: Option<Level>,
+    /// The person manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub install_admin: bool,
-    /// `provider` when sign-in sets the role and groups, `iof` when an admin does.
+    pub system_admin: bool,
+    /// `provider` when sign-in sets the level, `iof` when a project admin does.
     pub access_from: String,
     /// Unix milliseconds.
     pub first_sign_in: i64,
@@ -1406,8 +1375,7 @@ pub struct StandingExclusion {
     pub added_by: String,
     /// Unix milliseconds.
     pub added_at: i64,
-    /// The devices the group holds; listed to a caller that may read devices and is limited
-    /// to no groups.
+    /// The devices the group holds; listed to a caller that may read devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices: Option<u64>,
     /// How many of the project's open flags a device it holds declares, which can't be
@@ -1576,15 +1544,11 @@ pub struct CreatedKey {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// The role's name; `None` for a connector key.
-    pub role: Option<String>,
-    /// The groups the key is limited to, or `None` for every device.
-    pub groups: Option<Vec<String>>,
-    /// The key changes only the flags it owns.
-    pub own_flags: bool,
-    /// The key manages the install, with the admin role in every project.
+    /// The key's level; `None` for a connector key. A system admin key's is `project_admin`.
+    pub level: Option<Level>,
+    /// The key manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub install_admin: bool,
+    pub system_admin: bool,
     pub key: String,
 }
 
@@ -1674,12 +1638,8 @@ pub struct PluginDecisionHook {
 pub struct PluginGrant {
     /// The projects it acts in.
     pub projects: Vec<String>,
-    /// Its role in each of them; without one it calls no operation.
-    pub role: Option<String>,
-    /// The groups it is limited to, or `None` for every device.
-    pub groups: Option<Vec<String>>,
-    /// Whether it is limited to the flags it owns.
-    pub own_flags: bool,
+    /// Its level in each of them; without one it calls no operation.
+    pub level: Option<Level>,
     /// The events it receives, such as `flag.disabled`.
     pub events: Vec<String>,
     /// The size of its storage, or `None` for none.
@@ -1724,13 +1684,13 @@ pub struct Plugin {
     /// `off`, `running` or `failed`.
     pub state: String,
     pub failure: Option<PluginFailure>,
-    /// What it is held to: what it declared, or what an install admin gave instead.
+    /// What it is held to: what it declared, or what a system admin gave instead.
     pub memory_bytes: u64,
     pub call_timeout_ms: u64,
     /// What the component says it needs.
     pub declared: PluginNeeds,
     /// What its calls used since it was last turned on or changed.
-    /// What an install admin gave in place of what it declares.
+    /// What a system admin gave in place of what it declares.
     #[serde(default)]
     pub given: PluginGivenLimits,
     pub used: PluginUsed,
@@ -1808,7 +1768,7 @@ pub struct PluginNeeds {
     pub call_timeout_ms: u64,
 }
 
-/// The limits an install admin gave, which an update keeps. `None` is one nobody gave.
+/// The limits a system admin gave, which an update keeps. `None` is one nobody gave.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginGivenLimits {
     pub memory_bytes: Option<u64>,
@@ -1947,22 +1907,18 @@ pub struct Key {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// The role's name; `None` for a connector key, and for an operator key made before
-    /// roles.
-    pub role: Option<String>,
-    /// The groups the key is limited to, or `None` for every device.
-    pub groups: Option<Vec<String>>,
-    /// The key changes only the flags it owns.
-    pub own_flags: bool,
+    /// The key's level; `None` for a connector key, and for an operator key no one has
+    /// given one. A system admin key's is `project_admin`.
+    pub level: Option<Level>,
     /// The name of the key that made it.
     pub created_by: String,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds, or `None` while the key is live.
     pub revoked_at: Option<i64>,
-    /// The key manages the install, with the admin role in every project.
+    /// The key manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub install_admin: bool,
+    pub system_admin: bool,
 }
 
 /// The projects the caller can act in, ordered by name.
@@ -2020,7 +1976,7 @@ pub struct Entry {
     pub by: String,
     /// `key` or `person`.
     pub by_kind: String,
-    /// The key's or person's ID; `None` in entries made before roles.
+    /// The key's or person's ID; `None` in entries made before IDs were logged.
     pub by_id: Option<i64>,
     /// What was done, such as `create_flag` or `disable_flag`.
     pub action: String,
@@ -2353,8 +2309,8 @@ impl Client {
     /// Narrows the limits of every flag `flags` chooses by `by`, in one change: each may then
     /// run only where both its limits and `by` allow. When any chosen flag would be left no
     /// firmware version or no hardware revision to run on, nothing is narrowed and it is
-    /// refused with [`Error::Conflict`] naming each. A caller limited to groups is refused,
-    /// and so is one limited to its own flags that chooses one it does not own.
+    /// refused with [`Error::Conflict`] naming each. It needs a project admin, or it is
+    /// refused with [`Error::Forbidden`].
     pub async fn narrow_limits(
         &self,
         flags: &FlagSelector,
@@ -2381,8 +2337,7 @@ impl Client {
     /// Sets one setting on every flag `many` chooses, in one change. A change that can turn
     /// devices on is put to the decision hooks flag by flag, and one denial refuses it with
     /// [`Error::Forbidden`]. A chosen flag that is closed refuses it with [`Error::Conflict`],
-    /// and so does a caller limited to its own flags that chooses one it does not own with
-    /// [`Error::Forbidden`]. It answers each flag set and each `skip_set` left.
+    /// and a member that chooses one they do not own is refused with [`Error::Forbidden`]. It answers each flag set and each `skip_set` left.
     pub async fn set_flags(&self, many: &ManySetting<'_>) -> Result<FlagsSet, Error> {
         self.answer(Method::POST, &["flag-settings"], Some(many.body()))
             .await
@@ -2500,8 +2455,7 @@ impl Client {
         self.answer(Method::POST, &["groups"], Some(body)).await
     }
 
-    /// Removes a group. Refused while a flag has a setting for it, or a key or person is
-    /// limited to it.
+    /// Removes a group. Refused while a flag has a setting for it.
     pub async fn delete_group(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["groups", name], None).await
     }
@@ -2574,8 +2528,8 @@ impl Client {
 
     /// Makes the group a standing exclusion, or gives one a new note of `why`: every flag
     /// of the project is off on each device it holds. It only turns devices off, so no
-    /// decision hook is asked. It needs `standing-exclusions.manage` and no limit to groups,
-    /// or it is refused with [`Error::Forbidden`].
+    /// decision hook is asked. It needs a project admin, or it is refused with
+    /// [`Error::Forbidden`].
     pub async fn add_standing_exclusion(
         &self,
         group: &str,
@@ -2895,24 +2849,18 @@ impl Client {
             .await
     }
 
-    /// Creates a key. An operator key needs `access`, and a connector key takes none; the
+    /// Creates a key. An operator key needs a `level`, and a connector key takes none; the
     /// server refuses either mistake with [`Error::BadRequest`]. The answer holds the key,
     /// which the server never shows again.
     pub async fn create_key(
         &self,
         name: &str,
         kind: KeyKind,
-        access: Option<&Access>,
+        level: Option<Level>,
     ) -> Result<CreatedKey, Error> {
         let mut body = json!({"name": name, "kind": kind});
-        if let Some(access) = access {
-            body["role"] = json!(access.role);
-            if let Some(groups) = &access.groups {
-                body["groups"] = json!(groups);
-            }
-            if access.own_flags {
-                body["own_flags"] = json!(true);
-            }
+        if let Some(level) = level {
+            body["level"] = json!(level);
         }
         self.answer(Method::POST, &["keys"], Some(body)).await
     }
@@ -2929,9 +2877,9 @@ impl Client {
         self.list(&["keys"], &parameters).await
     }
 
-    /// Replaces an operator key's role and limits.
-    pub async fn set_key_access(&self, id: i64, access: &Access) -> Result<(), Error> {
-        let body = json!(access);
+    /// Replaces an operator key's level.
+    pub async fn set_key_access(&self, id: i64, level: Level) -> Result<(), Error> {
+        let body = json!({"level": level});
         self.done(
             Method::PUT,
             &["keys", &id.to_string(), "access"],
@@ -2956,42 +2904,16 @@ impl Client {
         self.list(&["people"], &page.query()).await
     }
 
-    /// Sets a person's role and limits in IoF, so sign-in no longer takes them from the
-    /// identity provider.
-    pub async fn set_person_access(&self, id: i64, access: &Access) -> Result<(), Error> {
-        let body = json!(access);
+    /// Sets a person's level in IoF, so sign-in no longer takes it from the identity
+    /// provider.
+    pub async fn set_person_access(&self, id: i64, level: Level) -> Result<(), Error> {
+        let body = json!({"level": level});
         self.done(
             Method::PUT,
             &["people", &id.to_string(), "access"],
             Some(body),
         )
         .await
-    }
-
-    /// Lists every role with its permissions.
-    pub async fn roles(&self) -> Result<Roles, Error> {
-        self.answer(Method::GET, &["roles"], None).await
-    }
-
-    /// Makes a custom role.
-    pub async fn create_role(
-        &self,
-        name: &str,
-        permissions: &[String],
-    ) -> Result<RoleDetail, Error> {
-        let body = json!({"name": name, "permissions": permissions});
-        self.answer(Method::POST, &["roles"], Some(body)).await
-    }
-
-    /// Replaces a custom role's permissions.
-    pub async fn edit_role(&self, name: &str, permissions: &[String]) -> Result<(), Error> {
-        let body = json!({"permissions": permissions});
-        self.done(Method::PUT, &["roles", name], Some(body)).await
-    }
-
-    /// Deletes a custom role that nothing uses.
-    pub async fn delete_role(&self, name: &str) -> Result<(), Error> {
-        self.done(Method::DELETE, &["roles", name], None).await
     }
 
     /// Makes a key, person or team an owner of the flag.
@@ -3149,7 +3071,7 @@ impl Client {
             .await
     }
 
-    /// Lists the installed plugins, as an install admin, as are all the calls about them.
+    /// Lists the installed plugins, as a system admin, as are all the calls about them.
     pub async fn plugins(&self) -> Result<Plugins, Error> {
         self.answer(Method::GET, &["plugins"], None).await
     }
@@ -3230,7 +3152,7 @@ impl Client {
             .await
     }
 
-    /// Lists the publishers this install trusts, as an install admin, as are both calls
+    /// Lists the publishers this install trusts, as a system admin, as are both calls
     /// that change them.
     pub async fn publishers(&self) -> Result<Publishers, Error> {
         self.answer(Method::GET, &["publishers"], None).await
@@ -3298,7 +3220,7 @@ impl Client {
 
     /// Asks the plugin `plugin`, which is on in the client's project, to do `action`, as
     /// the caller, who needs what the action needs. `body` is the action's own JSON, and so
-    /// is the answer. Unlike the calls about plugins above it is not for install admins
+    /// is the answer. Unlike the calls about plugins above it is not for system admins
     /// alone.
     pub async fn plugin_action(
         &self,
@@ -3344,13 +3266,13 @@ impl Client {
         self.answer(Method::GET, &["project"], None).await
     }
 
-    /// Creates a project, as an install admin.
+    /// Creates a project, as a system admin.
     pub async fn create_project(&self, name: &str) -> Result<Project, Error> {
         let body = json!({"name": name});
         self.answer(Method::POST, &["projects"], Some(body)).await
     }
 
-    /// Renames the project `from` to `to`, as an install admin. Everything it holds goes
+    /// Renames the project `from` to `to`, as a system admin. Everything it holds goes
     /// with it, and a client that names the old project is refused from then on.
     pub async fn rename_project(&self, from: &str, to: &str) -> Result<Project, Error> {
         let body = json!({"name": to});
@@ -3358,25 +3280,18 @@ impl Client {
             .await
     }
 
-    /// Reads every change to the install, oldest first, as an install admin.
+    /// Reads every change to the install, oldest first, as a system admin.
     pub async fn install_change_log(&self) -> Result<ChangeLog, Error> {
         self.answer(Method::GET, &["install", "change-log"], None)
             .await
     }
 
-    /// Creates an install admin key, as an install admin. The answer holds the key, which
-    /// the server never shows again.
-    pub async fn create_install_key(&self, name: &str) -> Result<CreatedKey, Error> {
-        let body = json!({"name": name, "kind": "operator", "install_admin": true});
-        self.answer(Method::POST, &["keys"], Some(body)).await
-    }
-
-    /// Makes a person an install admin, or stops them being one, as an install admin.
-    pub async fn set_install_admin(&self, id: i64, install_admin: bool) -> Result<(), Error> {
-        let body = json!({"install_admin": install_admin});
+    /// Makes a person a system admin, or stops them being one, as a system admin.
+    pub async fn set_system_admin(&self, id: i64, system_admin: bool) -> Result<(), Error> {
+        let body = json!({"system_admin": system_admin});
         self.done(
             Method::PUT,
-            &["people", &id.to_string(), "install-admin"],
+            &["people", &id.to_string(), "system-admin"],
             Some(body),
         )
         .await

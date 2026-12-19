@@ -189,7 +189,7 @@ pub async fn list(connection: &mut AnyConnection) -> Result<Vec<Project>, sqlx::
     Ok(listed(rows))
 }
 
-/// The projects the person with this ID has a role in, ordered by name.
+/// The projects the person with this ID has a level in, ordered by name.
 pub async fn of_person(
     connection: &mut AnyConnection,
     person: i64,
@@ -197,7 +197,7 @@ pub async fn of_person(
     let rows = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM projects p
          JOIN person_access a ON a.project = p.name
-         WHERE a.person = $1 AND a.role IS NOT NULL ORDER BY p.name"
+         WHERE a.person = $1 AND a.level IS NOT NULL ORDER BY p.name"
     )))
     .bind(person)
     .fetch_all(connection)

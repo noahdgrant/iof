@@ -14,9 +14,7 @@ use sqlx::{Any, Transaction};
 
 use super::listing::Key;
 use super::moves::{self, Moves, Regrouped};
-use super::{
-    Answer, Api, Body, Error, Limits, flags_asked, reached_devices, unlimited, write_limits,
-};
+use super::{Answer, Api, Body, Error, Limits, flags_asked, needs, project_devices, write_limits};
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 use crate::teams;
@@ -134,7 +132,7 @@ impl Selector {
         if chosen.is_empty() {
             return Err(Error::NotFound("no flag is chosen".to_owned()));
         }
-        if caller.own_flags {
+        if caller.own_flags() {
             let owned = teams::owned(transaction, caller).await?;
             let others: Vec<String> = chosen
                 .iter()
@@ -144,8 +142,8 @@ impl Selector {
             if !others.is_empty() {
                 let named = quoted(&others);
                 let message = format!(
-                    "this needs ownership of the flags {named}, and {} is limited to the flags \
-                     it owns",
+                    "this needs ownership of the flags {named}, and {} is a member, who changes \
+                     only the flags they or their teams own",
                     caller.called()
                 );
                 return Err(Error::Flags(StatusCode::FORBIDDEN, message, others));
@@ -241,7 +239,7 @@ async fn planned(
     caller: &Caller,
     narrowing: &Narrowing,
 ) -> Result<Vec<Narrowed>, Error> {
-    unlimited(caller, Permission::FlagsLimits)?;
+    needs(caller, Permission::FlagsLimits)?;
     let by = &narrowing.limits;
     if by.firmware.is_empty() && by.hardware.is_empty() {
         return Err(Error::BadRequest(
@@ -332,7 +330,7 @@ async fn preview(
             for ((_, effect, _), shown) in moves.found().zip(&mut flags) {
                 shown["effect"] = json!(effect);
             }
-            let devices = reached_devices(transaction, &caller).await?.len();
+            let devices = project_devices(transaction, &caller).await?.len();
             Ok(json!({"devices": devices, "flags": flags}))
         })
         .await?;

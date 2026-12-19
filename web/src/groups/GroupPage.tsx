@@ -10,7 +10,7 @@ import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-head
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { count, devicesWord } from "../lib/count.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { save } from "../lib/save.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
@@ -85,7 +85,7 @@ export function GroupPage() {
   }
   // A group lists its devices or is defined by their fields, and an empty one may be either.
   const matches = conditionsOf(group).length > 0;
-  const manages = mayEverywhere(session, "groups.manage");
+  const manages = may(session, "groups.manage");
   const context = { project, csrf: session.csrf, group, onClose: () => setAsked(undefined) };
   return (
     <>

@@ -6,12 +6,12 @@ A plugin adds to what an IoF server does. It is a [WebAssembly component](https:
 
 ## What a plugin may do
 
-Only what an install admin grants it. A new plugin is off and has nothing.
+Only what a system admin grants it. A new plugin is off and has nothing.
 
 | Grant | The plugin can then |
 |---|---|
 | Projects | act in them |
-| A role, and optionally groups and "own flags only" | call the operator API in those projects, as a key with that access would |
+| A level: viewer, member or project admin | call the operator API in those projects, as a key with that level would, except that no plugin manages keys, people, teams, webhooks or decision hooks, whatever its level |
 | Events | be told of them, as a [webhook](webhooks.md) is |
 | Storage, with a size | keep keys and values, in each of its projects and across the install |
 | Clock | read the time and set timers |
@@ -25,7 +25,7 @@ The plugin itself says how much memory and how much time a call needs, and you i
 
 The server makes a new instance for each call, so a plugin keeps nothing in memory from one call to the next.
 
-Keep what is about one project in that project's keys: give the storage functions the project, as `host::storage_set(Some(&event.project), "last", ...)` does below, and never put a project's name in a key. A project's keys go with it when an install admin renames it, and the plugin carries on under the new name with nothing to do. A key with no project, `None`, is the plugin's across the install. The storage size counts the install-wide keys and those of the projects the plugin is granted now. A project's keys are kept when its grant is taken away, without counting, and are there again if the project is granted again. They count again then, so granting a project again can put a plugin over its size: every `storage-set` is refused until it deletes keys or an install admin raises `storage_bytes`.
+Keep what is about one project in that project's keys: give the storage functions the project, as `host::storage_set(Some(&event.project), "last", ...)` does below, and never put a project's name in a key. A project's keys go with it when a system admin renames it, and the plugin carries on under the new name with nothing to do. A key with no project, `None`, is the plugin's across the install. The storage size counts the install-wide keys and those of the projects the plugin is granted now. A project's keys are kept when its grant is taken away, without counting, and are there again if the project is granted again. They count again then, so granting a project again can put a plugin over its size: every `storage-set` is refused until it deletes keys or a system admin raises `storage_bytes`.
 
 ## 1. Build
 
@@ -41,7 +41,7 @@ The component is `target/wasm32-wasip2/release/iof_plugin_example.wasm`.
 
 ## 2. Install
 
-You need an install admin key or sign-in.
+You need a system admin key or sign-in.
 
 ```sh
 iof plugin install target/wasm32-wasip2/release/iof_plugin_example.wasm
@@ -148,7 +148,7 @@ A file you install yourself may be unsigned, and shows as unsigned. Give `--sign
 ## 3. Grant, set and turn on
 
 ```sh
-iof plugin grant watch --in-project default --role operator \
+iof plugin grant watch --in-project default --level project-admin \
   --event flag.disabled --event flag.setting_set --storage-bytes 65536
 iof plugin set watch group=beta
 iof plugin enable watch
@@ -165,18 +165,18 @@ This one counts the events it receives, and when a flag is disabled asks each de
 
 IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules.md) has the whole behaviour.
 
-It is off until an install admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, with its checksum and its signature as release assets, so a release signed with IoF's publisher key installs with `iof plugin install github:noahdgrant/iof@<version>`. To build it yourself:
+It is off until a system admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, with its checksum and its signature as release assets, so a release signed with IoF's publisher key installs with `iof plugin install github:noahdgrant/iof@<version>`. To build it yourself:
 
 ```sh
 cd server/plugins
 cargo build --release --target wasm32-wasip2 -p iof-plugin-rollout-schedules
 ```
 
-Install it, then grant it a role that may set the flags it will change, the events it listens for, some storage and the clock:
+Install it, then grant it a level that may set the flags it will change, project admin since it sets flags whoever owns them, the events it listens for, some storage and the clock:
 
 ```sh
 iof plugin install iof-plugin-rollout-schedules.wasm
-iof plugin grant rollout-schedules --in-project default --role operator \
+iof plugin grant rollout-schedules --in-project default --level project-admin \
     --event flag.setting_set --event flag.limits_set --event flag.disabled \
     --event flag.enabled --event flag.deleted --event flag.state_set \
     --event flag.frozen \
@@ -184,7 +184,7 @@ iof plugin grant rollout-schedules --in-project default --role operator \
 iof plugin enable rollout-schedules
 ```
 
-Anyone who may set the flag can then create a schedule, with the role and limits they have:
+Anyone who may set the flag can then create a schedule, with the level they have: a member on a flag they own, a project admin on any:
 
 ```sh
 iof schedule create new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
@@ -196,7 +196,7 @@ iof schedule stop new-radio
 
 A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
 
-A schedule template keeps a project's standard steps, share and revert limit under a name. Anyone who may set any flag for all devices, limited neither to groups nor to owned flags, manages them, and a new schedule copies one:
+A schedule template keeps a project's standard steps, share and revert limit under a name. A project admin manages them, and a new schedule copies one:
 
 ```sh
 iof schedule template create standard --step 10:86400 --step 50:86400 --step 100:0 --confirmed 90 --revert-limit 20
@@ -266,7 +266,7 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each made with `Action::new(name, description, needs, input)`, which `on_a_flag`, `answers` and `changes_nothing` add to. In Rust you write each schema with the types of `Schema`, such as `Schema::object().required("flag", Schema::flag())`, `Schema::one_of(["slow", "fast"])`, `Schema::integer().one_of([1, 2])` and `.title`, `.description` and `.default` on each, which have only the keywords below, so a schema outside them does not compile; the interface carries it as JSON text, which a plugin in another language writes itself. An action has:
 
 - `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
-- `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller holds `groups.manage` and is limited to no groups, for an action whose result decides which devices a group holds).
+- `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, a member only on a flag it owns, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller is a project admin, who holds `groups.manage`, for an action whose result decides which devices a group holds).
 - `input`: a JSON Schema of the body it takes, with `"type": "object"` at the top: `Schema::object()`. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name", "label": "name"}`, which `Schema::text().choices_from(Listed { .. })` writes: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
 - `result`: a JSON Schema of what it answers, in the same subset, given with `answers`, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
 - `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag` with `on_a_flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
@@ -312,7 +312,7 @@ A plugin may also be a project's **field source**: it is asked at each check-in 
 
 A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 
-A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.5.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.6.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 
@@ -322,20 +322,20 @@ Things to know:
 - Your plugin is not told of the events it caused. `host::emit` sends events of your own, which webhooks and other plugins receive as `plugin.<your name>.<event>`.
 - `decide` may only read, and a plugin that is a decision hook declares a call time under the server's `request_timeout_seconds`.
 - `host::fetch` takes a `timeout_ms`: give one to give up on a slow service yourself, and remember that you did, before the server stops waiting for you.
-- Neither settings nor status is hidden from install admins. Put no secret in your status.
+- Neither settings nor status is hidden from system admins. Put no secret in your status.
 
 ## A field source
 
-An install admin makes a plugin the field source of the projects it is granted, each of which has one:
+A system admin makes a plugin the field source of the projects it is granted, each of which has one:
 
 ```sh
-iof plugin grant lookup --in-project default --role viewer --storage-bytes 1048576 \
+iof plugin grant lookup --in-project default --level viewer --storage-bytes 1048576 \
   --clock --host directory.example.net --field-source-timeout 800 --field-source-max-concurrent 8
 ```
 
 `--field-source-timeout` is how long a check-in waits for the answer, the wait for a turn included, and is under the server's `request_timeout_seconds`. `--field-source-max-concurrent` is how many of these calls one server copy runs at once. Neither has a default.
 
-At a check-in of a project that has fields a plugin sets, the server applies the device's report, lets its database go and calls `Plugin::supply` with a `Question`: the project, the device, its firmware version and hardware revision when it reported them, the names of those fields and `supplied_at`, when you last answered values for it, or `None`. Answer `Supplied::Values` with every value you set for the device, which replace the ones it had, or `Supplied::Unchanged` to keep them; one that does not write `supply` answers `Unchanged`. A name that is not such a field is ignored, and a value with a control character, or a name given twice, takes none of them. An answer about a device removed meanwhile is dropped, as is one given after an install admin changed the plugin, and of two answers for one device, the one whose call began later is kept.
+At a check-in of a project that has fields a plugin sets, the server applies the device's report, lets its database go and calls `Plugin::supply` with a `Question`: the project, the device, its firmware version and hardware revision when it reported them, the names of those fields and `supplied_at`, when you last answered values for it, or `None`. Answer `Supplied::Values` with every value you set for the device, which replace the ones it had, or `Supplied::Unchanged` to keep them; one that does not write `supply` answers `Unchanged`. A name that is not such a field is ignored, and a value with a control character, or a name given twice, takes none of them. An answer about a device removed meanwhile is dropped, as is one given after a system admin changed the plugin, and of two answers for one device, the one whose call began later is kept.
 
 ```rust,ignore
 fn supply(question: Question) -> Result<Supplied, String> {

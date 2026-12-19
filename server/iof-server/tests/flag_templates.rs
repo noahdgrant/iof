@@ -37,7 +37,7 @@ impl Install {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+        let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
@@ -105,7 +105,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -415,26 +415,17 @@ async fn a_template_that_names_what_is_not_there_or_does_not_fit_is_refused() {
 
 /// IOF-171, IOF-359.
 #[tokio::test]
-async fn managing_templates_needs_its_permission_and_no_limit() {
+async fn managing_templates_needs_a_project_admin() {
     let install = Install::new().await;
     install.group("beta").await;
     install.group("gamma").await;
     install
         .template(json!({"name": "radio", "settings": {"groups": {"beta": "on", "gamma": "on"}}}))
         .await;
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "templater", "permissions": ["flag-templates.manage"]})),
-        )
-        .await;
-    let templater = install.key("t", json!({"role": "templater"})).await;
+    let templater = install.key("t", json!({"level": "project_admin"})).await;
     let refused = [
-        ("viewer", json!({"role": "viewer"})),
-        ("operator", json!({"role": "operator"})),
-        ("lab admin", json!({"role": "admin", "groups": ["beta"]})),
-        ("own admin", json!({"role": "admin", "own_flags": true})),
+        ("viewer", json!({"level": "viewer"})),
+        ("member", json!({"level": "member"})),
     ];
     for (name, access) in refused {
         let token = install.key(name, access).await;
@@ -458,34 +449,32 @@ async fn managing_templates_needs_its_permission_and_no_limit() {
             .await;
         assert_eq!(status, StatusCode::OK, "{name} reads");
     }
-    let operator = install.key("o2", json!({"role": "operator"})).await;
+    let member = install.key("m2", json!({"level": "member"})).await;
     let (_, answer) = install
         .call(
-            &operator,
+            &member,
             "default",
             Method::DELETE,
             "/v1/flag-templates/radio",
             None,
         )
         .await;
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("the permission flag-templates.manage"),
-        "{answer}"
+    assert_eq!(
+        answer["error"],
+        "this needs the permission flag-templates.manage, and the key \"m2\" is a member"
     );
 
-    // A caller limited to groups sees the settings of its own groups alone.
-    let limited = install
-        .key("lv", json!({"role": "viewer", "groups": ["beta"]}))
-        .await;
+    // Every caller sees every group's settings.
+    let viewer = install.key("lv", json!({"level": "viewer"})).await;
     for path in ["/v1/flag-templates/radio", "/v1/flag-templates"] {
         let (_, answer) = install
-            .call(&limited, "default", Method::GET, path, None)
+            .call(&viewer, "default", Method::GET, path, None)
             .await;
         let template = answer.get("templates").map_or(&answer, |all| &all[0]);
-        assert_eq!(template["settings"]["groups"], json!({"beta": "on"}));
+        assert_eq!(
+            template["settings"]["groups"],
+            json!({"beta": "on", "gamma": "on"})
+        );
     }
 
     let (status, answer) = install
@@ -634,10 +623,9 @@ async fn a_flag_is_not_made_from_a_template_that_can_not_give_all_it_says() {
 
 /// IOF-358.
 #[tokio::test]
-async fn using_a_template_needs_only_flags_create_but_never_reaches_past_a_group_limit() {
+async fn using_a_template_needs_only_flags_create() {
     let install = Install::new().await;
     let team = install.parts().await;
-    install.group("gamma").await;
     install.template(every_part("radio", team)).await;
     install
         .template(
@@ -646,23 +634,10 @@ async fn using_a_template_needs_only_flags_create_but_never_reaches_past_a_group
         )
         .await;
     install
-        .template(json!({"name": "theirs", "settings": {"groups": {"gamma": "off"}}}))
-        .await;
-    install
         .template(json!({"name": "all", "settings": {"all_devices": "off"}}))
         .await;
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
-        )
-        .await;
-    let creator = install.key("c", json!({"role": "creator"})).await;
-    let limited = install
-        .key("lc", json!({"role": "creator", "groups": ["beta"]}))
-        .await;
-    let viewer = install.key("v", json!({"role": "viewer"})).await;
+    let creator = install.key("c", json!({"level": "member"})).await;
+    let viewer = install.key("v", json!({"level": "viewer"})).await;
     let create = async |token: &str, flag: &str, template: &str| {
         let body = json!({"name": flag, "template": template});
         install
@@ -670,30 +645,12 @@ async fn using_a_template_needs_only_flags_create_but_never_reaches_past_a_group
             .await
     };
 
-    assert_eq!(create(&creator, "a", "radio").await.0, StatusCode::CREATED);
-    assert_eq!(create(&limited, "b", "mine").await.0, StatusCode::CREATED);
-    for template in ["radio", "all"] {
-        let (status, answer) = create(&limited, "c", template).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{template}");
-        assert!(
-            answer["error"]
-                .as_str()
-                .unwrap()
-                .contains("not limited to groups"),
-            "{answer}"
-        );
+    for (flag, template) in [("a", "radio"), ("b", "mine"), ("c", "all")] {
+        let (status, answer) = create(&creator, flag, template).await;
+        assert_eq!(status, StatusCode::CREATED, "{template}: {answer}");
     }
-    let (status, answer) = create(&limited, "c", "theirs").await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("the group \"gamma\""),
-        "{answer}"
-    );
     assert_eq!(create(&viewer, "c", "mine").await.0, StatusCode::FORBIDDEN);
-    assert_eq!(install.flags().await.len(), 2);
+    assert_eq!(install.flags().await.len(), 3);
 }
 
 /// IOF-359.
@@ -871,7 +828,7 @@ async fn a_preview_counts_the_devices_a_new_flag_turns_on_and_asks_no_hook() {
         install.send(Method::POST, path, Some(body)).await.0,
         StatusCode::CONFLICT
     );
-    let viewer = install.key("viewer", json!({"role": "viewer"})).await;
+    let viewer = install.key("viewer", json!({"level": "viewer"})).await;
     let (status, _) = install
         .call(
             &viewer,
@@ -1233,13 +1190,10 @@ async fn the_last_template_is_not_deleted_while_the_requirement_is_on() {
 #[tokio::test]
 async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged() {
     let install = Install::new().await;
-    install.group("beta").await;
     install.template(json!({"name": "radio"})).await;
     let refused = [
-        ("viewer", json!({"role": "viewer"})),
-        ("operator", json!({"role": "operator"})),
-        ("lab admin", json!({"role": "admin", "groups": ["beta"]})),
-        ("own admin", json!({"role": "admin", "own_flags": true})),
+        ("viewer", json!({"level": "viewer"})),
+        ("member", json!({"level": "member"})),
     ];
     for (name, access) in refused {
         let token = install.key(name, access).await;
@@ -1285,14 +1239,7 @@ async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged(
 #[tokio::test]
 async fn a_flag_is_given_its_limits_when_created_with_only_the_permission_to_create() {
     let install = Install::new().await;
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
-        )
-        .await;
-    let creator = install.key("ci", json!({"role": "creator"})).await;
+    let creator = install.key("ci", json!({"level": "member"})).await;
     let limits = json!({
         "firmware": [{"exact": "1.4.2"}, {"min": "2.0.0", "max": "2.9.0"}, {"exact": "nightly-7"}],
         "hardware": ["B", "C"],
@@ -1440,14 +1387,7 @@ async fn batch(install: &Install, token: &str, body: Value) -> (StatusCode, Valu
 #[tokio::test]
 async fn a_batch_creates_every_flag_off_with_only_the_permission_to_create() {
     let install = Install::new().await;
-    install
-        .ok(
-            Method::POST,
-            "/v1/roles",
-            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
-        )
-        .await;
-    let creator = install.key("ci", json!({"role": "creator"})).await;
+    let creator = install.key("ci", json!({"level": "member"})).await;
     let limits = json!({"firmware": [{"min": "2.1.0"}], "hardware": []});
     let body = json!({
         "flags": [

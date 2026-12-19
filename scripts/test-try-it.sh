@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The try-it image (docs/try-it.md), built from this checkout and run as the guide runs it,
 # on two free loopback ports in place of the guide's: it says it is not for production in its
-# log and on its pages, a person signs in through its Dex as the guide's user and is an
-# install admin, and its simulated devices check in and run the sample flag as set. Needs
+# log and on its pages, a person signs in through its Dex as the guide's user and is a
+# system admin, and its simulated devices check in and run the sample flag as set. Needs
 # Docker, curl and python3.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -60,10 +60,10 @@ status="$(curl -s -o "$work/page" -w '%{http_code}' "$web/flags")"
 
 samples/try-it/sign-in.py "$web" you@example.com try-iof >"$work/session" ||
   fail "the guide's user cannot sign in"
-python3 -I - "$work/session" <<'PY' || fail "the user is not an install admin: $(cat "$work/session")"
+python3 -I - "$work/session" <<'PY' || fail "the user is not a system admin: $(cat "$work/session")"
 import json, sys
 session = json.load(open(sys.argv[1]))
-sys.exit(0 if session["install_admin"] and session["name"] == "you" else 1)
+sys.exit(0 if session["system_admin"] and session["name"] == "you" else 1)
 PY
 
 # The devices checked in and run the sample flag: on for linux-1 and the group lab, which

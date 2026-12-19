@@ -405,9 +405,8 @@ export function SetConditions({ group, project, csrf, onClose }: Context & { gro
   );
 }
 
-/** Deletes a group, which the server refuses while a flag has a setting for it or a key or
- * person is limited to it. A group a field made comes back at the next check-in with its
- * value. */
+/** Deletes a group, which the server refuses while a flag has a setting for it. A group a
+ * field made comes back at the next check-in with its value. */
 export function DeleteGroup({ group, project, csrf, onClose }: Context & { group: Group }) {
   const navigate = useNavigate();
   // Read once, as the dialog opens: the flags whose setting for the group holds it.

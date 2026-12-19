@@ -103,7 +103,7 @@ export function DeviceFieldsPage() {
   const { data: session } = useSession(project);
   const { data, error, isPending } = useFields(project);
   const [asked, setAsked] = useState<Ask>();
-  const manages = admin(session) && !session?.own_flags;
+  const manages = admin(session);
   const fields = data && definitions(data, "device");
   const context = session && { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   return (

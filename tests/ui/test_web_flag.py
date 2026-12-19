@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from app import App
-from people import ADMIN, VIEWER
+from people import ADMIN, MEMBER, VIEWER
 from server import CONFIRMED, OFF, ON_TRIAL, REVERTED, Server
 
 
@@ -511,7 +511,7 @@ def test_people_are_never_offered_as_keys(app, seeded):
 def test_keys_past_a_page_that_can_own_nothing_are_not_said_to_be_none(app, seeded):
     for number in range(21):
         # One revoked is not looked for, and one of a connector owns nothing.
-        kind = {"kind": "connector"} if number else {"kind": "operator", "role": "operator"}
+        kind = {"kind": "connector"} if number else {"kind": "operator", "level": "member"}
         made = app.server.api("POST", "/v1/keys", {"name": f"a-{number:02}", **kind})
         if not number:
             app.server.api("DELETE", f"/v1/keys/{made['id']}")
@@ -668,11 +668,9 @@ def test_a_disabled_flag_closed_as_kept_is_on_once_it_is_enabled(app, seeded):
 def test_enabling_a_flag_closed_as_kept_is_offered_to_who_may_turn_it_on(app, seeded):
     for method, path, body in [("PUT", "disable", None), ("PUT", "state", {"state": "kept"})]:
         app.server.api(method, f"/v1/flags/new-ui/{path}", *([body] if body else []))
-    for name, permissions in {"disabler": ["flags.disable"], "both": ["flags.disable", "flags.set-all"]}.items():
-        app.server.api("POST", "/v1/roles", {"name": name, "permissions": permissions})
     app.sign_in(VIEWER)
-    for role, offered in [("disabler", False), ("both", True)]:
-        app.limit(VIEWER, {"role": role, "groups": None, "own_flags": False})
+    for level, offered in [("viewer", False), ("project_admin", True)]:
+        app.give(VIEWER, level)
         app.open("flags/new-ui")
         expect(app.region("Closed: kept")).to_be_visible()
         expect(app.button("Enable")).to_have_count(int(offered))
@@ -776,7 +774,7 @@ def test_a_confirmation_outside_the_default_project_names_the_project(app, serve
     server.api("POST", "/v1/flags", {"name": "meter-only"}, project="meters")
     app.sign_in()
     ada = server.api("GET", "/v1/people")["people"][0]["id"]
-    server.api("PUT", f"/v1/people/{ada}/install-admin", {"install_admin": True})
+    server.api("PUT", f"/v1/people/{ada}/system-admin", {"system_admin": True})
     app.open("flags/meter-only?project=meters")
     app.heading("meter-only")
 
@@ -807,55 +805,27 @@ def test_a_viewer_is_offered_no_change(app, seeded):
     app.check("viewer")
 
 
-def test_details_show_the_flags_values_alone_to_a_person_limited_to_groups(app, seeded):
-    app.server.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    # The server tells the project's fields to nobody limited to groups, so the page does not ask.
-    app.open("flags/new-ui")
-    app.heading("new-ui")
-    expect(app.region("Details")).to_contain_text("No details are set.")
-    app.check("details-limited")
-
-
-def test_a_person_limited_to_a_group_changes_the_flag_for_it_alone(app, seeded):
-    app.server.api("POST", "/v1/groups", {"name": "field"})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
-    app.settle()
-    app.open("flags/fast-boot")
-    app.heading("fast-boot")
-
-    for barred in ["Close", "Disable", "Edit limits", "Add owner", "Edit details", "Delete", "Turn on"]:
-        expect(app.button(barred)).to_have_count(0)
-    app.button("Add group").click()
-    # The server suggests only the groups they reach.
-    app.dialog().get_by_label("Group", exact=True).click()
-    expect(app.dialog().get_by_role("option")).to_have_text(["lab"])
-    app.dialog().get_by_label("Group", exact=True).fill("lab")
-    app.confirms("No device changes at its next check-in.")
-    app.check("limited-add-group")
-    app.confirm("Add group")
-    assert app.logged("set_setting")[0] == "Vic Viewer"
-    expect(app.rule("Device groups").get_by_role("link", name="lab")).to_be_visible()
-
-
-def test_a_person_limited_to_their_own_flags_changes_those_alone(app, seeded):
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+def test_a_member_changes_the_flags_they_own_and_nothing_of_another(app, seeded):
+    app.sign_in(MEMBER)
+    app.server.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(MEMBER)}")
     app.settle()
     app.open("flags/new-ui")
     app.heading("new-ui")
-    expect(changes(app)).to_have_count(0)
-    app.settle()
-
-    vic = next(each["id"] for each in app.server.api("GET", "/v1/people")["people"])
-    app.server.api("PUT", f"/v1/flags/new-ui/owners/person/{vic}")
-    app.page.reload()
-
     for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit details", "Delete"]:
         expect(app.button(offered)).to_be_visible()
+    app.check("member-own-flag")
     app.settle()
+
+    # On a flag another owns, a member is offered what a viewer is: nothing that changes it.
+    app.open("flags/fast-boot")
+    app.heading("fast-boot")
+    expect(app.region("Owners")).to_be_visible()
+    expect(changes(app)).to_have_count(0)
+    app.check("member-other-flag")
+    app.settle()
+
+    app.open("flags/new-ui")
+    app.heading("new-ui")
     # They may not list people, so they name one by ID.
     app.button("Add owner").click()
     app.dialog().get_by_label("Person", exact=True).check()
@@ -864,97 +834,6 @@ def test_a_person_limited_to_their_own_flags_changes_those_alone(app, seeded):
     app.dialog().get_by_role("button", name="Add").click()
     expect(app.dialog().get_by_role("alert")).to_contain_text("99")
     app.check("owner-by-id")
-
-
-def test_closing_and_deleting_are_offered_by_the_permission_for_each(app, seeded):
-    roles = {"closer": ["devices.read", "flags.close"], "deleter": ["flags.delete"], "setter": ["flags.set-all"]}
-    for name, permissions in roles.items():
-        app.server.api("POST", "/v1/roles", {"name": name, "permissions": permissions})
-    app.sign_in(VIEWER)
-    dialog = app.dialog()
-
-    def as_role(role):
-        app.limit(VIEWER, {"role": role, "groups": None, "own_flags": False})
-        app.open("flags/new-ui")
-        app.heading("new-ui")
-        app.settle()
-
-    as_role("setter")
-    for barred in ["Close", "Delete"]:
-        expect(app.button(barred)).to_have_count(0)
-    as_role("deleter")
-    expect(app.button("Close")).to_have_count(0)
-    app.button("Delete").click()
-    app.confirms("Delete only a flag made by mistake.", "Devices have declared it")
-    expect(dialog.get_by_role("button", name="Close it instead")).to_have_count(0)
-    # They can't see that devices declare it, so the server says so.
-    dialog.get_by_label("Type new-ui to confirm").fill("new-ui")
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags/new-ui?force=false", 409)
-    dialog.get_by_role("button", name="Delete").click()
-    expect(dialog.get_by_role("alert")).to_contain_text("devices still report declaring the flag")
-    expect(dialog.get_by_role("alert")).not_to_contain_text("1.4.0")
-    app.check("delete-unseen")
-    dialog.get_by_role("button", name="Cancel").click()
-
-    # Closing as dropped turns it on nowhere. Keeping it and reopening it can.
-    as_role("closer")
-    expect(app.button("Delete")).to_have_count(0)
-    app.button("Close").click()
-    expect(dialog.get_by_label("Keep the behaviour")).to_be_disabled()
-    dialog.get_by_label("Drop the behaviour").check()
-    app.confirms("1 device turned off")
-    app.check("close-limited")
-    app.confirm("Close as dropped")
-    expect(app.region("Closed: dropped")).to_be_visible()
-    assert app.logged("set_state") == ("Vic Viewer", moved("dropped", "active"))
-    expect(app.button("Reopen")).to_have_count(0)
-
-
-def test_a_person_who_cannot_see_devices_is_told_whom_a_change_reaches(app, seeded):
-    app.server.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set", "flags.set-all", "flags.disable"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
-    app.settle()
-    app.open("flags/new-ui")
-    app.heading("new-ui")
-    expect(app.region("Device health")).to_have_count(0)
-
-    app.button("Disable").click()
-    app.confirms("Reaches every device at its next check-in.")
-    app.check("reach-without-counts")
-    app.dialog().get_by_role("button", name="Cancel").click()
-    app.rule("Device groups").get_by_role("switch").click()
-    app.confirms("Reaches every device in the group at its next check-in.")
-
-
-def test_a_person_who_cannot_see_devices_retries_by_id_and_on_all(app, seeded):
-    app.server.check_in("sensor-3", ["fast-boot"], {"fast-boot": REVERTED})
-    app.server.api("POST", "/v1/roles", {"name": "retrier", "permissions": ["flags.retry"]})
-    app.sign_in(VIEWER)
-    app.limit(VIEWER, {"role": "retrier", "groups": None, "own_flags": False})
-    app.settle()
-    app.open("flags/fast-boot")
-    app.heading("fast-boot")
-    rule, dialog = app.rule("Devices that reverted it stay off"), app.dialog()
-    expect(rule).to_contain_text("You can't see devices")
-    expect(rule).not_to_contain_text("Not in use")
-
-    app.button("Retry a device").click()
-    expect(dialog.get_by_role("button", name="Retry")).to_be_disabled()
-    dialog.get_by_label("Device ID").fill("sensor-3")
-    app.confirms("Reaches the device at its next check-in, if it reverted the flag.")
-    app.check("retry-by-id")
-    dialog.get_by_role("button", name="Retry").click()
-    expect(dialog.get_by_role("status")).to_have_text("Retried on 1 device.")
-    app.confirm("Close")
-    assert app.logged("retry") == ("Vic Viewer", {"flag": "fast-boot", "device": "sensor-3", "retried": 1})
-
-    app.button("Retry all").click()
-    app.confirms("Reaches every device that reverted it at its next check-in.")
-    dialog.get_by_role("button", name="Retry").click()
-    expect(dialog.get_by_role("status")).to_have_text("Retried on 2 devices.")
-    app.confirm("Close")
-    assert app.logged("retry") == ("Vic Viewer", {"flag": "fast-boot", "device": None, "retried": 2})
 
 
 def test_adding_a_group_searches_the_server_and_never_reads_every_group(app, server):

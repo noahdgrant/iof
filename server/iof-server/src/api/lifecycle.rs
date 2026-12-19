@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
-use super::hooks::{Needs, Proposed, Reach};
-use super::{Answer, Api, Body, Error, allowed, may_change, may_own, no_content, unlimited};
+use super::hooks::{Needs, Proposed};
+use super::{Answer, Api, Body, Error, allowed, may_change, may_own, needs, no_content};
 use crate::conditions;
 use crate::decision_hooks::Change;
 use crate::freezes;
@@ -159,8 +159,8 @@ pub(super) async fn may_move<'a>(
     name: &'a str,
     to: Lifecycle,
 ) -> Result<(Needs<'a>, Moved), Error> {
-    let needs = Needs::of_flag(to.permissions(), Reach::Unlimited, name, Takes::Any);
-    needs.access(transaction, caller).await?;
+    let needs = Needs::of_flag(to.permissions(), None, name, Takes::Any);
+    needs.access(caller)?;
     may_own(transaction, caller, name).await?;
     let from = state_of(transaction, &caller.project, name)
         .await?
@@ -325,7 +325,7 @@ pub(super) async fn may_delete(
     flag: &str,
     force: bool,
 ) -> Result<BTreeMap<Option<String>, u64>, Error> {
-    unlimited(caller, Permission::FlagsDelete)?;
+    needs(caller, Permission::FlagsDelete)?;
     may_change(transaction, caller, flag, Takes::Any).await?;
     let versions = declaring(transaction, &caller.project, flag).await?;
     if !versions.is_empty() && !force {
@@ -613,7 +613,6 @@ async fn measure(
     .fetch_all(&mut **transaction)
     .await?;
     let devices = declarations(transaction, &caller.project).await?;
-    let within = roles::reached(transaction, caller).await?;
     let on: HashSet<(String, String)> = sqlx::query_as(
         "SELECT device_id, flag FROM device_flags
          WHERE project = $1 AND state IN ('on_trial', 'confirmed')",
@@ -634,9 +633,6 @@ async fn measure(
             flags: declared,
             ..
         } = device;
-        if within.as_ref().is_some_and(|ids| !ids.contains(&id)) {
-            continue;
-        }
         reached += 1;
         for flag in declared {
             let has_on = on.contains(&(id.clone(), flag.clone()));

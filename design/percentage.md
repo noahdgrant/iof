@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`resolve.rs`](../server/iof-server/src/resolve.rs), [`0007_percentages.sql`](../server/iof-server/migrations/0007_percentages.sql), [`api.rs`](../server/iof-server/src/api.rs) |
-| Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [web UI design](ui.md); [protocol design](protocol.md) |
+| Related | [Server design](server.md); [projects design](projects.md); [access levels design](roles.md); [web UI design](ui.md); [protocol design](protocol.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
@@ -91,7 +91,7 @@ Setting a percentage is setting the flag for that target: the route, the permiss
 | `PUT /v1/flags/{name}/settings/devices/{device}` | A percentage gets 400 |
 | `GET /v1/flags`, `GET /v1/flags/{name}` | A target's setting may be a percentage. A flag with one gains `rollouts`, in the list only with `counts=true`, since counting reads the whole fleet: `{"all_devices": {"in", "devices"} or null, "groups": {name: {"in", "devices"}}}` |
 
-`devices` counts the devices the percentage decides for: for all devices, those that have checked in and that no setting of the flag for a group or a device decides for, a [field that must be known](fields.md#a-field-that-must-be-known) included, and for a group, its members, whether or not they have ([decision](percentage/decisions/2026-12-14-count-the-remaining-devices.md)). `in` counts those the percentage takes in, even where a limit, a revert or the flag being disabled decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
+`devices` counts the devices the percentage decides for: for all devices, those that have checked in and that no setting of the flag for a group or a device decides for, a [field that must be known](fields.md#a-field-that-must-be-known) included, and for a group, its members, whether or not they have ([decision](percentage/decisions/2026-12-14-count-the-remaining-devices.md)). `in` counts those the percentage takes in, even where a limit, a revert or the flag being disabled decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`.
 
 A percentage is a string, as on and off are, so a client built before it reads the flag list unchanged.
 

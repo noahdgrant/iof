@@ -27,9 +27,9 @@ def server(tmp_path, forge):
 
 
 def open_plugins(app):
-    """Signs in as an install admin, at the plugins."""
+    """Signs in as a system admin, at the plugins."""
     app.sign_in()
-    app.install_admin(ADMIN)
+    app.system_admin(ADMIN)
     app.open("plugins")
     app.heading("Plugins")
     app.settle()
@@ -95,13 +95,8 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
 
     edit(app, "Grant")
     dialog.get_by_label("default").check()
-    dialog.get_by_label("Role").select_option("operator")
-    dialog.get_by_label("Only the devices of some groups").check()
-    # Limited to groups and none named is not every device.
-    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
-    describes(dialog.get_by_label("Groups, one a line"), "Name at least one group.")
-    dialog.get_by_label("Groups, one a line").fill("lab\n")
-    dialog.get_by_label("Only the flags it owns").check()
+    # It asks for reports, which is a project admin's.
+    dialog.get_by_label("Level").select_option("project_admin")
     dialog.get_by_label("flag.disabled").check()
     dialog.get_by_label("Storage").fill("64 KB")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
@@ -128,7 +123,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     granted = section(app, "Grant")
     for says in [
         "Projectsdefault",
-        "Roleoperator, only the groups lab, only the flags it owns",
+        "LevelProject admin",
         "Storage64 KiB",
         "Clock and timersYes",
         "api.example.net, tickets.example.net:8443",
@@ -149,7 +144,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     assert app.installed_log("set_plugin_settings")[1]["settings"] == ["group"]
 
     app.button("Turn on").click()
-    expect(dialog).to_contain_text("It runs in default, with the role operator, only the groups lab, only the flags it owns.")
+    expect(dialog).to_contain_text("It runs in default, as a project admin.")
     expect(dialog).to_contain_text("It may call api.example.net, tickets.example.net:8443.")
     expect(dialog).to_contain_text("It is unsigned: nothing shows who made it.")
     expect(dialog).to_contain_text("Asked before changes in default, which are refused while it has failed.")
@@ -247,7 +242,7 @@ def test_a_form_says_that_what_it_replaces_changed_meanwhile(app, seeded, compon
     app.confirm("Install")
     app.heading("example")
     for title, path, change in [
-        ("Grant", "grant", {"projects": ["default"], "role": "viewer"}),
+        ("Grant", "grant", {"projects": ["default"], "level": "viewer"}),
         ("Settings", "settings", {"settings": {"group": "lab"}}),
         ("Limits", "limits", {"call_timeout_ms": 400}),
     ]:
@@ -455,13 +450,13 @@ def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forg
     expect(origin).to_contain_text("Publisheracme-2027")
 
 
-def test_only_an_install_admin_is_offered_plugins(app, seeded):
+def test_only_a_system_admin_is_offered_plugins(app, seeded):
     app.sign_in(ADMIN)
     main = app.page.get_by_role("main")
     for path, heading in [("plugins", "Plugins"), ("plugins/example", "example")]:
         app.open(path)
         app.heading(heading)
-        expect(main).to_contain_text("Only install admins can see plugins.")
+        expect(main).to_contain_text("Only system admins can see plugins.")
         expect(main.get_by_role("button")).to_have_count(0)
         expect(app.page.get_by_role("link", name="Plugins", exact=True)).to_have_count(1 if path == "plugins/example" else 0)
-    app.check("not-an-install-admin")
+    app.check("not-a-system-admin")

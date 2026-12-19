@@ -21,11 +21,11 @@ use support::{Install, MEMORY, NOW, TIMEOUT, component};
 const FLAG: &str = "new_ui";
 const DEVICES: [&str; 8] = ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"];
 
-/// The plugin's role has what the schedules change, and the events it needs.
+/// The plugin's level has what the schedules change, and the events it needs.
 fn grant() -> Value {
     json!({
         "projects": ["default"],
-        "role": "operator",
+        "level": "project_admin",
         "events": [
             "flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled",
             "flag.deleted", "flag.state_set", "flag.frozen",
@@ -37,7 +37,7 @@ fn grant() -> Value {
 
 struct Rollout {
     install: Install,
-    /// An operator of the default project, for every device and flag.
+    /// A project admin of the default project.
     operator: String,
 }
 
@@ -56,7 +56,7 @@ async fn rollout_with(grant: Value) -> Rollout {
     install.grant("rollout-schedules", grant).await;
     install.enable("rollout-schedules", true).await;
     install.plugins.run_due().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
     Rollout { install, operator }
 }
 
@@ -64,11 +64,8 @@ async fn rollout() -> Rollout {
     rollout_with(grant()).await
 }
 
-async fn key(install: &Install, name: &str, role: &str, groups: Option<&[&str]>) -> String {
-    let mut body = json!({"name": name, "kind": "operator", "role": role});
-    if let Some(groups) = groups {
-        body["groups"] = json!(groups);
-    }
+async fn key(install: &Install, name: &str, level: &str) -> String {
+    let body = json!({"name": name, "kind": "operator", "level": level});
     let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
     made["key"].as_str().unwrap().to_owned()
 }
@@ -412,43 +409,6 @@ async fn a_change_made_while_two_schedules_run_still_pauses_both() {
     for schedule in listed["schedules"].as_array().unwrap() {
         assert_eq!(schedule["state"], "paused", "{listed}");
     }
-}
-
-#[tokio::test]
-async fn a_key_limited_to_groups_lists_only_the_schedules_of_its_groups() {
-    let r = rollout().await;
-    for group in ["beta", "gamma"] {
-        r.install
-            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
-            .await;
-    }
-    let steps = json!([{"percent": 10, "wait_seconds": 0}]);
-    r.ok(
-        "create",
-        json!({"flag": FLAG, "steps": steps, "confirmed_percent": 0}),
-    )
-    .await;
-    for group in ["beta", "gamma"] {
-        r.ok(
-            "create",
-            json!({"flag": FLAG, "group": group, "steps": steps, "confirmed_percent": 0}),
-        )
-        .await;
-    }
-    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
-
-    let (status, limited) = r.act(&beta, "list", json!({})).await;
-    let (_, everything) = r.act(&r.operator, "list", json!({})).await;
-
-    assert_eq!(status, StatusCode::OK);
-    let groups: Vec<&Value> = limited["schedules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|schedule| &schedule["group"])
-        .collect();
-    assert_eq!(groups, [&json!("beta")], "{limited}");
-    assert_eq!(everything["schedules"].as_array().unwrap().len(), 3);
 }
 
 // Pausing on reverts: IOF-212.
@@ -809,7 +769,7 @@ async fn any_change_to_the_flag_the_schedule_did_not_make_pauses_it_until_a_resu
     r.install
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
-    let other = key(&r.install, "otto", "admin", None).await;
+    let other = key(&r.install, "otto", "project_admin").await;
     let root = r.install.root.clone();
     let settings = format!("/v1/flags/{FLAG}/settings");
     let cases: Vec<(&str, String, String, Value)> = vec![
@@ -888,7 +848,7 @@ async fn a_schedule_never_undoes_a_rollback_and_a_resume_sets_nothing() {
 async fn a_change_by_another_plugin_pauses_a_schedule_too() {
     let r = rollout().await;
     let probe = json!({
-        "projects": ["default"], "role": "admin", "clock": true, "storage_bytes": 65536,
+        "projects": ["default"], "level": "project_admin", "clock": true, "storage_bytes": 65536,
     });
     r.create(&[(50, 0), (100, 0)], 0, None).await;
     let command =
@@ -1231,7 +1191,7 @@ async fn a_schedule_and_a_schedule_template_go_on_in_their_project_under_its_new
 #[tokio::test]
 async fn nothing_of_schedules_is_there_until_the_plugin_is_installed_and_on() {
     let install = Install::new().await;
-    let operator = key(&install, "oli", "operator", None).await;
+    let operator = key(&install, "oli", "project_admin").await;
     let path = "/v1/plugins/rollout-schedules/actions/list";
 
     let (status, _) = install
@@ -1592,7 +1552,7 @@ async fn schedule_template_for_answers_the_schedule_template_a_bare_create_would
     assert!(missing.contains("no flag is named"), "{missing}");
 
     // It changes nothing: a reader asks it, and the change log does not hear of it.
-    let viewer = key(&r.install, "eve", "viewer", None).await;
+    let viewer = key(&r.install, "eve", "viewer").await;
     let (status, answer) = r
         .act(&viewer, "schedule-template-for", json!({"flag": FLAG}))
         .await;
@@ -1785,27 +1745,11 @@ async fn a_schedule_template_that_is_there_is_chosen_from_schedule_template_list
 }
 
 #[tokio::test]
-async fn managing_schedule_templates_needs_what_setting_a_flag_for_all_devices_needs() {
+async fn managing_schedule_templates_needs_a_project_admin() {
     let r = rollout().await;
-    r.install
-        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
-        .await;
-    let viewer = key(&r.install, "eve", "viewer", None).await;
-    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
-    let own = r
-        .install
-        .ok(
-            Method::POST,
-            "/v1/keys",
-            Some(
-                json!({"name": "owen", "kind": "operator", "role": "operator", "own_flags": true}),
-            ),
-        )
-        .await["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    for token in [&viewer, &beta, &own] {
+    let viewer = key(&r.install, "eve", "viewer").await;
+    let own = key(&r.install, "owen", "member").await;
+    for token in [&viewer, &own] {
         for (action, body) in [
             ("schedule-template-create", standard()),
             ("schedule-template-edit", standard()),
@@ -1815,13 +1759,10 @@ async fn managing_schedule_templates_needs_what_setting_a_flag_for_all_devices_n
             assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
         }
     }
-    let (_, answer) = r.act(&beta, "schedule-template-create", standard()).await;
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("not limited to groups"),
-        "{answer}"
+    let (_, answer) = r.act(&own, "schedule-template-create", standard()).await;
+    assert_eq!(
+        answer["error"],
+        "this needs a project admin, and the key \"owen\" is a member"
     );
     // Anyone who may read devices reads them, and a connector does not.
     let (status, _) = r.act(&viewer, "schedule-template-list", json!({})).await;
@@ -1910,26 +1851,13 @@ async fn a_first_step_that_a_decision_hook_denies_creates_no_schedule() {
 }
 
 #[tokio::test]
-async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_limits() {
+async fn managing_a_schedule_needs_what_setting_the_flag_needs() {
     let r = rollout().await;
     r.install
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
-    let viewer = key(&r.install, "eve", "viewer", None).await;
-    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
-    let own = r
-        .install
-        .ok(
-            Method::POST,
-            "/v1/keys",
-            Some(
-                json!({"name": "owen", "kind": "operator", "role": "operator", "own_flags": true}),
-            ),
-        )
-        .await["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let viewer = key(&r.install, "eve", "viewer").await;
+    let own = key(&r.install, "owen", "member").await;
     let all = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
                      "confirmed_percent": 0});
     let group = json!({"flag": FLAG, "group": "beta", "steps": [{"percent": 10, "wait_seconds": 0}],
@@ -1944,32 +1872,34 @@ async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_lim
     assert_eq!(status, StatusCode::OK);
     let (status, _) = r.act(&r.install.connector, "list", json!({})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // A key limited to a group has the group's schedule and not the one for all devices.
-    let (status, answer) = r.act(&beta, "create", all.clone()).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-    assert!(
-        answer["error"]
-            .as_str()
-            .unwrap()
-            .contains("not limited to groups")
-    );
-    let (status, answer) = r.act(&beta, "create", group.clone()).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    let (status, _) = r
-        .act(&beta, "pause", json!({"flag": FLAG, "group": "beta"}))
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    // A key limited to its own flags has none here.
-    let (status, answer) = r.act(&own, "create", all).await;
+    // A member who does not own the flag has none of its schedules.
+    let (status, answer) = r.act(&own, "create", all.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     assert!(answer["error"].as_str().unwrap().contains(FLAG));
     assert_eq!(r.setting().await, Value::Null);
+    // Once it owns it, it does.
+    let keys = r.install.ok(Method::GET, "/v1/keys", None).await;
+    let owen = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["name"] == "owen")
+        .unwrap()["id"]
+        .clone();
+    let owners = format!("/v1/flags/{FLAG}/owners/key/{owen}");
+    r.install.ok(Method::PUT, &owners, None).await;
+    let (status, answer) = r.act(&own, "create", group.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, _) = r
+        .act(&own, "pause", json!({"flag": FLAG, "group": "beta"}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]
-async fn a_plugin_without_the_role_for_a_step_pauses_instead_of_changing_anything() {
+async fn a_plugin_without_the_level_for_a_step_pauses_instead_of_changing_anything() {
     let mut viewer = grant();
-    viewer["role"] = json!("viewer");
+    viewer["level"] = json!("viewer");
     let r = rollout_with(viewer).await;
 
     let body = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],

@@ -38,7 +38,7 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     dialog.get_by_role("checkbox", name="Ada Admin").check()
     dialog.get_by_label("Search people").fill("")
     dialog.get_by_role("checkbox", name="Vic Viewer").check()
-    # A connector key has no role, so it is not offered.
+    # A connector key has no level, so it is not offered.
     expect(dialog.get_by_role("group", name="Keys").get_by_role("checkbox")).to_have_count(1)
     dialog.get_by_role("checkbox", name="ci-script").check()
     expect(dialog).to_contain_text("This adds 3.")
@@ -86,27 +86,6 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     assert app.logged("delete_team")[1]["id"] == team
 
 
-def test_a_person_who_may_list_nobody_names_members_by_id(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "clerk", "permissions": ["teams.manage"]})
-    team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
-    app.sign_in(VIEWER)
-    vic = app.id_of(VIEWER)
-    seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": 1}]})
-    app.limit(VIEWER, {"role": "clerk", "groups": None, "own_flags": False})
-    app.open("teams")
-    app.heading("Teams")
-    app.change("firmware", "Set members")
-    expect(app.dialog().get_by_role("checkbox")).to_have_count(1)
-    people = app.dialog().get_by_label("People to add, by ID")
-    people.fill("vic")
-    expect(app.dialog().get_by_role("button", name="Save")).to_be_disabled()
-    people.fill(str(vic))
-    app.check("by-id")
-    app.confirm("Save")
-    expect(app.row("firmware")).to_contain_text("Vic Viewer")
-    assert app.logged("set_team_members")[0] == "Vic Viewer"
-
-
 def test_another_persons_change_to_a_team_is_shown_and_not_undone(app, seeded):
     team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "fw-devs"})["id"]
     sign_in(app)
@@ -143,7 +122,7 @@ def test_no_teams_and_a_viewer(app, seeded):
     app.check("no-teams")
 
     team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
-    keys = [seeded.api("POST", "/v1/keys", {"name": f"ci-{n:02}", "kind": "operator", "role": "viewer"})["id"] for n in range(14)]
+    keys = [seeded.api("POST", "/v1/keys", {"name": f"ci-{n:02}", "kind": "operator", "level": "viewer"})["id"] for n in range(14)]
     seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": key} for key in keys]})
     app.settle()
     app.page.reload()

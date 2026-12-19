@@ -62,7 +62,7 @@ Enabling a disabled flag clears what decided who got it, so that a flag is never
 
 ### Routes and permissions
 
-`PUT /v1/flags/{name}/freeze` freezes a flag and answers `{"devices": N}`, how many it is kept on. `DELETE` of the same unfreezes it. Freezing needs `flags.disable` and unfreezing `flags.set-all`. Neither is for a caller limited to groups, and one limited to its own flags must own the flag (IOF-274).
+`PUT /v1/flags/{name}/freeze` freezes a flag and answers `{"devices": N}`, how many it is kept on. `DELETE` of the same unfreezes it. Freezing needs `flags.disable` and unfreezing `flags.set-all`. A member must own the flag (IOF-274).
 
 `POST /v1/flags/{name}/preview` takes `{"change": "freeze"}` and `{"change": "unfreeze"}`. It answers `keeps`, the number of devices the freeze keeps or would keep, and `effect`, how many devices turn on and off by it. For a freeze, those that turn on are the kept ones the settings would turn off, and those that turn off are the ones the settings turn on and no set has reached.
 

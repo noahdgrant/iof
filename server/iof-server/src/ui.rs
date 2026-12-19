@@ -128,14 +128,14 @@ fn host(
     if let Some(plugins) = sign_in.and_then(|sign_in| sign_in.plugins.clone()) {
         return plugins;
     }
-    let mapped_roles = sign_in
+    let mapped_projects = sign_in
         .iter()
         .flat_map(|sign_in| &sign_in.oidc.map)
-        .map(|entry| (entry.project.clone(), entry.role.clone()))
+        .map(|entry| entry.project.clone())
         .collect();
     let options = Options {
         restore_on_enable,
-        mapped_roles,
+        mapped_projects,
         webhooks: sign_in.and_then(|sign_in| sign_in.webhooks),
         decision_hooks: sign_in
             .map(|sign_in| sign_in.decision_hooks)
@@ -237,7 +237,7 @@ impl Session {
 enum Unanswered {
     /// It carries no live session.
     SignedOut,
-    /// An install admin named a project that does not exist.
+    /// A system admin named a project that does not exist.
     NoProject(String),
     Failed(String),
 }
@@ -261,7 +261,7 @@ impl Ui {
             .await
             .map_err(failed)?
             .ok_or(Unanswered::SignedOut)?;
-        let listed = if caller.install_admin {
+        let listed = if caller.system_admin {
             projects::list(&mut connection).await
         } else {
             projects::of_person(&mut connection, caller.id).await
@@ -278,9 +278,9 @@ impl Ui {
             token: token.to_owned(),
             schedules,
         };
-        // Only an install admin is told that a project does not exist; anyone else is
-        // refused as for one they have no role in.
-        if session.caller.install_admin && !session.projects.contains(&session.caller.project) {
+        // Only a system admin is told that a project does not exist; anyone else is
+        // refused as for one they have no level in.
+        if session.caller.system_admin && !session.projects.contains(&session.caller.project) {
             let message = format!("no project is named \"{}\"", session.caller.project);
             return Err(Unanswered::NoProject(message));
         }

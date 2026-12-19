@@ -35,7 +35,7 @@ pub use rmcp::model::Extensions as Request;
 /// What an MCP client is told about the server as it connects.
 const INSTRUCTIONS: &str = "\
 The operator API of an IoF server, which turns new firmware behaviour on and off on IoT \
-devices. Each tool is one route of the API and runs with the role and limits of the API key \
+devices. Each tool is one route of the API and runs with the level of the API key \
 this server was given; a refusal says what the call needed. Every change is real, reaches \
 devices at their next check-in and is recorded in the change log under that key. IoF's \
 guides, as of the server's version, and the guides of the project's plugins are resources: \

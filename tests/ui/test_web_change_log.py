@@ -26,7 +26,7 @@ def busy(seeded):
     seeded.api("DELETE", "/v1/flags/new-ui/owners/team/1")
     seeded.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "25%"})
     seeded.api("PUT", "/v1/flags/new-ui/disable")
-    key = seeded.api("POST", "/v1/keys", {"name": "old-script", "kind": "operator", "role": "viewer", "groups": ["lab"]})
+    key = seeded.api("POST", "/v1/keys", {"name": "old-script", "kind": "operator", "level": "viewer"})
     seeded.api("DELETE", f"/v1/keys/{key['id']}")
     return seeded
 
@@ -39,7 +39,7 @@ def test_each_change_is_said_in_words_with_its_detail_on_request(app, busy):
     for at, words in enumerate(
         [
             "revoked the key old-script",
-            "created the key old-script with the role viewer, limited to lab",
+            "created the key old-script as a viewer",
             "disabled new-ui",
             "set new-ui to 25% of all devices",
             "removed the team Modem from the owners of new-ui",
@@ -138,16 +138,11 @@ def test_the_log_is_narrowed_to_one_person(app, seeded):
     expect(app.page.locator("tbody tr")).to_have_count(2)
 
 
-def test_a_viewer_reads_the_log_and_a_person_limited_to_groups_does_not(app, seeded):
+def test_a_viewer_reads_the_log(app, seeded):
     sign_in(app, person=VIEWER)
-    expect(newest(app)).to_contain_text("created the key ci-script with the role operator")
-    app.settle()
-
-    app.limit(VIEWER, {"role": "viewer", "groups": ["lab"], "own_flags": False})
-    expect(app.page.get_by_role("main")).to_contain_text("You can't see the change log.")
+    expect(newest(app)).to_contain_text("created the key ci-script as a member")
     pages = app.page.get_by_role("navigation", name="Pages")
-    expect(pages.get_by_text("Change log")).to_have_count(0)
-    app.check("limited")
+    expect(pages.get_by_text("Change log")).to_have_count(1)
 
 
 def test_only_the_newest_changes_are_read_again_on_a_timer(app, seeded):

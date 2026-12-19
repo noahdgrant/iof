@@ -36,7 +36,7 @@ export const NEVER_ASKED = [
   "Freezing, disabling or deleting a flag, closing it as dropped, or reopening one closed as kept",
   "Adding a standing exclusion",
   "Groups and their devices, except letting one out of a standing exclusion's group",
-  "People, keys, roles, teams, webhooks and decision hooks",
+  "People, keys, teams, webhooks and decision hooks",
 ];
 
 const plural = (number: number, one: string, many = `${one}s`) => `${count(number)} ${number === 1 ? one : many}`;

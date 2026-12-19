@@ -195,11 +195,11 @@ function fromRollout(answer: ScheduleTemplateFor | undefined, chosen: string): s
     : `The flag's rollout picks the schedule template ${answer.schedule_template.name}.`;
 }
 
-/** Creates a schedule. `everywhere` is whether the person may set a flag for all devices, and
- * `groups` are the only ones they may set one for, if they are limited to some. Others are
- * searched for where the person `reads` them. `flag` fills in the flag it starts with. */
-export function CreateSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean; flag?: string }) {
-  const { everywhere, groups, reads, project, csrf, onClose } = props;
+/** Creates a schedule. `everywhere` is whether the person may set a flag for all devices. The
+ * groups are searched for where the person `reads` them. `flag` fills in the flag it starts
+ * with. */
+export function CreateSchedule(props: Context & { everywhere: boolean; reads: boolean; flag?: string }) {
+  const { everywhere, reads, project, csrf, onClose } = props;
   const [typed, setTyped] = useState(props.flag ?? "");
   const [groupTyped, setGroup] = useState("");
   const [plan, setPlan] = useState<Typed>(EMPTY);
@@ -225,7 +225,7 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
     queryFn: async () =>
       (await answered(operator(project).GET("/v1/flags", { params: { query: { q: settledFlag || undefined, state: "active", limit: 20 } } }))).flags,
   });
-  const suggested = useGroupSearch(project, settledGroup, { enabled: reads && groups === undefined });
+  const suggested = useGroupSearch(project, settledGroup, { enabled: reads });
   // What is there now is read by name, since the suggestions are only the first few.
   const read = useQuery({ ...flagQuery(settledFlag, project), enabled: settledFlag !== "" });
   // The plugin says which schedule template the flag's rollout picks: the rollout is its attachment.
@@ -299,26 +299,15 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
         <Combobox data-start required spellCheck={false} className={field} value={typed} choices={found.data?.map(({ name }) => name) ?? []} onChange={setTyped} />
       </Labelled>
       <Labelled label="For">
-        {groups ? (
-          <select required={!everywhere} className={field} value={group} onChange={(event) => setGroup(event.target.value)}>
-            <option value="">{everywhere ? "All devices" : "Choose a group"}</option>
-            {groups.map((name) => (
-              <option key={name} value={name}>
-                Group {name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <Combobox
-            required={!everywhere}
-            spellCheck={false}
-            placeholder={everywhere ? "All devices, or a group's name" : "A group's name"}
-            className={field}
-            value={groupTyped}
-            choices={suggested.data?.groups.map(({ name }) => name) ?? []}
-            onChange={setGroup}
-          />
-        )}
+        <Combobox
+          required={!everywhere}
+          spellCheck={false}
+          placeholder={everywhere ? "All devices, or a group's name" : "A group's name"}
+          className={field}
+          value={groupTyped}
+          choices={suggested.data?.groups.map(({ name }) => name) ?? []}
+          onChange={setGroup}
+        />
       </Labelled>
       {(scheduleTemplates.data?.schedule_templates.length ?? 0) > 0 && (
         <Labelled label="Schedule template">

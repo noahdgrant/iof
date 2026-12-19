@@ -11,7 +11,7 @@ import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { count } from "../lib/count.ts";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
 import { AddDevices, CreateGroup, RemoveDevices, SetConditions } from "./dialogs.tsx";
@@ -112,7 +112,7 @@ export function GroupsPage() {
   const [asked, setAsked] = useState<"create" | "add" | "remove" | "conditions">();
   if (!session) return <PageHeader title="Groups" />;
   const reads = may(session, "devices.read");
-  const manages = mayEverywhere(session, "groups.manage");
+  const manages = may(session, "groups.manage");
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   return (
     <>

@@ -1,5 +1,5 @@
 //! The MCP server at `/mcp`, used by the official MCP client over HTTP against the routes
-//! the server serves, with keys of differing roles and limits (IOF-227 to IOF-229). Each
+//! the server serves, with keys of differing levels (IOF-227 to IOF-229). Each
 //! test has its own server and database.
 
 use iof_server_test_support::database as test_database;
@@ -18,7 +18,7 @@ use sqlx::AnyPool;
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::plugins::{Options, Plugins};
-use iof_server::roles::{Access, Role};
+use iof_server::roles::Level;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
@@ -71,20 +71,15 @@ impl Server {
             pool,
             admin: String::new(),
         };
-        server.admin = server.key("alice", Role::Admin, None).await;
+        server.admin = server.key("alice", Level::ProjectAdmin).await;
         server
     }
 
     /// A new operator key of the default project.
-    async fn key(&self, name: &str, role: Role, groups: Option<Vec<String>>) -> String {
-        let access = Access {
-            role,
-            groups,
-            own_flags: false,
-        };
+    async fn key(&self, name: &str, level: Level) -> String {
         let mut connection = self.pool.acquire().await.unwrap();
         let kind = keys::Kind::Operator;
-        keys::create(&mut connection, name, kind, Some(&access), "test", 0)
+        keys::create(&mut connection, name, kind, Some(level), "test", 0)
             .await
             .unwrap()
             .1
@@ -205,7 +200,7 @@ async fn a_read_answers_what_the_api_answers() {
 #[tokio::test]
 async fn a_change_is_made_and_logged_under_the_key() {
     let server = Server::start().await;
-    let bot = server.key("release-bot", Role::Operator, None).await;
+    let bot = server.key("release-bot", Level::Member).await;
     let client = server.connect(&bot, None).await;
     done(
         &client,
@@ -281,9 +276,9 @@ async fn one_setting_is_given_to_many_flags_after_a_dry_run() {
 }
 
 #[tokio::test]
-async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
+async fn a_level_without_the_permission_is_refused_with_what_it_needed() {
     let server = Server::start().await;
-    let viewer = server.key("dashboard", Role::Viewer, None).await;
+    let viewer = server.key("dashboard", Level::Viewer).await;
     let client = server.connect(&viewer, None).await;
     let refusal = refused(
         &client,
@@ -300,14 +295,13 @@ async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     );
 }
 
-/// IOF-400: among the built-in roles only an admin manages standing exclusions, and any
-/// role reads them.
+/// IOF-400: only a project admin manages standing exclusions, and every level reads them.
 #[tokio::test]
-async fn a_key_that_is_not_an_admins_is_refused_a_standing_exclusion() {
+async fn a_member_is_refused_a_standing_exclusion() {
     let server = Server::start().await;
     let admin = server.connect(&server.admin, None).await;
     done(&admin, "createGroup", json!({"body": {"name": "lab"}})).await;
-    let operator = server.key("release-bot", Role::Operator, None).await;
+    let operator = server.key("release-bot", Level::Member).await;
     let client = server.connect(&operator, None).await;
 
     let why = json!({"group": "lab", "body": {"why": "no new behaviour"}});
@@ -330,20 +324,23 @@ async fn a_key_that_is_not_an_admins_is_refused_a_standing_exclusion() {
 }
 
 #[tokio::test]
-async fn a_key_limited_to_groups_is_held_to_them() {
+async fn a_member_changes_only_the_flags_it_owns() {
     let server = Server::start().await;
     let admin = server.connect(&server.admin, None).await;
     done(&admin, "createFlag", json!({"body": {"name": "dark-mode"}})).await;
-    done(&admin, "createGroup", json!({"body": {"name": "beta"}})).await;
-    let limited = server
-        .key("beta-bot", Role::Operator, Some(vec!["beta".to_owned()]))
-        .await;
-    let client = server.connect(&limited, None).await;
+    let member = server.key("beta-bot", Level::Member).await;
+    let client = server.connect(&member, None).await;
+    done(
+        &client,
+        "createFlag",
+        json!({"body": {"name": "light-mode"}}),
+    )
+    .await;
     let on = json!({"value": "on"});
     done(
         &client,
-        "setGroup",
-        json!({"name": "dark-mode", "group": "beta", "body": on}),
+        "setAllDevices",
+        json!({"name": "light-mode", "body": on}),
     )
     .await;
     let refusal = refused(
@@ -353,6 +350,11 @@ async fn a_key_limited_to_groups_is_held_to_them() {
     )
     .await;
     assert_eq!(refusal["status"], 403);
+    assert_eq!(
+        refusal["error"],
+        "this needs ownership of the flag \"dark-mode\", and the key \"beta-bot\" is a member, \
+         who changes only the flags they or their teams own"
+    );
 }
 
 #[tokio::test]
@@ -424,7 +426,7 @@ async fn a_request_without_a_live_operator_key_is_refused() {
 #[tokio::test]
 async fn a_revoked_key_is_refused_at_its_next_request() {
     let server = Server::start().await;
-    let bot = server.key("release-bot", Role::Operator, None).await;
+    let bot = server.key("release-bot", Level::Member).await;
     let client = server.connect(&bot, None).await;
     done(&client, "listFlags", json!({})).await;
     server
@@ -453,7 +455,7 @@ async fn a_request_from_a_web_page_is_refused() {
 async fn a_call_acts_in_the_project_it_or_the_connection_names() {
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -537,7 +539,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     options.sources.forge = releases.clone();
     let server = Server::with(options).await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (root_id, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (root_id, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     let identity = iof_server::oidc::Identity {
@@ -801,39 +803,27 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("retry", json!({"name": "f", "body": {"device": "pump-3"}})).await;
     let key = run(
         "createKey",
-        json!({"body": {"name": "k", "kind": "operator", "role": "viewer"}}),
+        json!({"body": {"name": "k", "kind": "operator", "level": "viewer"}}),
     )
     .await["id"]
         .clone();
     run("listKeys", json!({})).await;
     run(
         "setKeyAccess",
-        json!({"id": key, "body": {"role": "operator"}}),
+        json!({"id": key, "body": {"level": "project_admin"}}),
     )
     .await;
     run("listPeople", json!({})).await;
     run(
         "setPersonAccess",
-        json!({"id": person, "body": {"role": "viewer"}}),
+        json!({"id": person, "body": {"level": "viewer"}}),
     )
     .await;
     run(
-        "setInstallAdmin",
-        json!({"id": person, "body": {"install_admin": true}}),
+        "setSystemAdmin",
+        json!({"id": person, "body": {"system_admin": true}}),
     )
     .await;
-    run(
-        "createRole",
-        json!({"body": {"name": "r", "permissions": ["devices.read"]}}),
-    )
-    .await;
-    run(
-        "editRole",
-        json!({"name": "r", "body": {"permissions": ["change-log.read"]}}),
-    )
-    .await;
-    run("listRoles", json!({})).await;
-    run("deleteRole", json!({"name": "r"})).await;
     let team = run("createTeam", json!({"body": {"name": "t"}})).await["id"].clone();
     run("editTeam", json!({"id": team, "body": {"name": "u"}})).await;
     run(
@@ -1018,7 +1008,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
 async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -1033,7 +1023,7 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     });
     done(&client, "installPlugin", json!({"body": installed})).await;
     let grant = json!({
-        "projects": ["default"], "role": "operator", "clock": true, "storage_bytes": 1_048_576,
+        "projects": ["default"], "level": "project_admin", "clock": true, "storage_bytes": 1_048_576,
         "events": ["flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled"],
     });
     let name = "rollout-schedules";
@@ -1129,7 +1119,7 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
 
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -1257,7 +1247,7 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
 async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -1269,7 +1259,7 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     let installed = json!({"name": "watch", "component": component,
                            "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     done(&client, "installPlugin", json!({"body": installed})).await;
-    let grant = json!({"projects": ["default"], "role": "operator"});
+    let grant = json!({"projects": ["default"], "level": "project_admin"});
     done(
         &client,
         "setPluginGrant",
@@ -1283,7 +1273,7 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     )
     .await;
     done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
-    let operator = server.key("oli", Role::Operator, None).await;
+    let operator = server.key("oli", Level::ProjectAdmin).await;
     let client = server.connect(&operator, None).await;
 
     let tools = client.list_all_tools().await.unwrap();
@@ -1368,7 +1358,7 @@ async fn a_tool_sets_a_fields_choices_and_a_value_outside_them_is_refused() {
 async fn an_attachment_is_set_through_its_tool_and_a_refused_value_says_why() {
     let server = Server::start().await;
     let mut connection = server.pool.acquire().await.unwrap();
-    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
     drop(connection);
@@ -1380,7 +1370,7 @@ async fn an_attachment_is_set_through_its_tool_and_a_refused_value_says_why() {
     let installed = json!({"name": "watch", "component": component,
                            "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     done(&client, "installPlugin", json!({"body": installed})).await;
-    let grant = json!({"projects": ["default"], "role": "operator"});
+    let grant = json!({"projects": ["default"], "level": "project_admin"});
     let granted = json!({"name": "watch", "body": grant});
     done(&client, "setPluginGrant", granted).await;
     let enabled = json!({"name": "watch", "body": {"enabled": true}});

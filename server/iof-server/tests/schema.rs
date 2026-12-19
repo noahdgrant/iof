@@ -204,11 +204,9 @@ async fn every_table_has_the_columns_in_the_design() {
                 "created_by",
                 "created_at",
                 "revoked_at",
-                "groups",
-                "role",
-                "own_flags",
                 "project",
-                "install_admin",
+                "system_admin",
+                "level",
             ],
         ),
         (
@@ -407,14 +405,9 @@ async fn states_the_design_does_not_allow_are_refused() {
             "kind IN ('operator', 'connector')",
         ),
         (
-            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, own_flags) \
-             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 2)",
-            "own_flags IN (0, 1)",
-        ),
-        (
-            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, groups) \
-             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, '[]')",
-            "json_array_length(groups) > 0",
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, level) \
+             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 'operator')",
+            "level IN ('viewer', 'member', 'project_admin')",
         ),
         (
             "INSERT INTO change_log (at, key_name, action, detail, by_kind) \
@@ -609,6 +602,154 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     assert_eq!(key, ("operator".to_owned(), 0));
     assert_eq!(person, ("admin".to_owned(), 0));
     assert_eq!(count(&mut connection, "sessions").await, 1);
+}
+
+/// The access levels migration gives each key, person's access and plugin grant the level
+/// nearest its old role and limits that grants no more than it had (IOF-233). The
+/// PostgreSQL migration makes the same choices.
+#[tokio::test]
+async fn the_levels_migration_gives_each_role_and_limit_a_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    let earlier = dir.path().join("earlier");
+    std::fs::create_dir(&earlier).unwrap();
+    let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    for file in std::fs::read_dir(&migrations).unwrap() {
+        let file = file.unwrap();
+        if file.file_name().to_str().unwrap() < "0043" {
+            std::fs::copy(file.path(), earlier.join(file.file_name())).unwrap();
+        }
+    }
+    let mut connection = database::open(&path).await.unwrap();
+    sqlx::migrate::Migrator::new(earlier.as_path())
+        .await
+        .unwrap()
+        .run(&mut connection)
+        .await
+        .unwrap();
+    // Name, role, groups and own flags, as each of the three held them.
+    let shapes = [
+        ("viewer", "'viewer'", "NULL", 0),
+        ("operator", "'operator'", "NULL", 0),
+        ("admin", "'admin'", "NULL", 0),
+        ("own", "'admin'", "NULL", 1),
+        ("lab", "'admin'", "'[\"lab\"]'", 0),
+        ("custom", "'rollout'", "NULL", 0),
+        ("none", "NULL", "NULL", 0),
+    ];
+    let mut rows = String::from(
+        "INSERT INTO groups (name, created_at) VALUES ('lab', 1);
+         INSERT INTO roles (name, permissions, created_at) VALUES ('rollout', '[]', 1);",
+    );
+    for (number, (name, role, groups, own_flags)) in shapes.iter().enumerate() {
+        let id = number + 1;
+        let kind = if *role == "NULL" {
+            "connector"
+        } else {
+            "operator"
+        };
+        let grant_role = role.replace('\'', "\"");
+        let grant_role = if grant_role == "NULL" {
+            "null".to_owned()
+        } else {
+            grant_role
+        };
+        let grant_groups = if *groups == "NULL" {
+            "null"
+        } else {
+            "[\"lab\"]"
+        };
+        let grant_own = if *own_flags == 1 { "true" } else { "false" };
+        rows.push_str(&format!(
+            "INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, role,
+                 groups, own_flags, install_admin)
+                 VALUES ({id}, '{name}', '{kind}', randomblob(32), 't', 1, {role}, {groups},
+                 {own_flags}, {admin});
+             INSERT INTO people (id, issuer, subject, name, access_from, first_sign_in,
+                 last_sign_in, install_admin) VALUES ({id}, 'i', '{name}', '{name}', 'iof', 1, 1,
+                 {admin});
+             INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
+                 VALUES ({id}, 'default', {role}, {groups}, {own_flags}, 'iof');
+             INSERT INTO plugins (id, name, component, sha256, description, memory_bytes,
+                 call_timeout_ms, installed_at, grants)
+                 VALUES ({id}, '{name}', x'00', 'h', '{{}}', 1, 1, 1,
+                 '{{\"projects\":[\"default\"],\"role\":{grant_role},\"groups\":{grant_groups},\"own_flags\":{grant_own},\"clock\":true}}');",
+            admin = i64::from(*name == "admin"),
+        ));
+    }
+    sqlx::raw_sql(sqlx::AssertSqlSafe(rows))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    drop(connection);
+
+    database::migrate(&Location::Sqlite(path.clone()))
+        .await
+        .unwrap();
+
+    let mut connection = database::open(&path).await.unwrap();
+    let expected: Vec<(String, Option<String>)> = [
+        ("viewer", Some("viewer")),
+        ("operator", Some("member")),
+        ("admin", Some("project_admin")),
+        ("own", Some("member")),
+        ("lab", Some("viewer")),
+        ("custom", Some("viewer")),
+        ("none", None),
+    ]
+    .into_iter()
+    .map(|(name, level)| (name.to_owned(), level.map(str::to_owned)))
+    .collect();
+    let keys: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT name, level FROM api_keys ORDER BY id")
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+    let people: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT p.name, a.level FROM people p JOIN person_access a ON a.person = p.id
+         ORDER BY p.id",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    let grants: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, grants FROM plugins ORDER BY id")
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+    let grants: Vec<(String, Option<String>)> = grants
+        .into_iter()
+        .map(|(name, grants)| {
+            let grants: serde_json::Value = serde_json::from_str(&grants).unwrap();
+            for gone in ["role", "groups", "own_flags"] {
+                assert!(grants.get(gone).is_none(), "{name}: {grants}");
+            }
+            assert_eq!(grants["clock"], true, "{name}: {grants}");
+            (name, grants["level"].as_str().map(str::to_owned))
+        })
+        .collect();
+    assert_eq!(keys, expected);
+    assert_eq!(people, expected);
+    assert_eq!(grants, expected);
+    let admins: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM api_keys WHERE system_admin = 1")
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+    assert_eq!(admins, ["admin"]);
+    let people_admins: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM people WHERE system_admin = 1")
+            .fetch_all(&mut connection)
+            .await
+            .unwrap();
+    assert_eq!(people_admins, ["admin"]);
+    let roles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'roles'",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(roles, 0);
 }
 
 /// A percentage is stored as its text, for all devices or a group (design/percentage.md).
@@ -843,19 +984,16 @@ async fn each_later_check_refuses_what_the_design_does_not_allow() {
     .unwrap();
 
     for sql in [
-        "INSERT INTO person_access (person, project, groups, access_from) \
-         VALUES (1, 'default', '[]', 'iof')",
-        "INSERT INTO person_access (person, project, groups, access_from) \
-         VALUES (1, 'default', '{}', 'iof')",
+        "INSERT INTO person_access (person, project, level, access_from) \
+         VALUES (1, 'default', 'admin', 'iof')",
         "INSERT INTO person_access (person, project, access_from) \
          VALUES (1, 'default', 'hand')",
-        "UPDATE people SET install_admin = 2",
-        "INSERT INTO roles (name, permissions, created_at) VALUES ('r', '{}', 1)",
+        "UPDATE people SET system_admin = 2",
         "INSERT INTO team_members VALUES (1, 'plugin', 1, 1, 0)",
         "INSERT INTO team_members VALUES (1, 'key', 1, 0, 0)",
         "INSERT INTO flag_owners (flag, kind, owner_id) VALUES ('f', 'group', 1)",
         "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, \
-         install_admin) VALUES ('c', 'connector', zeroblob(32), 'a', 1, 1)",
+         system_admin) VALUES ('c', 'connector', zeroblob(32), 'a', 1, 1)",
         "INSERT INTO webhooks (project, url, events, secret, created_at) \
          VALUES ('default', 'u', '{}', zeroblob(32), 1)",
         "INSERT INTO webhooks (project, url, events, secret, created_at) \

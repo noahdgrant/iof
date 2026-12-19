@@ -1,5 +1,5 @@
 //! Plugins: WebAssembly components the server runs in a sandbox, installed and granted by
-//! install admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239, IOF-241). See
+//! system admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239, IOF-241). See
 //! `design/plugins.md`.
 //!
 //! This holds what is installed, in the database, and [`Plugins`] runs it: `sandbox` makes
@@ -23,9 +23,9 @@ use sqlx::postgres::PgConnection;
 use crate::api::{Clock, PageCounts};
 use crate::database::{Bit, Snapshots, postgres};
 use crate::decision_hooks::{self, Rule, Verdict};
-use crate::keys::{self, Caller, Holder, Kind};
+use crate::keys::{Caller, Holder, Kind};
 use crate::projects;
-use crate::roles::{self, Role};
+use crate::roles::Level;
 use crate::signer::Signings;
 use crate::webhooks::{self, Registration};
 
@@ -53,7 +53,7 @@ const TICK: Duration = Duration::from_secs(1);
 const LONGEST: usize = 2000;
 const MOST_STATUS_LINES: usize = 100;
 
-/// What a plugin is held to: what it declared, unless an install admin overrode it
+/// What a plugin is held to: what it declared, unless a system admin overrode it
 /// (IOF-241). Both are above 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,7 +63,7 @@ pub struct Limits {
     pub call_timeout_ms: u64,
 }
 
-/// What an install admin gives in place of what a plugin declared. A limit left out is
+/// What a system admin gives in place of what a plugin declared. A limit left out is
 /// the declared need.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -82,7 +82,7 @@ impl Overrides {
     }
 }
 
-/// The most memory and call time an install admin allows any plugin, from the
+/// The most memory and call time a system admin allows any plugin, from the
 /// configuration file. A limit left out has no maximum: IoF sets none (IOF-241).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Maximum {
@@ -123,11 +123,8 @@ pub struct FieldSourceGrant {
 #[serde(deny_unknown_fields, default)]
 pub struct Grant {
     pub projects: Vec<String>,
-    /// The role it has in each of them, or none to call no operation.
-    pub role: Option<Role>,
-    /// The groups it is limited to, in each project, or `None` for every device.
-    pub groups: Option<Vec<String>>,
-    pub own_flags: bool,
+    /// The level it has in each of them, or none to call no operation.
+    pub level: Option<Level>,
     /// The events it receives, of those webhooks offer.
     pub events: Vec<String>,
     /// The size of its storage, or `None` for none.
@@ -201,7 +198,7 @@ pub struct StatusLine {
 pub enum State {
     Off,
     Running,
-    /// Stopped until an install admin turns it on again or changes it.
+    /// Stopped until a system admin turns it on again or changes it.
     Failed,
 }
 
@@ -227,7 +224,7 @@ pub struct Installed {
     pub call_timeout_ms: u64,
     /// What the component says it needs.
     pub declared: Needs,
-    /// What an install admin gave in place of that, which an update keeps.
+    /// What a system admin gave in place of that, which an update keeps.
     pub given: Overrides,
     pub used: Used,
     pub grant: Grant,
@@ -423,7 +420,7 @@ impl Row {
         }
     }
 
-    /// The limits an install admin gave.
+    /// The limits a system admin gave.
     fn given(&self) -> Overrides {
         let stored = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
         Overrides {
@@ -570,8 +567,8 @@ pub async fn name_signers(
 }
 
 /// The plugin with this ID as a caller of the operator API in `project`, or `None` when it
-/// is off, has failed or is not granted the project. Its role and limits are those of its
-/// grant, and it never manages the install.
+/// is off, has failed or is not granted the project. Its level is its grant's, and it is
+/// never a system admin.
 pub(crate) async fn caller(
     connection: &mut AnyConnection,
     id: i64,
@@ -584,21 +581,14 @@ pub(crate) async fn caller(
     if !row.enabled || row.failure.is_some() || !grant.projects.iter().any(|name| name == project) {
         return Ok(None);
     }
-    let permissions = match &grant.role {
-        Some(role) => roles::permissions_of(connection, project, role).await?,
-        None => None,
-    };
     Ok(Some(Caller {
         id: row.id,
         name: row.name,
         kind: Kind::Operator,
-        role: grant.role,
-        permissions,
-        groups: grant.groups,
-        own_flags: grant.own_flags,
+        level: grant.level,
         holder: Holder::Plugin,
         project: project.to_owned(),
-        install_admin: false,
+        system_admin: false,
     }))
 }
 
@@ -911,27 +901,6 @@ async fn checked_grant(connection: &mut AnyConnection, mut grant: Grant) -> Resu
             return refused(format!("no project is named \"{project}\""));
         }
     }
-    if grant.role.is_none() && (grant.groups.is_some() || grant.own_flags) {
-        return refused("a limit to groups or to owned flags needs a role".to_owned());
-    }
-    for project in &grant.projects {
-        let in_project = |error: keys::Error| match error {
-            keys::Error::Database(message) => Error::Database(message),
-            other => Error::Grant(format!("in the project \"{project}\": {other}")),
-        };
-        if let Some(role) = &grant.role {
-            keys::known(connection, project, role)
-                .await
-                .map_err(in_project)?;
-        }
-        keys::stored_groups(connection, project, grant.groups.as_deref())
-            .await
-            .map_err(in_project)?;
-    }
-    if let Some(groups) = &mut grant.groups {
-        groups.sort();
-        groups.dedup();
-    }
     if let Some(unknown) = grant
         .events
         .iter()
@@ -1007,9 +976,9 @@ pub struct Inspected {
     /// The name the component declares, which it is installed under unless another is given.
     declared_name: String,
     needs: Needs,
-    /// What the plugin is held to: its needs, or what an install admin gave instead.
+    /// What the plugin is held to: its needs, or what a system admin gave instead.
     limits: Limits,
-    /// What an install admin gave.
+    /// What a system admin gave.
     given: Overrides,
     source: Option<String>,
     signed: Option<source::Signed>,
@@ -1246,7 +1215,7 @@ async fn forget_attachments(
     Ok(())
 }
 
-/// Forgets a failure and has `start` called again, as every change by an install admin does.
+/// Forgets a failure and has `start` called again, as every change by a system admin does.
 async fn restart(connection: &mut AnyConnection, id: i64) -> Result<(), Error> {
     sqlx::query(
         "UPDATE plugins SET failure = NULL, failed_at = NULL, started = 0, status = '[]',
@@ -1310,7 +1279,7 @@ pub(crate) async fn set_enabled(
     .await
 }
 
-/// Replaces what a plugin is granted. Only an install admin calls this, who holds every
+/// Replaces what a plugin is granted. Only a system admin calls this, who holds every
 /// permission in every project, so no grant exceeds its giver (IOF-234).
 pub(crate) async fn set_grant(
     connection: &mut AnyConnection,
@@ -1377,7 +1346,7 @@ pub(crate) async fn set_limits(
     log_install(connection, actor, "set_plugin_limits", detail, now).await
 }
 
-/// Records which limits an install admin gave.
+/// Records which limits a system admin gave.
 async fn keep_given(
     connection: &mut AnyConnection,
     id: i64,
@@ -1489,7 +1458,7 @@ pub struct Update {
 }
 
 /// Puts the newer component in the installed one's place, keeping its grant, whether it is
-/// on, its storage, the settings the new one describes and the limits an install admin gave.
+/// on, its storage, the settings the new one describes and the limits a system admin gave.
 pub(crate) async fn update(
     connection: &mut AnyConnection,
     actor: Actor<'_>,
@@ -1610,8 +1579,8 @@ fn read_entry(entry: &Configured) -> Result<Named, String> {
 #[derive(Clone)]
 pub struct Options {
     pub restore_on_enable: bool,
-    /// The project and role of each `[[oidc.map]]` entry; `None` for the default project.
-    pub mapped_roles: Vec<(Option<String>, Role)>,
+    /// The project of each `[[oidc.map]]` entry; `None` for the default project.
+    pub mapped_projects: Vec<Option<String>>,
     pub webhooks: Option<Registration>,
     pub decision_hooks: decision_hooks::Settings,
     /// How a component is downloaded and whom IoF itself trusts.
@@ -1624,7 +1593,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             restore_on_enable: false,
-            mapped_roles: Vec::new(),
+            mapped_projects: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             sources: source::Settings::default(),
@@ -1676,7 +1645,7 @@ pub enum Supply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FieldSource {
     pub id: i64,
-    /// The plugin's generation, which every change by an install admin moves on, so an
+    /// The plugin's generation, which every change by a system admin moves on, so an
     /// answer given under another grant is told apart.
     pub generation: i64,
     pub grant: FieldSourceGrant,
@@ -2260,7 +2229,7 @@ impl Plugins {
         Ok(Some((plugin, applied)))
     }
 
-    /// Applies the `[[publishers]]` entries. A key an install admin removed stays removed.
+    /// Applies the `[[publishers]]` entries. A key a system admin removed stays removed.
     pub async fn trust(&self, entries: &[publishers::Entry]) -> Result<(), String> {
         for entry in entries {
             let of_entry =
@@ -2473,7 +2442,7 @@ impl Plugins {
     }
 
     /// Keeps the most memory and the longest time a plugin's calls have used, unless an
-    /// install admin changed it since the call began.
+    /// system admin changed it since the call began.
     async fn keep_usage(&self, row: &Row, used: sandbox::Usage) {
         let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         let kept = sqlx::query(
@@ -2526,7 +2495,7 @@ impl Plugins {
         transaction.commit().await.map_err(|e| failed(&e))
     }
 
-    /// Stops a plugin that failed, unless an install admin changed it since the call began.
+    /// Stops a plugin that failed, unless a system admin changed it since the call began.
     async fn fail(&self, row: &Row, why: &str) {
         let why = shown(why, LONGEST);
         eprintln!("iof-server: plugin {}: stopped: {why}", row.name);

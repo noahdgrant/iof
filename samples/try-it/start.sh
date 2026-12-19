@@ -46,11 +46,11 @@ start_server "http://127.0.0.1:$port"
 tail -n +1 -f "$dir/server.log" &
 pids+=($!)
 
-# The person the guide signs in as is an install admin. They are known to IoF once they have
+# The person the guide signs in as is a system admin. They are known to IoF once they have
 # signed in, so the image signs them in once itself.
 python3 /usr/local/bin/sign-in.py "$web" "$user" "$password" >/dev/null
 person="$(iof person list | python3 -c 'import json, sys; print(json.load(sys.stdin)["people"][0]["id"])')"
-iof install-admin add "$person" >/dev/null
+iof system-admin add "$person" >/dev/null
 
 # Three simulated devices, and the sample flags: the one the devices' firmware declares,
 # on for one device and for the group lab, and two more no device has yet.
