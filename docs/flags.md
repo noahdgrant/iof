@@ -67,7 +67,7 @@ The everyday path for a new flag, all on its page:
 
 Where the rollout schedules plugin is on in the project, the bar offers **Create a schedule**. A schedule is ordered steps, each a percentage and a wait. It moves to the next step once the step's wait is over and the share of the step's devices you give has confirmed the flag. It pauses when more devices than its revert limit have reverted it, and whenever anyone else changes the flag. The bar says which step it is at and offers **Pause the schedule** or **Resume the schedule**. All the project's schedules are on **Rollout schedules**, under Release.
 
-A schedule can copy its steps from a schedule template, and a flag made from a template can name one: [Roll out a template's flags by a schedule template](flag-templates.md#roll-out-a-templates-flags-by-a-schedule-template).
+A schedule can copy its steps from a schedule template, and a flag made from a template can name one: [Roll out a template's flags by a schedule template](flag-templates.md#roll-out-the-flags-of-a-template-by-a-schedule-template).
 
 ## Freeze a flag
 

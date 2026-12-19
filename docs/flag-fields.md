@@ -20,7 +20,7 @@ On **Project settings**, press **Edit** on the field's row to give it choices, c
 
 **Delete** removes the field and its value from every flag.
 
-## Set a flag's details
+## Set the details of a flag
 
 On a flag's page, the **Details** section lists each flag field the project has, with the flag's value or No value. Press **Edit**, give each field a value, from its list where it has choices, and press **Save**. A field left empty has no value. Saving replaces all the flag's details, starting from what it has, so the others are kept as they were.
 

@@ -6,7 +6,7 @@ Put your own labels on devices, and make groups from them.
 
 A device field is a name a project admin defines for a fact about devices, such as `site`, `tier` or `channel`. Each device then has at most one value for it. A device reports little of itself, only its ID, firmware version, hardware revision and flags, so device fields carry what you know about it, and [groups](groups.md#make-a-group-by-match) defined by fields hold the devices whose values meet their conditions. "Every device in Oslo" is then one group that keeps itself up to date, not a list kept by hand.
 
-## Who sets a field's values
+## Who sets the values of a field
 
 When you define a field you say where its values come from, and it can't change later:
 
@@ -35,7 +35,7 @@ A field operators set can list its **Choices**, the values it may take: type eac
 
 To change them, press **Edit** on the field's row. A list that leaves out a value a device has already is refused, naming each such value, so change those devices first. A field the device, the connector or a plugin sets takes no choices, since IoF does not choose its values.
 
-## Set a device's values
+## Set the values of a device
 
 Open the device from **Devices** and press **Edit fields** beside **Fields**. Give each field operators set a value, from its list where it has choices, and press **Save**. A field left empty has no value. The dialog starts from the device's values, and saving replaces all of them. Its next flag set follows any group it joins or leaves.
 

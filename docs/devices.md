@@ -23,7 +23,7 @@ A device sends a full report on its first start, after a firmware update and whe
 
 **Delete** removes a device by its ID, which is also how you remove one that has never checked in.
 
-## A device's page
+## The page of a device
 
 Choose a device to open its page. Beside what the list shows, it gives its first check-in, the flag set it holds, the signing keys it holds, its protocol version, and whether a full report is asked for. Where it refused its latest flag set, the page says why, such as that no key it holds matches the signature.
 
@@ -35,7 +35,7 @@ Its **Flags** table has a row for each of the project's flags its firmware decla
 
 Under the table, the page names any flag its firmware declares that IoF does not know, and lists the project's flags its firmware does not have.
 
-Its **Fields** table lists each field's value, who set it, the device, the connector, a plugin or an operator, and when. Press **Edit fields** to set the values operators set ([Device fields](device-fields.md#set-a-devices-values)). Press **Request report** to have the device send a full report at its next check-in. **Delete** removes the device, with its settings, group membership and values.
+Its **Fields** table lists each field's value, who set it, the device, the connector, a plugin or an operator, and when. Press **Edit fields** to set the values operators set ([Device fields](device-fields.md#set-the-values-of-a-device)). Press **Request report** to have the device send a full report at its next check-in. **Delete** removes the device, with its settings, group membership and values.
 
 ## Why it runs what it runs
 

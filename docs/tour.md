@@ -14,7 +14,7 @@ Each flag has a row of two lines: its name and description, a switch for on, who
 
 What a device gets is its flag set: the flag states IoF issues to that one device, signed so that the device accepts only your changes. A device gets its flag set at a check-in, when it makes contact with its device server. A connector at the device server passes the flag set on, and carries back the device's report: what the device sends IoF about its firmware and its flags. [Connect your devices](connect.md) says where the connector sits.
 
-## 2. A flag's page
+## 2. The page of a flag
 
 Choose a flag's name to open its page.
 
@@ -32,7 +32,7 @@ Open **Devices**, under Fleet. Each device that has checked in is a row: its hea
 
 A device tells IoF little: its ID, its firmware version and its hardware revision. What else you know about it, such as a customer's tier, comes from device fields.
 
-## 4. A device's page
+## 4. The page of a device
 
 Choose a device to open its page. Besides what the list shows, it gives the device's first check-in, the flag set it holds and any it refused and why, its fields, the flags it declares that IoF lacks, and how each flag resolves for it and which rule decides it. Ask for a full report here when you want the device to send everything again at its next check-in.
 

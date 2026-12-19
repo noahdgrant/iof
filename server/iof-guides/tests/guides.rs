@@ -302,7 +302,10 @@ fn a_guide_has_a_title_and_a_line_on_what_it_is() {
     let guide = iof_guides::find("connector").unwrap();
     assert_eq!(guide.title(), "Write a connector");
     let summary = iof_guides::summary(guide.source);
-    assert!(summary.starts_with("Carry the flag set from IoF"), "{summary}");
+    assert!(
+        summary.starts_with("Carry the flag set from IoF"),
+        "{summary}"
+    );
     assert!(
         summary.ends_with('.') && !summary.contains(". "),
         "{summary}"
@@ -322,7 +325,9 @@ fn each_guide_s_line_says_what_it_does_and_not_whom_it_is_for() {
     let mut wrong = Vec::new();
     for guide in iof_guides::all() {
         let summary = iof_guides::summary(guide.source);
-        if summary.is_empty() || summary.starts_with("This guide") || summary.starts_with("This page")
+        if summary.is_empty()
+            || summary.starts_with("This guide")
+            || summary.starts_with("This page")
         {
             wrong.push(format!("{}: {summary:?}", guide.name));
         }

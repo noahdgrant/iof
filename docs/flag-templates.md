@@ -4,7 +4,7 @@
 
 Give new flags what they start with, and roll out a template's flags by a schedule template.
 
-A flag template is what a new flag starts with, set by a project admin: a description, firmware and hardware limits, owners, [flag field](flag-fields.md) values, and settings for all devices and for groups, each on, off or a percentage. Every part is optional, and a template sets nothing for a single device. A flag made from a template gets a copy of what the template gives, and then changes as any flag does: changing the template later changes no flag made from it, except where you choose to [turn its flags off for a group](#turn-a-templates-flags-off-for-a-group).
+A flag template is what a new flag starts with, set by a project admin: a description, firmware and hardware limits, owners, [flag field](flag-fields.md) values, and settings for all devices and for groups, each on, off or a percentage. Every part is optional, and a template sets nothing for a single device. A flag made from a template gets a copy of what the template gives, and then changes as any flag does: changing the template later changes no flag made from it, except where you choose to [turn its flags off for a group](#turn-the-flags-of-a-template-off-for-a-group).
 
 Templates are how a project ships every flag the same way, such as off for a group of protected devices and owned by a release team, without each creator remembering it. Making, changing and deleting templates needs the project admin level; anyone who may create a flag may create one from a template, with no permission for what the template sets.
 
@@ -31,7 +31,7 @@ The flag's page names the template it came from. A template that turns the flag 
 
 A project admin can require that every new flag comes from a template, an import's included. Open **Project settings**, the last page under Govern, and under **Flag templates** press **Require**. It can't be turned on while the project has no template, and the project's last template can't be deleted while it is on. **Stop requiring** turns it off. The Flag templates page says whether the project requires one, and the new-flag form then offers only the templates.
 
-## Turn a template's flags off for a group
+## Turn the flags of a template off for a group
 
 To turn every flag made from one template off for a group of devices, and have the template give the same to the flags made from it later, give the template a setting for the group and apply it to its flags in the same step. You need the project admin level, the template, and the group, made on Groups.
 
@@ -49,7 +49,7 @@ Where the rollout schedules plugin is on in the project, a **schedule template**
 
 Schedule templates are under **Rollout schedules** › **Schedule templates**, and on **Standards**, which shows each with the flag templates that choose it. Whoever may set any flag for all devices presses **Create** there, gives its **Name**, its **Steps** with **Add step**, the share that **Must confirm before the next step, in percent**, and where wanted when to **Pause when more devices than this revert**, and presses **Create**.
 
-## Roll out a template's flags by a schedule template
+## Roll out the flags of a template by a schedule template
 
 A flag template whose **Rollout** names a schedule template gives each flag made from it that rollout, so each one rolls out step by step the same way. You need the rollout schedules plugin on in the project, a schedule template, and a level that may manage templates, create flags and set any flag for all devices.
 
