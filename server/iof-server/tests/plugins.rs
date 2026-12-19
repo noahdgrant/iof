@@ -909,6 +909,12 @@ async fn a_plugin_decision_hook_allows_and_denies() {
         )
         .await;
     install.enable("gate", true).await;
+    // The project's admins see it among the hooks, with how long a change waits for it.
+    let listed = install.ok(Method::GET, "/v1/decision-hooks", None).await;
+    assert_eq!(
+        listed["plugins"],
+        json!([{"plugin": "gate", "timeout_ms": TIMEOUT, "on_no_answer": "allow"}])
+    );
 
     assert_eq!(
         install.set_all("radio", "on").await.0,

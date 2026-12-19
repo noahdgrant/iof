@@ -170,7 +170,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
 | `GET /v1/flag-template-requirement` | any role | — | — |
 | `PUT /v1/flag-template-requirement` | `flag-templates.manage` | Refused (IOF-359) | Refused: it decides what every new flag starts with |
-| `GET /v1/standing-exclusions` | any role | — | — |
+| `GET /v1/standing-exclusions` | any role | No counts of devices or flags | — |
 | `PUT`, `DELETE /v1/standing-exclusions/{group}` | `standing-exclusions.manage` | Refused (IOF-400) | Refused: an exclusion reaches every flag |
 | `POST /v1/standing-exclusions/{group}/preview` | `standing-exclusions.manage`, `devices.read` | Refused (IOF-400) | Refused |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |

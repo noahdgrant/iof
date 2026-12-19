@@ -278,6 +278,55 @@ async fn exclusions_are_listed_logged_and_only_an_admin_adds_or_removes_one() {
 }
 
 #[tokio::test]
+async fn the_list_counts_the_devices_each_holds_and_the_open_flags_it_keeps_from_closing_as_kept() {
+    let install = fleet().await;
+    install.flag("other").await;
+    exclude(&install).await;
+    // `beam` is declared but is no flag of the project, and `other` is declared by no device
+    // of the group, so only `radio` is kept from closing as kept.
+    let listed = install.ok(Method::GET, EXCLUSIONS, None).await;
+    assert_eq!(listed["devices"], 1, "{listed}");
+    let regulated = &listed["standing_exclusions"][0];
+    assert_eq!(regulated["devices"], 1, "{listed}");
+    assert_eq!(regulated["keeps_open"], 1, "{listed}");
+    let (status, answer) = close(&install, "kept").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+
+    // A closed flag is not kept open.
+    close(&install, "dropped").await;
+    let listed = install.ok(Method::GET, EXCLUSIONS, None).await;
+    assert_eq!(listed["standing_exclusions"][0]["keeps_open"], 0);
+
+    // A device two exclusions hold counts once in all.
+    let body = json!({"name": "loaners"});
+    install.ok(Method::POST, "/v1/groups", Some(body)).await;
+    let members = json!({"devices": ["d1", "d2"]});
+    let path = "/v1/groups/loaners/devices";
+    install.ok(Method::PUT, path, Some(members)).await;
+    let body = json!({"why": "units out on loan stay as shipped"});
+    let path = "/v1/standing-exclusions/loaners";
+    install.ok(Method::PUT, path, Some(body)).await;
+    let listed = install.ok(Method::GET, EXCLUSIONS, None).await;
+    assert_eq!(listed["devices"], 2, "{listed}");
+    assert_eq!(listed["standing_exclusions"][0]["devices"], 2, "{listed}");
+
+    // Counting devices needs `devices.read`, so a role without it gets the exclusions alone.
+    let role = json!({"name": "setter", "permissions": ["flags.set"]});
+    install.ok(Method::POST, "/v1/roles", Some(role)).await;
+    let key = json!({"name": "ci", "kind": "operator", "role": "setter"});
+    let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
+    let key = key["key"].as_str().unwrap();
+    let (status, listed) = install
+        .call(key, "default", Method::GET, EXCLUSIONS, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(listed.get("devices").is_none(), "{listed}");
+    let first = &listed["standing_exclusions"][0];
+    assert_eq!(first["group"], "loaners");
+    assert!(first.get("devices").is_none() && first.get("keeps_open").is_none());
+}
+
+#[tokio::test]
 async fn closing_as_kept_is_refused_while_an_exclusion_holds_a_device_that_declares_it() {
     let install = fleet().await;
     exclude(&install).await;

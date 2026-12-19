@@ -885,7 +885,19 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
     let listed = decision_hooks::list(&mut connection, &caller.project)
         .await
         .map_err(hook_error)?;
-    Ok(Json(json!({"hooks": listed})).into_response())
+    // The plugins asked beside them, so the project's admins see every one that is asked.
+    let plugins: Vec<Value> = plugins::hooks(&mut connection, &caller.project)
+        .await?
+        .into_iter()
+        .map(|hook| {
+            json!({
+                "plugin": hook.name,
+                "timeout_ms": hook.timeout_ms,
+                "on_no_answer": hook.on_no_answer,
+            })
+        })
+        .collect();
+    Ok(Json(json!({"hooks": listed, "plugins": plugins})).into_response())
 }
 
 async fn create(

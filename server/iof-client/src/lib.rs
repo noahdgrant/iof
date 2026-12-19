@@ -1406,12 +1406,23 @@ pub struct StandingExclusion {
     pub added_by: String,
     /// Unix milliseconds.
     pub added_at: i64,
+    /// The devices the group holds; listed to a caller that may read devices and is limited
+    /// to no groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
+    /// How many of the project's open flags a device it holds declares, which can't be
+    /// closed as kept while it stands; given with `devices`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps_open: Option<u64>,
 }
 
 /// The project's standing exclusions, ordered by group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingExclusions {
     pub standing_exclusions: Vec<StandingExclusion>,
+    /// The devices they hold in all, each once; given with each exclusion's counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
 }
 
 /// A change to the standing exclusions, for [`Client::preview_standing_exclusion`].
@@ -1643,6 +1654,19 @@ pub struct CreatedDecisionHook {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionHooks {
     pub hooks: Vec<DecisionHook>,
+    /// The plugins turned on and granted as decision hooks of the project, asked beside the
+    /// hooks (IOF-206).
+    pub plugins: Vec<PluginDecisionHook>,
+}
+
+/// A plugin that is a decision hook of the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginDecisionHook {
+    pub plugin: String,
+    /// The time limit of one of its calls, which is how long a change waits for it.
+    pub timeout_ms: u64,
+    /// What happens to a change while the plugin has failed.
+    pub on_no_answer: OnNoAnswer,
 }
 
 /// Everything a plugin may do. What is left out is not granted.

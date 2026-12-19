@@ -87,7 +87,7 @@ const BLANK: Draft = { percent: "", wait: "", unit: "hours" };
 export const scheduleTemplatesQuery = (project: string | undefined, csrf: string, reads: boolean) => ({
   queryKey: ["schedule-templates", project],
   enabled: reads,
-  queryFn: () => answered(act<{ schedule_templates: ScheduleTemplate[] }>(project, csrf, "schedule-template-list", {})),
+  queryFn: () => answered(act<{ schedule_templates: ScheduleTemplate[]; missing?: { name: string; chosen_in: string[] }[] }>(project, csrf, "schedule-template-list", {})),
 });
 
 function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: (() => void) | undefined }) {

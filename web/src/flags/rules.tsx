@@ -334,7 +334,7 @@ export function Rules(props: {
         {held ? (
           <Note>
             The project's standing exclusions keep it off for {held}, whatever the rules below say.{" "}
-            <Link to="/project-settings" search={{ project }}>
+            <Link to="/standards" hash="exclusions" search={{ project }}>
               See them
             </Link>
           </Note>

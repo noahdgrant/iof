@@ -1072,6 +1072,8 @@ async fn standing_exclusions_are_previewed_added_listed_and_removed_through_the_
         why: "the lab runs no new behaviour".to_owned(),
         added_by: "alice".to_owned(),
         added_at: NOW,
+        devices: None,
+        keeps_open: None,
     };
     assert_eq!(added, expected);
     assert_eq!(
@@ -1084,7 +1086,13 @@ async fn standing_exclusions_are_previewed_added_listed_and_removed_through_the_
     assert_eq!(
         client.standing_exclusions().await,
         Ok(StandingExclusions {
-            standing_exclusions: vec![expected]
+            // night-mode is closed as kept already, so only dark-mode is kept open.
+            standing_exclusions: vec![StandingExclusion {
+                devices: Some(1),
+                keeps_open: Some(1),
+                ..expected
+            }],
+            devices: Some(1),
         })
     );
     let status = client.flag_status("dark-mode").await.unwrap();

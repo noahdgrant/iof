@@ -17,6 +17,7 @@ use sqlx::{Any, AnyConnection, Transaction};
 
 use super::export;
 use super::hooks::{Needs, Proposed, Reach};
+use super::lifecycle::held_by;
 use super::moves::{Effect, Moves, Regrouped};
 use super::{Answer, Api, Body, Error, allowed, group_exists, no_content, unlimited};
 use crate::decision_hooks::Change;
@@ -99,11 +100,65 @@ fn manages(caller: &Caller) -> Result<(), Error> {
     unlimited(caller, Permission::StandingExclusionsManage)
 }
 
+/// The exclusions, and to a caller that may read devices and is limited to no groups, the
+/// devices each holds, the open flags it keeps from closing as kept, and the devices they
+/// hold in all.
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
-    let listed = standing::list(&mut connection, &caller.project).await?;
-    Ok(Json(json!({"standing_exclusions": listed})).into_response())
+    let counts =
+        roles::permission(&caller, Permission::DevicesRead).is_ok() && caller.groups.is_none();
+    if !counts {
+        let mut connection = api.pool.acquire().await?;
+        let listed = standing::list(&mut connection, &caller.project).await?;
+        return Ok(Json(json!({"standing_exclusions": listed})).into_response());
+    }
+    // Counted in one snapshot, so the counts agree with each other and no check-in waits.
+    let answer = api
+        .plugins
+        .snapshots()
+        .read(async move |transaction| {
+            let project = &caller.project;
+            let listed = standing::list(transaction, project).await?;
+            let open = open_flags(transaction, project).await?;
+            let mut counted = Vec::new();
+            for exclusion in listed {
+                let devices: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM group_members WHERE project = $1 AND group_name = $2",
+                )
+                .bind(project)
+                .bind(&exclusion.group)
+                .fetch_one(&mut **transaction)
+                .await?;
+                let group = BTreeSet::from([exclusion.group.clone()]);
+                let declared = held_by(transaction, project, &group, None).await?;
+                let keeps_open = declared.keys().filter(|flag| open.contains(*flag)).count();
+                let mut shown = json!(exclusion);
+                shown["devices"] = json!(devices);
+                shown["keeps_open"] = json!(keeps_open);
+                counted.push(shown);
+            }
+            let held = standing::held(transaction, project).await?.len();
+            Ok::<_, Error>(json!({"standing_exclusions": counted, "devices": held}))
+        })
+        .await?;
+    Ok(Json(answer).into_response())
+}
+
+/// The project's flags that are not closed, which closing as kept could still close.
+async fn open_flags(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<BTreeSet<String>, Error> {
+    let flags: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, state FROM flags WHERE project = $1")
+            .bind(project)
+            .fetch_all(connection)
+            .await?;
+    Ok(flags
+        .into_iter()
+        .filter(|(_, state)| resolve::closed(state).is_none())
+        .map(|(name, _)| name)
+        .collect())
 }
 
 /// Adds the group as a standing exclusion, or gives one a new note. It only turns devices

@@ -2557,7 +2557,7 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
             "timeout_ms": 500,
             "on_no_answer": "allow",
             "created_at": NOW,
-        }]})
+        }], "plugins": []})
     );
     let kept = server.iof(&["decision-hook", "delete", "1"]);
     assert_eq!(kept.status.code(), Some(2));
@@ -2570,7 +2570,10 @@ fn decision_hook_commands_register_change_list_and_remove_a_hook() {
         server.ok(&["decision-hook", "delete", "1", "--yes"]),
         Value::Null
     );
-    assert_eq!(server.ok(&["decision-hook", "list"]), json!({"hooks": []}));
+    assert_eq!(
+        server.ok(&["decision-hook", "list"]),
+        json!({"hooks": [], "plugins": []})
+    );
 }
 
 #[test]
@@ -4360,9 +4363,13 @@ fn standing_exclusion_add_and_remove_say_what_they_do_to_devices_and_need_yes() 
             json!({"group": "lab", "why": why})
         )
     );
+    // night-mode is closed as kept already, so only dark-mode is kept open.
+    let mut listed = printed.clone();
+    listed["devices"] = json!(1);
+    listed["keeps_open"] = json!(1);
     assert_eq!(
         server.ok(&["standing-exclusion", "list"]),
-        json!({"standing_exclusions": [printed]})
+        json!({"standing_exclusions": [listed], "devices": 1})
     );
     assert_eq!(
         server.ok(&["flag", "status", "dark-mode"])["standing"],
@@ -4395,7 +4402,7 @@ fn standing_exclusion_add_and_remove_say_what_they_do_to_devices_and_need_yes() 
     );
     assert_eq!(
         server.ok(&["standing-exclusion", "list"]),
-        json!({"standing_exclusions": []})
+        json!({"standing_exclusions": [], "devices": 0})
     );
     let gone = server.iof(&[&remove[..], &["--yes"]].concat());
     assert_eq!(gone.status.code(), Some(1));
@@ -4415,7 +4422,7 @@ fn standing_exclusion_add_needs_a_note_of_why() {
     assert!(stderr(&output).contains("--why"), "{}", stderr(&output));
     assert_eq!(
         server.ok(&["standing-exclusion", "list"]),
-        json!({"standing_exclusions": []})
+        json!({"standing_exclusions": [], "devices": 0})
     );
 }
 
@@ -4455,7 +4462,7 @@ fn standing_exclusion_add_by_a_key_that_is_not_an_admins_is_refused_with_exit_1(
     }
     assert_eq!(
         answer(server.as_key(key, None, &["standing-exclusion", "list"])),
-        json!({"standing_exclusions": []})
+        json!({"standing_exclusions": [], "devices": 0})
     );
 }
 

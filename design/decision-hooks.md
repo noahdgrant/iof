@@ -31,6 +31,7 @@ An operator may have rules IoF does not know, such as a release freeze or a tick
 - IOF-224, IOF-372: a change that can only move devices toward off, narrowing many flags' limits among them, is never asked about.
 - IOF-390: a setting given to many flags is asked about flag by flag, and one denial refuses it whole.
 - IOF-59, IOF-166, IOF-230: through the API, `iof` and the web UI.
+- IOF-404: the hooks, plugins among them, and what is asked and never asked, on the [Standards page](ui.md#standards).
 
 ### Non-goals
 
@@ -135,7 +136,7 @@ The request reads what it needs, ends its transaction, asks, and starts another.
 
 | Route | Does |
 |---|---|
-| `GET /v1/decision-hooks` | The project's hooks, without secrets |
+| `GET /v1/decision-hooks` | The project's hooks, without secrets, and as `plugins` each plugin turned on and granted as one of its decision hooks, with its `timeout_ms`, the time limit of one of its calls, and `on_no_answer` (IOF-206, IOF-404) |
 | `POST /v1/decision-hooks` | Registers `{url, timeout_ms, on_no_answer}` and answers the secret, this once |
 | `PUT /v1/decision-hooks/{id}` | Replaces the three; the secret stays |
 | `DELETE /v1/decision-hooks/{id}` | Removes it |
@@ -153,7 +154,7 @@ allow_http = false   # the default
 
 ### In the web UI
 
-`/decision-hooks` lists the hooks, and registers, changes and removes them, for a project's admins not limited to groups. The form for a new hook has no timeout or rule filled in.
+`/decision-hooks` lists the hooks, and registers, changes and removes them, for a project's admins not limited to groups. The [Standards page](ui.md#standards) lists them for the same people with the plugins granted as one, beside what is asked about and what never is. The form for a new hook has no timeout or rule filled in.
 
 ## Alternatives considered
 

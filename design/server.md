@@ -31,6 +31,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-368 to IOF-373: limits given when a flag is created, [narrowing](#narrowing-limits) one set of limits by another, and narrowing the limits of many flags in one change.
 - IOF-389 to IOF-391: [setting many flags](#setting-many-flags) in one change, chosen as narrowing chooses them.
 - IOF-400: [standing exclusions](#standing-exclusions), groups every flag of a project is off for.
+- IOF-404: the counts the [Standards page](ui.md#standards) shows of each standing exclusion.
 - IOF-30, IOF-116, IOF-117: a flag IoF knows was reverted stays out of that device's set until retried.
 - IOF-12, IOF-13, IOF-14, IOF-95, IOF-96: devices appear at first check-in and can be removed.
 - IOF-15, IOF-19, IOF-113, IOF-114, IOF-126: new sets only when the content changed, and a full report on request.
@@ -140,7 +141,7 @@ A project's **standing exclusions** are groups every flag of the project is off 
 
 | Route | Does |
 |---|---|
-| `GET /v1/standing-exclusions` | The exclusions, by group. Every role reads them |
+| `GET /v1/standing-exclusions` | The exclusions, by group, each with its note, who added it and when. Every role reads them. A caller with `devices.read` and no limit to groups also gets, of each, the `devices` its group holds, whether or not they have checked in, and `keeps_open`, how many of the project's open flags a device it holds declares, which can't be closed as kept while it stands; and `devices`, the devices they hold in all, each once. The [Standards page](ui.md#standards) shows them (IOF-404) |
 | `PUT /v1/standing-exclusions/{group}` | Make the group one, with `{"why": "..."}`, which can't be blank; 201, or 200 with the new note for one that is already. It only turns devices off, so no decision hook is asked (IOF-224) |
 | `DELETE /v1/standing-exclusions/{group}` | Remove one, once the [decision hooks](decision-hooks.md#what-is-asked-about) allow each flag it turns on for some device |
 | `POST /v1/standing-exclusions/{group}/preview` | With `{"change": "add"}` or `{"change": "remove"}`, the devices the group holds and, of each flag it turns on or off for some device, the `effect` as `POST /v1/flags/{name}/preview` counts it, without making it. An addition also names, in `closed_as_kept`, the flags closed as kept it reaches, with a note that it keeps them off only while the devices' firmware still has the flag's check. It refuses what the change would, changes and logs nothing, and needs `devices.read` too |

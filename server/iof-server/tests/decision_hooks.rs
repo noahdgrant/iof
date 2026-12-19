@@ -603,7 +603,7 @@ async fn a_project_s_hooks_are_asked_only_about_its_own_changes() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(asked(&server).await, Vec::<Value>::new());
     let listed = install.ok(Method::GET, "/v1/decision-hooks", None).await;
-    assert_eq!(listed, json!({"hooks": []}));
+    assert_eq!(listed, json!({"hooks": [], "plugins": []}));
     // The other project's hook can't be changed or removed by its ID from here (IOF-231).
     let changed = json!({"url": server.uri(), "timeout_ms": 1, "on_no_answer": "allow"});
     for (method, body) in [(Method::PUT, Some(changed)), (Method::DELETE, None)] {
@@ -683,7 +683,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
         json!({"hooks": [{
             "id": id, "url": format!("{}/b", server.uri()), "timeout_ms": 250,
             "on_no_answer": "allow", "created_at": NOW,
-        }]})
+        }], "plugins": []})
     );
     // Changes to access are never asked about either (IOF-221).
     install
@@ -708,7 +708,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
     assert_eq!(asked(&server).await, Vec::<Value>::new());
     assert_eq!(
         install.ok(Method::GET, "/v1/decision-hooks", None).await,
-        json!({"hooks": []})
+        json!({"hooks": [], "plugins": []})
     );
     let hooks: Vec<(String, Value)> = install
         .log()

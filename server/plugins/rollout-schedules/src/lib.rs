@@ -1002,7 +1002,57 @@ fn schedule_templates(request: &Request) -> Result<Value, String> {
         }
     }
     listed.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(json!({"schedule_templates": listed}))
+    let mut choosing = choosing(request)?;
+    let listed: Vec<Value> = listed
+        .into_iter()
+        .map(|schedule_template| {
+            let chosen_in = choosing.remove(&schedule_template.name).unwrap_or_default();
+            let mut shown = json!(schedule_template);
+            shown["chosen_in"] = json!(chosen_in);
+            shown
+        })
+        .collect();
+    // A rollout whose schedule template has been deleted since names one no longer listed.
+    let mut answer = json!({"schedule_templates": listed});
+    if !choosing.is_empty() {
+        let mut missing: Vec<Value> = choosing
+            .into_iter()
+            .map(|(name, chosen_in)| json!({"name": name, "chosen_in": chosen_in}))
+            .collect();
+        missing.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        answer["missing"] = json!(missing);
+    }
+    Ok(answer)
+}
+
+/// The flag templates whose rollout names each schedule template, by name. Only the plugin
+/// knows its own attachment, under whatever name it is installed, so it answers this and
+/// no one else reads the attachment (IOF-404).
+fn choosing(request: &Request) -> Result<HashMap<String, Vec<String>>, String> {
+    let (status, body) = reader::call(&request.project, "GET", "/v1/flag-templates", None)?;
+    if status != 200 {
+        return Err(format!("/v1/flag-templates answered {status}"));
+    }
+    let mut choosing: HashMap<String, Vec<String>> = HashMap::new();
+    for template in body["templates"].as_array().into_iter().flatten() {
+        let rollout = template["attachments"].as_array().and_then(|attachments| {
+            attachments.iter().find(|attachment| {
+                attachment["plugin"] == request.plugin && attachment["name"] == ROLLOUT
+            })
+        });
+        let named =
+            rollout.and_then(|attachment| attachment["value"]["schedule_template"].as_str());
+        if let (Some(named), Some(name)) = (named, template["name"].as_str()) {
+            choosing
+                .entry(named.to_owned())
+                .or_default()
+                .push(name.to_owned());
+        }
+    }
+    for names in choosing.values_mut() {
+        names.sort();
+    }
+    Ok(choosing)
 }
 
 /// A name that reads the same in a URL, a shell and a form.
@@ -1233,10 +1283,35 @@ impl Plugin for Schedules {
                     Access::Reading,
                     Schema::object(),
                 )
-                .answers(Schema::object().required(
-                    "schedule_templates",
-                    Schema::array(made.clone()).title("Schedule templates"),
-                ))
+                .answers(
+                    Schema::object()
+                        .required(
+                            "schedule_templates",
+                            Schema::array(made.clone().required(
+                                "chosen_in",
+                                Schema::array(Schema::text())
+                                    .title("Chosen in")
+                                    .description("The flag templates whose rollout names it"),
+                            ))
+                            .title("Schedule templates"),
+                        )
+                        .property(
+                            "missing",
+                            Schema::array(
+                                Schema::object()
+                                    .required("name", Schema::text().title("Name"))
+                                    .required(
+                                        "chosen_in",
+                                        Schema::array(Schema::text()).title("Chosen in"),
+                                    ),
+                            )
+                            .title("Missing")
+                            .description(
+                                "The schedule templates a rollout names that are gone, each with \
+                                 the flag templates whose rollout names it",
+                            ),
+                        ),
+                )
                 .changes_nothing(),
                 Action::new(
                     "schedule-template-for",

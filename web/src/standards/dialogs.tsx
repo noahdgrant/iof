@@ -1,6 +1,6 @@
-/** Adding and removing a standing exclusion, each shown flag by flag before it is made
- * (IOF-400). Adding only turns devices off; removing is put to the decision hooks, and a
- * hook's denial is shown in the dialog with the API's words. */
+/** Adding and removing a standing exclusion on the Standards page, each shown flag by flag
+ * before it is made (IOF-400). Adding only turns devices off; removing is put to the decision
+ * hooks, and a hook's denial is shown in the dialog with the API's words. */
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 

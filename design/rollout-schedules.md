@@ -35,6 +35,7 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 - IOF-216: steps and pauses reach webhooks as plugin events.
 - IOF-387: named schedule templates of steps, share and revert limit, which a new schedule copies, managed by whoever may set any flag for all devices.
 - IOF-388, IOF-403: a flag's rollout, the plugin's attachment, names the schedule template of a create that gives neither.
+- IOF-404: the flag templates that choose each schedule template, as the plugin answers it.
 - IOF-59, IOF-230: in the API, `iof` and the web UI.
 
 ### Non-goals
@@ -113,7 +114,7 @@ A resume while reverts are still past the limit pauses again at the next look. R
 
 ### Schedule templates
 
-A schedule template is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept as one key of its project's keys in the plugin's storage, beside the schedules, under `schedule-template:` and its name. It is never called a template alone, so that it is not taken for a [flag template](templates.md). A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a create's are. `schedule-template-create` creates one and is refused for a name already there, `schedule-template-edit` replaces one that is there, `schedule-template-delete` removes one, and `schedule-template-list` lists the project's (IOF-387). The `schedule_template` of `create` and the `name` of `schedule-template-edit` and `schedule-template-delete` take their choices from `schedule-template-list` ([plugins design](plugins.md#actions)), so the generic form, `iof plugin act` and the MCP server offer the project's schedule templates; `schedule-template-create`'s `name` is a new one, and free. The plugin still refuses a name it does not hold, since the server does not check it.
+A schedule template is a name, steps, `confirmed_percent` and an optional `revert_limit`, kept as one key of its project's keys in the plugin's storage, beside the schedules, under `schedule-template:` and its name. It is never called a template alone, so that it is not taken for a [flag template](templates.md). A name is ASCII letters, digits, `-` and `_`, and the steps and share are checked as a create's are. `schedule-template-create` creates one and is refused for a name already there, `schedule-template-edit` replaces one that is there, `schedule-template-delete` removes one, and `schedule-template-list` lists the project's (IOF-387), each with `chosen_in`, the names of the flag templates whose rollout names it, which the plugin reads with `GET /v1/flag-templates` and its own attachment, and, where a rollout names a schedule template deleted since, `missing`, each such name with the flag templates whose rollout names it, left out where there is none. That is how the [Standards page](ui.md#standards) shows which flag templates choose each schedule template, and the schedule template of each flag template, without reading the attachment (IOF-404). The `schedule_template` of `create` and the `name` of `schedule-template-edit` and `schedule-template-delete` take their choices from `schedule-template-list` ([plugins design](plugins.md#actions)), so the generic form, `iof plugin act` and the MCP server offer the project's schedule templates; `schedule-template-create`'s `name` is a new one, and free. The plugin still refuses a name it does not hold, since the server does not check it.
 
 `create` takes one of three things beside `flag` and `group`:
 
@@ -198,7 +199,7 @@ The plugin holds only its grant, and a step is an operation the API would allow 
 - Permissions and limits of each action, and the change log (IOF-236).
 - Webhook events, and that with no plugin nothing is there.
 - `schedule-template-for` with a flag that has no rollout, a rollout whose schedule template is gone and one that names a schedule template, as a reader, and logged nowhere.
-- Schedule templates created, listed, edited and removed; a create from one, from the flag's rollout, from a rollout a flag template gave, with neither and no rollout, and with a schedule template and steps; a rollout naming no schedule template refused when it is saved; the plugin's attachment and no flag field read; a schedule template edited under a running schedule; and who may manage them (IOF-387, IOF-388).
+- Schedule templates created, listed, edited and removed; a create from one, from the flag's rollout, from a rollout a flag template gave, with neither and no rollout, and with a schedule template and steps; a rollout naming no schedule template refused when it is saved; the plugin's attachment and no flag field read; a schedule template edited under a running schedule; and who may manage them (IOF-387, IOF-388); the list naming the flag templates whose rollout chooses each (IOF-404).
 - The actions offered, which the MCP server makes its tools of, are `create` and the `schedule-template-*` actions, and the names they replace are no actions of the plugin.
 
 The example hook of the decision hooks guide runs against a server in `tests/ui/test_decision_hook_example.py`.
