@@ -22,7 +22,7 @@ repo() {
   printf '# Design\n\nAnswers IOF-1.\n' >"$work/repo/design/x.md"
   printf '# R\n\n[Requirements](requirements/iof.md) and [design](design/x.md)\n' >"$work/repo/README.md"
   mkdir -p "$work/repo/samples/linux/serial"
-  platforms '| Linux | [Sample](samples/linux/serial) |'
+  platforms '| Linux | [Samples](samples/linux) |'
 }
 
 # platforms <row>...: gives the README a platform table of those rows, then text after it.
@@ -210,18 +210,21 @@ GITHUB_BASE_REF=main check 'a checkout that is no merge' fail "HEAD is not the p
 export IOF_DOCS_BASE=
 
 repo
-platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof.md) |'
-check 'a platform with no sample' fail 'README.md: the platform table row Zephyr links no sample under samples/'
+platforms '| Linux | [Samples](samples/linux) |' '| Zephyr | [Guide](requirements/iof.md) |'
+check 'a platform with no samples' fail 'README.md: the platform table row Zephyr links no folder of samples'
+
+repo
+platforms '| Linux | [Sample](samples/linux/serial) |'
+check 'a link to one sample, not to the folder of samples' fail 'README.md: the platform table row Linux links no folder of samples'
 
 repo
 mkdir -p "$work/repo/samples/zephyr"
 platforms '| Zephyr | [Samples](samples/zephyr) |'
-check 'a link to a folder of samples, not to one' fail 'README.md: the platform table row Zephyr links no sample under samples/'
+check 'a folder of samples with no sample in it' fail 'README.md: the platform table row Zephyr links no folder of samples'
 
 repo
-printf 'x\n' >"$work/repo/samples/linux/serial/README.md"
-platforms '| Linux | [Guide](requirements/iof.md) and [sample](samples/linux/serial/README.md) |'
-check 'a sample linked by its README, beside a guide' pass 'documents agree'
+platforms '| Linux | [Guide](requirements/iof.md) and [samples](samples/linux/) |'
+check 'a folder of samples, beside a guide' pass 'documents agree'
 
 repo
 printf 'x\n' >"$work/repo/samples/linux/serial/CMakeLists.txt"
