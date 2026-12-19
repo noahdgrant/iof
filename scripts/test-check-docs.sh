@@ -284,13 +284,13 @@ push_to_main() {
   unset IOF_DOCS_BASE
 }
 push_to_main 'git mv docs-g.md docs-guide.md'
-check 'on main, a decision unchanged by the commit links a guide it moved' pass 'compared with the commit before it'
+GITHUB_BASE_REF= check 'on main, a decision unchanged by the commit links a guide it moved' pass 'compared with the commit before it'
 push_to_main 'printf "# New\n\n| | |\n|---|---|\n| Status | Accepted |\n\nAnswers IOF-2. [Gone](../../../gone.md)\n" >design/x/decisions/2026-12-11-new.md'
-check 'on main, the commit that brings in a decision with a broken link' fail 'link to ../../../gone.md does not resolve'
+GITHUB_BASE_REF= check 'on main, the commit that brings in a decision with a broken link' fail 'link to ../../../gone.md does not resolve'
 repo
 decision 2026-12-10-a-topic.md Accepted
 unset IOF_DOCS_BASE
-CI=true check 'in CI, no base commit' fail 'CI checks every part rather than skip one'
+CI=true GITHUB_BASE_REF= check 'in CI, no base commit' fail 'CI checks every part rather than skip one'
 export IOF_DOCS_BASE=
 
 repo
