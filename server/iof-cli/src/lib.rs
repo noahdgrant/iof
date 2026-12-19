@@ -532,7 +532,7 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown\n  iof field new device tier --plugin --must-be-known"
+        after_help = "Example:\n  iof field new device site\n  iof field new device tier --choice standard --choice vip\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown\n  iof field new device tier --plugin --must-be-known"
     )]
     New {
         on: FieldOn,
@@ -567,6 +567,24 @@ pub enum FieldVerb {
         /// How many groups the field may make; with none, no limit
         #[arg(long, requires = "makes_groups", value_parser = clap::value_parser!(u64).range(1..))]
         max_groups: Option<u64>,
+        /// A value the field may take, given once for each; with none, it takes any. Only
+        /// for a field whose values operators set
+        #[arg(long = "choice", value_name = "VALUE", conflicts_with_all = ["reported", "set_by"])]
+        choices: Vec<String>,
+    },
+    /// Give a field the values it may take, in the order they are offered, as a project's
+    /// admin, or take the list off with none and --yes. A list that leaves out a value a
+    /// device, a flag or a flag template has is refused, naming each
+    #[command(
+        after_help = "Example:\n  iof field choices device tier standard vip\n  iof field choices flag state --yes"
+    )]
+    Choices {
+        on: FieldOn,
+        name: String,
+        choices: Vec<String>,
+        /// Confirm taking the list off
+        #[arg(long)]
+        yes: bool,
     },
     /// Mark a device field the connector or a plugin sets as one that makes a group of each of its
     /// values at check-ins, as a project's admin, or take the mark off with --stop, which
@@ -2509,6 +2527,25 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Field(verb) => match verb {
             FieldVerb::List => printed(client.fields().await?),
+            // --choice takes no source, so the field is one operators set.
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
+                must_be_known,
+                choices,
+                ..
+            } if !choices.is_empty() => printed(
+                client
+                    .create_field_with_choices(
+                        (*on).into(),
+                        name,
+                        *as_version,
+                        *must_be_known,
+                        choices,
+                    )
+                    .await?,
+            ),
             FieldVerb::New {
                 on,
                 name,
@@ -2616,6 +2653,21 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 )),
                 (_, false) => printed(client.create_field((*on).into(), name).await?),
             },
+            FieldVerb::Choices {
+                on,
+                name,
+                choices,
+                yes,
+            } => {
+                confirmed(
+                    *yes || !choices.is_empty(),
+                    format!("lets the field \"{name}\" take any value"),
+                )?;
+                client
+                    .set_field_choices((*on).into(), name, choices)
+                    .await?;
+                Ok(None)
+            }
             FieldVerb::MakeGroups {
                 name,
                 max_groups,

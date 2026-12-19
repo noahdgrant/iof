@@ -170,3 +170,14 @@ it("says how many flags one setting was given, or the one flag it is asked of", 
   expect(words("set_settings", { ...off, flags: ["new-ui"] })).toBe("turned new-ui off for the group vip");
   expect(words("set_settings", { scope: "all", value: "25%", flags: ["a", "b", "c"] })).toBe("set 3 flags to 25% of all devices");
 });
+
+it("says which values a field takes, or that it takes any", () => {
+  expect(words("create_field", { on: "device", name: "tier", choices: ["standard", "vip"] })).toBe(
+    "created the device field tier, which takes standard, vip",
+  );
+  expect(words("create_field", { on: "flag", name: "state" })).toBe("created the flag field state");
+  expect(words("set_field_choices", { on: "flag", name: "state", choices: ["open", "done"] })).toBe(
+    "set the flag field state to take only open, done",
+  );
+  expect(words("set_field_choices", { on: "flag", name: "state", choices: [] })).toBe("let the flag field state take any value");
+});

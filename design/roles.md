@@ -160,7 +160,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/groups` | `devices.read` | Only its groups | — |
 | `GET /v1/devices`, `/v1/devices/{id}` | `devices.read` | Only devices it reaches | — |
 | `GET /v1/fields` | any role | Refused (IOF-240) | — |
-| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PUT /v1/fields/{on}/{name}/makes-groups` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
+| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PUT /v1/fields/{on}/{name}/makes-groups`, `PUT /v1/fields/{on}/{name}/choices` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
 | `POST /v1/flag-batches` | `flags.create` | As `POST /v1/flags`, for each flag | Allowed |

@@ -4317,3 +4317,83 @@ fn standing_exclusion_add_by_a_key_that_is_not_an_admins_is_refused_with_exit_1(
         json!({"standing_exclusions": []})
     );
 }
+
+/// IOF-401: `--choice` gives a field its choices, `iof field choices` changes them or takes
+/// them off, `iof field list` shows them, and a refused value or list says the server's why.
+#[test]
+fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why() {
+    let server = Server::start();
+    server.device("pump-3");
+
+    assert_eq!(
+        server.ok(&[
+            "field", "new", "device", "tier", "--choice", "standard", "--choice", "vip",
+        ]),
+        json!({"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    );
+    server.ok(&["field", "new", "flag", "state"]);
+    assert_eq!(
+        server.ok(&["field", "choices", "flag", "state", "open", "done"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "set_field_choices".to_owned(),
+            json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+        )
+    );
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["tier"], "flag": ["state"],
+               "choices": {"device": {"tier": ["standard", "vip"]},
+                           "flag": {"state": ["open", "done"]}}})
+    );
+    server.ok(&["device", "fields", "pump-3", "tier=vip"]);
+
+    for (args, why, code) in [
+        (
+            &["device", "fields", "pump-3", "tier=gold"][..],
+            "iof: the server refused the request (400): \"gold\" is not one of the choices of \
+             the field \"tier\": \"standard\", \"vip\"\n",
+            1,
+        ),
+        (
+            &["field", "choices", "device", "tier", "standard"][..],
+            "iof: the server refused the request (409): the device field \"tier\" has values \
+             outside these choices: \"vip\"; change them first\n",
+            1,
+        ),
+        (
+            &["field", "choices", "device", "tier"][..],
+            "iof: this lets the field \"tier\" take any value; run it again with --yes to do it\n",
+            2,
+        ),
+    ] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        assert_eq!(stderr(&output), why);
+    }
+    let output = server.iof(&[
+        "field",
+        "new",
+        "device",
+        "channel",
+        "--reported",
+        "--choice",
+        "beta",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("cannot be used with"),
+        "{}",
+        stderr(&output)
+    );
+
+    server.ok(&["field", "choices", "device", "tier", "--yes"]);
+    server.ok(&["device", "fields", "pump-3", "tier=gold"]);
+    assert_eq!(
+        server.ok(&["field", "list"])["choices"],
+        json!({"flag": {"state": ["open", "done"]}})
+    );
+}

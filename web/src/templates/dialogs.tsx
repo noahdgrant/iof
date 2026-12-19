@@ -8,6 +8,8 @@ import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
+import { choicesOn } from "../fields/fields.ts";
+import { FieldValue } from "../fields/value.tsx";
 import { FirmwareRow, HardwareRows } from "../flags/limits-fields.tsx";
 import { draftOf, BLANK, limitsOf, rowsOf, type Draft } from "../flags/limits.ts";
 import { KINDS, useFound, type Kind } from "../flags/owners.tsx";
@@ -310,17 +312,29 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
         <AddOwner session={session} project={project} taken={owners} onAdd={(owner) => setOwners([...owners, owner])} />
       </fieldset>
 
-      {names && names.length > 0 && (
-        <fieldset>
-          <legend className="mb-1 text-xs text-ink-muted">Fields. One left empty has no value</legend>
-          {names.map((each) => (
-            <Labelled key={each} label={each}>
-              <input className={field} autoComplete="off" value={values[each] ?? ""} onChange={(event) => setValues({ ...values, [each]: event.target.value })} />
-            </Labelled>
-          ))}
-        </fieldset>
-      )}
+      {names && names.length > 0 && <TemplateFields names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
     </ChangeDialog>
+  );
+}
+
+/** The values a template gives the flags made from it: a list of a field's choices when it
+ * has them, and a box of text when it takes any. */
+export function TemplateFields(props: {
+  names: string[];
+  values: Record<string, string>;
+  choices: Record<string, string[]>;
+  onChange: (values: Record<string, string>) => void;
+}) {
+  const { names, values, choices, onChange } = props;
+  return (
+    <fieldset>
+      <legend className="mb-1 text-xs text-ink-muted">Fields. One left empty has no value</legend>
+      {names.map((each) => (
+        <Labelled key={each} label={each}>
+          <FieldValue value={values[each] ?? ""} choices={choices[each]} onChange={(value) => onChange({ ...values, [each]: value })} />
+        </Labelled>
+      ))}
+    </fieldset>
   );
 }
 

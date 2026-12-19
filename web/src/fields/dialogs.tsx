@@ -1,9 +1,12 @@
+import { X } from "lucide-react";
 import { useState } from "react";
 
 import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
-import { Checked, Choice, field as box, Labelled } from "../components/form.tsx";
-import type { Field } from "./fields.ts";
+import { Checked, Choice, field as box, inline, Labelled } from "../components/form.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { cn } from "../lib/cn.ts";
+import { type Field, withChoice } from "./fields.ts";
 
 /** Whether a field makes groups, and how many, as a form holds them. */
 interface Making {
@@ -51,6 +54,60 @@ function MakingGroups({ name, given, onChange }: { name: string; given: Making; 
   );
 }
 
+/** The values a field may take, each an entry of its own that can be removed, and a box that
+ * adds one; none for any text. */
+function ChoiceList({ choices, onChange, example, note }: { choices: string[]; onChange: (choices: string[]) => void; example: string; note?: string }) {
+  const [typed, setTyped] = useState("");
+  const added = withChoice(choices, typed);
+  const add = () => {
+    onChange(added);
+    setTyped("");
+  };
+  return (
+    <fieldset className="mb-3">
+      <legend className="mb-1 text-xs text-ink-muted">Choices. With none, any text is taken</legend>
+      {choices.length > 0 && (
+        <ul aria-label="Choices" className="mb-2">
+          {choices.map((choice) => (
+            <li key={choice} className="flex min-h-8 items-center gap-2">
+              <code className="mr-auto rounded bg-surface-muted px-1.5 font-mono text-xs">{choice}</code>
+              <button
+                type="button"
+                title="Remove"
+                aria-label={`Remove ${choice}`}
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-crit"
+                onClick={() => onChange(choices.filter((each) => each !== choice))}
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <input
+          aria-label="New choice"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={example}
+          className={cn(inline, "min-w-0 flex-1 basis-36 font-mono")}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            add();
+          }}
+        />
+        <Button disabled={added === choices} onClick={add}>
+          Add choice
+        </Button>
+      </div>
+      {note && <p className="mt-1.5 text-xs text-ink-muted">{note}</p>}
+    </fieldset>
+  );
+}
+
 export function CreateField({ project, csrf, onClose }: Context) {
   const [typed, setTyped] = useState("");
   const [on, setOn] = useState<Field["on"]>("device");
@@ -59,11 +116,15 @@ export function CreateField({ project, csrf, onClose }: Context) {
   // A field the connector or a plugin sets has no default: either answer is wrong for some fields.
   const [known, setKnown] = useState<"optional" | "required" | undefined>("optional");
   const [groups, setGroups] = useState<Making>({ makes: "none", max: "" });
+  const [listed, setListed] = useState<string[]>([]);
   const name = typed.trim();
   const device = on === "device";
   const connector = device && setBy === "connector";
   const plugin = device && setBy === "plugin";
   const given = connector || plugin;
+  // IoF does not choose the values a device reports, the connector sends or a plugin supplies.
+  const choosing = !device || setBy === "operators";
+  const choices = choosing ? listed : [];
   const pickSetBy = (picked: typeof setBy) => {
     setSetBy(picked);
     setKnown(picked === "connector" || picked === "plugin" ? undefined : (known ?? "optional"));
@@ -87,6 +148,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
             plugin,
             must_be_known: device && known === "required",
             ...(given ? making(groups) : {}),
+            ...(choices.length ? { choices } : {}),
           },
         })
       }
@@ -102,6 +164,11 @@ export function CreateField({ project, csrf, onClose }: Context) {
           <Choice label="A device with no value" value={known} onPick={setKnown} options={{ optional: "Is left out of the field's groups", required: "Also gets off what those groups turn off: the field must be known" }} />
           {given && <MakingGroups name={name} given={groups} onChange={setGroups} />}
         </>
+      )}
+      {choosing ? (
+        <ChoiceList choices={listed} onChange={setListed} example={device ? "oslo" : "pending"} note="An operator then picks one of them, and IoF refuses any other value." />
+      ) : (
+        <p className="mb-3 text-ink-muted">{setBy === "device" ? "A field the device reports" : setBy === "connector" ? "A field the connector sets" : "A field a plugin sets"} takes no choices: IoF does not choose its values.</p>
       )}
     </ChangeDialog>
   );
@@ -135,6 +202,43 @@ export function MakeGroups({ field, project, csrf, onClose }: Context & { field:
             ? "The groups the field made stay, as ordinary groups whose conditions can change."
             : "IoF makes no group from the field's values."}
       </p>
+    </ChangeDialog>
+  );
+}
+
+/** Gives a field whose values operators set the values it may take, changes them, or takes
+ * them off (design/fields.md, "Choices"). The server refuses a list that leaves out a value
+ * set already, naming each. */
+export function SetChoices({ field, project, csrf, onClose }: Context & { field: Field }) {
+  const { on, name } = field;
+  const [choices, setChoices] = useState<string[]>(field.choices ?? []);
+  const before = field.choices ?? [];
+  const changes = choices.length !== before.length || choices.some((choice, at) => choice !== before[at]);
+  return (
+    <ChangeDialog
+      title={`Choices of ${name}`}
+      project={project}
+      onClose={onClose}
+      label="Save"
+      ready={changes}
+      change={() =>
+        operator(project).PUT("/v1/fields/{on}/{name}/choices", {
+          params: { path: { on, name } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { choices },
+        })
+      }
+    >
+      <ChoiceList
+        choices={choices}
+        onChange={setChoices}
+        example={on === "device" ? "oslo" : "pending"}
+        note={
+          choices.length
+            ? `A value of the field is one of these, in this order. Each ${on} that has another value must be changed first.`
+            : "The field takes any text."
+        }
+      />
     </ChangeDialog>
   );
 }

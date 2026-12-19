@@ -570,3 +570,23 @@ async fn a_large_fleet_is_counted_whole_and_of_one_project_however_it_changes() 
     let off = turns(&counts)["radio"].1;
     assert!(off == 0 || off == COUNT, "{off}");
 }
+
+/// The counts of a file with a value outside its field's choices are refused at its line, as
+/// its import is (IOF-401).
+#[tokio::test]
+async fn the_counts_of_a_file_with_a_value_outside_the_choices_are_refused_at_its_line() {
+    let install = with_a_site().await;
+    let list = json!({"choices": ["oslo", "bergen"]});
+    install
+        .ok(Method::PUT, "/v1/fields/device/site/choices", Some(list))
+        .await;
+    // The file is sent on one line.
+    let file = json!({"version": 1, "devices": [{"id": "d2", "fields": {"site": "Oslo"}}]});
+    let (status, answer) = install.send(Method::POST, COUNTS, Some(file)).await;
+    let reason = "line 1: \"Oslo\" is not one of the choices of the field \"site\": \"oslo\", \
+                  \"bergen\"";
+    assert_eq!(
+        (status, answer),
+        (StatusCode::BAD_REQUEST, json!({"error": reason, "line": 1}))
+    );
+}

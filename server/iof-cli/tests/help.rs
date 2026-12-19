@@ -84,6 +84,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof device fields",
             "iof field list",
             "iof field new",
+            "iof field choices",
             "iof field make-groups",
             "iof field remove",
             "iof key new",

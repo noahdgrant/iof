@@ -360,19 +360,23 @@ const makesGroups = ({ makes_groups, max_groups }: Change) =>
 
 function fieldSection(changes: Change[]): Section {
   const rows = changes
-    .filter(({ action }) => action === "create_field" || action === "set_field_groups")
+    .filter(({ action }) => action === "create_field" || action === "set_field_groups" || action === "set_field_choices")
     .map((change): Row => {
-      const { action, name, line, on, version, reported, connector, plugin, must_be_known } = change;
+      const { action, name, line, on, version, reported, connector, plugin, must_be_known, choices } = change;
       const groups = makesGroups(change);
+      const takes = choices?.length ? `takes ${choices.join(", ")}` : "";
       if (action === "set_field_groups") return { name: name!, line, says: [capital(groups)] };
+      if (action === "set_field_choices") return { name: name!, line, says: [capital(takes)] };
       return {
         name: name!,
         line,
-        says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${plugin ? ", set by a plugin" : ""}${must_be_known ? ", must be known" : ""}${groups ? `, ${groups}` : ""}`],
+        says: [
+          `Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${plugin ? ", set by a plugin" : ""}${must_be_known ? ", must be known" : ""}${groups ? `, ${groups}` : ""}${takes ? `, ${takes}` : ""}`,
+        ],
       };
     });
   const created = rows.length === changes.filter(({ action }) => action === "create_field").length;
-  const title = created ? word(rows.length, "new field", "new fields") : word(rows.length, "field is new or makes groups", "fields are new or make groups");
+  const title = created ? word(rows.length, "new field", "new fields") : word(rows.length, "field is new or changed", "fields are new or changed");
   return { kind: "fields", number: rows.length, title, brief: `${count(rows.length)} ${created ? title : word(rows.length, "field", "fields")}`, rows };
 }
 

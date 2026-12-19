@@ -7,6 +7,8 @@ import { useState, type ReactNode } from "react";
 import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
+import { choicesOn } from "../fields/fields.ts";
+import { FieldValue } from "../fields/value.tsx";
 import { useFields } from "../lib/reads.ts";
 import { setByOperators, type Device } from "./describe.ts";
 
@@ -105,11 +107,11 @@ export function SetDeviceFields({ device, project, csrf, onClose }: Context & { 
       {names?.length === 0 && <p>The project has no device fields that operators set.</p>}
       {names?.map((name, at) => (
         <Labelled key={name} label={name}>
-          <input
+          <FieldValue
             data-start={(device && at === 0) || undefined}
-            className={field}
             value={given[name] ?? ""}
-            onChange={(event) => setGiven({ ...given, [name]: event.target.value })}
+            choices={choicesOn(defined.data, "device")[name]}
+            onChange={(value) => setGiven({ ...given, [name]: value })}
           />
         </Labelled>
       ))}

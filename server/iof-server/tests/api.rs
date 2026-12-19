@@ -1600,6 +1600,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/fields",
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
+            "PUT /v1/fields/device/new-radio/choices",
             "PUT /v1/fields/device/new-radio/makes-groups",
             "POST /v1/flag-batches",
             "POST /v1/flag-limits/narrowing",
@@ -2657,6 +2658,13 @@ fn role_table() -> Vec<(
             "/v1/fields/{on}/{name}/makes-groups",
             "/v1/fields/device/spare/makes-groups",
             Some(json!({"makes_groups": false})),
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/fields/{on}/{name}/choices",
+            "/v1/fields/device/spare/choices",
+            Some(json!({"choices": []})),
             "A",
         ),
         (
@@ -4694,9 +4702,10 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/standing-exclusions/{group}" => "standing-exclusions.manage",
         "/v1/standing-exclusions/{group}/preview" => "standing-exclusions.manage and devices.read",
         // No permission reaches these: they are for a project's admins (IOF-237).
-        "/v1/fields" | "/v1/fields/{on}/{name}" | "/v1/fields/{on}/{name}/makes-groups" => {
-            "the admin role"
-        }
+        "/v1/fields"
+        | "/v1/fields/{on}/{name}"
+        | "/v1/fields/{on}/{name}/makes-groups"
+        | "/v1/fields/{on}/{name}/choices" => "the admin role",
         "/v1/devices" => "devices.read",
         "/v1/devices/{id}" if get => "devices.read",
         "/v1/devices/{id}" => "devices.remove",

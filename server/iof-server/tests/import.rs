@@ -755,12 +755,12 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
         (
             r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
             "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `plugin`, `must_be_known`, \
-             `makes_groups`, `max_groups`",
+             `makes_groups`, `max_groups`, `choices`",
         ),
         (
             r#""fields": [{"on": "device", "nam": "modem"}]"#,
             "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `plugin`, `must_be_known`, \
-             `makes_groups`, `max_groups`",
+             `makes_groups`, `max_groups`, `choices`",
         ),
         (
             r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,
@@ -2710,4 +2710,128 @@ async fn wider_limits_are_not_asked_about_twice_and_moves_toward_off_not_at_all(
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(regrouped, Vec::<Value>::new());
+}
+
+// Choices for a field's values (IOF-401).
+
+/// A file that defines a field's choices and gives its values in them is imported, and the
+/// lists come back in an export and import into another project as they were.
+#[tokio::test]
+async fn a_file_defines_choices_with_values_in_them_and_the_lists_survive_a_round_trip() {
+    let install = Install::new().await;
+    let given = json!({
+        "version": 1,
+        "fields": [
+            {"on": "device", "name": "tier", "choices": ["standard", "vip"]},
+            {"on": "flag", "name": "state", "choices": ["open", "done"]},
+        ],
+        "templates": [{"name": "radio", "fields": {"state": "open"}}],
+        "flags": [{"name": "new-radio", "fields": {"state": "done"}}],
+        "devices": [{"id": "d1", "fields": {"tier": "vip"}}],
+    });
+    install.import(&given.to_string()).await;
+
+    let exported = install.export_of("default").await;
+    let state: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(state["fields"], given["fields"]);
+    let (status, answer) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/import",
+            exported.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(install.export_of("lab").await, exported);
+    let again = install.import(&exported).await;
+    assert_eq!(again["changes"], json!([]));
+}
+
+/// A value outside the choices, the project's or the file's, is refused at its line.
+#[tokio::test]
+async fn a_value_outside_a_fields_choices_is_refused_at_its_line() {
+    let install = Install::new().await;
+    let defined = json!({
+        "version": 1,
+        "fields": [
+            {"on": "device", "name": "tier", "choices": ["standard", "vip"]},
+            {"on": "flag", "name": "state", "choices": ["open", "done"]},
+        ],
+    });
+    install.import(&defined.to_string()).await;
+
+    let device = r#""devices": [{"id": "d1", "fields": {"tier": "gold"}}]"#;
+    let reason = "\"gold\" is not one of the choices of the field \"tier\": \"standard\", \"vip\"";
+    install.refuses(&file(&[device]), 2, reason).await;
+    let flag = r#""flags": [{"name": "new-radio", "fields": {"state": "Open"}}]"#;
+    let reason = "\"Open\" is not one of the choices of the field \"state\": \"open\", \"done\"";
+    install.refuses(&file(&[flag]), 2, reason).await;
+    let template = r#""templates": [{"name": "radio", "fields": {"state": "later"}}]"#;
+    let reason = "the flag template \"radio\" gives \"later\" is not one of the choices of the \
+                  field \"state\": \"open\", \"done\"";
+    install.refuses(&file(&[template]), 2, reason).await;
+
+    // Those the file gives are the ones a value is held to.
+    let changed = [
+        r#""fields": [{"on": "device", "name": "tier", "choices": ["gold"]}]"#,
+        r#""devices": [{"id": "d1", "fields": {"tier": "vip"}}]"#,
+    ];
+    let reason = "\"vip\" is not one of the choices of the field \"tier\": \"gold\"";
+    install.refuses(&file(&changed), 3, reason).await;
+}
+
+/// A file that gives a list over values it leaves as they are is refused at the list, naming
+/// them; one that changes them too is imported, and leaving the list out keeps it.
+#[tokio::test]
+async fn a_file_that_gives_a_list_over_values_it_leaves_outside_it_is_refused() {
+    let install = Install::new().await;
+    let given = json!({
+        "version": 1,
+        "fields": [
+            {"on": "device", "name": "tier"},
+            {"on": "flag", "name": "state"},
+        ],
+        "templates": [{"name": "radio", "fields": {"state": "later"}}],
+        "flags": [{"name": "new-radio", "fields": {"state": "wip"}}],
+        "devices": [
+            {"id": "d1", "fields": {"tier": "gold"}},
+            {"id": "d2", "fields": {"tier": "silver"}},
+        ],
+    });
+    install.import(&given.to_string()).await;
+
+    let list = r#""fields": [{"on": "device", "name": "tier", "choices": ["standard", "vip"]}]"#;
+    let reason = "the device field \"tier\" has values outside these choices: \"gold\", \
+                  \"silver\"; change them first";
+    install.refuses(&file(&[list]), 2, reason).await;
+    let list = r#""fields": [{"on": "flag", "name": "state", "choices": ["open", "done"]}]"#;
+    let reason = "the flag field \"state\" has values outside these choices: \"later\", \
+                  \"wip\"; change them first";
+    install.refuses(&file(&[list]), 2, reason).await;
+
+    let fixed = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "tier", "choices": ["standard", "vip"]}],
+        "devices": [
+            {"id": "d1", "fields": {"tier": "vip"}},
+            {"id": "d2", "fields": {"tier": "standard"}},
+        ],
+    });
+    let answer = install.import(&fixed.to_string()).await;
+    assert_eq!(
+        lines_and_actions(&answer),
+        [
+            (1, "set_field_choices"),
+            (1, "set_device_fields"),
+            (1, "set_device_fields")
+        ]
+    );
+    let unsaid = r#""fields": [{"on": "device", "name": "tier"}]"#;
+    install.import(&file(&[unsaid])).await;
+    assert_eq!(
+        install.state().await["fields"][0],
+        json!({"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    );
 }

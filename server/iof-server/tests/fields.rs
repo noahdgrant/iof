@@ -2470,3 +2470,359 @@ async fn the_counts_and_previews_of_a_flag_leave_a_device_with_no_value_off() {
         .await;
     assert_eq!(preview["picked"], json!({"devices": 1, "in": 1}));
 }
+
+// Choices for a field's values (IOF-401).
+
+impl Fleet {
+    /// Defines the operator field `name` on `on` with `choices`.
+    async fn define_choosing(&self, on: &str, name: &str, choices: Value) {
+        let body = json!({"on": on, "name": name, "choices": choices});
+        self.done(Method::POST, "/v1/fields", body).await;
+    }
+
+    async fn choose(
+        &self,
+        token: &str,
+        on: &str,
+        name: &str,
+        choices: Value,
+    ) -> (StatusCode, Value) {
+        self.call_as(
+            token,
+            Method::PUT,
+            &format!("/v1/fields/{on}/{name}/choices"),
+            Some(json!({"choices": choices})),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn a_device_value_outside_its_fields_choices_is_refused_and_one_inside_is_kept() {
+    let fleet = Fleet::new().await;
+    fleet
+        .define_choosing("device", "tier", json!(["standard", "vip"]))
+        .await;
+    fleet.define("device", "site").await;
+
+    fleet
+        .answers(
+            Method::PUT,
+            "/v1/devices/d1/fields",
+            json!({"fields": {"tier": "VIP", "site": "oslo"}}),
+            StatusCode::BAD_REQUEST,
+            "\"VIP\" is not one of the choices of the field \"tier\": \"standard\", \"vip\"",
+        )
+        .await;
+    assert_eq!(fleet.values_of("d1").await.0, Value::Null);
+
+    fleet
+        .device_fields("d1", json!({"tier": "vip", "site": "anything"}))
+        .await;
+    assert_eq!(
+        fleet.values_of("d1").await.0,
+        json!({"tier": "vip", "site": "anything"})
+    );
+    assert_eq!(
+        fleet.read("/v1/fields").await,
+        json!({
+            "device": ["site", "tier"],
+            "flag": [],
+            "choices": {"device": {"tier": ["standard", "vip"]}},
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_list_that_leaves_out_stored_values_is_refused_naming_them_until_they_are_fixed() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "tier").await;
+    fleet.device_fields("d1", json!({"tier": "gold"})).await;
+    fleet.device_fields("d2", json!({"tier": "standrd"})).await;
+
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!(["standard", "vip"]))
+        .await;
+    assert_eq!(
+        got,
+        (
+            StatusCode::CONFLICT,
+            json!({"error": "the device field \"tier\" has values outside these choices: \
+                             \"gold\", \"standrd\"; change them first"})
+        )
+    );
+    assert_eq!(fleet.read("/v1/fields").await.get("choices"), None);
+
+    fleet.device_fields("d1", json!({"tier": "vip"})).await;
+    fleet.device_fields("d2", json!({"tier": "standard"})).await;
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!(["standard", "vip"]))
+        .await;
+    assert_eq!(got, (StatusCode::NO_CONTENT, Value::Null));
+
+    // A changed list is held to the values too, and an empty one takes it off.
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!(["vip"]))
+        .await;
+    assert_eq!(
+        got,
+        (
+            StatusCode::CONFLICT,
+            json!({"error": "the device field \"tier\" has values outside these choices: \
+                             \"standard\"; change them first"})
+        )
+    );
+    let got = fleet
+        .choose(
+            &fleet.alice,
+            "device",
+            "tier",
+            json!(["vip", "standard", "basic"]),
+        )
+        .await;
+    assert_eq!(got.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        fleet.read("/v1/fields").await["choices"],
+        json!({"device": {"tier": ["vip", "standard", "basic"]}})
+    );
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!([]))
+        .await;
+    assert_eq!(got.0, StatusCode::NO_CONTENT);
+    assert_eq!(fleet.read("/v1/fields").await.get("choices"), None);
+    fleet.device_fields("d1", json!({"tier": "anything"})).await;
+}
+
+#[tokio::test]
+async fn a_list_with_an_empty_repeated_or_malformed_choice_is_refused() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "tier").await;
+    for (choices, sentence) in [
+        (
+            json!(["vip", ""]),
+            "a choice is text that is not empty and has no control characters",
+        ),
+        (
+            json!(["vip\n"]),
+            "a choice is text that is not empty and has no control characters",
+        ),
+        (json!(["vip", "vip"]), "the choice \"vip\" is given twice"),
+    ] {
+        let body = json!({"on": "device", "name": "other", "choices": choices});
+        fleet
+            .answers(
+                Method::POST,
+                "/v1/fields",
+                body,
+                StatusCode::BAD_REQUEST,
+                sentence,
+            )
+            .await;
+        let got = fleet.choose(&fleet.alice, "device", "tier", choices).await;
+        assert_eq!(got, (StatusCode::BAD_REQUEST, json!({"error": sentence})));
+    }
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!("vip"))
+        .await;
+    assert_eq!(got.0, StatusCode::BAD_REQUEST, "{}", got.1);
+    let got = fleet
+        .choose(&fleet.alice, "device", "nothing", json!(["vip"]))
+        .await;
+    assert_eq!(
+        got,
+        (
+            StatusCode::NOT_FOUND,
+            json!({"error": "no device field is named \"nothing\""})
+        )
+    );
+    assert_eq!(
+        fleet.read("/v1/fields").await,
+        json!({"device": ["tier"], "flag": []})
+    );
+}
+
+/// IoF does not choose what devices report, the connector sends or a plugin supplies.
+#[tokio::test]
+async fn a_reported_connector_or_plugin_field_takes_no_choices_and_its_values_are_untouched() {
+    let fleet = Fleet::new().await;
+    let sentence = "only a field whose values operators set takes choices: IoF does not choose \
+                    what devices report, the connector sends or a plugin supplies";
+    for mark in [
+        json!({"reported": true}),
+        json!({"connector": true, "must_be_known": false}),
+        json!({"plugin": true, "must_be_known": false}),
+    ] {
+        let mut body = mark.clone();
+        body["on"] = json!("device");
+        body["name"] = json!("channel");
+        body["choices"] = json!(["beta"]);
+        fleet
+            .answers(
+                Method::POST,
+                "/v1/fields",
+                body.clone(),
+                StatusCode::BAD_REQUEST,
+                sentence,
+            )
+            .await;
+        body.as_object_mut().unwrap().remove("choices");
+        fleet.done(Method::POST, "/v1/fields", body).await;
+        let got = fleet
+            .choose(&fleet.alice, "device", "channel", json!(["beta"]))
+            .await;
+        assert_eq!(got, (StatusCode::BAD_REQUEST, json!({"error": sentence})));
+        fleet
+            .done(Method::DELETE, "/v1/fields/device/channel", Value::Null)
+            .await;
+    }
+
+    // Beside an operator field with choices, a device still reports any value of its own.
+    fleet
+        .define_choosing("device", "tier", json!(["standard", "vip"]))
+        .await;
+    fleet.define_reported("channel").await;
+    fleet.device_fields("d1", json!({"tier": "vip"})).await;
+    let connector = fleet.connector().await;
+    let report = encoded("d1", &[("channel", "nightly"), ("tier", "gold")]);
+    let (status, _) = fleet.connector_check_in("d1", &connector, &report).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fleet.values_of("d1").await.0,
+        json!({"channel": "nightly", "tier": "vip"})
+    );
+}
+
+/// IOF-237, IOF-240: choices are a definition's, for a project's admins alone.
+#[tokio::test]
+async fn only_an_unlimited_admin_gives_a_field_choices() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "tier").await;
+    fleet.matching("vips", json!({"tier": "vip"})).await;
+    for (name, access, sentence) in [
+        (
+            "ops",
+            json!({"role": "operator"}),
+            "this needs the admin role, and the key \"ops\" has the role \"operator\"",
+        ),
+        (
+            "lab",
+            json!({"role": "admin", "groups": ["vips"]}),
+            "this needs a role not limited to groups, and the key \"lab\" is limited to \"vips\"",
+        ),
+        (
+            "own",
+            json!({"role": "admin", "own_flags": true}),
+            "this needs access to every flag, and the key \"own\" is limited to the flags it owns",
+        ),
+    ] {
+        let token = fleet.key(name, access).await;
+        let got = fleet.choose(&token, "device", "tier", json!(["vip"])).await;
+        assert_eq!(got, (StatusCode::FORBIDDEN, json!({"error": sentence})));
+        let body = json!({"on": "device", "name": "other", "choices": ["vip"]});
+        let got = fleet
+            .call_as(&token, Method::POST, "/v1/fields", Some(body))
+            .await;
+        assert_eq!(got, (StatusCode::FORBIDDEN, json!({"error": sentence})));
+    }
+    assert_eq!(fleet.read("/v1/fields").await.get("choices"), None);
+}
+
+#[tokio::test]
+async fn giving_changing_and_taking_off_choices_is_logged() {
+    let fleet = Fleet::new().await;
+    fleet
+        .define_choosing("device", "tier", json!(["standard", "vip"]))
+        .await;
+    fleet.define("flag", "state").await;
+    // The list a field has already, and none on a field with none, change nothing and are
+    // not logged.
+    for choices in [
+        json!([]),
+        json!(["open", "done"]),
+        json!(["open", "done"]),
+        json!([]),
+        json!([]),
+    ] {
+        let got = fleet.choose(&fleet.alice, "flag", "state", choices).await;
+        assert_eq!(got.0, StatusCode::NO_CONTENT);
+    }
+    let got = fleet
+        .choose(&fleet.alice, "device", "tier", json!(["standard", "vip"]))
+        .await;
+    assert_eq!(got.0, StatusCode::NO_CONTENT);
+
+    let log = fleet.read("/v1/change-log").await;
+    let entries: Vec<(&str, &Value)> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["action"].as_str().unwrap().contains("field"))
+        .map(|entry| (entry["action"].as_str().unwrap(), &entry["detail"]))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (
+                "create_field",
+                &json!({"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+            ),
+            ("create_field", &json!({"on": "flag", "name": "state"})),
+            (
+                "set_field_choices",
+                &json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+            ),
+            (
+                "set_field_choices",
+                &json!({"on": "flag", "name": "state", "choices": []})
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_flag_value_outside_its_fields_choices_is_refused_and_a_list_over_one_names_it() {
+    let fleet = Fleet::new().await;
+    fleet
+        .define_choosing("flag", "state", json!(["open", "done"]))
+        .await;
+    fleet
+        .answers(
+            Method::PUT,
+            "/v1/flags/new-radio/fields",
+            json!({"fields": {"state": "Open"}}),
+            StatusCode::BAD_REQUEST,
+            "\"Open\" is not one of the choices of the field \"state\": \"open\", \"done\"",
+        )
+        .await;
+    fleet
+        .done(
+            Method::PUT,
+            "/v1/flags/new-radio/fields",
+            json!({"fields": {"state": "open"}}),
+        )
+        .await;
+
+    let got = fleet
+        .choose(&fleet.alice, "flag", "state", json!(["done", "dropped"]))
+        .await;
+    assert_eq!(
+        got,
+        (
+            StatusCode::CONFLICT,
+            json!({"error": "the flag field \"state\" has values outside these choices: \
+                             \"open\"; change them first"})
+        )
+    );
+    // A device field of the same name is another field.
+    fleet.define("device", "state").await;
+    fleet.device_fields("d1", json!({"state": "broken"})).await;
+    let got = fleet
+        .choose(
+            &fleet.alice,
+            "flag",
+            "state",
+            json!(["open", "done", "dropped"]),
+        )
+        .await;
+    assert_eq!(got.0, StatusCode::NO_CONTENT);
+}

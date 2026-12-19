@@ -1604,3 +1604,57 @@ async fn a_batch_from_a_template_that_turns_flags_on_is_put_to_the_hooks() {
     flags.sort_by_key(ToString::to_string);
     assert_eq!(flags, [json!("new-led"), json!("new-radio")]);
 }
+
+/// IOF-401: a template's value of a flag field with choices is one of them, and a list that
+/// leaves out a template's value is refused, naming it.
+#[tokio::test]
+async fn a_template_value_outside_its_fields_choices_is_refused_and_a_list_over_one_names_it() {
+    let install = Install::new().await;
+    install.parts().await;
+    install
+        .template(json!({"name": "radio", "fields": {"ticket": "UI-12"}}))
+        .await;
+
+    let body = json!({"choices": ["UI-1", "UI-2"]});
+    let got = install
+        .send(Method::PUT, "/v1/fields/flag/ticket/choices", Some(body))
+        .await;
+    assert_eq!(
+        got,
+        (
+            StatusCode::CONFLICT,
+            json!({"error": "the flag field \"ticket\" has values outside these choices: \
+                             \"UI-12\"; change them first"})
+        )
+    );
+
+    let body = json!({"choices": ["UI-1", "UI-12"]});
+    install
+        .ok(Method::PUT, "/v1/fields/flag/ticket/choices", Some(body))
+        .await;
+    let sentence =
+        "\"UI-3\" is not one of the choices of the field \"ticket\": \"UI-1\", \"UI-12\"";
+    let got = install
+        .send(
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "other", "fields": {"ticket": "UI-3"}})),
+        )
+        .await;
+    assert_eq!(got, (StatusCode::BAD_REQUEST, json!({"error": sentence})));
+    let got = install
+        .send(
+            Method::PUT,
+            "/v1/flag-templates/radio",
+            Some(json!({"fields": {"ticket": "UI-3"}})),
+        )
+        .await;
+    assert_eq!(got, (StatusCode::BAD_REQUEST, json!({"error": sentence})));
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/radio",
+            Some(json!({"fields": {"ticket": "UI-1"}})),
+        )
+        .await;
+}

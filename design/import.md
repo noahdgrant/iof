@@ -74,6 +74,14 @@ The file carries the project's templates, so that it imports into a new project 
 - **`templates_required`.** Only `true`, and it is turned on after the file's flags, so an export of a project that required templates only after making some flags with none imports. A file that turns it on with no template in the project or the file is refused at its line. A file never turns it off: that undoes a decision of the project's admins, who make it with `iof template unrequire`.
 - **Who may.** Both need `flag-templates.manage`, as their routes do. They change what every later flag starts with, and turn nothing on themselves, so no hook is asked of them.
 
+### Choices
+
+A field's definition in the file carries `choices` ([fields design](fields.md#choices)), and an export writes them.
+
+- **The list.** A field that exists may be given a list or another one, as `set_field_choices`, and a file that leaves `choices` out takes none off, as with the group mark.
+- **The values.** A device's, a flag's or a flag template's value in the file is held to the list the file gives the field, or else to the project's, and one outside it is refused at its line.
+- **Values the file leaves.** A list the file gives is refused at its line while a value the file does not replace lies outside it, a device's, a flag's or a template's, naming each (IOF-402). A file that gives the list and changes those values together is taken.
+
 ### Groups a field makes
 
 A field's definition in the file carries `makes_groups` and `max_groups`, and a group `made_by`, the field that made it ([fields design](fields.md#groups-a-field-makes)).
