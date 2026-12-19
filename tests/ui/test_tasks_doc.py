@@ -170,7 +170,7 @@ def test_pages_unlike_its_tests_fail():
 def test_more_pages_than_the_budget_fail():
     text = DESIGN.read_text().replace(
         "| `test_freeze_a_flag_from_a_support_case` | 2 | `/flags`, `/flags/{name}` |",
-        "| `test_freeze_a_flag_from_a_support_case` | 2 | `/flags`, `/flags/{name}`, `/change-log` |",
+        "| `test_freeze_a_flag_from_a_support_case` | 2 | `/flags`, `/flags/{name}`, `/history` |",
         1,
     )
     assert "the task 'Freeze a flag from a support case' passes through 3 pages, past its budget of 2" in problems(text, task_tests())

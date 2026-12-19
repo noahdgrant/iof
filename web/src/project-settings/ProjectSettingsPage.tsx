@@ -1,12 +1,15 @@
 /** What a project's admins set about the project as a whole, and what IoF knows of it that
  * they should see (design/ui.md, design/projects.md). A later setting of the project joins
  * here as a section of its own. */
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
+import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { Fact, Facts } from "../components/facts.tsx";
+import { field, Labelled } from "../components/form.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { Choices } from "../fields/choices.tsx";
@@ -40,6 +43,42 @@ function About({ project }: { project: string | undefined }) {
         {signs(data.signer as Signer)}
       </Fact>
     </Facts>
+  );
+}
+
+/** Renames the project the page is of, which only a system admin may (IOF-386). The page
+ * then follows it to its new name; the default project's names none. */
+function RenameProject({ project, csrf, onClose, from }: Context & { from: string }) {
+  const [typed, setTyped] = useState(from);
+  const name = typed.trim();
+  const navigate = useNavigate();
+  const isDefault = project === undefined;
+  return (
+    <ChangeDialog
+      title={`Rename ${from}`}
+      project={undefined}
+      onClose={onClose}
+      label="Rename"
+      ready={name !== "" && name !== from}
+      change={() =>
+        operator(undefined).PUT("/v1/projects/{name}/name", {
+          params: { path: { name: from } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { name },
+        })
+      }
+      // A page of the project under its old name would find nothing.
+      goTo={isDefault ? undefined : () => navigate({ to: "/project-settings", search: { project: name } })}
+    >
+      <Labelled label="Name">
+        <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      </Labelled>
+      <p className="text-ink-muted">
+        Its flags, devices, keys and people's levels go with it. Saved links and scripts that name {from} stop working, and the name is
+        free for a new project. Where the server's configuration names {from}, name the new name there and restart the server first.
+        {isDefault && " It stays the default project, which a page or call that names no project is of."}
+      </p>
+    </ChangeDialog>
   );
 }
 
@@ -124,6 +163,7 @@ function FlagFields(props: { project: string | undefined; manages: boolean; onEd
 }
 
 type Ask =
+  | { kind: "rename"; from: string }
   | { kind: "requirement"; required: boolean }
   | { kind: "create-field" }
   | { kind: "edit-field"; field: Field }
@@ -133,6 +173,7 @@ export function ProjectSettingsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
   const templates = useTemplates(project);
+  const detail = useProjectDetail(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Project settings" />;
   const manages = may(session, "flag-templates.manage");
@@ -140,9 +181,16 @@ export function ProjectSettingsPage() {
   const readsFields = session.level !== null;
   const managesFields = admin(session);
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
+  const name = detail.data?.name;
   return (
     <>
-      <PageHeader title="Project settings" />
+      <PageHeader title="Project settings">
+        {session.system_admin && name !== undefined && (
+          <ChangeButton offer="Rename project" onClick={() => setAsked({ kind: "rename", from: name })}>
+            Rename
+          </ChangeButton>
+        )}
+      </PageHeader>
       <p className="text-ink-muted">The project's signer is set in the server's configuration, and can't be changed here.</p>
       <About project={project} />
       <SectionHeading>Flag templates</SectionHeading>
@@ -160,8 +208,8 @@ export function ProjectSettingsPage() {
             )}
           </div>
           <p className="-mt-1.5 text-ink-muted">
-            What each flag's details offer, on its page and in each template's form. A field with choices is a list; one without takes
-            any text.
+            A flag field is something the project records about each of its flags, such as the team that owns it or the ticket it answers. Each flag sets it in
+            its details, and a template can give it.
           </p>
           <FlagFields
             project={project}
@@ -171,6 +219,7 @@ export function ProjectSettingsPage() {
           />
         </>
       )}
+      {asked?.kind === "rename" && <RenameProject {...context} from={asked.from} />}
       {asked?.kind === "requirement" && <SetRequirement {...context} required={asked.required} templates={templates.data?.templates.length ?? 0} />}
       {asked?.kind === "create-field" && <CreateField on="flag" {...context} />}
       {asked?.kind === "edit-field" && <SetChoices field={asked.field} {...context} />}

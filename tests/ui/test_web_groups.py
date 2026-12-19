@@ -35,6 +35,7 @@ def test_the_list_is_searched_sorted_and_paged(app, sited):
     expect(app.row("lab")).to_contain_text("1sensor-1")
     expect(app.row("north")).to_contain_text("2site is oslo or modem is at least 2.0.0")
     expect(app.shown()).to_have_text("2 of 2 groups")
+    expect(app.page.get_by_role("main")).to_contain_text("Sets of devices, chosen by hand or matched by their fields")
     app.check("groups")
 
     app.page.get_by_label("Search").fill("nor")

@@ -18,4 +18,4 @@ Press **Add group**, choose the group under **Group**, and choose **Off** under 
 
 The dialog, "Apply to the flags made from" the template, lists what it does before anything changes: the flags it sets the group off on, each flag it skips because it has its own setting for the group, with that setting, and how many devices it turns them off for at their next check-in. A flag that is closed is left alone. Press **Apply**.
 
-The template's row shows its setting for the group, such as "Group vip-devices: off". Each flag it listed is off for the group's devices at their next check-in, and the change log records the template's change and the flags it set.
+The template's row shows its setting for the group, such as "Group vip-devices: off". Each flag it listed is off for the group's devices at their next check-in, and History records the template's change and the flags it set.

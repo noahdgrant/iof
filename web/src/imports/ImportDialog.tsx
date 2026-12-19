@@ -279,7 +279,7 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
       {step.at === "done" && (
         <>
           <Said>
-            Imported. The change log has the {step.changes === 1 ? "change" : `${count(step.changes)} changes`} in one entry.
+            Imported. History has the {step.changes === 1 ? "change" : `${count(step.changes)} changes`} in one entry.
           </Said>
           <Foot>
             <Button variant="primary" onClick={onClose}>

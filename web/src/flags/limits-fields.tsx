@@ -1,5 +1,6 @@
 /** The parts of a form that give a flag its limits: a row for each firmware version or range,
- * and one for each hardware revision. */
+ * and one for each hardware revision. Every form that sets limits says the same of them with
+ * FirmwareNote and HARDWARE. */
 import { X } from "lucide-react";
 import { useId } from "react";
 
@@ -7,6 +8,21 @@ import { inline } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { addRow, BLANK, hardwareTwice, removeRow, setRow, type Draft } from "./limits.ts";
+
+/** The label of a form's hardware revisions, which says what none of them means. */
+export const HARDWARE = "Hardware revisions it works on (none: any hardware)";
+
+/** The same label where limits narrow those flags already have, and none leaves theirs as they are. */
+export const HARDWARE_NARROWING = "Hardware revisions to narrow them to (none: each keeps its own)";
+
+/** Why a firmware limit is rarely needed, under the label of a form's firmware rows (IOF-76,
+ * IOF-13): a device is sent only the flags its firmware declares. */
+export const FirmwareNote = () => (
+  <p className="mb-2 text-xs text-ink-muted">
+    Firmware limits are rarely needed: a device gets a flag only when its firmware declares it. They leave out a version that declares the flag but
+    should not run it, such as one whose code for it has a bug: list the versions it works on, and that one is not among them.
+  </p>
+);
 
 /** One row: a version, or a range of them. */
 export function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: () => void }) {
@@ -57,10 +73,9 @@ const RemoveRow = ({ label, onRemove }: { label: string; onRemove: () => void })
   </button>
 );
 
-/** A row for each hardware revision, with Add below. A revision given twice is named. With no
- * rows it says the flag works on any hardware, unless `quiet`, where the form says so itself. */
-export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) => void; quiet?: boolean; className?: string }) {
-  const { rows, onRows, quiet = false, className } = props;
+/** A row for each hardware revision, with Add below. A revision given twice is named. */
+export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) => void; className?: string }) {
+  const { rows, onRows, className } = props;
   const twice = hardwareTwice(rows);
   const reason = useId();
   return (
@@ -81,25 +96,27 @@ export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) =
           <RemoveRow label={`Remove hardware revision ${at + 1}`} onRemove={() => onRows(removeRow(rows, at))} />
         </div>
       ))}
-      {rows.length === 0 && !quiet && <p className="mb-2 text-ink-muted">With no hardware revisions, it works on any hardware.</p>}
       {twice !== undefined && <p id={reason} className="mb-2 text-xs text-crit">{twice} is given twice.</p>}
       <Button onClick={() => onRows(addRow(rows))}>Add hardware revision</Button>
     </div>
   );
 }
 
-/** A fieldset of firmware rows and hardware revisions, headed by `legend`. */
+/** A fieldset of firmware rows and hardware revisions, headed by `legend`. `narrowing` is for
+ * limits that narrow flags' own, where the firmware note would only repeat the form's purpose. */
 export function LimitsFields(props: {
   legend: string;
+  narrowing?: boolean;
   drafts: Draft[];
   hardware: string[];
   onDrafts: (drafts: Draft[]) => void;
   onHardware: (hardware: string[]) => void;
 }) {
-  const { legend, drafts, hardware, onDrafts, onHardware } = props;
+  const { legend, narrowing = false, drafts, hardware, onDrafts, onHardware } = props;
   return (
     <fieldset className="mb-3">
       <legend className="mb-1 text-xs text-ink-muted">{legend}</legend>
+      {!narrowing && <FirmwareNote />}
       {drafts.map((draft, at) => (
         <FirmwareRow
           // Rows hold nothing of their own, so their place tells them apart.
@@ -113,7 +130,7 @@ export function LimitsFields(props: {
       <Button className="mb-2" onClick={() => onDrafts([...drafts, BLANK])}>
         Add firmware
       </Button>
-      <p className="mb-1 text-xs text-ink-muted">Hardware revisions it works on</p>
+      <p className="mb-1 text-xs text-ink-muted">{narrowing ? HARDWARE_NARROWING : HARDWARE}</p>
       <HardwareRows rows={hardware} onRows={onHardware} />
     </fieldset>
   );

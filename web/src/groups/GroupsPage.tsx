@@ -137,6 +137,7 @@ export function GroupsPage() {
           </ChangeButton>
         )}
       </PageHeader>
+      <p className="text-ink-muted">Sets of devices, chosen by hand or matched by their fields, that a flag can be turned on or off for.</p>
       {reads ? <GroupList /> : <p>You can't see groups.</p>}
       {asked === "create" && <CreateGroup {...context} reads={reads} />}
       {asked === "add" && <AddDevices {...context} />}

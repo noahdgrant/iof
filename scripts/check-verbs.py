@@ -9,8 +9,7 @@ documents, which the docs part runs; with neither it reads both.
 The verbs are the table in design/ui.md, "One set of verbs". A label may start with any verb
 but one the table replaces, so this refuses:
 
-- New, Change, Update and Start, which Create, Edit and the verbs of a state replace. A noun
-  that starts with one of them, such as "Change log", is not a verb, and NOUNS names each.
+- New, Change, Update and Start, which Create, Edit and the verbs of a state replace.
 - Remove of a thing with a name and a page of its own, such as "Remove the webhook", which
   Delete replaces, and Delete of what is put in a list and taken out of it, such as
   "Delete owner", which Remove replaces. A bare Remove or Delete, or one followed by a value
@@ -46,8 +45,6 @@ REPLACED = {
     'Update': "Edit, or Upgrade for a plugin's newer release,",
     'Start': 'Turn on or Resume',
 }
-# Labels that start with a replaced word used as a noun.
-NOUNS = ('Change log',)
 # What has a name and a page of its own, which Delete gets rid of.
 THINGS = (
     'flag', 'flag template', 'template', 'group', 'schedule template', 'schedule', 'webhook',
@@ -127,8 +124,6 @@ CODE = re.compile(r'`([^`\n]+)`')
 def wrong(label):
     """Why a label is not on the verbs, or None."""
     label = label.strip()
-    if any(label.startswith(noun) for noun in NOUNS):
-        return None
     word = re.match(r'[A-Za-z]+', label)
     if not word:
         return None

@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
 import { FlagAttachments } from "../attachments/FlagAttachments.tsx";
-import { Said } from "../change-log/Said.tsx";
+import { Said } from "../history/Said.tsx";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
@@ -326,8 +326,8 @@ export function FlagPage() {
             <div className="mr-auto">
               <SectionHeading>History</SectionHeading>
             </div>
-            <Link to="/change-log" search={{ project, flag: flag.name }} className="text-xs no-underline hover:underline">
-              Open in the change log
+            <Link to="/history" search={{ project, flag: flag.name }} className="text-xs no-underline hover:underline">
+              Open in History
             </Link>
           </div>
           <History flag={flag} project={project} />

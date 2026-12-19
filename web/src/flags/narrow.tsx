@@ -97,6 +97,7 @@ export function NarrowLimits(props: Context & { names: string[]; onDone: () => v
       </p>
       <LimitsFields
         legend="Limits to narrow them by"
+        narrowing
         drafts={drafts}
         hardware={hardware}
         onDrafts={setDrafts}

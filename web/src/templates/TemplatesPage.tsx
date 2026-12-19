@@ -20,16 +20,16 @@ type Ask = { kind: "create" } | { kind: "edit" | "delete"; template: Template } 
 function Requirement({ required, project }: { required: boolean | undefined; project: string | undefined }) {
   if (required === undefined) return null;
   return (
-    <p className="rounded-lg border border-line bg-surface px-4 py-2.5">
+    <>
       {required
-        ? "Every new flag in the project must be created from one of these templates, an import's too."
-        : "New flags can be created with or without a template."}{" "}
+        ? " Every new flag in the project must be created from one of these templates, an import's too."
+        : " New flags can be created with or without a template."}{" "}
       Whether one is required is set in the{" "}
       <Link to="/project-settings" search={{ project }}>
         project settings
       </Link>
       .
-    </p>
+    </>
   );
 }
 
@@ -72,9 +72,9 @@ export function TemplatesPage() {
       <p className="text-ink-muted">
         A template is what a new flag starts with. Creating a flag from one needs only the permission to create a flag, so a template is trusted as far as
         what it sets.
+        <Requirement required={required} project={project} />
       </p>
       {(error ?? requirement.error) && <p role="alert">{(error ?? requirement.error)?.message}</p>}
-      <Requirement required={required} project={project} />
       {!templates && !error && <p>Loading…</p>}
       {templates && (
         <div className="rounded-lg border border-line bg-surface">

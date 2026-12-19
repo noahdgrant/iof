@@ -39,7 +39,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Govern",
     pages: [
       { to: "/standards", label: "Standards", shown: ({ level }) => level !== null },
-      { to: "/change-log", label: "Change log", shown: (session) => may(session, "change-log.read") },
+      { to: "/history", label: "History", shown: (session) => may(session, "change-log.read") },
       { to: "/access", label: "Access", shown: (session) => may(session, "people.manage") || may(session, "keys.manage") },
       { to: "/teams", label: "Teams" },
       { to: "/webhooks", label: "Webhooks", shown: admin },

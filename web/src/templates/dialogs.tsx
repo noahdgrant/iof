@@ -13,7 +13,7 @@ import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { choicesOn } from "../fields/fields.ts";
 import { FieldValue } from "../fields/value.tsx";
-import { FirmwareRow, HardwareRows } from "../flags/limits-fields.tsx";
+import { FirmwareNote, FirmwareRow, HARDWARE, HardwareRows } from "../flags/limits-fields.tsx";
 import { draftOf, BLANK, limitsOf, rowsOf, type Draft } from "../flags/limits.ts";
 import { KINDS, useFound, type Kind } from "../flags/owners.tsx";
 import { cn } from "../lib/cn.ts";
@@ -282,6 +282,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
 
       <fieldset className="mb-3">
         <legend className="mb-1 text-xs text-ink-muted">Firmware the flag works on</legend>
+        <FirmwareNote />
         {drafts.map((draft, at) => (
           <FirmwareRow
             key={at}
@@ -294,7 +295,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
         <Button onClick={() => setDrafts([...drafts, BLANK])}>Add firmware</Button>
       </fieldset>
       <fieldset className="mb-3">
-        <legend className="mb-1 text-xs text-ink-muted">Hardware revisions the flag works on</legend>
+        <legend className="mb-1 text-xs text-ink-muted">{HARDWARE}</legend>
         <HardwareRows rows={hardware} onRows={setHardware} />
       </fieldset>
 
