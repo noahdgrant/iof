@@ -262,6 +262,12 @@ def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app,
     app.settle()
     app.check("grouped")
 
+    # On a phone the places to start and each group's list take one column.
+    wide = app.page.viewport_size
+    app.page.set_viewport_size({"width": 390, "height": wide["height"]})
+    app.check("grouped-on-a-phone")
+    app.page.set_viewport_size(wide)
+
     # A search lists its matches across every group, and clearing it brings the groups back.
     search(app, "golioth")
     expect(app.page.get_by_role("status")).to_contain_text("1 guide holds every one of")
