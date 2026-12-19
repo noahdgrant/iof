@@ -80,13 +80,6 @@ flowchart LR
 
 <!-- sorted:end -->
 
-## Designs and project documents
-
-- [Requirements](requirements/iof.md): what IoF must do.
-- [Designs](design/): how IoF does it, one living design per area, `design/<area>.md`, with its decisions under `design/<area>/decisions/`.
-- [Release guide](docs/release.md): how a release is made.
-- [Hardware tests guide](docs/hardware-tests.md): set up the test board and run the board tests.
-
 ## Licence
 
 [Apache-2.0](LICENSE).
