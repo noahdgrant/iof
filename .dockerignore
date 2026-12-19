@@ -1,4 +1,4 @@
-# The server image builds from web/, server/, the guides in docs/, which server/iof-guides builds in, and the logos and favicon in docs/assets, which web/ shows; the quickstart and demo stages also need the Linux
+# The server image builds from web/, server/, the guides in docs/ and CHANGELOG.md, which server/iof-guides builds in, and the logos and favicon in docs/assets, which web/ shows; the quickstart and demo stages also need the Linux
 # sample, the parts of the agent it is built from, the serial connector, their own files in
 # samples/ and the script they install packages with.
 *
@@ -13,6 +13,7 @@
 !samples/demo/
 !scripts/apt-install.sh
 !docs/*.md
+!CHANGELOG.md
 !docs/assets/favicon.ico
 !docs/assets/logo-dark.svg
 !docs/assets/logo-light.svg

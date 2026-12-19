@@ -37,8 +37,10 @@ RUN npm run build
 FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS sources
 WORKDIR /src/server
 COPY server/ ./
-# The guides iof-server and iof build in, which server/iof-guides/docs links to.
+# The guides iof-server and iof build in, which server/iof-guides/docs links to, and the
+# release notes, which server/iof-guides/CHANGELOG.md links to.
 COPY docs/*.md /src/docs/
+COPY CHANGELOG.md /src/CHANGELOG.md
 
 # The rollout schedules plugin, which the quickstart runs and the demo image installs, built
 # as scripts/release-plugins.sh builds it for the target server/rust-toolchain.toml names.
@@ -48,7 +50,7 @@ FROM sources AS plugins
 # so the sources are touched, with the cache locked against a build of other sources.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/plugins/target,sharing=locked \
-    find . /src/docs -path ./target -prune -o -path ./plugins/target -prune -o -type f \
+    find . /src/docs /src/CHANGELOG.md -path ./target -prune -o -path ./plugins/target -prune -o -type f \
       -exec touch {} + \
     && (cd plugins && cargo build --release --locked --target wasm32-wasip2 \
       -p iof-plugin-rollout-schedules) \
@@ -72,7 +74,7 @@ COPY --from=web /src/server/iof-server/web-dist/app ./iof-server/web-dist/app
 # Touched and locked as above.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target,sharing=locked \
-    find . /src/docs -path ./target -prune -o -type f -exec touch {} + \
+    find . /src/docs /src/CHANGELOG.md -path ./target -prune -o -type f -exec touch {} + \
     && IOF_REQUIRE_UI=1 cargo build --release --locked --bin iof-server --bin iof \
     && mkdir -p /out/bin /out/data \
     && cp target/release/iof-server target/release/iof /out/bin/
