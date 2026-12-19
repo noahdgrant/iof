@@ -152,7 +152,10 @@ async fn a_search_still_finds_a_migration_guide_with_its_group() {
     assert_eq!(status, StatusCode::OK, "{found}");
     assert_eq!(names(&found), ["migrate-from-golioth"]);
     assert_eq!(found["guides"][0]["group"], "Migrate");
-    assert_eq!(found["groups"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        found["groups"].as_array().unwrap().len(),
+        iof_guides::Group::ALL.len()
+    );
 }
 
 #[tokio::test]
