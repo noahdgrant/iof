@@ -16,7 +16,7 @@ The try-it image is the first thing a newcomer runs. It showed three devices on 
 ## Decision
 
 - **The image is `iof-demo`**, published as `ghcr.io/<owner>/<repository>-demo` at each release's version and `latest`, for both architectures. Its guide is [`docs/demo.md`](../../../docs/demo.md), its files `samples/demo`, its stage of the Dockerfile `demo`, its check part `demo`, and its port variables `IOF_DEMO_PORT` and `IOF_DEMO_DEX_PORT`. There is no alias for the old name: IoF has no users yet.
-- **What the try-it decision chose still holds:** Dex in the image as the identity provider, with one fixed user who is made an install admin at start; plain HTTP on loopback, with an `http://` issuer accepted only on a server with `insecure_http` and a loopback host; Dex on a port of its own, published as itself; not for production, said by the image's name, both programs' log and a banner on every page; nothing kept from one start to the next.
+- **What the try-it decision chose still holds:** Dex in the image as the identity provider, with one fixed user who is made a system admin at start; plain HTTP on loopback, with an `http://` issuer accepted only on a server with `insecure_http` and a loopback host; Dex on a port of its own, published as itself; not for production, said by the image's name, both programs' log and a banner on every page; nothing kept from one start to the next.
 - **Eight devices, on several firmware versions and hardware revisions.** Each is a copy of the Linux sample with the serial connector, which takes `--firmware` and `--hardware` so that one build stands for a fleet. The quickstart and the image still share the script that starts them.
 - **A device field and a flag field**, `region` and `owner-team`, each with a list of choices. Every device has a region, and the group `eu-west` is defined by it. Every sample flag has an owner team.
 - **A flag in each state**: on for every device, off, on for a group, on for two devices, one with firmware and hardware limits, and one closed as kept, which the stale report lists. Only the flag the sample's firmware declares shows on the devices; the others show their settings.
@@ -25,5 +25,5 @@ The try-it image is the first thing a newcomer runs. It showed three devices on 
 
 ## Consequences
 
-- A start takes longer than before, since each device checks in before the next starts.
+- A start takes longer than before: it starts eight devices and sets up the fields, the flags and the plugin.
 - The server's `max_body_bytes` is raised in the image, so that the plugin's component fits in the request that installs it.

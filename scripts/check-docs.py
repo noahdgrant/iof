@@ -50,11 +50,13 @@ for path in documents:
             if cited not in known:
                 problems.append(f'{path}: cites {cited}, which requirements/iof.md does not define')
     # A decision no longer in force keeps the links it had, and what they named may have
-    # moved since.
+    # moved since. Its links to decisions, its successor's among them, are still checked:
+    # no decision is ever removed, so they never go stale.
     status = STATUS.search(path.read_text()) if DECISION.fullmatch(path.as_posix()) else None
-    if status and status.group(1).startswith(('Rejected', 'Superseded')):
-        continue
+    retired = bool(status) and status.group(1).startswith(('Rejected', 'Superseded'))
     for target, linked in doc_links['links'](path):
+        if retired and not DECISION.fullmatch(linked.as_posix()):
+            continue
         if not linked.exists():
             problems.append(f'{path}: link to {target} does not resolve')
 

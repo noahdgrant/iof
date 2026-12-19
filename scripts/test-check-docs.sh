@@ -79,6 +79,11 @@ printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-t
 check 'a superseded decision links what has moved' pass 'documents agree'
 
 repo
+decision 2026-12-10-a-topic.md 'Superseded by [the next](2026-12-11-teh-next.md)'
+decision 2026-12-11-the-next.md Accepted
+check 'a superseded decision names a successor that is not there' fail 'link to 2026-12-11-teh-next.md does not resolve'
+
+repo
 decision 2026-12-10-a-topic.md Accepted
 printf '[Gone](../../gone.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
 check 'an Accepted decision links what has moved' fail 'link to ../../gone.md does not resolve'
