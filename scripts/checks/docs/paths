@@ -31,7 +31,7 @@
 ^agent/ports/(esp-idf/iof|zephyr)/Kconfig$
 ^agent/ports/chip/examples/(p256m/src/p256m_verify\.[ch]|posix/src/chip_posix\.[ch]|stm32l476/src/chip_stm32l476\.c)$
 ^agent/rust/.*\.rs$
-^docs/assets/quickstart\.gif$
+^docs/assets/quickstart\.(gif|tape)$
 ^release-please-config\.json$
 ^samples/quickstart/(compose\.yaml|iof|simulated\.sh|start\.sh)$
 ^samples/try-it/(dex\.yaml|sign-in\.py|start\.sh)$

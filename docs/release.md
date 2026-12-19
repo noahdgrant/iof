@@ -80,6 +80,6 @@ The README shows a recording of the [quickstart](quickstart.md), `docs/assets/qu
 scripts/record-quickstart.sh
 ```
 
-It needs what the quickstart needs, `python3`, and Docker's socket at `/var/run/docker.sock`. Open the GIF to check it, then commit it.
+It needs what the quickstart needs, `python3`, and Docker's socket at `/var/run/docker.sock`. Open the GIF to check it, then commit it with `docs/assets/quickstart.tape`, the tape it was recorded from. The docs part fails while that tape differs from the one the quickstart's commands make now.
 
 The script starts a fresh quickstart under a Compose project of its own, and records it with [VHS](https://github.com/charmbracelet/vhs): the device's log above, and below it the quickstart's `iof` commands up to the device's report. `scripts/quickstart-tape.py` takes the commands from the quickstart, and what to wait for from its `guide-test` markers, so a changed command needs no change to the script. The one thing it adds is a `grep` after `iof device show`, which keeps the report to the lines the quickstart points at. If a step does not show what the quickstart says, the script fails and leaves the recording as it was.
