@@ -6,6 +6,17 @@ import urllib.parse
 
 from playwright.sync_api import expect
 
+import test_tasks_doc
+
+# The guide of each task, by its name and title, in the order of the Tasks table of
+# design/ui.md, which test_tasks_doc.py holds to the task tests and the guides. A row that
+# links no guide is left to it to fail.
+TASK_GUIDES = [
+    (link.group(1), task)
+    for task, *_, guide in test_tasks_doc.table(test_tasks_doc.DESIGN.read_text(), "Tasks")
+    if (link := test_tasks_doc.GUIDE_LINK.search(guide))
+]
+
 # The chunk that draws a guide's Mermaid diagrams (web/src/docs/diagram.ts).
 DIAGRAM_CHUNK = re.compile(r"/assets/diagram-[^/]*\.js$")
 
@@ -153,12 +164,16 @@ def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app,
     groups = app.page.get_by_role("main").get_by_role("heading", level=2)
     expect(groups).to_have_text(["Get started", "Firmware", "Run the server", "Migrate"])
 
-    # Where a newcomer begins: three numbered cards, in the order to read them.
+    # Where a newcomer begins: numbered cards, in the order to read them, trying IoF and
+    # installing it, then a guide for each task.
     started = app.page.get_by_role("list", name="Get started guides").get_by_role("listitem")
-    expect(started).to_have_count(3)
+    expect(started).to_have_count(3 + len(TASK_GUIDES))
     expect(started.nth(0)).to_contain_text("1 · try-it")
     expect(started.nth(1)).to_contain_text("2 · quickstart")
     expect(started.nth(2)).to_contain_text("3 · install")
+    for at, (name, title) in enumerate(TASK_GUIDES, start=3):
+        expect(started.nth(at)).to_contain_text(f"{at + 1} · {name}")
+        expect(started.nth(at).get_by_role("link", name=title, exact=True)).to_be_visible()
 
     firmware = app.page.get_by_role("list", name="Firmware guides")
     expect(firmware.get_by_role("link", name="Add IoF to a Zephyr application", exact=True)).to_be_visible()
@@ -188,6 +203,17 @@ def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app,
 
     elsewhere = [url for url in asked if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(server.url).netloc]
     assert elsewhere == [], "the Docs page asked another host"
+
+
+def test_each_task_guide_opens_from_get_started(app, server):
+    for name, title in TASK_GUIDES:
+        app.open("docs")
+        app.heading("Docs")
+        started = app.page.get_by_role("list", name="Get started guides")
+        started.get_by_role("link", name=title, exact=True).click()
+        app.heading(title)
+        expect(app.page).to_have_url(f"{server.url}/docs/{name}")
+    app.settle()
 
 
 def test_a_plugins_guide_is_listed_read_and_searched_while_it_is_off_and_gone_once_removed(app, server, component):

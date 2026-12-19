@@ -61,7 +61,7 @@ impl Group {
     /// What the group's guides are for, in one line.
     pub fn about(self) -> &'static str {
         match self {
-            Group::GetStarted => "Try IoF, then run it for real.",
+            Group::GetStarted => "Try IoF, run it for real, then do a task with it.",
             Group::Firmware => "Build the agent into a device's firmware.",
             Group::RunTheServer => "Connect, extend and operate an IoF server.",
             Group::Migrate => "Move flags you already have into IoF.",
@@ -685,6 +685,28 @@ static GUIDES: &[Guide] = &[
     Guide {
         name: "install",
         source: include_str!("../docs/install.md"),
+    },
+    Guide {
+        name: "task-freeze-a-flag-from-a-support-case",
+        source: include_str!("../docs/task-freeze-a-flag-from-a-support-case.md"),
+    },
+    Guide {
+        name: "task-turn-a-templates-flags-off-for-a-group",
+        source: include_str!("../docs/task-turn-a-templates-flags-off-for-a-group.md"),
+    },
+    Guide {
+        name: "task-roll-out-a-templates-flags-by-a-schedule-template",
+        source: include_str!("../docs/task-roll-out-a-templates-flags-by-a-schedule-template.md"),
+    },
+    Guide {
+        name: "task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out",
+        source: include_str!(
+            "../docs/task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out.md"
+        ),
+    },
+    Guide {
+        name: "task-add-a-standing-exclusion",
+        source: include_str!("../docs/task-add-a-standing-exclusion.md"),
     },
     // Firmware
     Guide {
