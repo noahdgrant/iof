@@ -1,15 +1,15 @@
 [package]
 name = "iof-mqtt-link"
-version = "0.3.1"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 description = "The agent's MQTT transport for Rust firmware, on any MQTT client"
 publish = false
 
 [dependencies]
-iof-agent = { path = "../iof-agent", version = "0.3.1" }
+iof-agent = { path = "../iof-agent", version = "0.4.0" }
 # Its build script names the folder of the firmware's flags header, which the C link includes.
-iof-agent-sys = { path = "../iof-agent-sys", version = "0.3.1" }
+iof-agent-sys = { path = "../iof-agent-sys", version = "0.4.0" }
 
 [build-dependencies]
 cc = "1.13.0"
