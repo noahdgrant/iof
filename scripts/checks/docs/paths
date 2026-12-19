@@ -73,7 +73,7 @@
 ^server/iof-server/config-keys\.txt$
 ^server/iof-server/openapi\.json$
 ^server/iof-server/src/(api/(export|import|import/counts|import_file)|lined)\.rs$
-^server/iof-server/src/(field_source|plugins(/(host|needs|sandbox|schema))?|api/plugins)\.rs$
+^server/iof-server/src/(field_source|plugins(/(host|needs|sandbox|schema))?|api/(attachments|plugins))\.rs$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/
 ^tests/footprint/iof\.conf$
