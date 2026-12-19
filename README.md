@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-IoF (Internet of Flags) is feature flags for IoT devices: you ship new firmware behaviour switched off, then turn it on for the devices you choose, and off again, with no firmware update. It is made for devices that sleep, connect over metered links, run many firmware versions at once, and can't be fixed by hand when a change goes wrong. If a flag makes a device crash or fail, the device turns the flag off by itself, with no help from the server.
+IoF (Internet of Flags) is feature flags for IoT devices: you ship new firmware behaviour switched off, then turn it on for the devices you choose, and off again, with no firmware update. It is made for devices that sleep, connect over metered links, and can't be fixed by hand when a change goes wrong, in fleets that run many firmware versions at once. If a flag makes a device crash or fail, the device turns the flag off by itself, with no help from the server. AI agents can run IoF through its [MCP server](docs/mcp.md) or [agent skills](skills/README.md), which teach them everything needed to integrate and work with IoF in your project.
 
 ## Try it
 
@@ -59,5 +59,3 @@ flowchart LR
 | TCP | [Connector](connectors/tcp/README.md) |
 
 <!-- sorted:end -->
-
-[Agent skills](skills/README.md) teach a coding agent the work of each of these three.
