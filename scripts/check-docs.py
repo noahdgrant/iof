@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the repository's documents agree: every requirement ID a document under design/
-or requirements/ cites is one requirements/iof.md defines, every relative link resolves,
-the README links a design or the requirements by its living document or its folder, not
+or requirements/ cites is one requirements/iof.md defines, every relative link resolves
+but those of a decision Rejected or Superseded, which is a record of its day, the README links a design or the requirements by its living document or its folder, not
 by a decision, each row of its platform table links a sample, every sample has a
 README.md, each guarantee in docs/poor-links.md names a test that
 exists, design/ and requirements/
@@ -49,7 +49,14 @@ for path in documents:
         for cited in sorted(set(re.findall(r'IOF-\d+', path.read_text()))):
             if cited not in known:
                 problems.append(f'{path}: cites {cited}, which requirements/iof.md does not define')
+    # A decision no longer in force keeps the links it had, and what they named may have
+    # moved since. Its links to decisions, its successor's among them, are still checked:
+    # no decision is ever removed, so they never go stale.
+    status = STATUS.search(path.read_text()) if DECISION.fullmatch(path.as_posix()) else None
+    retired = bool(status) and status.group(1).startswith(('Rejected', 'Superseded'))
     for target, linked in doc_links['links'](path):
+        if retired and not DECISION.fullmatch(linked.as_posix()):
+            continue
         if not linked.exists():
             problems.append(f'{path}: link to {target} does not resolve')
 

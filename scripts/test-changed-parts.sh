@@ -178,9 +178,9 @@ case_ test-platform $'core\nbaremetal\nfreertos\nthreadx\nnuttx\nesp-idf\nesp-id
 # them and no other platform's, nor the core's. So FreeRTOS and ESP-IDF, which share the kernel
 # and that task, run neither the other's. Docs reads the files the documents quote.
 # Three platforms have parts of other names too: the end-to-end part's devices run Zephyr, the
-# poor-link part's is built from the Rust bindings, and the quickstart's and the try-it
+# poor-link part's is built from the Rust bindings, and the quickstart's and the demo
 # image's are the Linux sample.
-declare -A more_parts=([zephyr]=end-to-end [embassy]='rust-agent rust-agent-sample poor-link' [linux]='quickstart try-it')
+declare -A more_parts=([zephyr]=end-to-end [embassy]='rust-agent rust-agent-sample poor-link' [linux]='quickstart demo')
 platform_of() {
   case "$1" in
     agent/rust/*) echo embassy ;;
@@ -190,7 +190,7 @@ platform_of() {
     agent/ports/*/* | tests/footprint/*/*) cut -d/ -f3 <<<"$1" ;;
     tests/end-to-end/nuttx-serial-device/*) echo nuttx ;;
     tests/end-to-end/threadx-serial-device/*) echo threadx ;;
-    samples/quickstart/* | samples/try-it/*) ;;
+    samples/quickstart/* | samples/demo/*) ;;
     samples/*/*) cut -d/ -f2 <<<"$1" ;;
   esac
 }
@@ -275,7 +275,7 @@ only check-command $'docs\nci' .nightshift/check
 # job's workflow runs that job's parts and no other.
 only check-workflow 'ci' .github/workflows/check.yml
 only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
-only shared-job-workflow $'ci\nimage\nquickstart\ntry-it' .github/workflows/check-image.yml
+only shared-job-workflow $'ci\nimage\nquickstart\ndemo' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
 only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nflag-sync\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nload\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
@@ -365,7 +365,7 @@ case_ ui-module $'server\npostgres\nui\nimage' \
   server/iof-server/src/ui/browser_api.rs
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 # The web application is no part of a device, a connector or an end-to-end test.
-only web-application $'ui-reach\nverbs\nweb\nui\nimage\ntry-it' web/src/main.tsx web/package-lock.json web/.node-version
+only web-application $'ui-reach\nverbs\nweb\nui\nimage\ndemo' web/src/main.tsx web/package-lock.json web/.node-version
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 # A name git would quote chooses its file's parts as any other: one with a character that is not

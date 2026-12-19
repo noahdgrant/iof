@@ -1,8 +1,8 @@
-# Dex, the test OIDC provider of the try-it image (README.md), with its one user. start.sh
+# Dex, the test OIDC provider of the demo image (README.md), with its one user. start.sh
 # writes the ports in place of @IOF_PORT@ and @DEX_PORT@. The browser and iof-server both
 # reach Dex at the issuer, so the port the container listens on is the one it publishes.
 # Dex keeps everything in memory and makes its signing keys at each start; its client
-# secret for IoF is made at each start too, and comes in IOF_TRY_CLIENT_SECRET.
+# secret for IoF is made at each start too, and comes in IOF_DEMO_CLIENT_SECRET.
 issuer: http://localhost:@DEX_PORT@/dex
 storage:
   type: memory
@@ -17,7 +17,7 @@ enablePasswordDB: true
 staticClients:
   - id: iof
     name: IoF
-    secretEnv: IOF_TRY_CLIENT_SECRET
+    secretEnv: IOF_DEMO_CLIENT_SECRET
     redirectURIs: ["http://localhost:@IOF_PORT@/callback"]
 # The user the guide names: you@example.com, with the password try-iof.
 staticPasswords:

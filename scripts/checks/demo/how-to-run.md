@@ -1,6 +1,6 @@
-# The try-it part
+# The demo part
 
-Run it alone: `scripts/check.sh try-it`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
+Run it alone: `scripts/check.sh demo`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
 
 ## Needs
 

@@ -39,11 +39,11 @@ export PATH="$PWD/server/target/release:$PATH"
 Make a signing key and a configuration in a new folder. This server is for trying the example on one computer, over plain HTTP; the [install guide](../../../docs/install.md) sets up a real one.
 
 ```sh
-mkdir -m 700 ~/iof-try
-(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ~/iof-try/signing-key.pem)
-cat >~/iof-try/iof.toml <<END
+mkdir -m 700 ~/iof-sample
+(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ~/iof-sample/signing-key.pem)
+cat >~/iof-sample/iof.toml <<END
 listen = "127.0.0.1:8080"
-database = "$HOME/iof-try/iof.db"
+database = "$HOME/iof-sample/iof.db"
 insecure_http = true
 max_body_bytes = 65536
 request_timeout_seconds = 30
@@ -52,12 +52,12 @@ rate_limit_window_seconds = 60
 
 [signer]
 kind = "file"
-path = "$HOME/iof-try/signing-key.pem"
+path = "$HOME/iof-sample/signing-key.pem"
 key_id = 1
 END
 export IOF_SERVER=http://127.0.0.1:8080
-export IOF_KEY="$(iof-server init ~/iof-try/iof.toml alice)"
-iof-server serve ~/iof-try/iof.toml 2>~/iof-try/server.log &
+export IOF_KEY="$(iof-server init ~/iof-sample/iof.toml alice)"
+iof-server serve ~/iof-sample/iof.toml 2>~/iof-sample/server.log &
 ```
 
 ## 2. Give the firmware your public key
@@ -65,7 +65,7 @@ iof-server serve ~/iof-try/iof.toml 2>~/iof-try/server.log &
 This replaces `src/operator_key.inc`, which holds the public half of IoF's published test key. A firmware that keeps that one accepts flag sets anyone can sign.
 
 ```sh
-openssl ec -in ~/iof-try/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
+openssl ec -in ~/iof-sample/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
   od -An -v -tx1 | sed 's/\([0-9a-f][0-9a-f]\)/0x\1,/g' >samples/baremetal/serial/src/operator_key.inc
 ```
 
@@ -93,7 +93,7 @@ export IOF_CONNECTOR_KEY="$(iof key create serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
 connectors/serial/serial_connector.py --port /dev/ttyACM0 --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
-  --max-payload-bytes 512 2>~/iof-try/connector.log &
+  --max-payload-bytes 512 2>~/iof-sample/connector.log &
 ```
 
 ## 5. Turn the flag on

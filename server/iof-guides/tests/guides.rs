@@ -76,7 +76,7 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
     assert_eq!(
         names(Group::GetStarted),
         [
-            "try-it",
+            "demo",
             "quickstart",
             "install",
             "task-freeze-a-flag-from-a-support-case",

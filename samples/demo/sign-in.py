@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Signs in to IoF's web UI through the try-it image's Dex as a browser does, and prints
-what /api/session says of the person: the image's start script makes that person an install
-admin, and scripts/test-try-it.sh checks a reader can sign in.
+"""Signs in to IoF's web UI through the demo image's Dex as a browser does, and prints
+what /api/session says of the person: the image's start script makes that person a system
+admin, and scripts/test-demo.sh checks a reader can sign in.
 
 usage: sign-in.py <IoF URL> <email> <password>
 """

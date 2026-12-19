@@ -1,6 +1,6 @@
-# The quickstart's and the try-it image run these as they are checked out, and Linux cannot
+# The quickstart's and the demo image run these as they are checked out, and Linux cannot
 # start a script with CRLF line endings. scripts/test-quickstart.sh checks every script the
 # images run.
 samples/quickstart/** text eol=lf
-samples/try-it/** text eol=lf
+samples/demo/** text eol=lf
 scripts/apt-install.sh text eol=lf

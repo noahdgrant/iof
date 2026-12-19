@@ -79,19 +79,27 @@ start_server "$run"
 "$iof" flag create new-greeting >/dev/null
 # A link a run that was killed left behind is replaced.
 ln -s /nowhere "$run/tty"
-start_sample() {
-  "$sample" --pty linux-1 "$run/state" "$run/retained" "$run/tty" >"$run/$1.log" 2>&1 &
+start_sample() { # start_sample <log name> [<option>...]
+  local log=$1
+  shift
+  "$sample" --pty "$@" linux-1 "$run/state" "$run/retained" "$run/tty" >"$run/$log.log" 2>&1 &
   sample_pid=$!
   pids+=("$sample_pid")
-  wait_for "$run/$1.log" 'the link is ready' "$sample_pid"
+  wait_for "$run/$log.log" 'the link is ready' "$sample_pid"
 }
-start_sample sample
+# Started as another firmware on another board than it reports by default.
+start_sample sample --firmware 2.1.0 --hardware r3
 IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial/serial_connector.py \
   --port "$run/tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
   --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$run/connector.log" 2>&1 &
 pids+=($!)
 
 step "IoF did not show the device's first report" iof_shows off
+"$iof" device show linux-1 | python3 -I -c '
+import json, sys
+device = json.load(sys.stdin)
+sys.exit(0 if (device["firmware_version"], device["hardware_revision"]) == ("2.1.0", "r3") else 1)' ||
+  fail "IoF does not show the firmware and hardware the program was given"
 greets "$run/sample.log" "$old" || fail "the program did not start on the old greeting"
 "$iof" flag set new-greeting on >/dev/null
 step "the greeting did not change with the flag on" greets "$run/sample.log" "$new"
@@ -120,7 +128,7 @@ stop "$sample_pid" 0
 [ ! -L "$run/tty" ] || fail "the program left its link behind"
 stop_recorded "$run/state" || fail "SIGTERM was not recorded as a clean stop"
 stop_all
-start_sample restarted
+start_sample restarted --firmware 2.1.0 --hardware r3
 step "the flag did not stay on across a restart" greets "$run/restarted.log" "$new"
 stop "$sample_pid" 0
 echo "PASS restart: stopped by SIGTERM, the program starts again with the flag on"

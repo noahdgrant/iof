@@ -13,8 +13,8 @@
 #   docker run ... iof-server configure /etc/iof/iof.toml --listen ... --key-id 1
 #   docker run ... iof-server init /etc/iof/iof.toml alice
 #
-# The stage `quickstart` is what docs/quickstart.md runs, and the stage `try` the try-it
-# image, iof-try, which docs/try-it.md runs: both for trying IoF only.
+# The stage `quickstart` is what docs/quickstart.md runs, and the stage `demo` the demo
+# image, iof-demo, which docs/demo.md runs: both for trying IoF only.
 #
 # The stage `binaries` holds the static iof-server and iof for this platform, which
 # scripts/release-build.sh packs for a release.
@@ -40,25 +40,31 @@ COPY server/ ./
 # The guides iof-server and iof build in, which server/iof-guides/docs links to.
 COPY docs/*.md /src/docs/
 
-# The programs without the web application, for the quickstart, which signs no one in, and
-# the rollout schedules plugin, which it runs, built as scripts/release-plugins.sh builds it
-# for the target server/rust-toolchain.toml names.
-FROM sources AS without-web
+# The rollout schedules plugin, which the quickstart runs and the demo image installs, built
+# as scripts/release-plugins.sh builds it for the target server/rust-toolchain.toml names.
+FROM sources AS plugins
 # The target cache outlives a build and is shared by every checkout on the machine. Cargo
 # rebuilds a crate only for a source newer than its artifact, and COPY keeps a file's time,
 # so the sources are touched, with the cache locked against a build of other sources.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/server/target,sharing=locked \
     --mount=type=cache,target=/src/server/plugins/target,sharing=locked \
     find . /src/docs -path ./target -prune -o -path ./plugins/target -prune -o -type f \
       -exec touch {} + \
-    && cargo build --release --locked --bin iof-server --bin iof \
     && (cd plugins && cargo build --release --locked --target wasm32-wasip2 \
       -p iof-plugin-rollout-schedules) \
-    && mkdir -p /out/bin /out/plugins \
-    && cp target/release/iof-server target/release/iof /out/bin/ \
+    && mkdir -p /out/plugins \
     && cp plugins/target/wasm32-wasip2/release/iof_plugin_rollout_schedules.wasm \
       /out/plugins/iof-plugin-rollout-schedules.wasm
+
+# The programs without the web application, for the quickstart, which signs no one in.
+FROM sources AS without-web
+# Touched and locked as above.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/server/target,sharing=locked \
+    find . /src/docs -path ./target -prune -o -type f -exec touch {} + \
+    && cargo build --release --locked --bin iof-server --bin iof \
+    && mkdir -p /out/bin \
+    && cp target/release/iof-server target/release/iof /out/bin/
 
 # The programs as they are released: with the web application, without which the build fails.
 FROM sources AS build
@@ -74,7 +80,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM scratch AS binaries
 COPY --from=build /out/bin/ /
 
-# What the quickstart and the try-it image share (samples/quickstart/simulated.sh): what
+# What the quickstart and the demo image share (samples/quickstart/simulated.sh): what
 # builds the Linux sample, which runs as each simulated device, the sample built, and the
 # serial connector between it and the server. For trying IoF only.
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS simulated
@@ -102,26 +108,28 @@ COPY --chmod=755 samples/quickstart/iof /usr/local/bin/
 FROM simulated AS quickstart
 COPY --from=without-web /out/bin/iof-server /usr/local/bin/iof-server
 COPY --from=without-web /out/bin/iof /usr/local/libexec/iof
-COPY --from=without-web /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
+COPY --from=plugins /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
 COPY --chmod=755 samples/quickstart/start.sh /usr/local/bin/
 USER iof
 CMD ["start.sh"]
 
-# Dex, the OIDC provider of the try-it image: a static binary, and its pages.
+# Dex, the OIDC provider of the demo image: a static binary, and its pages.
 FROM ghcr.io/dexidp/dex:v2.44.0@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86 AS dex
 
-# The try-it image, iof-try (docs/try-it.md, samples/try-it): both programs as they are
-# released, with the web UI, Dex to sign in with, sample flags and three simulated devices.
+# The demo image, iof-demo (docs/demo.md, samples/demo): both programs as they are
+# released, with the web UI, Dex to sign in with, the rollout schedules plugin installed and
+# off, sample flags, a device field and a flag field, and eight simulated devices.
 # NOT FOR PRODUCTION: it serves plain HTTP, its server says so in its log and on every page,
 # and each start makes its keys and secrets anew.
-#   docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 iof-try
-FROM simulated AS try
+#   docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 iof-demo
+FROM simulated AS demo
 COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
 COPY --from=build /out/bin/iof /usr/local/libexec/iof
 COPY --from=dex /usr/local/bin/dex /usr/local/bin/dex
 COPY --from=dex /srv/dex/web /srv/dex/web
-COPY samples/try-it/dex.yaml /etc/iof-try/
-COPY --chmod=755 samples/try-it/start.sh samples/try-it/sign-in.py /usr/local/bin/
+COPY --from=plugins /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
+COPY samples/demo/dex.yaml /etc/iof-demo/
+COPY --chmod=755 samples/demo/start.sh samples/demo/sign-in.py /usr/local/bin/
 USER iof
 EXPOSE 8080 5556
 HEALTHCHECK --interval=2s --start-period=5m CMD ["test", "-f", "/tmp/iof/ready"]
