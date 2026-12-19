@@ -1213,7 +1213,7 @@ def stage(app):
 def test_the_reach_bar_offers_a_group_first_to_a_flag_on_for_no_device(app, seeded):
     app.open_flag("fast-boot")
     expect(reach(app).get_by_role("heading", level=2)).to_have_text("On for no device yet")
-    expect(stage(app)).to_contain_text("No devices, where it is now")
+    expect(stage(app)).to_contain_text("No devices")
     expect(reach(app)).to_contain_text("Next step")
     # The rollout schedules plugin is off, so no schedule is offered.
     expect(reach(app).get_by_role("button", name="Create a schedule")).to_have_count(0)
@@ -1225,10 +1225,10 @@ def test_the_reach_bar_offers_a_group_first_to_a_flag_on_for_no_device(app, seed
     app.confirm("Add group")
     app.made("set_setting", {"flag": "fast-boot", "scope": "group", "group": "lab", "value": "on"})
     expect(reach(app).get_by_role("heading", level=2)).to_have_text("On for 1 group")
-    expect(stage(app)).to_contain_text("Some groups, where it is now")
+    expect(stage(app)).to_contain_text("Some groups")
 
 
-@pytest.mark.changes("PUT /v1/flags/{name}/settings/all", "PUT /v1/flags/{name}/state")
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/all", "PUT /v1/flags/{name}/state", "PUT /v1/flags/{name}/disable")
 def test_the_reach_bar_walks_a_flag_from_a_group_to_closed_as_kept(app, seeded):
     app.open_flag("new-ui")
     bar = reach(app)
@@ -1244,7 +1244,7 @@ def test_the_reach_bar_walks_a_flag_from_a_group_to_closed_as_kept(app, seeded):
     app.confirm("Set to 25%")
     app.made("set_setting", {"flag": "new-ui", "scope": "all", "value": "25%"})
     expect(bar.get_by_role("heading", level=2)).to_have_text("On for 25% of devices, and 1 group")
-    expect(stage(app)).to_contain_text("A percentage, where it is now")
+    expect(stage(app)).to_contain_text("A percentage")
     expect(bar.get_by_role("button", name="Turn on for a percentage")).to_contain_text("now 25%")
     app.check("reach-percent")
 
@@ -1284,12 +1284,19 @@ def test_the_reach_bar_walks_a_flag_from_a_group_to_closed_as_kept(app, seeded):
     bar.get_by_role("button", name="Reopen new-ui").click()
     expect(app.page.get_by_role("dialog", name="Reopen new-ui")).to_be_visible()
     app.dialog().get_by_role("button", name="Cancel").click()
-    bar.get_by_role("button", name="Disable new-ui").click()
-    expect(app.page.get_by_role("dialog", name="Disable new-ui")).to_be_visible()
-    app.dialog().get_by_role("button", name="Cancel").click()
     # The header offers both too.
     expect(app.button("Reopen")).to_be_visible()
     expect(app.button("Disable")).to_be_visible()
+
+    # Disabled, a flag closed as kept is off on every device, and the bar says so.
+    bar.get_by_role("button", name="Disable new-ui").click()
+    expect(app.page.get_by_role("dialog", name="Disable new-ui")).to_be_visible()
+    app.confirm("Disable")
+    app.made("disable_flag", {"flag": "new-ui"})
+    expect(bar.get_by_role("heading", level=2)).to_contain_text("Closed as kept, disabled")
+    expect(bar).to_contain_text("It is disabled, so it stays off until it is enabled.")
+    expect(bar.get_by_role("button")).to_have_text(["Reopen", "Enable"])
+    app.check("reach-kept-disabled")
 
 
 @pytest.mark.changes("PUT /v1/flags/{name}/state")
@@ -1314,7 +1321,7 @@ def test_the_reach_bar_says_a_flag_is_frozen_or_disabled_and_offers_to_undo_it(a
     bar = reach(app)
     expect(bar.get_by_role("heading", level=2)).to_have_text("Frozen at 1 group")
     # The marker stays where the settings reach.
-    expect(stage(app)).to_contain_text("Some groups, where it is now")
+    expect(stage(app)).to_contain_text("Some groups")
     expect(bar).to_contain_text("Frozen by")
     expect(bar).to_contain_text("On for the devices that had it, and given to no other, whatever the settings say.")
     expect(bar.get_by_role("button", name=re.compile("^Turn on"))).to_have_count(0)
@@ -1328,7 +1335,7 @@ def test_the_reach_bar_says_a_flag_is_frozen_or_disabled_and_offers_to_undo_it(a
     seeded.api("PUT", "/v1/flags/new-ui/disable")
     app.page.reload()
     expect(bar.get_by_role("heading", level=2)).to_have_text("Disabled: off on every device")
-    expect(stage(app)).to_contain_text("Some groups, where it is now")
+    expect(stage(app)).to_contain_text("Some groups")
     expect(bar).to_contain_text("Disabled by")
     expect(bar).to_contain_text("Off on every device, whatever its settings say.")
     expect(bar.get_by_role("button")).to_have_text(["Enable", "Close as dropped"])

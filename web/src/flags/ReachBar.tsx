@@ -6,6 +6,7 @@ import { Ban, Clock, Snowflake } from "lucide-react";
 
 import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
@@ -32,18 +33,22 @@ const NAMES: Record<Stage, string> = {
 export function useFlagSchedule(flag: Flag | undefined, session: Session | undefined, project: string | undefined) {
   const read = useQuery({
     queryKey: ["schedules", project],
+    // Read again on the page's interval, as every read is by default (main.tsx), so a
+    // schedule's step stays current.
     enabled: Boolean(session?.schedules && holds(session, "devices.read") && flag?.state === "active"),
     queryFn: () => answered(act<{ schedules: Schedule[] }>(project, session!.csrf, "list", {})),
   });
+  if (read.isPending && read.fetchStatus !== "idle") return { live: undefined, loading: true };
   if (!read.isSuccess || !flag) return undefined;
   const live = read.data.schedules.filter((each) => each.flag === flag.name && isLive(each));
   const rank = (each: Schedule) => (each.group === null ? 0 : 2) + (each.state === "running" ? 0 : 1);
-  return { live: [...live].sort((one, other) => rank(one) - rank(other))[0] };
+  return { live: [...live].sort((one, other) => rank(one) - rank(other))[0], loading: false };
 }
 
 /** What colours the reached part of the bar. */
 function toneOf(flag: Flag) {
-  if (flag.state === "active" && flag.disabled) return "disabled";
+  // Disabled wins over how it was closed: it is off on every device either way.
+  if (flag.disabled) return "disabled";
   if (flag.state === "kept") return "kept";
   if (flag.state === "dropped") return "dropped";
   return flag.frozen ? "frozen" : "active";
@@ -103,11 +108,11 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
       <span className={cn("block leading-snug font-medium", where === "future" ? "text-ink-muted" : "text-ink", where === "current" && "font-semibold")}>
         {NAMES[stage]}
         {sub && <span className="block text-xs font-normal text-ink-muted">{sub}</span>}
-        <span className="sr-only">{where === "current" ? ", where it is now" : where === "past" ? ", passed" : ""}</span>
+        {where === "past" && <span className="sr-only">, passed</span>}
       </span>
       {where === "current" && on !== undefined && stage !== "closed" && (
         <span className="mt-0.5 block text-xs">
-          <b className={cn("text-[15px] font-semibold tabular-nums", tone === "disabled" && "line-through decoration-crit")}>{count(on)}</b>{" "}
+          <b className="text-[15px] font-semibold tabular-nums">{count(on)}</b>{" "}
           {devicesWord(on)} {tone === "frozen" ? "kept on" : "on"}
         </span>
       )}
@@ -115,18 +120,42 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
   );
 }
 
+/** The steps only the bar offers, which it offers to the palette too, as the schedules page
+ * names them (design/ui/decisions/2026-12-14-command-palette.md). The others are the
+ * header's or a rule's, which offer them already. */
+const OFFERS: Partial<Record<Step["id"], string>> = {
+  "create-schedule": "Create schedule",
+  "pause-schedule": "Pause schedule",
+  "resume-schedule": "Resume schedule",
+};
+
 function StepButton({ step, flag, primary, onStep }: { step: Step; flag: Flag; primary: boolean; onStep: (step: Step) => void }) {
+  const variant = primary ? "primary" : step.warning ? "warning" : "secondary";
+  const className = cn(!primary && "min-h-7 px-2.5 py-0.5 text-xs");
+  const words = (
+    <>
+      {step.words}
+      {step.note && <small className="font-normal opacity-85">{step.note}</small>}
+    </>
+  );
+  const offer = OFFERS[step.id];
+  if (offer) {
+    return (
+      <ChangeButton offer={offer} of={flag.name} variant={variant} className={className} onClick={() => onStep(step)}>
+        {words}
+      </ChangeButton>
+    );
+  }
   return (
     <Button
-      variant={primary ? "primary" : step.warning ? "warning" : "secondary"}
+      variant={variant}
       // The header offers it under the same words, so the flag's name tells this one apart,
       // as it does in the list of flags.
       aria-label={step.named ? `${step.words} ${flag.name}` : undefined}
-      className={cn(!primary && "min-h-7 px-2.5 py-0.5 text-xs")}
+      className={className}
       onClick={() => onStep(step)}
     >
-      {step.words}
-      {step.note && <small className="font-normal opacity-85">{step.note}</small>}
+      {words}
     </Button>
   );
 }
@@ -185,8 +214,10 @@ export function ReachBar(props: {
         )}
       </div>
       <div className="flex flex-col gap-2 rounded-b-lg border-t border-line bg-surface-muted/35 px-4 py-3.5 md:rounded-r-lg md:rounded-bl-none md:border-t-0 md:border-l">
-        <p className="text-xs font-medium text-ink-muted">{reach.primary ? "Next step" : "Next"}</p>
+        <p className="text-xs font-medium text-ink-muted">{reach.primary || reach.pending ? "Next step" : "Next"}</p>
         <p>{reach.why}</p>
+        {/* The slot of the step to come, held while the schedules are read. */}
+        {reach.pending && <div aria-hidden="true" className="min-h-8" />}
         {reach.primary && (
           <div className="flex flex-col items-start">
             <StepButton step={reach.primary} flag={flag} primary onStep={onStep} />

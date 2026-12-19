@@ -5,7 +5,7 @@
 | Status | Proposed |
 | Date | 2026-12-18 |
 | Author | Noah Grant |
-| Design | [web UI design](../../ui.md#a-flags-page), [rollout schedules design](../../rollout-schedules.md) |
+| Design | [web UI design](../../ui.md#a-flags-page), [rollout schedules design](../../rollout-schedules.md), [the palette offers what the page's own controls offer](2026-12-14-command-palette.md) |
 | Requirements | IOF-59, IOF-319, IOF-230 |
 
 ## Decision
@@ -14,11 +14,11 @@ A flag's page starts with a bar of how far the flag reaches, built from IoF's ow
 
 The choices approved with the mockup:
 
-- A closed flag gets no primary step. The bar says how many devices still run firmware with the flag's check, and offers Reopen and Disable.
+- A closed flag gets no primary step. The bar says how many devices still run firmware with the flag's check, and offers Reopen and Disable. A closed flag that is disabled is shown as disabled, with who disabled it, and offers Enable.
 - A frozen or disabled flag leaves the marker where its settings reach, with a sentence on the bar that says who froze or disabled it, when, and what that does. It offers Unfreeze or Enable, and no rollout step.
 - With a schedule running, the bar says its step and warns that a change by hand pauses it. Pausing it is a secondary step.
 - On the stage of groups, a schedule comes first where the rollout schedules plugin is on; a share of all devices by hand otherwise.
-- On every device, closing is offered, kept first, only once every device the flag is on for has confirmed it.
+- On every device, closing is offered, kept first, once every device the flag is on for has confirmed it. Where something keeps it from ever being rolled out, a group or device set off, a standing exclusion, no device that declares it, or a person who can't read devices, the bar says what and offers closing as it is.
 - The bar sits above a closed flag's banner. The header keeps its buttons, so some steps are on both. A step on the bar that the header also offers is named with the flag's name, as the flag list names it, so each control has a name of its own.
 
 ## Context
@@ -35,5 +35,5 @@ A flag's page showed its rules, not where the flag is on its way to being closed
 
 ## Consequences
 
-- Some changes are on the page twice. The palette offers each once, from the header.
+- Some changes are on the page twice. As [the palette decision](2026-12-14-command-palette.md) has it, a control that asks for a change offers it to the palette; a change the header offers is offered from there alone, and the steps only the bar has, creating, pausing and resuming a schedule, are offered from the bar.
 - The bar reads the flag's schedules where the plugin is on, so a flag's page asks the plugin once more.

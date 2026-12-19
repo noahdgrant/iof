@@ -2,6 +2,7 @@
  * "A flag's page"). A team's own stages are not IoF's, so none are here. */
 import { count, devicesWord } from "../lib/count.ts";
 import { confirmedBy, placeOf, targetOf, type Schedule } from "../schedules/schedule.ts";
+import type { DeviceCounts } from "./cells.tsx";
 import { isOn, type Flag } from "./describe.ts";
 import type { May } from "./rules.tsx";
 
@@ -46,11 +47,14 @@ export interface Offers {
   setsAll: boolean;
   /** Every device it is on for has confirmed it, under the rules it has now. */
   done: boolean;
+  /** The flag's state across its devices, where the person may read devices. */
+  counts?: Pick<DeviceCounts, "on_for" | "reverted" | "standing">;
   /** How many devices still declare a closed flag, where that is known. */
   declaring?: number;
   /** The flag's schedules, where the rollout schedules plugin is on and the person reads them:
-   * whether they may create one, and the one that still moves or can. */
-  schedules?: { creates: boolean; live?: Schedule };
+   * whether they may create one, and the one that still moves or can. While they are read,
+   * `loading` holds the steps back, so that none is offered that then moves. */
+  schedules?: { creates: boolean; live?: Schedule; loading?: boolean };
 }
 
 export interface Reach {
@@ -64,6 +68,8 @@ export interface Reach {
   schedule?: string;
   primary?: Step;
   more: Step[];
+  /** The steps wait for the flag's schedules to be read. */
+  pending?: boolean;
 }
 
 const WORDS: Record<StepId, Omit<Step, "id" | "note">> = {
@@ -109,6 +115,17 @@ function named({ settings }: Flag): string | undefined {
   return parts.length ? parts.join(" and ") : undefined;
 }
 
+/** The groups and devices set off or to 0%, which the setting for all devices does not reach. */
+function excepted({ settings }: Flag): string | undefined {
+  const groups = Object.values(settings.groups).filter((value) => !reaches(value)).length;
+  const devices = Object.values(settings.devices).filter((value) => !reaches(value)).length;
+  const parts = [
+    groups > 0 && `${groups} ${groups === 1 ? "group" : "groups"}`,
+    devices > 0 && `${devices} ${devicesWord(devices)}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" and ") : undefined;
+}
+
 /** Where the settings reach, in a few words: `2 groups`, `25% of devices`. */
 function place(flag: Flag, stage: Stage): string {
   if (stage === "every") return "every device";
@@ -117,15 +134,16 @@ function place(flag: Flag, stage: Stage): string {
 }
 
 function title(flag: Flag, stage: Stage): string {
-  if (flag.state !== "active") return `Closed as ${flag.state}`;
+  if (flag.state !== "active") return `Closed as ${flag.state}${flag.disabled ? ", disabled" : ""}`;
   if (flag.disabled) return "Disabled: off on every device";
-  if (flag.frozen) return `Frozen at ${place(flag, stage)}`;
+  if (flag.frozen) return stage === "every" ? "Frozen on every device" : `Frozen at ${place(flag, stage)}`;
   if (stage === "none") return "On for no device yet";
   if (stage === "percent") {
     const also = named(flag);
     return `On for ${place(flag, stage)}${also ? `, and ${also}` : ""}`;
   }
-  return `On for ${place(flag, stage)}`;
+  const except = stage === "every" ? excepted(flag) : undefined;
+  return `On for ${place(flag, stage)}${except ? `, except ${except}` : ""}`;
 }
 
 /** Where a schedule has the flag, in a sentence. */
@@ -139,9 +157,10 @@ function scheduled(schedule: Schedule): string {
 
 /** What the person is offered on the flag, as it stands. */
 export function reachOf(flag: Flag, offers: Offers): Reach {
-  const { may, closes, setsAll, done, declaring, schedules } = offers;
+  const { may, closes, setsAll, done, declaring, schedules, counts } = offers;
   const stage = stageOf(flag);
-  const held = flag.state === "active" && (flag.disabled ?? flag.frozen);
+  // A closed flag can still be disabled, which keeps it off however it was closed.
+  const held = flag.state === "active" ? (flag.disabled ?? flag.frozen) : flag.disabled;
   const live = schedules?.live;
   // A schedule sets where its group is, or all devices.
   const movesSchedule = live && (live.group === null ? may.setAll : may.setGroup(live.group));
@@ -204,8 +223,30 @@ export function reachOf(flag: Flag, offers: Offers): Reach {
     order = ["keep", "drop"];
   } else {
     lead = false;
-    why = "It is on for every device. Once each has confirmed it, close it.";
-    order = ["freeze"];
+    // What keeps it from being rolled out, so that closing waits for nothing: closing is then
+    // offered as it is.
+    const except = excepted(flag);
+    const standing = (counts?.standing ?? []).reduce((sum, each) => sum + each.devices, 0);
+    const blocked = except
+      ? `Its settings for ${except} keep it off there, so it never reaches every device. Clear them, or close it as it is.`
+      : !counts
+        ? "You can't see devices, so whether each has confirmed it is not shown here. Close it once they have."
+        : standing > 0
+          ? `A standing exclusion keeps it off on ${count(standing)} ${devicesWord(standing)} that declare it. Close it once the rest have confirmed it.`
+          : counts.on_for === 0
+            ? "No device declares it yet, so none has confirmed it."
+            : undefined;
+    if (blocked) {
+      why = blocked;
+      order = ["keep", "drop", "freeze"];
+    } else if (counts && counts.reverted.devices > 0) {
+      const reverted = counts.reverted.devices;
+      why = `${count(reverted)} ${devicesWord(reverted)} reverted it. Find out why and retry ${reverted === 1 ? "it" : "them"}, then close it.`;
+      order = ["freeze"];
+    } else {
+      why = "It is on for every device. Once each has confirmed it, close it.";
+      order = ["freeze"];
+    }
   }
 
   const offered = order
@@ -213,6 +254,16 @@ export function reachOf(flag: Flag, offers: Offers): Reach {
     .map((id): Step => ({ id, ...WORDS[id], ...(id === "rollout" && stage === "percent" ? { note: `now ${flag.settings.all_devices}` } : {}) }));
   const [first, ...rest] = offered;
   const kind = flag.disabled ? "disabled" : "frozen";
+  const says =
+    kind === "frozen"
+      ? "On for the devices that had it, and given to no other, whatever the settings say."
+      : flag.state === "kept"
+        ? "It is disabled, so it stays off until it is enabled. It is then on for every device that declares it."
+        : flag.state === "dropped"
+          ? "Off on every device."
+          : "Off on every device, whatever its settings say. Enabling it clears them, unless the server is configured to restore them.";
+  // Until the schedules are read, the steps that hang on them are not known.
+  const pending = Boolean(schedules?.loading) && flag.state === "active" && !held;
   return {
     stage,
     title: title(flag, stage),
@@ -222,14 +273,12 @@ export function reachOf(flag: Flag, offers: Offers): Reach {
           kind,
           by: held.by,
           at: held.at,
-          says:
-            kind === "disabled"
-              ? "Off on every device, whatever its settings say. Enabling it clears them, unless the server is configured to restore them."
-              : "On for the devices that had it, and given to no other, whatever the settings say.",
+          says,
         }
       : undefined,
     schedule: live && flag.state === "active" ? scheduled(live) : undefined,
-    primary: lead ? first : undefined,
-    more: lead ? rest : offered,
+    primary: lead && !pending ? first : undefined,
+    more: pending ? [] : lead ? rest : offered,
+    pending,
   };
 }

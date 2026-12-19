@@ -191,6 +191,7 @@ export function FlagPage() {
   const schedules = scheduled && {
     creates: session.data.schedules && (may.setAll || may.addGroup),
     live: scheduled.live,
+    loading: scheduled.loading,
   };
   const live = scheduled?.live;
   /** Opens the dialog of a step the reach bar offers. */
@@ -270,7 +271,7 @@ export function FlagPage() {
 
       <ReachBar
         flag={flag}
-        offers={{ may, closes, setsAll, done, schedules }}
+        offers={{ may, closes, setsAll, done, counts, schedules }}
         counts={counts}
         project={project}
         readsDevices={readsDevices}

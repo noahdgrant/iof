@@ -51,6 +51,13 @@ const schedule = (rest: Partial<Schedule> = {}): Schedule => ({
   ...rest,
 });
 
+/** A flag's counts with every device it is on for confirmed, but for what `rest` says. */
+const counted = (rest: Partial<NonNullable<Offers["counts"]>> = {}): NonNullable<Offers["counts"]> => ({
+  on_for: 2,
+  reverted: { devices: 0, reset: 0, failure: 0, lost_contact: 0 },
+  ...rest,
+});
+
 /** The words of the steps offered: the first is the primary one, if there is one. */
 const steps = (offered: ReturnType<typeof reachOf>) => ({
   primary: offered.primary?.words,
@@ -141,7 +148,50 @@ describe("the steps", () => {
   });
 
   it("offers no close before every device has confirmed it", () => {
-    expect(steps(reachOf(flag({ all_devices: "on" }), everything))).toEqual({ primary: undefined, more: ["Freeze"] });
+    const offered = reachOf(flag({ all_devices: "on" }), { ...everything, counts: counted() });
+    expect(steps(offered)).toEqual({ primary: undefined, more: ["Freeze"] });
+    expect(offered.why).toBe("It is on for every device. Once each has confirmed it, close it.");
+  });
+
+  it("names the groups and devices set off on a flag on for every device, and offers to close it as it is", () => {
+    const offered = reachOf(flag({ all_devices: "on", groups: { field: "off" }, devices: { "sensor-1": "off" } }), {
+      ...everything,
+      counts: counted(),
+    });
+    expect(offered.title).toBe("On for every device, except 1 group and 1 device");
+    expect(offered.why).toBe("Its settings for 1 group and 1 device keep it off there, so it never reaches every device. Clear them, or close it as it is.");
+    expect(steps(offered)).toEqual({ primary: undefined, more: ["Close as kept", "Close as dropped", "Freeze"] });
+  });
+
+  it.each([
+    ["the person can't read devices", undefined, "You can't see devices, so whether each has confirmed it is not shown here. Close it once they have."],
+    [
+      "a standing exclusion holds some",
+      counted({ standing: [{ by: "standing", group: "returns", devices: 3 }] }),
+      "A standing exclusion keeps it off on 3 devices that declare it. Close it once the rest have confirmed it.",
+    ],
+    ["no device declares it", counted({ on_for: 0 }), "No device declares it yet, so none has confirmed it."],
+  ] as const)("says why closing waits on a flag on for every device where %s, and offers it", (_, counts, why) => {
+    const offered = reachOf(flag({ all_devices: "on" }), { ...everything, counts: counts as Offers["counts"] });
+    expect(offered.why).toBe(why);
+    expect(steps(offered)).toEqual({ primary: undefined, more: ["Close as kept", "Close as dropped", "Freeze"] });
+  });
+
+  it("says how many devices reverted a flag on for every device", () => {
+    const offered = reachOf(flag({ all_devices: "on" }), { ...everything, counts: counted({ reverted: { devices: 2, reset: 2, failure: 0, lost_contact: 0 } }) });
+    expect(offered.why).toBe("2 devices reverted it. Find out why and retry them, then close it.");
+    expect(steps(offered)).toEqual({ primary: undefined, more: ["Freeze"] });
+  });
+
+  it("says a frozen flag on every device is frozen on every device", () => {
+    const at = { by: "Ada Admin", at: 0 } as unknown as NonNullable<Flag["frozen"]>;
+    expect(reachOf(flag({ all_devices: "on" }, { frozen: at }), everything).title).toBe("Frozen on every device");
+  });
+
+  it("holds the steps back while the schedules are read", () => {
+    const offered = reachOf(flag({ groups: { lab: "on" } }), { ...everything, schedules: { creates: false, loading: true } });
+    expect(offered.pending).toBe(true);
+    expect(steps(offered)).toEqual({ primary: undefined, more: [] });
   });
 
   it("offers unfreezing a frozen flag, and no rollout", () => {
@@ -166,9 +216,17 @@ describe("the steps", () => {
     expect(offered.why).toBe("1,204 devices still run firmware with its check. Nothing is left to do here until they update.");
   });
 
-  it("offers enabling a closed flag that is disabled", () => {
+  it("says a flag closed as kept and then disabled is off, and offers enabling it", () => {
     const at = { by: "Sam Okafor", at: 0 } as unknown as NonNullable<Flag["disabled"]>;
-    expect(steps(reachOf(flag({}, { state: "kept", disabled: at }), everything)).more).toEqual(["Reopen", "Enable"]);
+    const offered = reachOf(flag({}, { state: "kept", disabled: at }), everything);
+    expect(offered.title).toBe("Closed as kept, disabled");
+    expect(offered.held).toEqual({
+      kind: "disabled",
+      by: "Sam Okafor",
+      at: 0,
+      says: "It is disabled, so it stays off until it is enabled. It is then on for every device that declares it.",
+    });
+    expect(steps(offered).more).toEqual(["Reopen", "Enable"]);
   });
 
   it("says when no device runs firmware with a closed flag's check", () => {

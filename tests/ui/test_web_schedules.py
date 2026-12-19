@@ -635,3 +635,4 @@ def test_the_reach_bar_says_where_a_running_schedule_is_and_pauses_it(app, sched
     expect(bar).to_contain_text("The schedule is paused at step 1 of 2 (25%)")
     expect(bar.get_by_role("button", name="Resume the schedule")).to_be_visible()
     expect(bar.get_by_role("button", name="Pause the schedule")).to_have_count(0)
+    app.check("reach-schedule-paused")
