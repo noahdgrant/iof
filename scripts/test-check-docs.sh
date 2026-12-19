@@ -261,6 +261,38 @@ git -C "$work/repo" checkout -q FETCH_HEAD
 GITHUB_BASE_REF=main check 'a checkout that is no merge' fail "HEAD is not the pull request's merge"
 export IOF_DOCS_BASE=
 
+# push_to_main <edit>: a checkout of main, one commit deep, after a commit that ran that
+# command landed on it, as on a push to main.
+push_to_main() {
+  local origin="$work/origin"
+  repo
+  printf '# Guide\n' >"$work/repo/docs-g.md"
+  decision 2026-12-10-a-topic.md Accepted
+  printf '[Guide](../../../docs-g.md)\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+  commit
+  rm -rf "$origin"
+  mv "$work/repo" "$origin"
+  git -C "$origin" config user.name test
+  git -C "$origin" config user.email test@example.com
+  git -C "$origin" config uploadpack.allowAnySHA1InWant true
+  git -C "$origin" branch -M main
+  (cd "$origin" && eval "$1")
+  git -C "$origin" add -A
+  git -C "$origin" commit -qm landed
+  git clone -q --depth=1 --branch main "file://$origin" "$work/repo"
+  mkdir -p "$work/repo/samples/linux/serial"
+  unset IOF_DOCS_BASE
+}
+push_to_main 'git mv docs-g.md docs-guide.md'
+check 'on main, a decision unchanged by the commit links a guide it moved' pass 'compared with the commit before it'
+push_to_main 'printf "# New\n\n| | |\n|---|---|\n| Status | Accepted |\n\nAnswers IOF-2. [Gone](../../../gone.md)\n" >design/x/decisions/2026-12-11-new.md'
+check 'on main, the commit that brings in a decision with a broken link' fail 'link to ../../../gone.md does not resolve'
+repo
+decision 2026-12-10-a-topic.md Accepted
+unset IOF_DOCS_BASE
+CI=true check 'in CI, no base commit' fail 'CI checks every part rather than skip one'
+export IOF_DOCS_BASE=
+
 repo
 platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof.md) |'
 check 'a platform with no sample' fail 'README.md: the platform table row Zephyr links no sample under samples/'

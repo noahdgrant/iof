@@ -68,7 +68,24 @@ def base_commit():
             return None
         return parents[0]
     found = git('merge-base', 'HEAD', 'origin/main')
-    return found.strip() if found else None
+    if not found:
+        return None
+    found = found.strip()
+    head = (git('rev-parse', 'HEAD') or '').strip()
+    if found != head:
+        return found
+    # HEAD is on main, as on a push to it: compare with the main before it, so the commit
+    # that brings a decision in has its links checked, even when the pull request's own run
+    # was on a merge older than the one that landed.
+    parent = re.search(r'^parent (.+)$', (git('cat-file', 'commit', 'HEAD') or '').split('\n\n')[0], re.M)
+    if not parent:
+        return None
+    if git('cat-file', '-e', parent.group(1) + '^{commit}') is None and \
+            git('fetch', '-q', '--depth=1', 'origin', parent.group(1)) is None:
+        problems.append(f'cannot fetch the commit before HEAD, {parent.group(1)}, to compare the decisions with')
+        return None
+    print(f'docs: HEAD is on main, so the decisions are compared with the commit before it, {parent.group(1)[:12]}')
+    return parent.group(1)
 
 
 base = base_commit()
@@ -230,7 +247,9 @@ def without_status(text):
 
 # A decision is frozen once Accepted: only its Status changes, as when a later decision
 # supersedes it.
-if base is None:
+if base is None and os.environ.get('CI') and os.environ.get('IOF_DOCS_BASE') != '':
+    problems.append('no base commit to compare the decisions with; CI checks every part rather than skip one')
+elif base is None:
     unchecked = 'docs: no base commit, so edits to Accepted decisions and the links of decisions are not checked'
     print(unchecked)
     # So that the docs part's pass does not count for its next run (pass_not_kept in
