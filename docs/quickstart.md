@@ -6,6 +6,8 @@ Run IoF on your computer, turn a flag on, and watch a simulated device change wh
 
 ```mermaid
 flowchart LR
+    accTitle: How the quickstart's parts connect
+    accDescr: iof calls iof-server, which talks both ways with serial_connector.py, which talks both ways with the simulated device over a pseudo terminal.
     O[iof] --> S[iof-server]
     S <--> C[serial_connector.py]
     C <-->|pseudo terminal| D[Simulated device]

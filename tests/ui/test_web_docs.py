@@ -6,6 +6,9 @@ import urllib.parse
 
 from playwright.sync_api import expect
 
+# The chunk that draws a guide's Mermaid diagrams (web/src/docs/diagram.ts).
+DIAGRAM_CHUNK = re.compile(r"/assets/diagram-[^/]*\.js$")
+
 
 def guide_link(app, title):
     return app.page.get_by_role("link", name=title, exact=True)
@@ -50,6 +53,95 @@ def test_anyone_reads_and_searches_the_guides_with_no_request_to_another_host(ap
 
     elsewhere = [url for url in asked if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(server.url).netloc]
     assert elsewhere == [], "the Docs page asked another host"
+    # A guide with no diagram never loads the library that draws one.
+    assert not [url for url in asked if DIAGRAM_CHUNK.search(url)], "a guide with no diagram loaded Mermaid"
+
+
+def test_a_guide_reads_as_documentation_with_its_contents_links_code_and_diagram(app, server):
+    asked = []
+    app.page.on("request", lambda request: asked.append(request.url))
+    app.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+
+    app.open("docs/quickstart")
+    title = "Quickstart: change a device with a flag, with no hardware"
+    app.heading(title)
+    article = app.page.get_by_role("article")
+
+    # Its Mermaid diagram is drawn, by a chunk of the server's own.
+    diagram = article.get_by_role("img", name="How the quickstart's parts connect", exact=True)
+    expect(diagram).to_be_visible()
+    expect(diagram).to_have_attribute("aria-roledescription", "flowchart")
+    expect(diagram.locator("text", has_text="iof-server")).to_have_count(1)
+    expect(article.get_by_text("flowchart LR")).to_have_count(0)
+    assert [url for url in asked if DIAGRAM_CHUNK.search(url)], "the diagram was drawn by no chunk of the server's"
+
+    # A warning is a callout; code is coloured by its language.
+    expect(article.get_by_role("note")).to_contain_text("The keys here are for trying IoF only.")
+    # A guide's comments, such as those its commands' test reads, are shown nowhere.
+    expect(article).not_to_contain_text("guide-test")
+    start = article.locator(".code").filter(has_text="up --build --wait")
+    expect(start).to_have_count(1)
+    expect(start).to_contain_text("sh")
+    expect(start.locator(".tok-cmd", has_text="docker")).to_have_count(1)
+    expect(start.locator(".tok-flag", has_text="--build")).to_have_count(1)
+
+    contents = app.page.get_by_role("navigation", name="On this page")
+    entries = contents.get_by_role("link")
+    expect(entries.first).to_have_text("1. Start it")
+    expect(entries.last).to_have_text("Back to top")
+    app.settle()
+    app.check("quickstart")
+
+    # A click in the contents goes to its section and marks it as the one being read.
+    contents.get_by_role("link", name="3. Turn the flag on").click()
+    expect(app.page).to_have_url(re.compile(r"/docs/quickstart(\?[^#]*)?#3-turn-the-flag-on$"))
+    expect(article.get_by_role("heading", name="3. Turn the flag on")).to_be_in_viewport()
+    expect(contents.get_by_role("link", name="3. Turn the flag on")).to_have_attribute("aria-current", "location")
+    # Scrolling moves the mark, to the last section at the end of the page.
+    app.page.mouse.wheel(0, 100_000)
+    expect(contents.get_by_role("link", name="Next")).to_have_attribute("aria-current", "location")
+    expect(contents.get_by_role("link", name="3. Turn the flag on")).not_to_have_attribute("aria-current", "location")
+
+    # Each heading links to itself, with a link beside it that is not part of its name.
+    watch = article.get_by_role("heading", name="2. Watch the device", exact=True)
+    watch.scroll_into_view_if_needed()
+    watch.hover()
+    article.get_by_role("link", name="Link to 2. Watch the device", exact=True).click()
+    expect(app.page).to_have_url(re.compile(r"#2-watch-the-device$"))
+    expect(watch).to_be_in_viewport()
+
+    # A code block's button copies its text, and says so until it loses focus or a moment after
+    # the pointer leaves it.
+    start.get_by_role("button", name="Copy").click()
+    expect(start.get_by_role("button", name="Copied")).to_be_focused()
+    assert (
+        app.page.evaluate("navigator.clipboard.readText()")
+        == "docker compose -f samples/quickstart/compose.yaml up --build --wait"
+    )
+    app.settle()
+    app.check("copied")
+    app.page.keyboard.press("Tab")
+    expect(start.get_by_role("button", name="Copy")).to_be_visible()
+
+    # The plugin guide, with its sections and their parts in the contents.
+    app.open("docs/plugins")
+    app.heading("Plugins")
+    contents = app.page.get_by_role("navigation", name="On this page")
+    expect(contents.get_by_role("link", name="Write your own")).to_be_visible()
+    expect(contents.get_by_role("link", name="Install from a URL")).to_be_visible()
+    app.settle()
+    app.check("plugin-guide")
+
+    # On a window narrower than 1100 pixels the guide takes the width, with no contents beside it.
+    wide = app.page.viewport_size
+    app.page.set_viewport_size({"width": 1000, "height": wide["height"]})
+    expect(contents).to_be_hidden()
+    app.page.evaluate("window.scrollTo(0, 0)")
+    app.check("narrow-guide")
+    app.page.set_viewport_size(wide)
+
+    elsewhere = [url for url in asked if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(server.url).netloc]
+    assert elsewhere == [], "a guide asked another host"
 
 
 def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app, server):

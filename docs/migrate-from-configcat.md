@@ -58,7 +58,7 @@ The report names each of these, and the setting each takes out with it:
 
 A targeting rule left out that served on takes nothing else with it: its devices fall to the rules after it, which turn on no more than ConfigCat did. One left out that served off or a percentage held its devices back from every later rule and the default, so every later setting that serves more than off, and the default when it does, is left out with it.
 
-**The same devices for a percentage.** IoF picks the devices for a percentage by a hash of its own, so 25% in IoF are other devices than ConfigCat's 25%. The report names each flag with a percentage, each share that is not a whole number, which is rounded down, and each flag whose percentage options go by an attribute other than `Identifier`. To keep the devices that have the behaviour now, give them a setting of their own before you import; otherwise expect some devices to turn it off and others on, as a new trial, which the agent's confirm-or-revert protects.
+**The same devices for a percentage** are not kept: IoF picks the devices for a percentage by a hash of its own, so 25% in IoF are other devices than ConfigCat's 25%. The report names each flag with a percentage, each share that is not a whole number, which is rounded down, and each flag whose percentage options go by an attribute other than `Identifier`. To keep the devices that have the behaviour now, give them a setting of their own before you import; otherwise expect some devices to turn it off and others on, as a new trial, which the agent's confirm-or-revert protects.
 
 ## Replace its calls in firmware
 

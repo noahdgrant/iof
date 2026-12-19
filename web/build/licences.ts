@@ -32,7 +32,8 @@ export function notice(directory: string): string {
     throw new Error(`${name} ${version} is licensed "${license ?? "not at all"}", which is not allowed`);
   }
   const texts = readdirSync(directory)
-    .filter((file) => /^(licen[cs]e|notice|copying)/i.test(file))
+    // A package that bundles others' code, as Mermaid's do, ships their notices beside its own.
+    .filter((file) => /^(licen[cs]e|notice|copying|third[-_]party[-_]notices)/i.test(file))
     .sort()
     .map((file) => readFileSync(join(directory, file), "utf8").trim());
   const text = texts.length > 0 ? texts.join("\n\n") : STANDARD_TEXTS[license]?.(name);

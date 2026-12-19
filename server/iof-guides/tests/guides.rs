@@ -158,7 +158,8 @@ fn only_the_group_line_under_the_title_is_read_and_left_out() {
         name: "a-guide",
         source: below,
     };
-    assert_eq!(guide.markdown(), below);
+    // It names no group, and like any other comment is shown nowhere.
+    assert_eq!(guide.markdown(), "# A guide\n\nText.\n\n");
 }
 
 #[test]
@@ -349,6 +350,40 @@ fn a_link_a_browser_would_run_after_its_own_clean_up_is_its_text_alone() {
             serde_json::json!({"tag": "a", "href": href, "children": ["a"]}),
             "{written}"
         );
+    }
+}
+
+#[test]
+fn a_code_block_keeps_its_language_and_one_without_has_none() {
+    let markdown = "```rust\nfn main() {}\n```\n\n```rust,ignore\nlet a = 1;\n```\n\n\
+                    ```\nplain\n```\n\n    indented\n";
+    let tree = iof_guides::tree(markdown, |destination| destination.to_owned());
+    assert_eq!(
+        tree[0],
+        serde_json::json!({"tag": "pre", "children": [
+            {"tag": "code", "lang": "rust", "children": ["fn main() {}\n"]}
+        ]})
+    );
+    assert_eq!(tree[1]["children"][0]["lang"], "rust");
+    assert!(tree[2]["children"][0].get("lang").is_none(), "{}", tree[2]);
+    assert!(tree[3]["children"][0].get("lang").is_none(), "{}", tree[3]);
+}
+
+#[test]
+fn a_comment_in_a_guide_is_shown_nowhere_but_one_in_code_is_code() {
+    let markdown = "# A guide\n\nRun it.\n\n<!-- guide-test: then expect \"hello\" -->\n```sh\nrun\n```\n\n\
+                    <!-- a note\non two lines -->\n\nText <!-- inline --> here, `<!-- code -->`.\n\n\
+                    ```html\n<!-- an example -->\n```\n";
+    assert_eq!(
+        iof_guides::without_comments(markdown),
+        "# A guide\n\nRun it.\n\n```sh\nrun\n```\n\nText  here, `<!-- code -->`.\n\n\
+         ```html\n<!-- an example -->\n```\n"
+    );
+    for guide in iof_guides::all() {
+        let shown = guide.markdown();
+        let tree = serde_json::to_string(&iof_guides::tree(&shown, |d| d.to_owned())).unwrap();
+        assert!(!shown.contains("guide-test:"), "{}", guide.name);
+        assert!(!tree.contains("guide-test:"), "{}", guide.name);
     }
 }
 

@@ -14,7 +14,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use serde_json::{Value, json};
 
 /// What a guide in the repository's `docs` is: one that ships, or one on [`LEFT_OUT`].
@@ -135,6 +135,41 @@ fn without_group(markdown: &str) -> String {
     format!("{title}\n{}", &markdown[at..])
 }
 
+/// `markdown` without its HTML comments, such as a `<!-- guide-test: ... -->` line for the
+/// test that runs a guide's commands, which are notes for those who keep the guide and are
+/// shown on no surface. A comment in code, or as an example in a code block, is code and
+/// stays. A blank line left doubled where a comment stood alone is taken out with it.
+pub fn without_comments(markdown: &str) -> String {
+    let comment = |text: &str| {
+        let text = text.trim();
+        text.starts_with("<!--") && text.ends_with("-->")
+    };
+    let mut removed: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut block: Option<usize> = None;
+    for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::HtmlBlock) => block = Some(range.start),
+            Event::End(TagEnd::HtmlBlock) => {
+                if let Some(start) = block.take()
+                    && comment(&markdown[start..range.end])
+                {
+                    removed.push(start..range.end);
+                }
+            }
+            Event::InlineHtml(html) if comment(&html) => removed.push(range),
+            _ => {}
+        }
+    }
+    let mut text = markdown.to_owned();
+    for mut range in removed.into_iter().rev() {
+        if text[..range.start].ends_with("\n\n") && text[range.end..].starts_with('\n') {
+            range.end += 1;
+        }
+        text.replace_range(range, "");
+    }
+    text
+}
+
 /// Where a guide's link to another file of the repository goes: the repository at this
 /// version's tag.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -163,9 +198,9 @@ impl Guide {
     }
 
     /// The guide with its links as every surface starts from (see the crate's page), and
-    /// without its group line.
+    /// without its group line or any other comment.
     pub fn markdown(&self) -> String {
-        let shown = without_group(self.source);
+        let shown = without_comments(&without_group(self.source));
         links(&shown, |destination| {
             Some(in_repository(destination)?.unwrap_or_else(|path| {
                 let path = path.to_string_lossy();
@@ -396,7 +431,8 @@ fn options() -> Options {
 
 /// `markdown` as a tree a page shows with elements of its own, so nothing in a guide is HTML
 /// that a page renders, loads or runs: each node is `{"tag", "children"}`, with `id` on a
-/// heading, `href` on a link and `start` on a numbered list, and a child is a node or text.
+/// heading, `href` on a link, `start` on a numbered list and `lang` on a fenced code block's
+/// `code` when the fence names its language, and a child is a node or text.
 /// The tags are those of [`TAGS`]. HTML in the Markdown is its text, a picture is a link to
 /// it, and a link other than those [`safe`] keeps is its text alone. Each
 /// heading has an ID as GitHub makes them, so a link to a part of a guide finds it. `link`
@@ -415,9 +451,13 @@ pub fn tree(markdown: &str, link: impl Fn(&str) -> String) -> Vec<Value> {
                     Tag::Paragraph => node("p"),
                     Tag::Heading { level, .. } => node(&format!("h{}", level as usize)),
                     Tag::BlockQuote(_) => node("blockquote"),
-                    Tag::CodeBlock(_) => {
+                    Tag::CodeBlock(kind) => {
                         open.push(node("pre"));
-                        node("code")
+                        let mut code = node("code");
+                        if let Some(lang) = language(&kind) {
+                            code["lang"] = json!(lang);
+                        }
+                        code
                     }
                     Tag::HtmlBlock => node("pre"),
                     Tag::List(Some(start)) => {
@@ -506,6 +546,16 @@ pub fn tree(markdown: &str, link: impl Fn(&str) -> String) -> Vec<Value> {
         },
         _ => Vec::new(),
     }
+}
+
+/// The language a fenced code block names, the first word of its info string, such as `rust`
+/// for ` ```rust,ignore `; none for an indented block or a fence that names none.
+fn language(kind: &CodeBlockKind) -> Option<String> {
+    let CodeBlockKind::Fenced(info) = kind else {
+        return None;
+    };
+    let lang = info.split([',', ' ', '\t', '{']).next().unwrap_or_default();
+    (!lang.is_empty()).then(|| lang.to_owned())
 }
 
 /// A link [`tree`] keeps, as a browser reads it.

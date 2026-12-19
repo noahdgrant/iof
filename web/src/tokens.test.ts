@@ -34,7 +34,7 @@ function hue(colour: string): number {
 }
 
 const themes = { light: tokens(":root"), dark: tokens(".dark") };
-const BACKGROUNDS = ["canvas", "surface", "surface-muted", "surface-raised"];
+const BACKGROUNDS = ["canvas", "surface", "surface-muted", "surface-raised", "code-bg"];
 const TEXT = ["ink", "ink-muted", "ink-faint", "primary", "good", "warn", "crit"];
 const ON_OWN = [
   ["on-primary", "primary"],
