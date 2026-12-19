@@ -38,6 +38,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
   {
     heading: "Govern",
     pages: [
+      { to: "/standards", label: "Standards", shown: ({ role }) => role !== null },
       { to: "/change-log", label: "Change log", shown: (session) => mayEverywhere(session, "change-log.read") },
       { to: "/access", label: "Access", shown: (session) => may(session, "people.manage") || may(session, "keys.manage") },
       { to: "/teams", label: "Teams" },
@@ -47,8 +48,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
       {
         to: "/project-settings",
         label: "Project settings",
-        shown: (session) =>
-          admin(session) || mayUnlimited(session, "flag-templates.manage") || mayEverywhere(session, "standing-exclusions.manage"),
+        shown: (session) => admin(session) || mayUnlimited(session, "flag-templates.manage"),
       },
     ],
   },

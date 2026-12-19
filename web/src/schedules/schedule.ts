@@ -40,6 +40,8 @@ export interface ScheduleTemplate {
   steps: Step[];
   confirmed_percent: number;
   revert_limit: number | null;
+  /** The flag templates whose rollout names it, as `schedule-template-list` answers it. */
+  chosen_in?: string[];
 }
 
 /** The schedule template a create of a flag with neither steps nor a schedule template

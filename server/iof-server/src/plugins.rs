@@ -703,7 +703,9 @@ pub(crate) async fn queue(
 pub(crate) struct Hook {
     pub id: i64,
     pub name: String,
-    on_no_answer: Rule,
+    pub on_no_answer: Rule,
+    /// The time limit of one of its calls, which is how long a change waits for it.
+    pub timeout_ms: u64,
 }
 
 /// The plugins that are decision hooks of `project`, those that have failed included.
@@ -724,6 +726,7 @@ pub(crate) async fn hooks(
             let hooks_it = grant.projects.iter().any(|name| name == project);
             hooks_it.then_some(Hook {
                 id: row.id,
+                timeout_ms: row.limits().call_timeout_ms,
                 name: row.name,
                 on_no_answer: hook.on_no_answer,
             })
@@ -3018,6 +3021,7 @@ mod tests {
             id: 1,
             name: "gate".to_owned(),
             on_no_answer: Rule::Allow,
+            timeout_ms: 1,
         };
         let verdict = plugins.decide(hook, "{}".to_owned()).await;
         assert!(matches!(verdict, Verdict::Unasked(_)), "{verdict:?}");

@@ -7065,13 +7065,46 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "hooks"
+                    "hooks",
+                    "plugins"
                   ],
                   "properties": {
                     "hooks": {
                       "type": "array",
                       "items": {
                         "$ref": "#/components/schemas/DecisionHook"
+                      }
+                    },
+                    "plugins": {
+                      "type": "array",
+                      "description": "The plugins turned on and granted as decision hooks of the project, which are asked beside the hooks",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "plugin",
+                          "timeout_ms",
+                          "on_no_answer"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "plugin": {
+                            "type": "string",
+                            "description": "The plugin's name"
+                          },
+                          "timeout_ms": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "The time limit of one of its calls"
+                          },
+                          "on_no_answer": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ],
+                            "description": "What happens to a change while the plugin has failed"
+                          }
+                        }
                       }
                     }
                   }
@@ -8950,7 +8983,7 @@
       "get": {
         "operationId": "listStandingExclusions",
         "summary": "The project's standing exclusions, by group",
-        "description": "Every role reads them.",
+        "description": "Every role reads them. A caller with `devices.read` that is limited to no groups also gets the devices each holds, the open flags each keeps from closing as kept, and `devices`, the devices they hold in all.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -8972,6 +9005,11 @@
                       "items": {
                         "$ref": "#/components/schemas/StandingExclusion"
                       }
+                    },
+                    "devices": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The devices the exclusions hold in all, each once; given with the counts"
                     }
                   },
                   "additionalProperties": false
@@ -13909,6 +13947,16 @@
           },
           "added_at": {
             "$ref": "#/components/schemas/Time"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The devices the group holds, whether or not they have checked in; given to a caller with `devices.read` and no limit to groups"
+          },
+          "keeps_open": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the project's open flags a device the group holds declares, which can't be closed as kept while it stands; given with `devices`"
           }
         },
         "additionalProperties": false

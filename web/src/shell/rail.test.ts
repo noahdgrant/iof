@@ -17,15 +17,23 @@ it("shows an install admin as one, beside their role in the project", () => {
   expect(standing(session({ role: "operator", groups: ["lab"], own_flags: true }))).toBe("operator, limited to lab, own flags only");
 });
 
-it("shows the project settings to the project's admins and to those who may set its requirement or its standing exclusions", () => {
+it("puts Standards first under Govern, for anyone with a role in the project and never for one without", () => {
+  const govern = RAIL.find(({ heading }) => heading === "Govern")!;
+  expect(govern.pages[0]).toMatchObject({ to: "/standards", label: "Standards" });
+  const shown = (role: string | null) => govern.pages[0]!.shown!({ role, permissions: [], groups: role === "viewer" ? ["lab"] : null, own_flags: false } as unknown as Session);
+  for (const role of ["admin", "operator", "viewer"]) expect(shown(role)).toBe(true);
+  expect(shown(null)).toBe(false);
+});
+
+it("shows the project settings to the project's admins and to those who may set its requirement", () => {
   const settings = RAIL.flatMap(({ pages }) => pages).find(({ to }) => to === "/project-settings")!;
   const shown = (given: Partial<Session>) => settings.shown!({ role: "operator", permissions: [], groups: null, own_flags: false, ...given } as Session);
   expect(shown({ role: "admin" })).toBe(true);
   expect(shown({ permissions: ["flag-templates.manage"] })).toBe(true);
   expect(shown({ permissions: ["flag-templates.manage"], groups: ["lab"] })).toBe(false);
   expect(shown({ permissions: ["flag-templates.manage"], own_flags: true })).toBe(false);
-  expect(shown({ permissions: ["standing-exclusions.manage"] })).toBe(true);
-  expect(shown({ permissions: ["standing-exclusions.manage"], groups: ["lab"] })).toBe(false);
+  // Standing exclusions are changed on the Standards page.
+  expect(shown({ permissions: ["standing-exclusions.manage"] })).toBe(false);
   expect(shown({ role: "viewer", permissions: ["devices.read"] })).toBe(false);
 });
 

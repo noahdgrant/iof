@@ -1177,7 +1177,7 @@ async fn a_schedule_and_a_schedule_template_go_on_in_their_project_under_its_new
     assert_eq!(listed["schedules"][0]["state"], "running");
     assert_eq!(
         in_main(r.operator.clone(), "schedule-template-list").await,
-        json!({"schedule_templates": [standard()]})
+        json!({"schedule_templates": [standard_listed(&[])]})
     );
     r.pass(MINUTE).await;
     let (_, flags) = r
@@ -1255,6 +1255,14 @@ fn standard() -> Value {
     })
 }
 
+/// `standard` as `schedule-template-list` lists it, with the flag templates whose rollout
+/// chooses it.
+fn standard_listed(chosen_in: &[&str]) -> Value {
+    let mut listed = standard();
+    listed["chosen_in"] = json!(chosen_in);
+    listed
+}
+
 const ROLLOUT: &str = "/v1/flags/new_ui/attachments/rollout-schedules/rollout";
 
 /// Sets the flag's rollout to name `schedule_template`, or answers why it is refused.
@@ -1282,7 +1290,7 @@ async fn a_schedule_template_is_created_listed_edited_and_removed() {
     assert_eq!(made, standard());
     assert_eq!(
         r.ok("schedule-template-list", json!({})).await,
-        json!({"schedule_templates": [standard()]})
+        json!({"schedule_templates": [standard_listed(&[])]})
     );
     // A name is created once, and edited with schedule-template-edit.
     let again = r.refused("schedule-template-create", standard()).await;
@@ -1526,6 +1534,27 @@ async fn a_flag_made_from_a_template_with_a_rollout_is_created_a_schedule_from_i
     let created = r.ok("create", json!({"flag": "staged_ui"})).await;
     assert_eq!(created["schedule_template"], "standard");
     assert_eq!(created["steps"], standard()["steps"]);
+
+    // The list says which flag templates choose each schedule template, from the plugin's
+    // own attachment, so no one else need read it.
+    r.install
+        .ok(
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "bare"})),
+        )
+        .await;
+    assert_eq!(
+        r.ok("schedule-template-list", json!({})).await,
+        json!({"schedule_templates": [standard_listed(&["staged"])]})
+    );
+    // A rollout whose schedule template is deleted since names one that is missing.
+    r.ok("schedule-template-delete", json!({"name": "standard"}))
+        .await;
+    assert_eq!(
+        r.ok("schedule-template-list", json!({})).await,
+        json!({"schedule_templates": [], "missing": [{"name": "standard", "chosen_in": ["staged"]}]})
+    );
 }
 
 #[tokio::test]

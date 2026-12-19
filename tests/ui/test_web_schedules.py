@@ -437,7 +437,7 @@ def test_schedule_templates_are_created_edited_and_removed(app, schedules_on):
     expect(app.row("standard")).to_contain_text("10% for 1 day, then 100%")
     expect(app.row("standard")).to_contain_text("90% must confirm · pauses past 2 reverts")
     schedule_template = {**STANDARD, "steps": [{"percent": 10, "wait_seconds": 86400}, {"percent": 100, "wait_seconds": 0}]}
-    assert schedules_on.api("POST", f"{ACTIONS}/schedule-template-list", {})["schedule_templates"] == [schedule_template]
+    assert schedules_on.api("POST", f"{ACTIONS}/schedule-template-list", {})["schedule_templates"] == [{**schedule_template, "chosen_in": []}]
     detail = {"plugin": "rollout-schedules", "flag": None, "group": None}
     assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "schedule-template-create"})
     app.check("listed")

@@ -230,7 +230,7 @@ export function DevicePage() {
         <p className="rounded-lg border border-line bg-surface px-4 py-2.5">
           The standing exclusion <b className="font-semibold">{device.standing_exclusion}</b> holds it, so every flag is off here, whatever
           else says.{" "}
-          <Link to="/project-settings" search={{ project }}>
+          <Link to="/standards" hash="exclusions" search={{ project }}>
             See the standing exclusions
           </Link>
         </p>

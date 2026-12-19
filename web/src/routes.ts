@@ -16,6 +16,8 @@ export * from "./devices/routes.ts";
 export * from "./groups/routes.ts";
 // Fields
 export * from "./fields/routes.ts";
+// Standards
+export * from "./standards/routes.ts";
 // Change log
 export * from "./change-log/routes.ts";
 // Access, teams and roles
