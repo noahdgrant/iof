@@ -469,6 +469,7 @@ async fn templates_are_made_read_changed_used_and_removed() {
             all_devices: Some(Setting::Percentage(25)),
             groups: BTreeMap::from([("pumps".to_owned(), Setting::On)]),
         },
+        attachments: Vec::new(),
     };
     let made = server
         .client
@@ -493,6 +494,7 @@ async fn templates_are_made_read_changed_used_and_removed() {
             all_devices: Some("25%".to_owned()),
             groups: BTreeMap::from([("pumps".to_owned(), "on".to_owned())]),
         },
+        attachments: Vec::new(),
     };
     assert_eq!(made, expected);
     assert_eq!(server.client.template("radio").await, Ok(expected.clone()));
@@ -1903,6 +1905,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
             flags: vec![FlagDetail {
                 fields: BTreeMap::new(),
                 template: None,
+                attachments: Vec::new(),
                 name: "dark-mode".to_owned(),
                 description: "Darker".to_owned(),
                 created_at: NOW,

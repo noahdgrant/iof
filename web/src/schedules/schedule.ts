@@ -43,10 +43,9 @@ export interface ScheduleTemplate {
 }
 
 /** The schedule template a create of a flag with neither steps nor a schedule template
- * copies, as `schedule-template-for` answers it: the field the plugin reads, and the schedule
- * template or why there is none. */
+ * copies, as `schedule-template-for` answers it from the flag's rollout: the schedule template
+ * or why there is none. */
 export interface ScheduleTemplateFor {
-  field: string | null;
   schedule_template: ScheduleTemplate | null;
   reason: string | null;
 }

@@ -69,7 +69,7 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 
 | Type | When | `data` |
 |---|---|---|
-| `flag.created` | A flag is created | `flag`, `name`, `description`, `created_at` |
+| `flag.created` | A flag is created | `flag`, `name`, `description`, `created_at`, and `attachments` where a [template](templates.md) gave any |
 | `flag.deleted` | A flag is deleted | `flag` |
 | `flag.limits_set` | A flag's limits are replaced | `flag`, `firmware`, `hardware` |
 | `flag.setting_set` | A flag is set or unset at a level | `flag`, `scope`, `value`, and `group` or `device` |
@@ -79,6 +79,7 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `flag.frozen` | A flag is [frozen](freezing.md) | `flag` and `devices`, how many keep it |
 | `flag.unfrozen` | A flag is unfrozen | `flag` |
 | `flag.state_set` | A flag is [closed or reopened](lifecycle.md) | `flag`, `state`, `from` and `devices` |
+| `flag.attachment_set` | A plugin's [attachment](plugins.md#attachments) of a flag is set or removed | `flag`, `plugin`, `attachment` and `value`, null once removed |
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |
 | `device.set_refused` | A report first refuses the device's set for a reason | `device`, `set`, `reason` |

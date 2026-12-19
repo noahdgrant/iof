@@ -4,6 +4,10 @@
 //! scripts. A string whose `iof-choices` names a reading action of the plugin takes one of
 //! what that action lists, which its help lists by label; where they can't be read, the
 //! value is sent as it is and the plugin decides.
+//!
+//! A plugin's attachment of a flag or a template takes its value the same way, from options
+//! its schema makes (IOF-403): `described` is then the attachment, with its schema as
+//! `input`, its title as `description` and the command that sets it as `command`.
 
 use std::collections::HashMap;
 
@@ -106,7 +110,11 @@ fn kind(schema: &Value) -> &'static str {
 fn command(described: &Value, answers: &HashMap<String, Value>) -> Command {
     let plugin = described["plugin"].as_str().unwrap_or_default();
     let action = described["name"].as_str().unwrap_or_default();
-    let mut command = Command::new(format!("iof plugin act {plugin} {action}"))
+    let called = described["command"].as_str().map_or_else(
+        || format!("iof plugin act {plugin} {action}"),
+        str::to_owned,
+    );
+    let mut command = Command::new(called.clone())
         .no_binary_name(true)
         .about(
             described["description"]
@@ -115,7 +123,7 @@ fn command(described: &Value, answers: &HashMap<String, Value>) -> Command {
                 .to_owned(),
         )
         .after_help(format!(
-            "Or give the body as one JSON object, as in iof plugin act {plugin} {action} '{{...}}'"
+            "Or give the body as one JSON object, as in {called} '{{...}}'"
         ));
     for (name, schema, required) in properties(&described["input"]) {
         let item = if schema["type"] == "array" {

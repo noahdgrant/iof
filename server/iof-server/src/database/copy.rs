@@ -52,6 +52,7 @@ const TABLES: &[&str] = &[
     "flag_fields",
     "group_conditions",
     "plugins",
+    "flag_attachments",
     "plugin_storage",
     "plugin_events",
     "plugin_timers",

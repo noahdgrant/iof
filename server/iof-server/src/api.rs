@@ -53,6 +53,7 @@ use crate::teams;
 use crate::webhooks::Registration;
 use iof_protocol::flag_set::{Protocol, flag_id};
 
+mod attachments;
 mod export;
 mod fields;
 mod fleet;
@@ -293,6 +294,7 @@ fn routes() -> Router<Api> {
         .merge(set_many::routes())
         .merge(standing::routes())
         .merge(guides::routes())
+        .merge(attachments::routes())
         .layer(middleware::from_fn(arrived))
 }
 
@@ -1011,6 +1013,7 @@ async fn listed(
     let mut values = fields::values(connection, &caller.project, fields::FLAG_VALUES).await?;
     let owners = teams::owners(connection, &caller.project).await?;
     let owned = teams::owned(connection, caller).await?;
+    let mut attached = attachments::of_flags(connection, &caller.project).await?;
     Ok(flags
         .into_iter()
         .map(|(name, description, created_at, state, state_since, template)| {
@@ -1080,6 +1083,9 @@ async fn listed(
             }
             if let Some(template) = template {
                 flag["template"] = json!(template);
+            }
+            if let Some(attachments) = attached.remove(flag["name"].as_str().unwrap_or_default()) {
+                flag["attachments"] = json!(attachments);
             }
             flag
         })

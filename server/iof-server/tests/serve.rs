@@ -501,6 +501,7 @@ fn serve_applies_the_migrations_first() {
             "devices",
             "disabled_flags",
             "field_definitions",
+            "flag_attachments",
             "flag_fields",
             "flag_limits",
             "flag_owners",

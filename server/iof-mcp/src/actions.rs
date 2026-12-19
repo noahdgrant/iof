@@ -6,6 +6,11 @@
 //! a reading action of the plugin is given what that action lists as its `enum`, with the
 //! labels in its description, as the tools are listed; the keyword, which MCP clients do not
 //! know, is not handed out.
+//!
+//! Each attachment a plugin granted the project declares is two tools more, one to set it
+//! on a flag and one on a flag template (IOF-403), read from `GET /v1/plugin-attachments`
+//! the same way: `<plugin>__<attachment>__flag` and `<plugin>__<attachment>__template`, whose
+//! input is the flag's or the template's name and the attachment's schema as `value`.
 
 use std::collections::HashMap;
 
@@ -17,11 +22,40 @@ use crate::{Backend, Call, Request};
 /// The operation that lists the actions, which a server before it does not have.
 pub(crate) const LISTING: &str = "listPluginActions";
 
-/// One plugin's action, as a tool.
+/// The operation that lists the attachments, which a server before it does not have.
+pub(crate) const ATTACHMENTS: &str = "listPluginAttachments";
+
+/// What a tool of a plugin calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Does {
+    /// The action.
+    Act,
+    /// Sets the attachment of a flag, or of a flag template.
+    Attach(On),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum On {
+    Flag,
+    Template,
+}
+
+impl On {
+    /// The tool's input that names what the attachment is set on, and the API's path to it.
+    fn names(self) -> (&'static str, &'static str) {
+        match self {
+            On::Flag => ("flag", "flags"),
+            On::Template => ("template", "flag-templates"),
+        }
+    }
+}
+
+/// One plugin's action, or the setting of one of its attachments, as a tool.
 pub(crate) struct Action {
     pub(crate) tool: Tool,
     plugin: String,
     name: String,
+    does: Does,
 }
 
 /// The longest tool name some MCP clients take.
@@ -275,26 +309,131 @@ pub(crate) async fn listed<B: Backend>(
             tool,
             plugin: plugin.to_owned(),
             name: name.to_owned(),
+            does: Does::Act,
         });
     }
     actions
 }
 
+/// The tools that set the attachments the plugins granted the connection's project declare,
+/// two for each, as [`listed`] makes the actions' (IOF-403). One that can't be read is no
+/// tools.
+pub(crate) async fn attached<B: Backend>(
+    backend: &B,
+    request: &Request,
+    choices: bool,
+) -> Vec<Action> {
+    let call = Call {
+        method: "GET".to_owned(),
+        path: vec!["plugin-attachments".to_owned()],
+        query: Vec::new(),
+        project: None,
+        body: None,
+    };
+    let Ok(answer) = backend.call(call, request).await else {
+        return Vec::new();
+    };
+    let Some(listed) = answer
+        .body
+        .as_ref()
+        .filter(|_| answer.status == 200)
+        .and_then(|body| body["attachments"].as_array())
+    else {
+        return Vec::new();
+    };
+    let mut tools = Vec::new();
+    let mut answers = HashMap::new();
+    for declared in listed {
+        let (Some(plugin), Some(name), Some(_)) = (
+            declared["plugin"].as_str(),
+            declared["name"].as_str(),
+            declared["schema"].as_object(),
+        ) else {
+            continue;
+        };
+        let answers = answers.entry(plugin.to_owned()).or_default();
+        if choices {
+            listed_choices(backend, request, plugin, &declared["schema"], answers).await;
+        }
+        let schema = offered(&declared["schema"], answers);
+        let title = declared["title"].as_str().unwrap_or(name);
+        for on in [On::Flag, On::Template] {
+            let (input, _) = on.names();
+            let format = match on {
+                On::Flag => json!({"type": "string", "format": "iof-flag"}),
+                On::Template => json!({"type": "string"}),
+            };
+            let Value::Object(taken) = json!({
+                "type": "object",
+                "required": [input, "value"],
+                "properties": {input: format, "value": schema},
+            }) else {
+                continue;
+            };
+            let words = format!(
+                "Sets {title}, the attachment {name} of the plugin {plugin}, of a {}. The \
+                 plugin checks the value while it is on",
+                match on {
+                    On::Flag => "flag",
+                    On::Template => "flag template, which no flag made from it changes",
+                }
+            );
+            let tool_name = named(plugin, &format!("{name}__{input}"));
+            tools.push(Action {
+                tool: Tool::new(tool_name, words, taken)
+                    .with_annotations(ToolAnnotations::new().read_only(false)),
+                plugin: plugin.to_owned(),
+                name: name.to_owned(),
+                does: Does::Attach(on),
+            });
+        }
+    }
+    tools
+}
+
 impl Action {
     /// The call that runs the action with the tool call's arguments as its body, which the
     /// server holds to the action's input.
-    pub(crate) fn call(&self, arguments: Map<String, Value>) -> Call {
+    /// For an attachment, the call that sets it on what the arguments name to their
+    /// `value`.
+    pub(crate) fn call(&self, mut arguments: Map<String, Value>) -> Call {
+        let (method, path, body) = match self.does {
+            Does::Act => (
+                "POST",
+                vec![
+                    "plugins".to_owned(),
+                    self.plugin.clone(),
+                    "actions".to_owned(),
+                    self.name.clone(),
+                ],
+                Value::Object(arguments),
+            ),
+            Does::Attach(on) => {
+                let (input, collection) = on.names();
+                let named = match arguments.remove(input) {
+                    Some(Value::String(named)) => named,
+                    _ => String::new(),
+                };
+                let value = arguments.remove("value").unwrap_or(Value::Null);
+                (
+                    "PUT",
+                    vec![
+                        collection.to_owned(),
+                        named,
+                        "attachments".to_owned(),
+                        self.plugin.clone(),
+                        self.name.clone(),
+                    ],
+                    value,
+                )
+            }
+        };
         Call {
-            method: "POST".to_owned(),
-            path: vec![
-                "plugins".to_owned(),
-                self.plugin.clone(),
-                "actions".to_owned(),
-                self.name.clone(),
-            ],
+            method: method.to_owned(),
+            path,
             query: Vec::new(),
             project: None,
-            body: Some(Value::Object(arguments)),
+            body: Some(body),
         }
     }
 }

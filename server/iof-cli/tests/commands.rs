@@ -240,6 +240,7 @@ fn template_commands_and_a_flag_created_from_a_template() {
         "owners": [{"kind": "key", "id": 1, "name": "alice"}],
         "fields": {},
         "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+        "attachments": [],
     });
     assert_eq!(made, shown);
     assert_eq!(server.ok(&["template", "show", "radio"]), shown);
@@ -3216,17 +3217,115 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         "{}",
         stderr(&other)
     );
-    // With no field named in the plugin's settings, a bare create takes no schedule template,
-    // and says why.
+    // With no rollout attached to the flag, a bare create takes no schedule template, and
+    // says why.
     let picked = answer(server.iof(&["schedule", "template", "for", "new_ui"]));
     assert_eq!(picked["schedule_template"], Value::Null);
     assert!(
         picked["reason"]
             .as_str()
             .unwrap()
-            .contains("schedule_template_field"),
+            .contains("the flag's rollout names no schedule template"),
         "{picked}"
     );
+
+    // The rollout is an attachment, set from options its schema makes (IOF-403).
+    let declared = answer(server.iof(&["flag", "attachments"]));
+    assert_eq!(declared["attachments"][0]["name"], "rollout");
+    let help = server.iof(&[
+        "flag",
+        "attach",
+        "new_ui",
+        "rollout-schedules",
+        "rollout",
+        "--help",
+    ]);
+    assert_eq!(help.status.code(), Some(0), "{}", stderr(&help));
+    let help = String::from_utf8_lossy(&help.stdout);
+    for said in [
+        "iof flag attach new_ui rollout-schedules rollout",
+        "--schedule-template <TEXT>",
+        "[possible values: standard]",
+    ] {
+        assert!(help.contains(said), "{said}: {help}");
+    }
+    let misspelt = server.iof(&[
+        "flag",
+        "attach",
+        "new_ui",
+        "rollout-schedules",
+        "rollout",
+        r#"{"schedule_template": "fast"}"#,
+    ]);
+    assert_eq!(misspelt.status.code(), Some(1), "{}", stderr(&misspelt));
+    assert!(
+        stderr(&misspelt).contains("no schedule template is named \"fast\""),
+        "{}",
+        stderr(&misspelt)
+    );
+    let attached = server.iof(&[
+        "flag",
+        "attach",
+        "new_ui",
+        "rollout-schedules",
+        "rollout",
+        "--schedule-template",
+        "standard",
+    ]);
+    assert_eq!(attached.status.code(), Some(0), "{}", stderr(&attached));
+    let shown = answer(server.iof(&["flag", "show", "new_ui"]));
+    assert_eq!(
+        shown["attachments"][0]["value"],
+        json!({"schedule_template": "standard"})
+    );
+    let picked = answer(server.iof(&["schedule", "template", "for", "new_ui"]));
+    assert_eq!(picked["schedule_template"]["name"], "standard");
+    let detached = server.iof(&["flag", "detach", "new_ui", "rollout-schedules", "rollout"]);
+    assert_eq!(detached.status.code(), Some(0), "{}", stderr(&detached));
+    assert_eq!(
+        answer(server.iof(&["flag", "show", "new_ui"]))["attachments"],
+        Value::Null
+    );
+
+    // A flag template takes one the same way, and keeps it through a set of its other parts.
+    answer(server.iof(&["template", "new", "staged"]));
+    let staged = answer(server.iof(&[
+        "template",
+        "attach",
+        "staged",
+        "rollout-schedules",
+        "rollout",
+        "--schedule-template",
+        "standard",
+    ]));
+    assert_eq!(staged["attachments"][0]["title"], "Rollout");
+    let set = answer(server.iof(&["template", "set", "staged", "--description", "Staged"]));
+    assert_eq!(
+        set["attachments"][0]["value"],
+        json!({"schedule_template": "standard"})
+    );
+    let refused = server.iof(&[
+        "template",
+        "attach",
+        "staged",
+        "rollout-schedules",
+        "rollout",
+        r#"{"schedule_template": "fast"}"#,
+    ]);
+    assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
+    assert!(
+        stderr(&refused).contains("no schedule template is named \"fast\""),
+        "{}",
+        stderr(&refused)
+    );
+    let detached = answer(server.iof(&[
+        "template",
+        "detach",
+        "staged",
+        "rollout-schedules",
+        "rollout",
+    ]));
+    assert_eq!(detached["attachments"], json!([]));
     let created = answer(server.iof(&[
         "schedule",
         "create",

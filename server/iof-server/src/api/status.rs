@@ -33,6 +33,12 @@ pub(super) async fn show_flag(
         .await?
         .pop()
         .ok_or_else(|| Error::NotFound(format!("no flag is named \"{name}\"")))?;
+    // A flag with none leaves them out, as the list does.
+    let attached = super::attachments::of_flag(&mut connection, &caller.project, &name).await?;
+    if !attached.is_empty() {
+        flag["attachments"] =
+            json!(super::attachments::shown(&mut connection, &caller.project, &attached).await?);
+    }
     if roles::has(&caller, Permission::DevicesRead) {
         let groups = flag["settings"]["groups"]
             .as_object()

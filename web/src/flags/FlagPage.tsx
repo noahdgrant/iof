@@ -5,6 +5,7 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
+import { FlagAttachments } from "../attachments/FlagAttachments.tsx";
 import { Said } from "../change-log/Said.tsx";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
@@ -318,6 +319,8 @@ export function FlagPage() {
           readsFields={session.data?.groups === null}
           onEdit={describes("flags.create") ? () => setAsked({ kind: "details" }) : undefined} />
       </div>
+
+      <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create") && session.data.groups === null} />
 
       <FlagActions flag={flag} project={project} session={session.data} />
 

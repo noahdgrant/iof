@@ -185,14 +185,14 @@ export function PlanFields({ typed, onChange }: { typed: Typed; onChange: (typed
   );
 }
 
-/** What a schedule template's choice says of the flag's field: that it picked the schedule
- * template, or why it picked none. Nothing where the plugin reads no field. */
-function fromField(answer: ScheduleTemplateFor | undefined, chosen: string): string | undefined {
-  if (!answer?.field) return undefined;
-  if (!answer.schedule_template) return `The flag's field ${answer.field} picks no schedule template: ${answer.reason ?? "it names none"}.`;
+/** What the flag's rollout says of the schedule template: that it picks this one or another,
+ * or why it picks none, in the plugin's words. */
+function fromRollout(answer: ScheduleTemplateFor | undefined, chosen: string): string | undefined {
+  if (!answer) return undefined;
+  if (!answer.schedule_template) return answer.reason ? `${answer.reason[0]!.toUpperCase()}${answer.reason.slice(1)}.` : undefined;
   return answer.schedule_template.name === chosen
-    ? `The flag's field ${answer.field} picks this schedule template.`
-    : `The flag's field ${answer.field} picks the schedule template ${answer.schedule_template.name}.`;
+    ? "The flag's rollout picks this schedule template."
+    : `The flag's rollout picks the schedule template ${answer.schedule_template.name}.`;
 }
 
 /** Creates a schedule. `everywhere` is whether the person may set a flag for all devices, and
@@ -204,9 +204,9 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
   const [groupTyped, setGroup] = useState("");
   const [plan, setPlan] = useState<Typed>(EMPTY);
   const [templateName, setTemplateName] = useState("");
-  // The flag the field last picked for, and what it picked, so that it picks once for each
-  // flag and a later flag's field takes back only what an earlier one picked.
-  const [fieldPick, setFieldPick] = useState<{ flag: string; name: string | undefined }>();
+  // The flag the rollout last picked for, and what it picked, so that it picks once for each
+  // flag and a later flag's rollout takes back only what an earlier one picked.
+  const [rolloutPick, setRolloutPick] = useState<{ flag: string; name: string | undefined }>();
   const [flag, group] = [typed.trim(), groupTyped.trim()];
   const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
   const scheduleTemplates = useQuery({ ...scheduleTemplatesQuery(project, csrf, reads), refetchInterval: false });
@@ -228,9 +228,9 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
   const suggested = useGroupSearch(project, settledGroup, { enabled: reads && groups === undefined });
   // What is there now is read by name, since the suggestions are only the first few.
   const read = useQuery({ ...flagQuery(settledFlag, project), enabled: settledFlag !== "" });
-  // The plugin says which schedule template the flag's field picks: only it knows which field it reads.
+  // The plugin says which schedule template the flag's rollout picks: the rollout is its attachment.
   // It is asked once the schedule templates are read, even where there are none yet, so that one the
-  // field names that was made after the form opened is read and picked.
+  // rollout names that was made after the form opened is read and picked.
   const wants = reads && read.data?.name === settledFlag;
   const asks = wants && scheduleTemplates.isSuccess;
   const picked = useQuery({
@@ -245,23 +245,23 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
       return answer;
     },
   });
-  // Another flag takes back at once what the field picked for the last, before its own field
+  // Another flag takes back at once what the rollout picked for the last, before its own rollout
   // is read, so that the form never creates it on the last one's schedule template.
-  if (fieldPick && fieldPick.flag !== settledFlag) {
-    setFieldPick(undefined);
-    if (fieldPick.name !== undefined && fieldPick.name === templateName) setTemplateName("");
+  if (rolloutPick && rolloutPick.flag !== settledFlag) {
+    setRolloutPick(undefined);
+    if (rolloutPick.name !== undefined && rolloutPick.name === templateName) setTemplateName("");
   }
-  if (picked.data && flag === settledFlag && fieldPick?.flag !== settledFlag) {
+  if (picked.data && flag === settledFlag && rolloutPick?.flag !== settledFlag) {
     const name = picked.data.schedule_template?.name;
     const listed = name !== undefined && scheduleTemplates.data?.schedule_templates.some((each) => each.name === name);
-    setFieldPick({ flag: settledFlag, name: listed ? name : undefined });
+    setRolloutPick({ flag: settledFlag, name: listed ? name : undefined });
     if (listed) setTemplateName(name);
   }
-  // Create waits for the field's choice of this flag, wherever the plugin is asked for one.
-  const pickHeard = !wants || scheduleTemplates.isError || picked.isError || fieldPick?.flag === settledFlag;
-  // Until then no schedule template is chosen by hand, which the field's choice would overwrite.
+  // Create waits for the rollout's choice of this flag, wherever the plugin is asked for one.
+  const pickHeard = !wants || scheduleTemplates.isError || picked.isError || rolloutPick?.flag === settledFlag;
+  // Until then no schedule template is chosen by hand, which the rollout's choice would overwrite.
   const picking = reads && flag !== "" && (flag !== settledFlag || read.isLoading || !pickHeard);
-  const fieldSays = flag === settledFlag ? fromField(picked.data, templateName) : undefined;
+  const rolloutSays = flag === settledFlag ? fromRollout(picked.data, templateName) : undefined;
   const settled = flag === settledFlag && group === settledGroup;
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
@@ -333,7 +333,7 @@ export function CreateSchedule(props: Context & { everywhere: boolean; groups: s
           {asks && !pickHeard ? (
             <span className="mt-1 block text-xs text-ink-muted">Reading the flag's schedule template</span>
           ) : (
-            fieldSays && <span className="mt-1 block text-xs text-ink-muted">{fieldSays}</span>
+            rolloutSays && <span className="mt-1 block text-xs text-ink-muted">{rolloutSays}</span>
           )}
         </Labelled>
       )}

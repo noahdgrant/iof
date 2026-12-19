@@ -1,6 +1,5 @@
-"""The rollout schedules page of the web application (design/rollout-schedules.md)."""
-import time
-
+"""The rollout schedules page of the web application (design/rollout-schedules.md), and the
+rollout the plugin attaches to flags and flag templates (IOF-403)."""
 import pytest
 from playwright.sync_api import expect
 
@@ -161,23 +160,16 @@ STANDARD = {
 }
 
 
-def field_names_schedule_template(server, flag, schedule_template):
-    """Names the flag field the plugin reads in its settings, and sets `flag`'s to `schedule_template`.
-    The plugin reads its settings again on its own, so this waits until it answers so."""
-    server.api("POST", "/v1/fields", {"on": "flag", "name": "rollout_schedule_template"})
-    server.api("PUT", "/v1/plugins/rollout-schedules/settings", {"settings": {"schedule_template_field": "rollout_schedule_template"}})
-    server.api("PUT", f"/v1/flags/{flag}/fields", {"fields": {"rollout_schedule_template": schedule_template}})
-    for _ in range(100):
-        if server.api("POST", f"{ACTIONS}/schedule-template-for", {"flag": flag})["field"] == "rollout_schedule_template":
-            return
-        time.sleep(0.1)
-    raise AssertionError("the plugin never read its setting")
+def rollout_names_schedule_template(server, flag, schedule_template):
+    """Sets `flag`'s rollout, the plugin's attachment, to name `schedule_template`, which the
+    plugin holds to one there is."""
+    server.api("PUT", f"/v1/flags/{flag}/attachments/rollout-schedules/rollout", {"schedule_template": schedule_template})
 
 
-def test_the_create_form_picks_the_schedule_template_the_flag_field_names(app, schedules_on):
+def test_the_create_form_picks_the_schedule_template_the_flags_rollout_names(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", STANDARD)
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
-    field_names_schedule_template(schedules_on, "new-ui", "slow")
+    rollout_names_schedule_template(schedules_on, "new-ui", "slow")
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
@@ -185,30 +177,30 @@ def test_the_create_form_picks_the_schedule_template_the_flag_field_names(app, s
     expect(schedule_template).to_have_value("")
     dialog.get_by_label("Flag").fill("new-ui")
     expect(schedule_template).to_have_value("slow")
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks this schedule template.")
+    expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
     expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
     app.check("picked")
 
     # The operator chooses another, or none.
     schedule_template.select_option("")
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks the schedule template slow.")
+    expect(dialog).to_contain_text("The flag's rollout picks the schedule template slow.")
     schedule_template.select_option("standard")
     expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
     app.confirm("Create")
     expect(app.row("new-ui")).to_contain_text("from the schedule template standard")
 
-    # A flag whose field names no schedule template says why none is picked.
+    # A flag whose rollout names no schedule template says so.
     schedules_on.api("POST", "/v1/flags", {"name": "radio"})
     app.button("Create").click()
     dialog.get_by_label("Flag").fill("radio")
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks no schedule template: the flag has no value for the field")
+    expect(dialog).to_contain_text("The flag's rollout names no schedule template.")
     expect(schedule_template).to_have_value("")
 
 
 def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_picked(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
-    field_names_schedule_template(schedules_on, "new-ui", "slow")
+    rollout_names_schedule_template(schedules_on, "new-ui", "slow")
     schedules_on.api("POST", "/v1/flags", {"name": "radio"})
     sign_in(app)
     app.button("Create").click()
@@ -235,7 +227,7 @@ def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_p
         app.page.wait_for_timeout(50)
     assert len(held) == 1
     held[0].continue_()
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks no schedule template")
+    expect(dialog).to_contain_text("The flag's rollout names no schedule template.")
     expect(schedule_template).to_have_value("")
     expect(dialog.get_by_role("button", name="Create")).to_be_enabled()
     app.confirm("Create")
@@ -276,10 +268,10 @@ def wait_held(app, held):
     raise AssertionError("the request was never made")
 
 
-def test_the_schedule_template_is_chosen_only_once_the_field_has_picked(app, schedules_on):
+def test_the_schedule_template_is_chosen_only_once_the_rollout_has_picked(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", STANDARD)
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
-    field_names_schedule_template(schedules_on, "new-ui", "slow")
+    rollout_names_schedule_template(schedules_on, "new-ui", "slow")
     sign_in(app)
     held = held_route(app, f"**/api{ACTIONS}/schedule-template-for")
     app.button("Create").click()
@@ -304,7 +296,7 @@ def test_the_schedule_template_is_chosen_only_once_the_field_has_picked(app, sch
 
 def test_create_waits_for_the_schedule_templates_to_be_read(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "slow", "steps": [{"percent": 5, "wait_seconds": 3600}]})
-    field_names_schedule_template(schedules_on, "new-ui", "slow")
+    rollout_names_schedule_template(schedules_on, "new-ui", "slow")
     sign_in(app)
     held = held_route(app, f"**/api{ACTIONS}/schedule-template-list")
     app.button("Create").click()
@@ -323,31 +315,101 @@ def test_create_waits_for_the_schedule_templates_to_be_read(app, schedules_on):
 
 def test_a_schedule_template_created_after_the_create_form_opened_is_picked(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", STANDARD)
-    field_names_schedule_template(schedules_on, "new-ui", "standard")
+    rollout_names_schedule_template(schedules_on, "new-ui", "standard")
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
     expect(dialog.get_by_label("Schedule template")).to_have_value("")
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
-    schedules_on.api("PUT", "/v1/flags/new-ui/fields", {"fields": {"rollout_schedule_template": "late"}})
+    rollout_names_schedule_template(schedules_on, "new-ui", "late")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
     expect(dialog.get_by_label("Schedule template")).to_have_value("late")
     expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks this schedule template.")
+    expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
 
 
 def test_a_schedule_template_created_after_a_create_form_with_none_opened_is_picked(app, schedules_on):
-    field_names_schedule_template(schedules_on, "new-ui", "late")
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
     expect(dialog.get_by_label("Schedule template")).to_have_count(0)
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
+    rollout_names_schedule_template(schedules_on, "new-ui", "late")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
     expect(dialog.get_by_label("Schedule template")).to_have_value("late")
     expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
-    expect(dialog).to_contain_text("The flag's field rollout_schedule_template picks this schedule template.")
+    expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
+
+
+@pytest.mark.changes(
+    "POST /v1/flag-templates",
+    "PUT /v1/flags/{name}/attachments/{plugin}/{attachment}",
+    "DELETE /v1/flags/{name}/attachments/{plugin}/{attachment}",
+)
+def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, schedules_on):
+    for name, percent in [("standard", 50), ("slow", 5), ("quick", 75)]:
+        steps = [{"percent": percent, "wait_seconds": 3600}]
+        schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": name, "steps": steps})
+    app.sign_in(path="flag-templates", heading="Flag templates")
+    app.button("Create").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Name").fill("radio-change")
+    rollout = dialog.get_by_role("group", name="Rollout")
+    # The schedule template is a list once the plugin has listed them, and typed until then.
+    rollout.get_by_role("combobox", name="Schedule template").select_option("slow")
+    app.check("template-rollout")
+
+    # The plugin checks what is saved: a schedule template removed meanwhile is refused.
+    schedules_on.api("POST", f"{ACTIONS}/schedule-template-remove", {"name": "slow"})
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flag-templates", 400)
+    dialog.get_by_role("button", name="Create", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_contain_text('the plugin "rollout-schedules" refuses the attachment "rollout"')
+    app.check("template-rollout-refused")
+    rollout.get_by_role("combobox", name="Schedule template").select_option("standard")
+    app.confirm("Create")
+    expect(app.page.locator("tbody tr").filter(has_text="radio-change")).to_contain_text("Attachments: Rollout")
+
+    # A flag made from it has the rollout, and its page shows it under the plugin's title.
+    schedules_on.api("POST", "/v1/flags", {"name": "radio", "template": "radio-change"})
+    app.open("flags/radio")
+    app.heading("radio")
+    section = app.page.get_by_role("region", name="Rollout")
+    expect(section).to_contain_text("standard")
+    app.check("flag-rollout")
+
+    app.button("Edit Rollout").click()
+    dialog.get_by_role("combobox", name="Schedule template").select_option("quick")
+    app.confirm("Save")
+    expect(section).to_contain_text("quick")
+    assert app.logged("set_flag_attachment")[1] == {
+        "flag": "radio",
+        "plugin": "rollout-schedules",
+        "attachment": "rollout",
+        "value": {"schedule_template": "quick"},
+    }
+
+    app.button("Detach Rollout").click()
+    app.confirm("Detach")
+    expect(section).to_contain_text("Not attached.")
+    assert app.logged("remove_flag_attachment")[1]["flag"] == "radio"
+
+    # A plugin that is off keeps its attachments, marked so, on the flag and in the template.
+    rollout_names_schedule_template(schedules_on, "radio", "quick")
+    schedules_on.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": False})
+    app.open("flags/radio")
+    app.heading("radio")
+    expect(section).to_contain_text("Plugin off")
+    expect(section).to_contain_text("quick")
+    expect(app.button("Edit Rollout")).to_have_count(0)
+    app.check("flag-rollout-plugin-off")
+    app.open("flag-templates")
+    app.heading("Flag templates")
+    app.button("radio-change").click()
+    kept = dialog.get_by_role("group", name="Rollout")
+    expect(kept).to_contain_text("Plugin off")
+    expect(kept).to_contain_text("kept as it is")
+    app.check("template-rollout-plugin-off")
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")

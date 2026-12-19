@@ -19,6 +19,8 @@ WITHOUT_AN_ACTION = {
     "POST /v1/flag-batches": "the application creates one flag at a time; many at once is for a firmware's CI, through iof flag sync",
     "POST /v1/flag-settings/preview": "changes nothing: it counts the devices giving many flags one setting would turn on and off",
     "POST /v1/standing-exclusions/{group}/preview": "changes nothing: it counts the devices adding or removing a standing exclusion would turn off or on",
+    "PUT /v1/flag-templates/{name}/attachments/{plugin}/{attachment}": "the application saves a template whole, its attachments with it; one attachment at a time is for iof and the MCP server",
+    "DELETE /v1/flag-templates/{name}/attachments/{plugin}/{attachment}": "the application saves a template whole, its attachments with it; one attachment at a time is for iof and the MCP server",
 }
 
 

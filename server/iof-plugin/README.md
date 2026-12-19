@@ -14,6 +14,7 @@ impl iof_plugin::Plugin for Mine {
             settings: Vec::new(),
             actions: Vec::new(),
             guide: None,
+            attachments: Vec::new(),
         }
     }
 }
@@ -23,6 +24,6 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 
 Build it with `cargo build --release --target wasm32-wasip2` as a `cdylib`.
 
-A plugin may offer actions that operators call: list them in `Description::actions` and implement `Plugin::act`. The plugin guide says how.
+A plugin may offer actions that operators call: list them in `Description::actions` and implement `Plugin::act`. It may declare attachments, a typed value each flag or flag template can hold: list them in `Description::attachments`, and check a value given in `Plugin::check_attachment`. The plugin guide says how.
 
 The interface itself is `wit/plugin.wit`, which a plugin in any language that builds to a WebAssembly component can use.

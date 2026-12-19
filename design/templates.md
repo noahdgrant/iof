@@ -27,6 +27,7 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-362: templates, creating a flag from one and the requirement through the API, `iof`, the web UI and the MCP server.
 - IOF-368 to IOF-370, IOF-373: limits given when creating a flag narrow the template's, and a result that leaves the flag nowhere to run is refused.
 - IOF-392: a template change that only turns flags off, offered to the open flags made from the template.
+- IOF-403: a template carries plugins' attachments, which a flag made from it copies.
 
 ## Design
 
@@ -41,12 +42,13 @@ A template has a name, unique in its project, and these parts, each optional:
 | `owners` | a list of `{kind, id}`: a key, person, team or plugin |
 | `fields` | the values of flag [fields](fields.md) |
 | `settings` | `all_devices`, and `groups` by name, each `on`, `off` or a percentage. Nothing for a single device |
+| `attachments` | a list of `{plugin, name, value}`, each a plugin's [attachment](plugins.md#attachments), at most one of each |
 
-A template can name only what the project has: its groups, flag fields and owners. A body with a part a template does not have is refused, so that a misspelt one is not left out without a word. `PUT` replaces the whole template. A template is not renamed.
+A template can name only what the project has: its groups, flag fields and owners. A body with a part a template does not have is refused, so that a misspelt one is not left out without a word. `PUT` replaces the whole template, its attachments too, and `PUT` or `DELETE /v1/flag-templates/{name}/attachments/{plugin}/{attachment}` sets or removes one alone. Saving an attachment holds it to its plugin's schema and asks the plugin to check it, where the plugin is on in the project, and refuses the save with the plugin's reason; a plugin that is off or has failed is not asked. One the template already has, unchanged, is held only to its schema, where its plugin still declares it, so a template whose plugin lost the grant or would refuse it now is still saved with it as it was ([decision](templates/decisions/2026-12-18-templates-carry-attachments.md)). A template shows `attachments` always, each with its plugin's title and whether the plugin is on. A template is not renamed.
 
 ### Creating a flag from one
 
-`POST /v1/flags` takes `name`, `template`, to take the place of the template's, `description`, and `limits`. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values and settings. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
+`POST /v1/flags` takes `name`, `template`, to take the place of the template's, `description`, and `limits`. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values, settings and attachments. The attachments are copied as the template has them, with no check, so creating a flag never fails because a plugin is off. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
 
 The `limits` given [narrow](server.md#narrowing-limits) the template's: the flag may run only where both allow, so a creator can tighten what a template gives and never widen it (IOF-369). Limits that would leave the flag no firmware version or no hardware revision are refused with 409, naming the flag and which is empty, before any hook is asked (IOF-370). The request has no other way to change what the template gives: the flag changes as usual once it exists.
 
@@ -66,7 +68,7 @@ Using a template needs no permission for what it sets, since an admin chose it (
 
 Each setting of the template that turns devices on is [put to the hooks](decision-hooks.md) as the `flag.setting_set` question it would be on a new flag, with `template` in its data, before the flag exists (IOF-357). One denial makes no flag. `off` and `0%` turn nothing on, so no question is asked of them, and a template with no other setting is not asked about (IOF-224). The creator is checked again after the hooks decide, and a template changed or deleted meanwhile refuses the creation with 409.
 
-The limits, owners and field values are asked about in no question of their own. Every later question about the flag carries `template` too, so a hook can hold the flag to its template's rules for as long as it lives (IOF-356).
+The limits, owners, field values and attachments are asked about in no question of their own; each question carries the attachments the flag would get. Every later question about the flag carries `template` too, and its attachments, so a hook can hold the flag to its template's rules for as long as it lives (IOF-356).
 
 ### What is recorded
 
@@ -81,7 +83,7 @@ Changing a template changes no flag made from it: the flag has a copy of what th
 - each setting set off, through [`POST /v1/flag-settings`](server.md#setting-many-flags) with `skip_set`, so that a flag with its own setting for that target, whatever it is, keeps it;
 - the limits, through [`POST /v1/flag-limits/narrowing`](server.md#narrowing-limits) by the template's new limits, which narrows only, so a flag already narrower is not changed.
 
-The offer reads both previews first and shows each setting with the flags it changes and those it skips, each with its own setting, the flags whose limits it narrows, and how many flags change and how many devices that turns off, counting a device once for each flag. Nothing is applied until the person confirms, and a change that would turn any device on is refused there. A setting that became on, a percentage or none, or limits removed, could turn devices on, so no offer is made: those flags are changed one at a time as before. The description, owners and field values are not applied. Each part is its own change, logged as `set_settings` or `narrow_limits`, and the parts are made one after another, settings first: a refusal of one leaves those before it made, and says so. With no open flag made from the template, or none it would change or skip, no offer is shown.
+The offer reads both previews first and shows each setting with the flags it changes and those it skips, each with its own setting, the flags whose limits it narrows, and how many flags change and how many devices that turns off, counting a device once for each flag. Nothing is applied until the person confirms, and a change that would turn any device on is refused there. A setting that became on, a percentage or none, or limits removed, could turn devices on, so no offer is made: those flags are changed one at a time as before. The description, owners, field values and attachments are not applied. Each part is its own change, logged as `set_settings` or `narrow_limits`, and the parts are made one after another, settings first: a refusal of one leaves those before it made, and says so. With no open flag made from the template, or none it would change or skip, no offer is shown.
 
 ### Storage
 
@@ -110,13 +112,13 @@ Saying the setting it already has changes nothing and writes no log entry. A cha
 
 ### The web UI
 
-`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template's form gives the flags made from it their details: each flag field the project has, a list of its choices or a box of text, one left empty having no value, or where the fields are defined when the project has none. A template is changed in a form that starts from all it has, since saving replaces it whole, and a saved change that only turns flags off is then offered to the open flags made from it ([above](#a-change-applied-to-the-flags-made-from-it)). The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
+`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template's form gives the flags made from it their details: each flag field the project has, a list of its choices or a box of text, one left empty having no value, or where the fields are defined when the project has none. A template is changed in a form that starts from all it has, since saving replaces it whole: its attachments are a section each under the plugin's title, after its details, made from the schema, and one whose plugin is off is kept as it is or removed, and a saved change that only turns flags off is then offered to the open flags made from it ([above](#a-change-applied-to-the-flags-made-from-it)). The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
 
 The new-flag form offers the project's templates, and only them while the project requires one. It takes the flag's limits, a row for each firmware version or range and one for each hardware revision, with Add firmware and Add hardware revision, which narrow a chosen template's (IOF-373). A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on with those limits, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
 
 ### `iof`, `iof-client` and MCP
 
-`iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `iof flag new` takes `--firmware`, `--firmware-range` and `--hardware` as `iof flag limit` does, and `iof-client`'s `create_flag_with` the same limits (IOF-373). `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
+`iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `iof flag new` takes `--firmware`, `--firmware-range` and `--hardware` as `iof flag limit` does, and `iof-client`'s `create_flag_with` the same limits (IOF-373). `set` replaces the whole template but its attachments, which it keeps, so with no part given it asks for `--yes`, as `remove` does. `iof template attach <template> <plugin> <attachment>` takes the attachment's properties as options, and `detach` removes one. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
 
 ## Security
 

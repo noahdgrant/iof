@@ -756,6 +756,35 @@ pub struct TemplateParts {
     pub owners: Vec<Party>,
     pub fields: Fields,
     pub settings: TemplateSettings,
+    /// What plugins attach to each flag made from it, which it gets a copy of. Each is
+    /// checked against its schema and by its plugin when the template is saved.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+
+/// One plugin's attachment of a flag or a flag template: the plugin, the attachment's name
+/// as the plugin declares it, and the value, which the attachment's schema describes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub plugin: String,
+    pub name: String,
+    pub value: Value,
+}
+
+/// An attachment as a flag or a flag template shows it. A flag in a list has neither
+/// `title` nor `plugin_on`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShownAttachment {
+    pub plugin: String,
+    pub name: String,
+    pub value: Value,
+    /// What the plugin calls it, or `None` when it no longer declares it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Whether the plugin is on in the project. One that is not keeps its attachments,
+    /// does not check them, and still has them copied from a template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_on: Option<bool>,
 }
 
 /// The settings a flag template gives: for all devices and for groups, never for one
@@ -847,6 +876,9 @@ pub struct FlagDetail {
     /// The flag template the flag was made from, which may have changed or gone since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// What plugins attach to the flag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ShownAttachment>,
 }
 
 /// How many devices a flag is on for, and how many report it in each state, counted over
@@ -1005,6 +1037,9 @@ pub struct FlagTemplate {
     pub owners: Vec<Owner>,
     pub fields: Fields,
     pub settings: ListedTemplateSettings,
+    /// What plugins attach to each flag made from it.
+    #[serde(default)]
+    pub attachments: Vec<ShownAttachment>,
 }
 
 /// A flag template's settings, each `on`, `off` or a percentage.
@@ -2712,6 +2747,90 @@ impl Client {
     pub async fn set_flag_fields(&self, name: &str, fields: &Fields) -> Result<(), Error> {
         let body = json!({"fields": fields});
         self.done(Method::PUT, &["flags", name, "fields"], Some(body))
+            .await
+    }
+
+    /// Sets one of `plugin`'s attachments of the flag to `value`. A value that its schema or
+    /// its plugin refuses is refused with [`Error::BadRequest`], in the plugin's words.
+    pub async fn set_flag_attachment(
+        &self,
+        flag: &str,
+        plugin: &str,
+        attachment: &str,
+        value: &Value,
+    ) -> Result<(), Error> {
+        self.done(
+            Method::PUT,
+            &["flags", flag, "attachments", plugin, attachment],
+            Some(value.clone()),
+        )
+        .await
+    }
+
+    /// Takes one of `plugin`'s attachments off the flag.
+    pub async fn remove_flag_attachment(
+        &self,
+        flag: &str,
+        plugin: &str,
+        attachment: &str,
+    ) -> Result<(), Error> {
+        self.done(
+            Method::DELETE,
+            &["flags", flag, "attachments", plugin, attachment],
+            None,
+        )
+        .await
+    }
+
+    /// Sets one of `plugin`'s attachments of the flag template to `value`, refused as a
+    /// flag's is, and answers the template as it then is. No flag made from it changes.
+    pub async fn set_template_attachment(
+        &self,
+        template: &str,
+        plugin: &str,
+        attachment: &str,
+        value: &Value,
+    ) -> Result<FlagTemplate, Error> {
+        self.answer(
+            Method::PUT,
+            &[
+                "flag-templates",
+                template,
+                "attachments",
+                plugin,
+                attachment,
+            ],
+            Some(value.clone()),
+        )
+        .await
+    }
+
+    /// Takes one of `plugin`'s attachments off the flag template, and answers the template as
+    /// it then is.
+    pub async fn remove_template_attachment(
+        &self,
+        template: &str,
+        plugin: &str,
+        attachment: &str,
+    ) -> Result<FlagTemplate, Error> {
+        self.answer(
+            Method::DELETE,
+            &[
+                "flag-templates",
+                template,
+                "attachments",
+                plugin,
+                attachment,
+            ],
+            None,
+        )
+        .await
+    }
+
+    /// Each attachment the plugins granted the project declare, with its title, its schema
+    /// and whether its plugin is on, as the server describes them.
+    pub async fn plugin_attachments(&self) -> Result<Value, Error> {
+        self.answer(Method::GET, &["plugin-attachments"], None)
             .await
     }
 

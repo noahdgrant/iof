@@ -2,7 +2,7 @@
 ;; language the interface is proven with (IOF-196). It has nothing of the Rust crate. It
 ;; declares its needs in a custom section of its own, imports nothing, shows the status
 ;; line `wat: ran`, denies every change, answers every action with `{}`, leaves every
-;; device's values unchanged and has a guide.
+;; device's values unchanged, takes every value of an attachment and has a guide.
 (component
   (core module $plugin
     (memory (export "memory") 2)
@@ -21,9 +21,9 @@
     (data (i32.const 64) "wat")
     (data (i32.const 72) "ran")
     (data (i32.const 80) "denied by the text plugin")
-    ;; description: the summary at 16, 36 bytes, no settings or actions, and some(the
-    ;; guide at 400, 79 bytes).
-    (data (i32.const 320) "\10\00\00\00\24\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\01\00\00\00\90\01\00\00\4f\00\00\00")
+    ;; description: the summary at 16, 36 bytes, no settings or actions, some(the guide
+    ;; at 400, 79 bytes) and no attachments.
+    (data (i32.const 320) "\10\00\00\00\24\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\01\00\00\00\90\01\00\00\4f\00\00\00\00\00\00\00\00\00\00\00")
     (data (i32.const 400) "# The text plugin\n\nWritten by hand in WebAssembly text, it denies every change.")
     ;; ok.
     (data (i32.const 160) "\00\00\00\00\00\00\00\00\00\00\00\00")
@@ -45,6 +45,7 @@
     (func (export "decide") (param i32 i32) (result i32) (i32.const 192))
     (func (export "act") (param i32 i32) (result i32) (i32.const 272))
     (func (export "supply") (param i32 i32) (result i32) (i32.const 288))
+    (func (export "check-attachment") (param i32 i32) (result i32) (i32.const 160))
     (func (export "status") (result i32) (i32.const 224)))
 
   (core instance $core (instantiate $plugin))
@@ -65,9 +66,13 @@
       (field "applies-to" $placement) (field "input" string) (field "result" string)
       (field "changes" bool)))
   (export $action "action" (type $action-type))
+  (type $attachment-type
+    (record (field "name" string) (field "title" string) (field "schema" string)))
+  (export $attachment "attachment" (type $attachment-type))
   (type $description-type
     (record (field "summary" string) (field "settings" (list $setting))
-      (field "actions" (list $action)) (field "guide" (option string))))
+      (field "actions" (list $action)) (field "guide" (option string))
+      (field "attachments" (list $attachment))))
   (export $description "description" (type $description-type))
   (type $status-line-type (record (field "label" string) (field "value" string)))
   (export $status-line "status-line" (type $status-line-type))
@@ -91,7 +96,9 @@
     (canon lift (core func $core "act") (memory $memory) (realloc $realloc)))
   (func (export "supply") (param "question" string) (result (result $supplied (error string)))
     (canon lift (core func $core "supply") (memory $memory) (realloc $realloc)))
+  (func (export "check-attachment") (param "request" string) (result (result (error string)))
+    (canon lift (core func $core "check-attachment") (memory $memory) (realloc $realloc)))
   (func (export "status") (result (list $status-line))
     (canon lift (core func $core "status") (memory $memory)))
   ;; What it needs, as the section "iof:plugin-needs" holds it.
-  (@custom "iof:plugin-needs" "{\"name\":\"example\",\"interface\":\"0.4.0\",\"memory_bytes\":1048576,\"call_timeout_ms\":1000}"))
+  (@custom "iof:plugin-needs" "{\"name\":\"example\",\"interface\":\"0.5.0\",\"memory_bytes\":1048576,\"call_timeout_ms\":1000}"))

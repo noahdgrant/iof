@@ -166,6 +166,8 @@ Such a field made with `--makes-groups`, or marked later with `iof field make-gr
 
 `iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
 
+A plugin may declare attachments: a typed value each flag or flag template can hold, such as the rollout schedules plugin's Rollout, which names a flag's schedule template. `iof flag attachments` lists what the plugins granted the project declare, with their options; `iof flag attach <flag> <plugin> <attachment> --<option> <value>` sets one, `iof template attach <template> <plugin> <attachment>` gives one to a template, so every flag made from it gets a copy, and `iof flag detach` or `iof template detach` removes one. Setting one needs what setting the flag's field values needs. The plugin may refuse a value: tell the person its reason.
+
 ## Import and export
 
 ```sh

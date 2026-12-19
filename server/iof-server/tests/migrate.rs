@@ -94,6 +94,7 @@ fn creates_the_database_with_every_table_in_the_design() {
             "devices",
             "disabled_flags",
             "field_definitions",
+            "flag_attachments",
             "flag_fields",
             "flag_limits",
             "flag_owners",
@@ -141,7 +142,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 45);
+    assert_eq!(tables(&workspace.database()).len(), 46);
 }
 
 #[test]

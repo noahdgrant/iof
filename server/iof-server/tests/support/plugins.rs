@@ -45,16 +45,33 @@ pub struct Described<'a> {
     pub input: Value,
 }
 
+/// One attachment of [`text_plugin_declaring`]: its name, its title and its schema.
+pub struct Attached<'a> {
+    pub name: &'a str,
+    pub title: &'a str,
+    pub schema: Value,
+}
+
 /// The plugin of `support/text.wat`, declaring the name `declared` and describing
 /// `actions`, which it answers with `{}`: any description a test needs, with no build.
 pub fn text_plugin_describing(declared: &str, actions: &[Described]) -> Vec<u8> {
-    // The records go at 8192, 40 bytes each, and the text after them; what the plugin
-    // allocates comes after that.
+    text_plugin_declaring(declared, actions, &[])
+}
+
+/// As [`text_plugin_describing`], with `attachments` too, each of whose values it takes.
+pub fn text_plugin_declaring(
+    declared: &str,
+    actions: &[Described],
+    attachments: &[Attached],
+) -> Vec<u8> {
+    // The records go at 8192, 40 bytes for each action and then 24 for each attachment,
+    // and the text after them; what the plugin allocates comes after that.
     const RECORDS: u32 = 8192;
     let word = |value: u32| value.to_le_bytes().to_vec();
     let mut text = Vec::new();
     let mut records = Vec::new();
-    let mut at = RECORDS + 40 * actions.len() as u32;
+    let attached_at = RECORDS + 40 * actions.len() as u32;
+    let mut at = attached_at + 24 * attachments.len() as u32;
     let mut placed = |bytes: &[u8]| {
         let start = at;
         text.extend_from_slice(bytes);
@@ -71,6 +88,12 @@ pub fn text_plugin_describing(declared: &str, actions: &[Described]) -> Vec<u8> 
         // Its result is the "{}" at 256.
         records.extend([word(256), word(2)].concat());
         records.extend([u8::from(action.changes), 0, 0, 0]);
+    }
+    for attachment in attachments {
+        let schema = attachment.schema.to_string();
+        records.extend(placed(attachment.name.as_bytes()));
+        records.extend(placed(attachment.title.as_bytes()));
+        records.extend(placed(schema.as_bytes()));
     }
     assert!(
         at < 65536,
@@ -92,6 +115,8 @@ pub fn text_plugin_describing(declared: &str, actions: &[Described]) -> Vec<u8> 
         word(1),
         word(400),
         word(79),
+        word(attached_at),
+        word(attachments.len() as u32),
     ]
     .concat();
     let wat = include_str!("text.wat");

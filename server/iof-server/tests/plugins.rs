@@ -96,7 +96,7 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
 #[tokio::test]
 async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
     let install = Install::new().await;
-    let current = "\\\"interface\\\":\\\"0.4.0\\\",";
+    let current = "\\\"interface\\\":\\\"0.5.0\\\",";
     let declaring = |interface: &str| {
         let text = include_str!("support/text.wat");
         assert!(text.contains(current));
@@ -117,6 +117,10 @@ async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
         (
             "\\\"interface\\\":\\\"0.3.0\\\",",
             "built for version 0.3.0 of the plugin interface",
+        ),
+        (
+            "\\\"interface\\\":\\\"0.4.0\\\",",
+            "built for version 0.4.0 of the plugin interface",
         ),
     ] {
         let said = install

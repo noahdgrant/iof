@@ -96,6 +96,8 @@ pub(super) struct Flag {
     pub limits: Option<Lined<Limits>>,
     pub settings: Vec<Lined<Setting>>,
     pub fields: Vec<FieldValue>,
+    /// What plugins attach to it. Those the file leaves out stay as they are (IOF-403).
+    pub attachments: Option<Lined<Vec<super::attachments::Attachment>>>,
 }
 
 #[derive(Debug)]
@@ -594,6 +596,7 @@ impl Reader<'_> {
             "limits",
             "settings",
             "fields",
+            "attachments",
         ];
         let mut members = self.object(at, "a flag", &known)?;
         let name = self.name(at, &mut members, "a flag", "name");
@@ -607,6 +610,7 @@ impl Reader<'_> {
             limits: None,
             settings: Vec::new(),
             fields: Vec::new(),
+            attachments: None,
         };
         for (key, at) in members {
             let line = at.line();
@@ -649,6 +653,16 @@ impl Reader<'_> {
                 }
                 "settings" => flag.settings = self.settings(at),
                 "fields" => flag.fields = self.values(at),
+                "attachments" => {
+                    let Some(value) = self.keep(at.read::<Vec<super::attachments::Attachment>>())
+                    else {
+                        continue;
+                    };
+                    match super::attachments::distinct(&value) {
+                        Err(Error::BadRequest(message)) => self.refuse(at, message),
+                        _ => flag.attachments = Some(Lined { line, value }),
+                    }
+                }
                 // Refused above.
                 _ => {}
             }

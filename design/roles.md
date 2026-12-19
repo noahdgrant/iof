@@ -155,6 +155,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |
 | `POST /v1/plugins/{name}/actions/{action}` | what the action [declares](plugins.md#actions) | As the action declares | As the action declares |
 | `GET /v1/plugin-actions` | any role (IOF-393): the web UI shows anyone with a role each plugin's [place](ui.md#a-plugins-place) that offers them an action | — | — |
+| `GET /v1/plugin-attachments` | any role (IOF-403): the web UI shows each plugin's attachments on a flag's page and in a template's form | — | — |
 | `GET /v1/openapi.json`, `/v1/flags`, `/v1/flags/{name}`, `/v1/roles`, `/v1/teams` | any role | In `/v1/flags` and `/v1/flags/{name}`, only its groups' and their devices' settings; device settings and counts of devices need `devices.read`, and the last change needs `change-log.read` and no limit to groups | — |
 | `GET /v1/flags/{name}/status` | `devices.read` | Counts only the devices it reaches | — |
 | `GET /v1/groups` | `devices.read` | Only its groups | — |
@@ -176,6 +177,8 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `PUT /v1/flags/{name}/state` | `flags.close`; also `flags.set-all` to close as kept or reopen | Refused (IOF-264) | Owned flags |
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
 | `PUT /v1/flags/{name}/fields` | `flags.create` | Refused: values are seen with the flag everywhere | Owned flags |
+| `PUT`, `DELETE /v1/flags/{name}/attachments/{plugin}/{attachment}` | `flags.create` (IOF-403), as for the flag's field values | Refused: attachments are seen with the flag everywhere | Owned flags |
+| `PUT`, `DELETE /v1/flag-templates/{name}/attachments/{plugin}/{attachment}` | `flag-templates.manage` (IOF-403), as for the rest of the template | Refused | Refused |
 | `PUT /v1/flags/{name}/limits` | `flags.limits` | Refused (IOF-76, IOF-77) | Owned flags |
 | `POST /v1/flag-limits/narrowing`, `POST /v1/flag-limits/narrowing/preview` | `flags.limits` | Refused (IOF-161, IOF-372) | Only when it owns every flag chosen; otherwise refused whole, naming the others (IOF-173, IOF-372) |
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |

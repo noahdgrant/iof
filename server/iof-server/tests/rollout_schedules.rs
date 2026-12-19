@@ -1255,33 +1255,12 @@ fn standard() -> Value {
     })
 }
 
-/// Turns on the plugin's setting that names the flag field a create without steps reads,
-/// with the field defined.
-async fn schedule_template_field(r: &Rollout) {
-    r.install
-        .ok(
-            Method::POST,
-            "/v1/fields",
-            Some(json!({"on": "flag", "name": "rollout_schedule_template"})),
-        )
-        .await;
-    r.install
-        .settings(
-            "rollout-schedules",
-            json!({"schedule_template_field": "rollout_schedule_template"}),
-        )
-        .await;
-    r.install.plugins.run_due().await;
-}
+const ROLLOUT: &str = "/v1/flags/new_ui/attachments/rollout-schedules/rollout";
 
-async fn field_value(r: &Rollout, value: Value) {
-    put(
-        r,
-        &r.install.root,
-        &format!("/v1/flags/{FLAG}/fields"),
-        json!({"fields": value}),
-    )
-    .await;
+/// Sets the flag's rollout to name `schedule_template`, or answers why it is refused.
+async fn rollout_names(r: &Rollout, schedule_template: &str) -> (StatusCode, Value) {
+    let body = json!({"schedule_template": schedule_template});
+    r.install.send(Method::PUT, ROLLOUT, Some(body)).await
 }
 
 impl Rollout {
@@ -1431,40 +1410,39 @@ async fn a_create_that_names_a_schedule_template_gives_nothing_of_its_own() {
 }
 
 #[tokio::test]
-async fn a_create_with_neither_steps_nor_a_schedule_template_uses_the_one_its_flag_field_names() {
+async fn a_create_with_neither_steps_nor_a_schedule_template_uses_the_one_its_flags_rollout_names()
+{
     let r = rollout().await;
     r.ok("schedule-template-create", standard()).await;
     let bare = json!({"flag": FLAG});
 
-    // With no field named in the plugin's settings, no field is read.
-    let unread = r.refused("create", bare.clone()).await;
-    assert!(
-        unread.contains("give steps or a schedule template")
-            && unread.contains("schedule_template_field"),
-        "{unread}"
-    );
-
-    schedule_template_field(&r).await;
     let none = r.refused("create", bare.clone()).await;
     assert!(
-        none.contains("has no value for the field \"rollout_schedule_template\""),
+        none.contains(
+            "give steps or a schedule template: the flag's rollout names no schedule template"
+        ),
         "{none}"
     );
-    field_value(&r, json!({"rollout_schedule_template": "fast"})).await;
-    let unknown = r.refused("create", bare.clone()).await;
+    // A rollout naming a schedule template the project lacks is refused when it is set.
+    let (status, answer) = rollout_names(&r, "fast").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(
-        unknown.contains("no schedule template is named \"fast\""),
-        "{unknown}"
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("refuses the attachment \"rollout\": no schedule template is named \"fast\""),
+        "{answer}"
     );
     assert_eq!(r.setting().await, Value::Null);
 
-    field_value(&r, json!({"rollout_schedule_template": "standard"})).await;
-    let created = r.ok("create", bare).await;
+    let (status, answer) = rollout_names(&r, "standard").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let created = r.ok("create", bare.clone()).await;
     assert_eq!(created["schedule_template"], "standard");
     assert_eq!(created["steps"], standard()["steps"]);
     assert_eq!(r.setting().await, "10%");
 
-    // Steps or a schedule template given win over the field.
+    // Steps or a schedule template given win over the rollout.
     let mut slow = standard();
     slow["name"] = json!("slow");
     slow["steps"] = json!([{"percent": 5, "wait_seconds": 600}]);
@@ -1475,6 +1453,79 @@ async fn a_create_with_neither_steps_nor_a_schedule_template_uses_the_one_its_fl
         .await;
     assert_eq!(created["schedule_template"], "slow");
     assert_eq!(r.setting().await, "5%");
+
+    // A schedule template removed after the rollout named it is found missing at the create.
+    r.on_flag("stop").await;
+    r.ok("schedule-template-remove", json!({"name": "standard"}))
+        .await;
+    let gone = r.refused("create", bare).await;
+    assert!(
+        gone.contains(
+            "the flag's rollout names \"standard\", and no schedule template is named \"standard\""
+        ),
+        "{gone}"
+    );
+}
+
+/// A flag template's rollout is checked when the template is saved, a flag made from it
+/// shows it, and a bare create of that flag uses it (IOF-403).
+#[tokio::test]
+async fn a_flag_made_from_a_template_with_a_rollout_is_created_a_schedule_from_it() {
+    let r = rollout().await;
+    r.ok("schedule-template-create", standard()).await;
+    let rollout = |name: &str| {
+        json!([{"plugin": "rollout-schedules", "name": "rollout",
+                "value": {"schedule_template": name}}])
+    };
+    let (status, answer) = r
+        .install
+        .send(
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "staged", "attachments": rollout("fast")})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("the plugin \"rollout-schedules\" refuses the attachment \"rollout\": no schedule template is named \"fast\""),
+        "{answer}"
+    );
+
+    let made = r
+        .install
+        .ok(
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "staged", "attachments": rollout("standard")})),
+        )
+        .await;
+    assert_eq!(made["attachments"][0]["title"], "Rollout");
+    assert_eq!(
+        made["attachments"][0]["value"],
+        json!({"schedule_template": "standard"})
+    );
+    r.install
+        .ok(
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "staged_ui", "template": "staged"})),
+        )
+        .await;
+    for device in DEVICES {
+        report(&r.install, device, vec![]).await;
+    }
+    let flag = r.install.ok(Method::GET, "/v1/flags/staged_ui", None).await;
+    assert_eq!(
+        flag["attachments"][0]["value"],
+        json!({"schedule_template": "standard"})
+    );
+
+    let created = r.ok("create", json!({"flag": "staged_ui"})).await;
+    assert_eq!(created["schedule_template"], "standard");
+    assert_eq!(created["steps"], standard()["steps"]);
 }
 
 #[tokio::test]
@@ -1483,46 +1534,24 @@ async fn schedule_template_for_answers_the_schedule_template_a_bare_create_would
     r.ok("schedule-template-create", standard()).await;
     let asked = json!({"flag": FLAG});
 
-    // With no field named in the plugin's settings, no field is read.
-    let unread = r.ok("schedule-template-for", asked.clone()).await;
-    assert_eq!(unread["field"], Value::Null);
-    assert_eq!(unread["schedule_template"], Value::Null);
-    assert!(
-        unread["reason"]
-            .as_str()
-            .unwrap()
-            .contains("schedule_template_field"),
-        "{unread}"
-    );
-
-    schedule_template_field(&r).await;
     let none = r.ok("schedule-template-for", asked.clone()).await;
-    assert_eq!(none["field"], "rollout_schedule_template");
     assert_eq!(none["schedule_template"], Value::Null);
     assert!(
         none["reason"]
             .as_str()
             .unwrap()
-            .contains("has no value for the field \"rollout_schedule_template\""),
+            .contains("the flag's rollout names no schedule template"),
         "{none}"
     );
 
-    field_value(&r, json!({"rollout_schedule_template": "fast"})).await;
-    let unknown = r.ok("schedule-template-for", asked.clone()).await;
-    assert_eq!(unknown["schedule_template"], Value::Null);
-    assert!(
-        unknown["reason"]
-            .as_str()
-            .unwrap()
-            .contains("no schedule template is named \"fast\""),
-        "{unknown}"
+    assert_eq!(
+        rollout_names(&r, "standard").await.0,
+        StatusCode::NO_CONTENT
     );
-
-    field_value(&r, json!({"rollout_schedule_template": "standard"})).await;
     let found = r.ok("schedule-template-for", asked.clone()).await;
     assert_eq!(
         found,
-        json!({"field": "rollout_schedule_template", "schedule_template": standard(), "reason": null})
+        json!({"schedule_template": standard(), "reason": null})
     );
     // A create with neither takes the same one.
     let created = r.ok("create", asked).await;
@@ -1545,6 +1574,28 @@ async fn schedule_template_for_answers_the_schedule_template_a_bare_create_would
         !log.iter()
             .any(|(_, _, _, detail)| detail["action"] == "schedule-template-for"),
         "{log:?}"
+    );
+}
+
+/// The plugin attaches a rollout, whose schedule template is chosen from
+/// `schedule-template-list`, and has no settings: no flag field is read (IOF-403).
+#[tokio::test]
+async fn the_plugin_attaches_a_rollout_and_reads_no_flag_field() {
+    let r = rollout().await;
+    let shown = r.install.show("rollout-schedules").await;
+    assert_eq!(shown["settings_schema"], json!([]));
+    let attachments = shown["attachments"].as_array().unwrap();
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0]["name"], "rollout");
+    assert_eq!(attachments[0]["title"], "Rollout");
+    let schedule_template = &attachments[0]["schema"]["properties"]["schedule_template"];
+    assert_eq!(
+        schedule_template["iof-choices"]["action"],
+        "schedule-template-list"
+    );
+    assert_eq!(
+        attachments[0]["schema"]["required"],
+        json!(["schedule_template"])
     );
 }
 
@@ -1645,7 +1696,7 @@ async fn schedule_template_for_is_described_as_a_flag_action_that_changes_nothin
         .unwrap()
         .keys()
         .collect();
-    assert_eq!(answered, ["field", "reason", "schedule_template"]);
+    assert_eq!(answered, ["reason", "schedule_template"]);
 }
 
 /// A name of a schedule template that is there takes its choices from `schedule-template-list`, so each surface

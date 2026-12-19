@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Superseded by [plugin attachments, for the flag field that picks the schedule template](2026-12-18-plugin-attachments.md) |
 | Date | 2026-12-17 |
 | Author | Claude, for Noah Grant |
 | Design | [rollout schedules design](../../../design/rollout-schedules.md#presets), [decision](../../../design/rollout-schedules/decisions/2026-12-17-presets.md) |

@@ -59,6 +59,8 @@ pub(super) enum OnlyReads {
     /// An action's that says it changes nothing, which may only read from a granted host
     /// too, with GET or HEAD (IOF-395), since the web UI runs it with no confirmation.
     Action,
+    /// A check of an attachment's value, which reads as such an action does (IOF-403).
+    Check,
 }
 
 impl OnlyReads {
@@ -66,6 +68,7 @@ impl OnlyReads {
         match self {
             Self::Decision => "a decision may only read",
             Self::Action => "the action says it changes nothing",
+            Self::Check => "a check of an attachment may only read",
         }
     }
 }
@@ -86,7 +89,9 @@ impl Running {
     /// any method but GET or HEAD.
     fn may_send(&self, method: &str) -> Result<(), Error> {
         match self.reading_only {
-            Some(OnlyReads::Action) if !matches!(method, "GET" | "HEAD") => self.may_change(),
+            Some(OnlyReads::Action | OnlyReads::Check) if !matches!(method, "GET" | "HEAD") => {
+                self.may_change()
+            }
             _ => Ok(()),
         }
     }
