@@ -6,9 +6,13 @@ import { admin, may, mayEverywhere, mayUnlimited } from "../lib/person.ts";
 
 export interface RailPage {
   to: string;
+  /** The route's parameters, for a page of one thing such as a plugin's place. */
+  params?: Record<string, string>;
   label: string;
   /** Who is shown it, where that is not everyone. */
   shown?: (session: Session) => boolean;
+  /** A plugin's page of its own, which goes among the plugins' places under Release. */
+  plugin?: true;
 }
 
 const installAdmin = (session: Session) => session.install_admin;
@@ -19,9 +23,8 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     pages: [
       { to: "/flags", label: "Flags" },
       { to: "/flag-templates", label: "Flag templates", shown: (session) => mayUnlimited(session, "flag-templates.manage") },
-      { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules },
       { to: "/stale", label: "Stale flags", shown: (session) => may(session, "devices.read") },
-      { to: "/plugin-actions", label: "Plugin actions", shown: ({ role }) => role !== null },
+      { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules, plugin: true },
     ],
   },
   {
@@ -62,9 +65,23 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
   },
 ];
 
+/** The rail's sections as the person is shown them. Under Release the built-in pages come
+ * first, then the plugins': the pages of those that have their own, and the `places` of the
+ * others that offer the person project-wide actions, together by title. */
+export function railFor(session: Session, places: RailPage[]) {
+  return RAIL.map(({ heading, pages }) => {
+    const shown = pages.filter((page) => page.shown?.(session) ?? true);
+    if (heading !== "Release") return { heading, pages: shown };
+    const plugins = [...shown.filter(({ plugin }) => plugin), ...places].sort((a, b) => a.label.localeCompare(b.label));
+    return { heading, pages: [...shown.filter(({ plugin }) => !plugin), ...plugins] };
+  });
+}
+
 /** The pages the person is shown, of those whose area is built: `built` holds their paths. */
-export const pagesFor = (session: Session, built: object) =>
-  RAIL.flatMap(({ pages }) => pages).filter((page) => page.to in built && (page.shown?.(session) ?? true));
+export const pagesFor = (session: Session, built: object, places: RailPage[] = []) =>
+  railFor(session, places)
+    .flatMap(({ pages }) => pages)
+    .filter((page) => page.to in built);
 
 /** Who the person is here: an install admin as one, then their role and limits in the
  * project. */

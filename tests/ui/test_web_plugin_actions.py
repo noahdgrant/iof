@@ -1,6 +1,7 @@
-"""The forms the web application makes of a plugin's actions, on the plugin actions page and
-on a flag's page, from what the plugin describes. The probe plugin has an action of each
-placement and a field of each kind, and one whose choices its action `places` lists."""
+"""The forms the web application makes of a plugin's actions, on the plugin's own place in the
+project and on a flag's page, from what the plugin describes. The probe plugin has an action of
+each placement and a field of each kind, and one whose choices its action `places` lists. Its
+guide's title, "The probe plugin", names its place."""
 import base64
 
 import pytest
@@ -27,13 +28,30 @@ def result(app, name):
     return app.page.get_by_role("region", name=f"Result of {name}", exact=True)
 
 
-def test_an_action_that_changes_nothing_runs_from_the_plugin_actions_page(app, probe_on):
-    app.sign_in(path="plugin-actions", heading="Plugin actions")
-    probe = app.page.get_by_role("region", name="probe", exact=True)
+PROBE = "The probe plugin"
+
+
+def rail(app):
+    return app.page.get_by_role("navigation", name="Pages")
+
+
+def test_an_action_that_changes_nothing_runs_from_the_plugins_place(app, probe_on):
+    app.sign_in()
+    # Its place is under Release, after the built-in pages, named by its guide's title.
+    release = rail(app).get_by_role("list").first
+    expect(release.get_by_role("listitem")).to_have_text(["Flags", "Flag templates", "Stale flags", PROBE])
+    release.get_by_role("link", name=PROBE, exact=True).click()
+    app.heading(PROBE)
+    expect(rail(app).locator("[aria-current=page]")).to_have_text([PROBE])
+    main = app.page.get_by_role("main")
+    expect(main).to_contain_text("The probe runs the commands its settings hold")
+    expect(main).to_contain_text("4 actions")
     # Those of a flag's page are not here.
-    expect(probe.get_by_role("heading", level=3)).to_have_text(["look", "change", "places", "regroup"])
+    expect(main.get_by_role("heading", level=3)).to_have_text(["look", "change", "places", "regroup"])
     look = action(app, "look")
     expect(look).to_contain_text("Says who asked and what, for an operator who reads")
+    expect(look).to_contain_text("Reads only")
+    expect(action(app, "change")).to_contain_text("Changes what it holds")
     app.check("actions")
 
     look.get_by_role("button", name="Run").click()
@@ -44,6 +62,42 @@ def test_an_action_that_changes_nothing_runs_from_the_plugin_actions_page(app, p
     expect(shown).to_contain_text("look")
     expect(shown).to_contain_text("Ada Admin")
     app.check("look")
+
+    app.page.get_by_role("link", name="Read its guide").click()
+    app.heading(PROBE)
+    expect(app.page).to_have_url(f"{app.server.url}/docs/plugins/probe")
+
+
+def test_the_palette_goes_to_a_plugins_place(app, probe_on):
+    app.sign_in()
+    app.page.keyboard.press("Control+k")
+    palette = app.page.get_by_role("dialog", name="Command palette")
+    expect(palette.get_by_role("combobox")).to_be_focused()
+    app.page.keyboard.type("probe")
+    palette.get_by_role("group", name="Pages", exact=True).get_by_role("option", name=PROBE).click()
+    app.heading(PROBE)
+
+
+def test_a_plugin_turned_off_leaves_a_note_and_no_entry(app, probe_on):
+    app.sign_in(path="p/probe", heading=PROBE)
+    probe_on.api("PUT", "/v1/plugins/probe/enabled", {"enabled": False})
+    app.open("p/probe")
+    app.heading(PROBE)
+    expect(app.page.get_by_role("main")).to_contain_text("The probe plugin is not on in this project, so it offers nothing here.")
+    app.settle()
+    expect(rail(app).get_by_text(PROBE)).to_have_count(0)
+    app.check("off")
+
+
+def test_rollout_schedules_offers_its_actions_on_its_own_pages_alone(app, schedules_on):
+    app.sign_in()
+    release = rail(app).get_by_role("list").first
+    expect(release.get_by_role("listitem")).to_have_text(["Flags", "Flag templates", "Stale flags", "Rollout schedules"])
+    app.open("p/rollout-schedules")
+    app.heading("Rollout schedules")
+    expect(app.page.get_by_role("main")).to_contain_text("offers its actions on pages of its own")
+    expect(app.page.get_by_role("main").get_by_role("button", name="Run")).to_have_count(0)
+    app.check("own-pages")
 
 
 @pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
@@ -117,8 +171,10 @@ def test_a_refused_action_says_why_and_keeps_what_was_typed(app, probe_on):
 
 
 def test_a_viewer_is_offered_only_what_reads(app, probe_on):
-    app.sign_in(person=VIEWER, path="plugin-actions", heading="Plugin actions")
-    expect(app.page.get_by_role("region", name="probe", exact=True).get_by_role("heading", level=3)).to_have_text(["look", "places"])
+    app.sign_in(person=VIEWER, path="p/probe", heading=PROBE)
+    expect(app.page.get_by_role("main").get_by_role("heading", level=3)).to_have_text(["look", "places"])
+    action(app, "look").get_by_role("button", name="Run").click()
+    expect(result(app, "look")).to_contain_text("Vic")
     app.open("flags/new-ui")
     app.heading("new-ui")
     app.settle()

@@ -286,7 +286,7 @@ Action {
 }
 ```
 
-Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. With nothing more, operators call it from your plugin's page or the flag's in the web UI, with `iof plugin act <name> <action> --flag dark-mode` (`--help` lists its options, and one JSON object is the body as it is), as an MCP tool named `<name>__<action>`, or with `POST /v1/plugins/{name}/actions/{action}`; `iof plugin actions` and `GET /v1/plugin-actions` list them. The server checks the body against `input` and the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. With nothing more, operators call it in the web UI from your plugin's own page, under Release in the rail and named by your guide's `#` title, or from the flag's page, with `iof plugin act <name> <action> --flag dark-mode` (`--help` lists its options, and one JSON object is the body as it is), as an MCP tool named `<name>__<action>`, or with `POST /v1/plugins/{name}/actions/{action}`; `iof plugin actions` and `GET /v1/plugin-actions` list them. The server checks the body against `input` and the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
 A plugin may also be a project's **field source**: it is asked at each check-in for a device's values of the fields defined as set by a plugin (`iof field new device tier --plugin --must-be-known`), and that check-in's flag set follows the answer. See [a field source](#a-field-source).
 

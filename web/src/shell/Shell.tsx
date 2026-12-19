@@ -14,9 +14,10 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
 import { useSession } from "../lib/person.ts";
+import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { signInPage } from "../signin/back.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
-import { RAIL, standing } from "./rail.ts";
+import { railFor, standing } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
@@ -44,6 +45,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
   const session = useSession(project);
   const built = useRouter().routesByPath;
   const [open, setOpen] = useState<Open>();
+  const places = usePlaceEntries(project, session.data);
 
   // A session that has ended sends the person to sign in (main.tsx), which is no failure to show.
   const leaving = session.error instanceof ApiError && session.error.status === 401;
@@ -64,7 +66,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
   if (!openToAnyone && project === undefined && data.role === null && first !== undefined && first !== data.default_project) {
     return <Navigate to="/flags" search={{ project: first }} replace />;
   }
-  const sections = RAIL.map(({ heading, pages }) => ({ heading, pages: pages.filter((page) => page.shown?.(data) ?? true) }));
+  const sections = railFor(data, places);
   const others = data.project !== data.default_project || data.projects.some((name) => name !== data.default_project);
   const named = (name: string) => (name === data.default_project ? undefined : name);
   const box = "flex w-full flex-col items-start rounded-md border border-nav-line px-2 py-[5px] leading-snug";
@@ -124,10 +126,11 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
                 <h2 className="px-2 pt-4 pb-1 text-[15px] font-semibold text-nav-heading">{heading}</h2>
                 <ul className="flex flex-col gap-0.5">
                   {pages.map((page) => (
-                    <li key={page.to}>
+                    <li key={`${page.to} ${page.params?.plugin ?? ""}`}>
                       {page.to in built ? (
                         <Link
                           to={page.to}
+                          params={page.params}
                           search={{ project }}
                           activeOptions={{ includeSearch: false }}
                           className={`${ITEM} text-nav-ink-muted hover:bg-nav-hover hover:text-nav-ink aria-[current=page]:bg-nav-current aria-[current=page]:text-nav-on-current`}
@@ -156,7 +159,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
           {children}
         </main>
       </div>
-      <Keyboard session={data} open={open} setOpen={setOpen} />
+      <Keyboard session={data} places={places} open={open} setOpen={setOpen} />
     </>
   );
 }

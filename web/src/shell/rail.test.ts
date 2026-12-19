@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Session } from "../api/client.ts";
-import { RAIL, standing } from "./rail.ts";
+import { pagesFor, RAIL, railFor, standing } from "./rail.ts";
 
 it("shows the stale flags to those who may read devices, as the API does", () => {
   const stale = RAIL.flatMap(({ pages }) => pages).find(({ to }) => to === "/stale")!;
@@ -29,8 +29,27 @@ it("shows the project settings to the project's admins and to those who may set 
   expect(shown({ role: "viewer", permissions: ["devices.read"] })).toBe(false);
 });
 
-it("shows the plugin actions to anyone with a role in the project", () => {
-  const actions = RAIL.flatMap(({ pages }) => pages).find(({ to }) => to === "/plugin-actions")!;
-  expect(actions.shown!({ role: "viewer" } as Session)).toBe(true);
-  expect(actions.shown!({ role: null } as Session)).toBe(false);
+it("puts each plugin's place under Release after the built-in pages, among the plugins' own pages by title", () => {
+  const session = { role: "operator", permissions: ["devices.read", "flag-templates.manage"], groups: null, own_flags: false, schedules: true } as unknown as Session;
+  const places = [
+    { to: "/p/$plugin", params: { plugin: "tickets" }, label: "Ticket sync" },
+    { to: "/p/$plugin", params: { plugin: "audit" }, label: "Audit trail" },
+  ];
+  const release = railFor(session, places).find(({ heading }) => heading === "Release")!;
+  expect(release.pages.map(({ label }) => label)).toEqual(["Flags", "Flag templates", "Stale flags", "Audit trail", "Rollout schedules", "Ticket sync"]);
+  // With none on, the rail is as it was.
+  const without = railFor({ ...session, schedules: false }, []).find(({ heading }) => heading === "Release")!;
+  expect(without.pages.map(({ label }) => label)).toEqual(["Flags", "Flag templates", "Stale flags"]);
+});
+
+it("offers the places in the palette with the pages, where their route is built", () => {
+  const session = { role: "viewer", permissions: [], groups: null, own_flags: false, schedules: false, install_admin: false } as unknown as Session;
+  const places = [{ to: "/p/$plugin", params: { plugin: "probe" }, label: "The probe plugin" }];
+  const built = { "/flags": {}, "/p/$plugin": {} };
+  expect(pagesFor(session, built, places).map(({ label }) => label)).toEqual(["Flags", "The probe plugin"]);
+  expect(pagesFor(session, { "/flags": {} }, places).map(({ label }) => label)).toEqual(["Flags"]);
+});
+
+it("has no Plugin actions page", () => {
+  expect(RAIL.flatMap(({ pages }) => pages).map(({ to }) => to)).not.toContain("/plugin-actions");
 });

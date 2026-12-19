@@ -4,6 +4,7 @@
 import { useId, useMemo, useState } from "react";
 
 import { ChangeButton } from "../components/change-button.tsx";
+import { Badge } from "../components/ui/badge.tsx";
 import { ChangeDialog, Failure, useMake } from "../components/dialog.tsx";
 import { run, type PluginAction } from "./actions.ts";
 import { Fields, type Where } from "./fields.tsx";
@@ -25,9 +26,12 @@ export function ActionForm({ action, flag, where: around }: { action: PluginActi
 
   return (
     <section aria-labelledby={heading} className="rounded-lg border border-line bg-surface px-4 py-3.5">
-      <h3 id={heading} className="font-semibold">
-        {action.name}
-      </h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id={heading} className="font-semibold">
+          {action.name}
+        </h3>
+        {action.changes ? <Badge kind="warn">Changes what it holds</Badge> : <Badge>Reads only</Badge>}
+      </div>
       {action.description && <p className="mb-3 text-xs text-ink-muted">{action.description}</p>}
       <form
         noValidate
