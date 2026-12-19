@@ -71,9 +71,12 @@ PY
 # The devices, as samples/demo/devices.txt lists them: each line is a device's ID, firmware
 # version, hardware revision and region.
 devices=samples/demo/devices.txt
-mapfile -t ids < <(grep -v '^#' "$devices" | cut -d' ' -f1)
+mapfile -t ids < <(grep -Ev '^(#|$)' "$devices" | cut -d' ' -f1)
 [ "${#ids[@]}" -ge 20 ] && [ "${#ids[@]}" -le 50 ] ||
   fail "the demo has ${#ids[@]} devices, not 20 to 50"
+# The guide says how many, so it keeps up with the list.
+grep -qF "${#ids[@]} devices, \`${ids[0]}\` to \`${ids[-1]}\`" docs/demo.md ||
+  fail "docs/demo.md does not say the demo has ${#ids[@]} devices, ${ids[0]} to ${ids[-1]}"
 
 # The devices checked in and run the sample flag: on for the group eu-west, which holds
 # the devices whose region is eu-west, and off for the rest.
@@ -84,7 +87,7 @@ while read -r device _ _ region; do
   [ "$region" = eu-west ] && expected=confirmed
   until_by "$((SECONDS + 60))" shows "$device" "$expected" ||
     fail "IoF does not show $device $expected"
-done < <(grep -v '^#' "$devices")
+done < <(grep -Ev '^(#|$)' "$devices")
 
 # What the guide says the demo holds, as the iof tool shows it, each answer in a file.
 mkdir "$work/shown"
@@ -111,7 +114,7 @@ def expect(holds, what):
 
 devices = {device["id"]: device for device in each("device-")}
 for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
-    if line.startswith("#"):
+    if not line.strip() or line.startswith("#"):
         continue
     id, firmware, hardware, region = line.split()
     device = devices.get(id, {})

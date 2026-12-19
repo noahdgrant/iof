@@ -5,7 +5,8 @@
 # PRODUCTION: every start makes new keys, secrets, a new database and new devices, and keeps
 # none of them.
 #
-# The devices are those /etc/iof-demo/devices.txt lists. The web UI is plain HTTP at http://localhost:$IOF_DEMO_PORT (8080 when unset) and Dex at
+# The devices are those /etc/iof-demo/devices.txt lists. The web UI is plain HTTP at
+# http://localhost:$IOF_DEMO_PORT (8080 when unset) and Dex at
 # http://localhost:$IOF_DEMO_DEX_PORT (5556). The browser reaches both, so the container
 # publishes each on the same port. The container's output is the server's log; the devices'
 # is in /tmp/iof/<device>.log. It ends when any of its programs does.
@@ -35,7 +36,8 @@ wait_until dex_ready
 
 # The devices, from their list: each line is a device's ID, firmware version, hardware
 # revision and region.
-mapfile -t devices < <(grep -v '^#' /etc/iof-demo/devices.txt)
+mapfile -t devices < <(grep -Ev '^(#|$)' /etc/iof-demo/devices.txt)
+[ "${#devices[@]}" -gt 0 ] || { say "no devices in /etc/iof-demo/devices.txt"; exit 1; }
 
 # Every address of the container, so the port it publishes reaches the server. The plugin's
 # file travels in the request that installs it, a third larger than on disk. Every device

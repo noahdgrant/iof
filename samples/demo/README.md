@@ -1,6 +1,6 @@
 # Demo image: IoF's web UI, sample flags and simulated devices
 
-What the [demo guide](../../docs/demo.md) runs, and the `demo` stage of the [Dockerfile](../../Dockerfile) builds. One container holds `iof-server` with its web UI and the [rollout schedules plugin](../../docs/plugins.md), [Dex](https://dexidp.io) as the identity provider you sign in with, 24 copies of the [Linux sample](../linux/serial/README.md) as simulated devices on several firmware versions and hardware revisions, and the [serial connector](../../connectors/serial/README.md) for each. It is for trying IoF only: each start makes new keys, secrets, a new database and new devices, and keeps none of them.
+What the [demo guide](../../docs/demo.md) runs, and the `demo` stage of the [Dockerfile](../../Dockerfile) builds. One container holds `iof-server` with its web UI and the [rollout schedules plugin](../../docs/plugins.md), [Dex](https://dexidp.io) as the identity provider you sign in with, copies of the [Linux sample](../linux/serial/README.md) as simulated devices, as [`devices.txt`](devices.txt) lists them, on several firmware versions and hardware revisions, and the [serial connector](../../connectors/serial/README.md) for each. It is for trying IoF only: each start makes new keys, secrets, a new database and new devices, and keeps none of them.
 
 | File | What it is |
 |---|---|

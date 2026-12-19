@@ -120,7 +120,7 @@ FROM ghcr.io/dexidp/dex:v2.44.0@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb
 
 # The demo image, iof-demo (docs/demo.md, samples/demo): both programs as they are
 # released, with the web UI, Dex to sign in with, the rollout schedules plugin installed and
-# off, sample flags, a device field and a flag field, and 24 simulated devices.
+# off, sample flags, a device field and a flag field, and simulated devices.
 # NOT FOR PRODUCTION: it serves plain HTTP, its server says so in its log and on every page,
 # and each start makes its keys and secrets anew.
 #   docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 iof-demo
