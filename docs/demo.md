@@ -38,9 +38,9 @@ Open <http://localhost:8080>, choose to sign in, and give Dex `you@example.com` 
   | `legacy-pairing` | Closed as kept: the behaviour stays in the firmware for good |
 
   Only `new-greeting` is in the devices' firmware; the others show their settings, as a flag no device has yet does.
-- **Devices**: `linux-1` to `linux-8` are the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, each reaching the server through the [serial connector](../connectors/serial/README.md). They run firmware 1.0.0 to 2.1.0 on hardware `r1`, `r2` and `r3`. Each has confirmed `new-greeting`, or reports it off.
+- **Devices**: 24 devices, `linux-1` to `linux-24`, are the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, each reaching the server through the [serial connector](../connectors/serial/README.md). They run firmware 1.0.0 to 2.1.0 on hardware `r1`, `r2` and `r3`, as [`samples/demo/devices.txt`](../samples/demo/devices.txt) lists them. Each has confirmed `new-greeting`, or reports it off.
 - **Fields**: each device has a `region`, `eu-west`, `us-east` or `ap-south`, defined under Device fields, and each flag an `owner-team`, defined under Project settings and shown in each flag's Details. Each has its list of choices.
-- **Groups**: `eu-west` holds the devices whose `region` is `eu-west`: `linux-1`, `linux-3` and `linux-6`.
+- **Groups**: `eu-west` holds the eight devices whose `region` is `eu-west`, among them `linux-1`, `linux-3` and `linux-6`.
 - **Stale flags**: enter 0 days closed as kept, and `legacy-pairing` is listed: a check to take out of the firmware.
 - **Plugins**: the rollout schedules plugin is installed and off, and granted the project. Open it and turn it on, and Rollout schedules appears under Release, to give a percentage rollout steps.
 

@@ -5,7 +5,7 @@
 # PRODUCTION: every start makes new keys, secrets, a new database and new devices, and keeps
 # none of them.
 #
-# The web UI is plain HTTP at http://localhost:$IOF_DEMO_PORT (8080 when unset) and Dex at
+# The devices are those /etc/iof-demo/devices.txt lists. The web UI is plain HTTP at http://localhost:$IOF_DEMO_PORT (8080 when unset) and Dex at
 # http://localhost:$IOF_DEMO_DEX_PORT (5556). The browser reaches both, so the container
 # publishes each on the same port. The container's output is the server's log; the devices'
 # is in /tmp/iof/<device>.log. It ends when any of its programs does.
@@ -33,9 +33,16 @@ dex_ready() { python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys
   "http://localhost:$dex_port/dex/.well-known/openid-configuration" 2>/dev/null; }
 wait_until dex_ready
 
+# The devices, from their list: each line is a device's ID, firmware version, hardware
+# revision and region.
+mapfile -t devices < <(grep -v '^#' /etc/iof-demo/devices.txt)
+
 # Every address of the container, so the port it publishes reaches the server. The plugin's
-# file travels in the request that installs it, a third larger than on disk.
+# file travels in the request that installs it, a third larger than on disk. Every device
+# and the iof tool reach the server from one address, and each device checks in every two
+# seconds, so that address may make 60 requests a minute for each device and 600 besides.
 max_body_bytes=1048576
+rate_limit_requests=$((${#devices[@]} * 60 + 600))
 write_config "0.0.0.0:$port" "not_for_production = true
 
 [oidc]
@@ -75,23 +82,18 @@ iof system-admin add "$person" >/dev/null
   iof group match eu-west region=eu-west
 } >/dev/null
 
-# Eight simulated devices, on several firmware versions and hardware revisions, in three
-# regions: each line is a device's ID, firmware version, hardware revision and region.
-devices=(
-  "linux-1 1.0.0 r1 eu-west"
-  "linux-2 1.0.0 r1 us-east"
-  "linux-3 1.1.0 r1 eu-west"
-  "linux-4 1.1.0 r2 ap-south"
-  "linux-5 1.2.0 r2 us-east"
-  "linux-6 2.0.0 r2 eu-west"
-  "linux-7 2.0.0 r3 us-east"
-  "linux-8 2.1.0 r3 ap-south"
-)
+# The simulated devices, on several firmware versions and hardware revisions, in three
+# regions. Each starts side by side with the others: the start waits for every one to check
+# in once they have all been launched, and only then gives each its region.
 key="$(connector_key)"
 for line in "${devices[@]}"; do
-  read -r device firmware hardware region <<<"$line"
-  start_device "$device" "$key" --firmware "$firmware" --hardware "$hardware" \
+  read -r device firmware hardware _ <<<"$line"
+  launch_device "$device" "$key" --firmware "$firmware" --hardware "$hardware" \
     >"$dir/$device.log" 2>&1
+done
+for line in "${devices[@]}"; do
+  read -r device _ _ region <<<"$line"
+  wait_until checked_in "$device"
   iof device fields "$device" "region=$region" >/dev/null
 done
 
