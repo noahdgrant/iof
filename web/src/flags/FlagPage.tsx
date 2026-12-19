@@ -13,9 +13,11 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { count, devicesWord } from "../lib/count.ts";
-import { mayEverywhere, useSession } from "../lib/person.ts";
+import { may as holds, mayEverywhere, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { FlagActions } from "../plugin-actions/FlagActions.tsx";
+import { CreateSchedule, MoveSchedule, type Move } from "../schedules/dialogs.tsx";
+import type { Schedule } from "../schedules/schedule.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
@@ -23,9 +25,11 @@ import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx
 import { flagQuery } from "./editing.tsx";
 import { Details, EditDetails } from "./fields.tsx";
 import { Freeze, FrozenBadge, Unfreeze } from "./freeze.tsx";
-import { CLOSED } from "./lifecycle.ts";
+import { CLOSED, type Outcome } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
 import { AddOwner, Owners, RemoveOwner } from "./owners.tsx";
+import { ReachBar, useFlagSchedule } from "./ReachBar.tsx";
+import type { Step } from "./reach-stage.ts";
 import { DeleteFlag } from "./remove.tsx";
 import { Rules, type Ask, type May } from "./rules.tsx";
 import { flagsSearch } from "./search.ts";
@@ -145,6 +149,9 @@ export function FlagPage() {
   // Which dialog was asked for, not only that one was: the flag is read again, in its new
   // state, before the dialog that moved it has closed.
   const [moving, setMoving] = useState<"close" | "reopen">();
+  // The outcome a step on the reach bar chose before the dialog to close opened.
+  const [chosen, setChosen] = useState<Outcome>();
+  const [scheduling, setScheduling] = useState<"create" | { schedule: Schedule; move: Move }>();
   const [deleting, setDeleting] = useState(false);
 
   const session = useSession(project);
@@ -153,6 +160,8 @@ export function FlagPage() {
   const counting = useStatus(name, project, { enabled: readsDevices });
   const counted = counting.data;
   const counts = counted?.counts;
+  // The hook is called on every render, so it reads nothing until both are there.
+  const scheduled = useFlagSchedule(read.data, session.data, project);
 
   const crumbs = <Breadcrumb to="/flags" list="Flags" name={name} project={project} />;
   const flag = read.data;
@@ -178,6 +187,27 @@ export function FlagPage() {
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
   // Who owns a flag and what describes it can change once it is closed, however it was.
   const describes = (permission: string) => mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
+  const everywhere = mayEverywhere(session.data, "flags.set-all");
+  const schedules = scheduled && {
+    creates: session.data.schedules && (may.setAll || may.addGroup),
+    live: scheduled.live,
+    loading: scheduled.loading,
+  };
+  const live = scheduled?.live;
+  /** Opens the dialog of a step the reach bar offers. */
+  const take = ({ id }: Step) => {
+    if (id === "add-group" || id === "add-device") setAsked({ kind: "add", add: id === "add-group" ? "group" : "device" });
+    else if (id === "rollout") setAsked({ kind: "rollout" });
+    else if (id === "all-on") setAsked({ kind: "set", target: "all", value: "on" });
+    else if (id === "freeze" || id === "unfreeze") setAsked({ kind: "freeze", change: id });
+    else if (id === "enable" || id === "disable") setAsked({ kind: "switch", change: id });
+    else if (id === "keep" || id === "drop") {
+      setChosen(id === "keep" ? "kept" : "dropped");
+      setMoving("close");
+    } else if (id === "reopen") setMoving("reopen");
+    else if (id === "create-schedule") setScheduling("create");
+    else if (live) setScheduling({ schedule: live, move: id === "pause-schedule" ? "pause" : "resume" });
+  };
 
   return (
     <>
@@ -195,7 +225,13 @@ export function FlagPage() {
           {flag.frozen && <FrozenBadge />}
           <span className="mr-auto" />
           {closes && lifecycle === "active" && (
-            <ChangeButton offer="Close" onClick={() => setMoving("close")}>
+            <ChangeButton
+              offer="Close"
+              onClick={() => {
+                setChosen(undefined);
+                setMoving("close");
+              }}
+            >
               Close
             </ChangeButton>
           )}
@@ -232,6 +268,15 @@ export function FlagPage() {
           {flag.template && <span>From the template {flag.template}</span>}
         </p>
       </header>
+
+      <ReachBar
+        flag={flag}
+        offers={{ may, closes, setsAll, done, counts, schedules }}
+        counts={counts}
+        project={project}
+        readsDevices={readsDevices}
+        onStep={take}
+      />
 
       {lifecycle !== "active" && (
         <ClosedBanner flag={flag} outcome={lifecycle} counts={counts} project={project} readsDevices={readsDevices} />
@@ -314,6 +359,7 @@ export function FlagPage() {
             closes && lifecycle === "active"
               ? () => {
                   setDeleting(false);
+                  setChosen(undefined);
                   setMoving("close");
                 }
               : undefined
@@ -349,8 +395,27 @@ export function FlagPage() {
       {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
       {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (
-        <CloseFlag {...context} flag={flag} readsDevices={readsDevices} mayKeep={setsAll} onClose={() => setMoving(undefined)} />
+        <CloseFlag
+          {...context}
+          flag={flag}
+          readsDevices={readsDevices}
+          mayKeep={setsAll}
+          chosen={chosen}
+          onClose={() => setMoving(undefined)}
+        />
       )}
+      {scheduling === "create" && (
+        <CreateSchedule
+          {...context}
+          flag={flag.name}
+          everywhere={everywhere}
+          // A person limited to groups may give a schedule to those groups only.
+          groups={holds(session.data, "flags.set") ? (session.data.groups ?? undefined) : []}
+          reads={readsDevices}
+          onClose={() => setScheduling(undefined)}
+        />
+      )}
+      {typeof scheduling === "object" && <MoveSchedule {...context} {...scheduling} onClose={() => setScheduling(undefined)} />}
       {moving === "reopen" && (
         <Reopen
           {...context}

@@ -147,9 +147,10 @@ function Closing({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
 }
 
 /** The person picks what became of the behaviour, reads what that does, then closes. */
-export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; mayKeep: boolean }) {
-  const { flag, readsDevices, mayKeep, project, onClose } = props;
-  const [outcome, setOutcome] = useState<Outcome>();
+/** `chosen` is the outcome it starts with, where the person picked one before it opened. */
+export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; mayKeep: boolean; chosen?: Outcome }) {
+  const { flag, readsDevices, mayKeep, chosen, project, onClose } = props;
+  const [outcome, setOutcome] = useState<Outcome | undefined>(chosen === "kept" && !mayKeep ? undefined : chosen);
   const making = useMake(onClose);
   return (
     <Dialog title={`Close ${flag.name}`} project={project} onClose={onClose} className="w-[min(560px,94%)]">
