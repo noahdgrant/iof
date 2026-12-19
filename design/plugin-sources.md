@@ -103,9 +103,9 @@ An entry takes up a component only when what it names has changed. The database 
 
 An entry that can't be applied stops the server from starting, an unreachable source included. At start the server applies `[[publishers]]`, `[[plugin_indexes]]` and the setting before `[[plugins]]`.
 
-### Updates
+### Upgrades
 
-`iof plugin update <name>` and the Update button take the newest version of the plugin's source: the highest semantic version of the repository's releases, or, for an install from an index, of that index's entry for the plugin, whether its source is a URL or a release. An update is refused when the index has been removed or no longer lists it. A file or URL install has no versions and is not updated this way. The new component passes every check of an install, and also:
+`iof plugin upgrade <name>` and the Upgrade button take the newest version of the plugin's source: the highest semantic version of the repository's releases, or, for an install from an index, of that index's entry for the plugin, whether its source is a URL or a release. An update is refused when the index has been removed or no longer lists it. A file or URL install has no versions and is not updated this way. The new component passes every check of an install, and also:
 
 - it declares the same name;
 - its version is higher than the installed one's;
@@ -170,14 +170,14 @@ Each route needs an install admin and ignores the `IoF-Project` header.
 | Route | Does |
 |---|---|
 | `POST /v1/plugins` | As now with `component`, which may have a `signature`; or with `source`, or `index`, `plugin` and `version`. Each takes an optional `sha256` |
-| `POST /v1/plugins/{name}/update` | Update, with an optional `publisher` fingerprint |
+| `POST /v1/plugins/{name}/upgrade` | Upgrade, with an optional `publisher` fingerprint |
 | `GET /v1/publishers`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | List, trust, remove |
 | `GET /v1/plugin-indexes`, `POST /v1/plugin-indexes`, `DELETE /v1/plugin-indexes/{name}` | List, add, remove |
 | `GET /v1/plugin-catalog?q=` | Search every index, and record newer versions |
 
-`iof plugin install` takes a file, a source, or `<index>/<plugin>@<version>`. A file that exists wins over the last form. `iof` gains `plugin update`, `plugin search`, `plugin index` and `publisher`. The Rust client and the MCP server gain each route (IOF-312). The web UI's Plugins page gains a source field, a Browse tab and the publishers and indexes. `GET /v1/plugins` adds each plugin's source, version, publisher and fingerprint or `unsigned`, whether its key is still trusted, and the newest version seen.
+`iof plugin install` takes a file, a source, or `<index>/<plugin>@<version>`. A file that exists wins over the last form. `iof` gains `plugin upgrade`, `plugin search`, `plugin index` and `publisher`. The Rust client and the MCP server gain each route (IOF-312). The web UI's Plugins page gains a source field, a Browse tab and the publishers and indexes. `GET /v1/plugins` adds each plugin's source, version, publisher and fingerprint or `unsigned`, whether its key is still trusted, and the newest version seen.
 
-The install's change log gains `add_publisher`, `remove_publisher`, `add_plugin_index`, `remove_plugin_index` and `set_require_plugin_signatures`. `install_plugin` and `update_plugin` gain the source, version and publisher's fingerprint beside the checksum (IOF-311).
+The install's change log gains `add_publisher`, `remove_publisher`, `add_plugin_index`, `remove_plugin_index` and `set_require_plugin_signatures`. `install_plugin` and `upgrade_plugin` gain the source, version and publisher's fingerprint beside the checksum (IOF-311).
 
 ### Releases
 

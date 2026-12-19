@@ -1325,14 +1325,14 @@ async fn a_schedule_template_is_created_listed_edited_and_removed() {
         assert!(refused.contains(says), "{refused}");
     }
 
-    r.ok("schedule-template-remove", json!({"name": "standard"}))
+    r.ok("schedule-template-delete", json!({"name": "standard"}))
         .await;
     assert_eq!(
         r.ok("schedule-template-list", json!({})).await,
         json!({"schedule_templates": []})
     );
     let gone = r
-        .refused("schedule-template-remove", json!({"name": "standard"}))
+        .refused("schedule-template-delete", json!({"name": "standard"}))
         .await;
     assert!(
         gone.contains("no schedule template is named \"standard\""),
@@ -1363,7 +1363,7 @@ async fn a_schedule_created_from_a_schedule_template_keeps_its_steps_when_the_sc
     let mut changed = standard();
     changed["steps"] = json!([{"percent": 1, "wait_seconds": 1}]);
     r.ok("schedule-template-edit", changed).await;
-    r.ok("schedule-template-remove", json!({"name": "standard"}))
+    r.ok("schedule-template-delete", json!({"name": "standard"}))
         .await;
     let schedule = r.schedule().await;
     assert_eq!(schedule["steps"], standard()["steps"]);
@@ -1456,7 +1456,7 @@ async fn a_create_with_neither_steps_nor_a_schedule_template_uses_the_one_its_fl
 
     // A schedule template removed after the rollout named it is found missing at the create.
     r.on_flag("stop").await;
-    r.ok("schedule-template-remove", json!({"name": "standard"}))
+    r.ok("schedule-template-delete", json!({"name": "standard"}))
         .await;
     let gone = r.refused("create", bare).await;
     assert!(
@@ -1632,10 +1632,10 @@ async fn the_actions_say_create_and_schedule_template_and_the_old_names_are_gone
             "pause",
             "resume",
             "schedule-template-create",
+            "schedule-template-delete",
             "schedule-template-edit",
             "schedule-template-for",
             "schedule-template-list",
-            "schedule-template-remove",
             "stop",
         ]
     );
@@ -1646,6 +1646,7 @@ async fn the_actions_say_create_and_schedule_template_and_the_old_names_are_gone
         "preset-remove",
         "preset-list",
         "preset-for",
+        "schedule-template-remove",
     ] {
         let (status, answer) = r.act(&r.operator, old, json!({"flag": FLAG})).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{old}: {answer}");
@@ -1730,7 +1731,7 @@ async fn a_schedule_template_that_is_there_is_chosen_from_schedule_template_list
                         "label": "name"});
     assert_eq!(choices("create", "schedule_template"), listed);
     assert_eq!(choices("schedule-template-edit", "name"), listed);
-    assert_eq!(choices("schedule-template-remove", "name"), listed);
+    assert_eq!(choices("schedule-template-delete", "name"), listed);
     assert_eq!(choices("schedule-template-create", "name"), Value::Null);
 
     r.ok("schedule-template-create", standard()).await;
@@ -1746,7 +1747,7 @@ async fn a_schedule_template_that_is_there_is_chosen_from_schedule_template_list
         "{unknown}"
     );
     let unknown = r
-        .refused("schedule-template-remove", json!({"name": "fast"}))
+        .refused("schedule-template-delete", json!({"name": "fast"}))
         .await;
     assert!(
         unknown.contains("no schedule template is named \"fast\""),
@@ -1779,7 +1780,7 @@ async fn managing_schedule_templates_needs_what_setting_a_flag_for_all_devices_n
         for (action, body) in [
             ("schedule-template-create", standard()),
             ("schedule-template-edit", standard()),
-            ("schedule-template-remove", json!({"name": "standard"})),
+            ("schedule-template-delete", json!({"name": "standard"})),
         ] {
             let (status, answer) = r.act(token, action, body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");

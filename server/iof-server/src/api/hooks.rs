@@ -780,7 +780,7 @@ impl Api {
         if let Reach::Device(device) = needs.reach {
             let removed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM change_log
-                 WHERE id > $1 AND project = $2 AND action = 'remove_device'
+                 WHERE id > $1 AND project = $2 AND action = 'delete_device'
                  AND json_extract(detail, '$.device') = $3",
             )
             .bind(last)
@@ -930,7 +930,7 @@ async fn update(
     .await
     .map_err(hook_error)?;
     let detail = recorded(id, &registration);
-    api.log(&mut transaction, &caller, "set_decision_hook", detail)
+    api.log(&mut transaction, &caller, "edit_decision_hook", detail)
         .await?;
     transaction.commit().await?;
     no_content()

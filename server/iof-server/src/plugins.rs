@@ -1196,7 +1196,7 @@ pub(crate) async fn remove(
     log_install(
         connection,
         actor,
-        "remove_plugin",
+        "delete_plugin",
         json!({"name": name}),
         now,
     )
@@ -1473,7 +1473,7 @@ async fn replace(
     keep_origin(connection, name, inspected).await?;
     let mut detail = json!({"name": name, "sha256": inspected.sha256, "declared": inspected.needs});
     origin(inspected, &mut detail);
-    log_install(connection, actor, "update_plugin", detail, now).await
+    log_install(connection, actor, "upgrade_plugin", detail, now).await
 }
 
 /// A newer version of an installed plugin that has passed its checks.

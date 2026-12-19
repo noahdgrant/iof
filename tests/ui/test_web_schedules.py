@@ -361,7 +361,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.check("template-rollout")
 
     # The plugin checks what is saved: a schedule template removed meanwhile is refused.
-    schedules_on.api("POST", f"{ACTIONS}/schedule-template-remove", {"name": "slow"})
+    schedules_on.api("POST", f"{ACTIONS}/schedule-template-delete", {"name": "slow"})
     app.watch.expect_refusal(f"{app.server.url}/api/v1/flag-templates", 400)
     dialog.get_by_role("button", name="Create", exact=True).click()
     expect(dialog.get_by_role("alert")).to_contain_text('the plugin "rollout-schedules" refuses the attachment "rollout"')
@@ -456,13 +456,13 @@ def test_schedule_templates_are_created_edited_and_removed(app, schedules_on):
     expect(app.row("standard")).to_contain_text("no revert limit")
     assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "schedule-template-edit"})
 
-    app.button("Remove standard").click()
+    app.button("Delete standard").click()
     expect(dialog).to_contain_text("A schedule created from it goes on")
     app.check("remove-schedule-template")
-    app.confirm("Remove")
+    app.confirm("Delete")
     expect(main).to_contain_text("No schedule templates yet.")
     assert schedules_on.api("POST", f"{ACTIONS}/schedule-template-list", {})["schedule_templates"] == []
-    assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "schedule-template-remove"})
+    assert app.logged("plugin_action") == ("Ada Admin", {**detail, "action": "schedule-template-delete"})
 
     # The way back.
     app.page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="Rollout schedules").click()
@@ -473,7 +473,7 @@ def test_a_reader_sees_the_schedule_templates_and_no_control(app, schedules_on):
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", STANDARD)
     app.sign_in(path="schedules/templates", heading="Schedule templates", person=VIEWER)
     expect(app.row("standard")).to_contain_text("50% for 1 day, then 100%")
-    for change in ["Create", "Edit standard", "Remove standard"]:
+    for change in ["Create", "Edit standard", "Delete standard"]:
         expect(app.button(change)).to_have_count(0)
     app.check("reader")
 

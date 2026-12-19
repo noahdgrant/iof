@@ -328,18 +328,18 @@ def test_a_device_is_removed_from_its_page(app, seeded):
     sign_in(app)
     open_device(app, "sensor-1")
 
-    app.button("Remove").click()
+    app.button("Delete").click()
     expect(app.dialog()).to_contain_text("It has its own setting for new-ui")
     expect(app.dialog().get_by_role("button", name="Cancel")).to_be_focused()
     app.check("remove-confirm")
     app.dialog().get_by_role("button", name="Cancel").click()
     expect(app.dialog()).to_have_count(0)
-    app.button("Remove").click()
-    app.confirm("Remove")
+    app.button("Delete").click()
+    app.confirm("Delete")
 
     app.heading("Devices")
     expect(app.names()).to_have_text(["sensor-2"])
-    assert app.logged("remove_device") == ("Ada Admin", {"device": "sensor-1"})
+    assert app.logged("delete_device") == ("Ada Admin", {"device": "sensor-1"})
 
 
 def test_a_device_that_never_checked_in_is_removed_by_its_id(app, seeded):
@@ -348,16 +348,16 @@ def test_a_device_that_never_checked_in_is_removed_by_its_id(app, seeded):
     seeded.api("PUT", "/v1/groups/lab/devices", {"devices": ["sensor-1", odd]})
     sign_in(app)
 
-    app.button("Remove").click()
+    app.button("Delete").click()
     app.watch.expect_refusal(f"{app.server.url}/api/v1/devices/nothing", 404)
     app.dialog().get_by_label("Device ID").fill("nothing")
-    app.dialog().get_by_role("button", name="Remove").click()
+    app.dialog().get_by_role("button", name="Delete").click()
     expect(app.dialog().get_by_role("alert")).to_have_text('no device has the ID "nothing"')
     app.check("remove-refused")
     app.dialog().get_by_label("Device ID").fill(odd)
-    app.confirm("Remove")
+    app.confirm("Delete")
 
-    assert app.logged("remove_device") == ("Ada Admin", {"device": odd})
+    assert app.logged("delete_device") == ("Ada Admin", {"device": odd})
     assert seeded.api("GET", "/v1/groups")["groups"][0]["devices"] == ["sensor-1"]
 
 
@@ -377,13 +377,13 @@ def test_an_empty_fleet_and_a_viewer(app, server):
     sign_in(app, person=VIEWER)
 
     expect(app.page.get_by_role("main")).to_contain_text("No device has checked in yet.")
-    expect(app.button("Remove")).to_have_count(0)
+    expect(app.button("Delete")).to_have_count(0)
     app.check("no-devices")
     server.check_in("sensor-1", [], {})
     app.open("devices/sensor-1")
     app.heading("sensor-1")
     expect(fact(app, "Firmware")).to_have_text("1.4.0")
-    for change in ["Request report", "Remove", "Edit"]:
+    for change in ["Request report", "Delete", "Edit"]:
         expect(app.button(change)).to_have_count(0)
 
 
@@ -398,10 +398,10 @@ def test_a_person_limited_to_a_group_sees_and_changes_its_devices_only(app, seed
     # Fields decide which groups hold a device, so a limited person sets none.
     expect(app.button("Edit")).to_have_count(0)
     expect(app.button("Request report")).to_be_visible()
-    app.button("Remove").click()
-    app.confirm("Remove")
+    app.button("Delete").click()
+    app.confirm("Delete")
     app.heading("Devices")
-    assert app.logged("remove_device") == ("Vic Viewer", {"device": "sensor-1"})
+    assert app.logged("delete_device") == ("Vic Viewer", {"device": "sensor-1"})
 
     app.watch.expect_refusal(f"{app.server.url}/api/v1/devices/sensor-2")
     app.open("devices/sensor-2")
@@ -428,14 +428,14 @@ def test_a_person_who_may_change_devices_they_cannot_see_names_them(app, seeded)
     app.button("Request report").click()
     app.dialog().get_by_label("Device ID").fill("sensor-1")
     app.confirm("Request")
-    app.button("Remove").click()
+    app.button("Delete").click()
     app.dialog().get_by_label("Device ID").fill("sensor-1")
-    app.confirm("Remove")
+    app.confirm("Delete")
 
     # The admin's key reads the log, which this person may not.
     assert app.logged("set_device_fields") == ("Vic Viewer", {"device": "sensor-1", "fields": {"site": "oslo"}})
     assert app.logged("request_full_report") == ("Vic Viewer", {"device": "sensor-1"})
-    assert app.logged("remove_device") == ("Vic Viewer", {"device": "sensor-1"})
+    assert app.logged("delete_device") == ("Vic Viewer", {"device": "sensor-1"})
 
 
 @pytest.mark.changes("PUT /v1/devices/{id}/fields")

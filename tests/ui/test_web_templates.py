@@ -73,7 +73,7 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
     app.confirm("Save")
     expect(made).to_contain_text("All devices: 25%")
     expect(made).not_to_contain_text("Owners")
-    changed = detail(app, "set_flag_template")
+    changed = detail(app, "edit_flag_template")
     assert (changed["settings"], changed["owners"], changed["fields"]) == (
         {"all_devices": "25%", "groups": {"lab": "on"}},
         [],

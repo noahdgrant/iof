@@ -980,7 +980,7 @@ fn schedule_template_written(request: &Request, new: bool) -> Result<Value, Stri
     serde_json::to_value(&asked).map_err(|error| error.to_string())
 }
 
-fn schedule_template_removed(request: &Request) -> Result<Value, String> {
+fn schedule_template_deleted(request: &Request) -> Result<Value, String> {
     let Named { name } = body(request)?;
     known_schedule_template(&request.project, &name)?;
     host::storage_delete(Some(&request.project), &schedule_template_key(&name))
@@ -1221,8 +1221,8 @@ impl Plugin for Schedules {
                 )
                 .answers(made.clone()),
                 Action::new(
-                    "schedule-template-remove",
-                    "Removes a schedule template, which stops no schedule created from it",
+                    "schedule-template-delete",
+                    "Deletes a schedule template, which stops no schedule created from it",
                     Access::SettingAFlag,
                     Schema::object().required("name", known("Name")),
                 )
@@ -1296,7 +1296,7 @@ impl Plugin for Schedules {
             "list" => list(&request)?,
             "schedule-template-create" => schedule_template_written(&request, true)?,
             "schedule-template-edit" => schedule_template_written(&request, false)?,
-            "schedule-template-remove" => schedule_template_removed(&request)?,
+            "schedule-template-delete" => schedule_template_deleted(&request)?,
             "schedule-template-list" => schedule_templates(&request)?,
             "schedule-template-for" => schedule_template_for(&request)?,
             other => return Err(format!("there is no action \"{other}\"")),

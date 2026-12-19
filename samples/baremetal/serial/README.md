@@ -89,7 +89,7 @@ For another Arm compiler, add `-DIOF_ARM_PREFIX=<prefix>`, such as `arm-zephyr-e
 Give it a connector key of its own, and the ST-Link's serial port, usually `/dev/ttyACM0`. Close any terminal on that port first: two readers split its bytes. Your user needs access to it, usually through the `dialout` group.
 
 ```sh
-export IOF_CONNECTOR_KEY="$(iof key new serial connector |
+export IOF_CONNECTOR_KEY="$(iof key create serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
 connectors/serial/serial_connector.py --port /dev/ttyACM0 --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
@@ -101,7 +101,7 @@ connectors/serial/serial_connector.py --port /dev/ttyACM0 --baud 115200 \
 Create the flag with the name the firmware declares, then look for the device. Its ID is the chip's unique ID in hex, and it appears once it has checked in:
 
 ```sh
-iof flag new green-led
+iof flag create green-led
 iof device list
 ```
 

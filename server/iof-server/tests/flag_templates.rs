@@ -736,7 +736,7 @@ async fn the_change_log_records_each_change_to_a_template_and_what_a_new_flag_go
                 given(json!({"name": "new-radio", "template": "radio", "created_at": NOW}))
             ),
             (
-                "set_flag_template".to_owned(),
+                "edit_flag_template".to_owned(),
                 json!({"name": "radio", "description": "", "limits": {}, "owners": [],
                     "fields": {}, "settings": {"all_devices": null, "groups": {}}})
             ),

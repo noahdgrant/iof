@@ -701,7 +701,7 @@ async fn letting_a_device_out_of_an_exclusions_list_is_the_admins_and_the_hooks(
     install
         .ok(Method::PATCH, devices, Some(json!({"remove": ["d1"]})))
         .await;
-    let radio = ("radio".to_owned(), "change_group_devices".to_owned(), 1);
+    let radio = ("radio".to_owned(), "edit_group_devices".to_owned(), 1);
     assert_eq!(left(&service).await, [radio]);
     assert!(gets(&install, "d1", "radio", false).await);
     let log = install.log("/v1/change-log").await;

@@ -230,9 +230,9 @@ export function PluginPage() {
               Turn on
             </ChangeButton>
           )}
-          {released(plugin) && <ChangeButton offer="Update" onClick={() => ask("update")}>Update</ChangeButton>}
-          <ChangeButton offer="Remove" variant="warning" onClick={() => ask("remove")}>
-            Remove
+          {released(plugin) && <ChangeButton offer="Upgrade" onClick={() => ask("update")}>Upgrade</ChangeButton>}
+          <ChangeButton offer="Delete" variant="warning" onClick={() => ask("remove")}>
+            Delete
           </ChangeButton>
         </div>
         {plugin.summary && <p className="text-ink-muted">{plugin.summary}</p>}

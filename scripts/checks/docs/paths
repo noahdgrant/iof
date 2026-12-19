@@ -11,7 +11,8 @@
 # scripts/changed-parts.sh --unlisted reads. How the parts are chosen: .nightshift/check, the
 # test of the choice, and the check of the lists against the code, with the build files it
 # reads the edges from as text: the Cargo manifests, the CMakeLists.txt files and the
-# Dockerfile. The website's workflow, which a document links to.
+# Dockerfile. The website's workflow, which a document links to. The check of the documents'
+# verbs, whose test the verbs part runs.
 (^|/)CMakeLists\.txt$
 (^|/)Cargo\.(toml|lock)$
 (^|/)idf_component\.yml$
@@ -50,6 +51,7 @@
 ^scripts/(test-)?release-tag\.sh$
 ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-board-nuttx-sample|board-sample-lib|build-nuttx-sample|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^scripts/check-earlier-connectors\.sh$
+^scripts/check-verbs\.py$
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/part-fingerprint\.sh$

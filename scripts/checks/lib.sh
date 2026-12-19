@@ -96,7 +96,10 @@ parts_in() {
 }
 
 # glob_dirs <patterns>: each directory that the glob patterns, separated by colons, match,
-# one a line, in the patterns' order.
+# one a line, in the patterns' order. A caller that may stop reading before the end takes the
+# whole list first, as `found="$(glob_dirs ...)"`: one that returns from inside
+# `while read ... done < <(glob_dirs ...)` closes the pipe while glob_dirs may still be
+# writing, and its printf then says "Broken pipe" on stderr, or not, as the timing falls.
 glob_dirs() {
   local pattern dir patterns
   IFS=: read -r -a patterns <<<"$1"
@@ -155,7 +158,7 @@ jdk_matches() {
 # jdk_search_default names, which it exports as JAVA_HOME, its bin first on PATH. Returns 1,
 # naming the release and where it looked, when there is none.
 use_jdk() {
-  local want have home java search
+  local want have home homes java search
   want="$(sed 's/+.*//' "$1/.java-version")"
   if [ -n "${JAVA_HOME:-}" ]; then
     have="$(jdk_release "$JAVA_HOME")"
@@ -173,7 +176,9 @@ use_jdk() {
     fi
   fi
   search="${IOF_JDK_SEARCH:-$(jdk_search_default)}"
+  homes="$(glob_dirs "$search")"
   while IFS= read -r home; do
+    [ -n "$home" ] || continue
     [ -x "$home/bin/java" ] && [ -x "$home/bin/javac" ] || continue
     have="$(jdk_release "$home")"
     if jdk_matches "$have" "$want"; then
@@ -182,7 +187,7 @@ use_jdk() {
       echo "$1: JDK $have, found at $home" >&2
       return 0
     fi
-  done < <(glob_dirs "$search")
+  done <<<"$homes"
   echo "$1: no JDK $want, the release .java-version pins, in JAVA_HOME, on PATH or in ${search//:/ }; install one there, from any vendor, or set JAVA_HOME to one" >&2
   return 1
 }
@@ -245,12 +250,14 @@ zephyr_sdk_search_default() {
 # themselves; the builds of other systems that take its compiler need the variable. A
 # ZEPHYR_SDK_INSTALL_DIR that is set wins. Changes nothing when there is none.
 use_zephyr_sdk() {
-  local want="" dir have best="" best_release=""
+  local want="" dir have best="" best_release="" found
   [ -z "${ZEPHYR_SDK_INSTALL_DIR:-}" ] || return 0
   if [ -n "${ZEPHYR_BASE:-}" ] && [ -f "$ZEPHYR_BASE/SDK_VERSION" ]; then
     want="$(cat "$ZEPHYR_BASE/SDK_VERSION")"
   fi
+  found="$(glob_dirs "${IOF_ZEPHYR_SDK_SEARCH:-$(zephyr_sdk_search_default)}")"
   while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
     [ -f "$dir/sdk_version" ] || continue
     have="$(cat "$dir/sdk_version")"
     if [ -n "$want" ] && [ "$have" = "$want" ]; then
@@ -261,7 +268,7 @@ use_zephyr_sdk() {
       [ "$(printf '%s\n%s\n' "$best_release" "$have" | sort -V | tail -n 1)" = "$have" ]; }; then
       best=$dir best_release=$have
     fi
-  done < <(glob_dirs "${IOF_ZEPHYR_SDK_SEARCH:-$(zephyr_sdk_search_default)}")
+  done <<<"$found"
   [ -n "$best" ] || return 0
   export ZEPHYR_SDK_INSTALL_DIR="$best"
   echo "Zephyr SDK: $best_release, found at $best${want:+ (Zephyr names $want)}" >&2
@@ -337,13 +344,15 @@ chip_compiler_state() {
 # esp_idf_state: the ESP-IDF that IDF_PATH names, and the tools and Python packages installed
 # for it.
 esp_idf_state() {
-  local tools="${IDF_TOOLS_PATH:-${HOME:-/nonexistent}/.espressif}" python
+  local tools="${IDF_TOOLS_PATH:-${HOME:-/nonexistent}/.espressif}" python pythons
   [ -n "${IDF_PATH:-}" ] || { echo "no ESP-IDF"; return 0; }
   git_state "$IDF_PATH" && git -C "$IDF_PATH" submodule status --recursive || return 1
   glob_dirs "$tools/tools/*/*"
+  pythons="$(glob_dirs "$tools/python_env/*")"
   while IFS= read -r python; do
+    [ -n "$python" ] || continue
     python_packages "$python/bin/python" || return 1
-  done < <(glob_dirs "$tools/python_env/*")
+  done <<<"$pythons"
 }
 
 # untracked <path>...: the files there that git does not track, for a part that takes only

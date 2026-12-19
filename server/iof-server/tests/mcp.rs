@@ -617,7 +617,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run(
-        "changeGroupDevices",
+        "editGroupDevices",
         json!({"group": "g", "body": {"add": ["pump-4"], "remove": ["pump-3"]}}),
     )
     .await;
@@ -753,7 +753,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run("createGroup", json!({"body": {"name": "spare"}})).await;
-    run("removeGroup", json!({"group": "spare"})).await;
+    run("deleteGroup", json!({"group": "spare"})).await;
     run(
         "setAllDevices",
         json!({"name": "f", "body": {"value": "on"}}),
@@ -828,14 +828,14 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run(
-        "setRole",
+        "editRole",
         json!({"name": "r", "body": {"permissions": ["change-log.read"]}}),
     )
     .await;
     run("listRoles", json!({})).await;
     run("deleteRole", json!({"name": "r"})).await;
     let team = run("createTeam", json!({"body": {"name": "t"}})).await["id"].clone();
-    run("updateTeam", json!({"id": team, "body": {"name": "u"}})).await;
+    run("editTeam", json!({"id": team, "body": {"name": "u"}})).await;
     run(
         "setTeamMembers",
         json!({"id": team, "body": {"members": [{"kind": "key", "id": root_id}]}}),
@@ -853,7 +853,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     .await["id"]
         .clone();
     run(
-        "updateWebhook",
+        "editWebhook",
         json!({"id": hook, "body": {"url": "https://hooks.example/two", "events": ["flag.disabled"]}}),
     )
     .await;
@@ -868,14 +868,14 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     .await["id"]
         .clone();
     run(
-        "updateDecisionHook",
+        "editDecisionHook",
         json!({"id": hook, "body": rule("https://decide.example/two")}),
     )
     .await;
     run("listDecisionHooks", json!({})).await;
     run("deleteDecisionHook", json!({"id": hook})).await;
     run("revokeKey", json!({"id": key})).await;
-    run("removeDevice", json!({"id": "pump-3"})).await;
+    run("deleteDevice", json!({"id": "pump-3"})).await;
     run("deleteFlag", json!({"name": "f"})).await;
     let component = base64::Engine::encode(
         &base64::engine::general_purpose::STANDARD,
@@ -908,7 +908,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "p", "body": {"enabled": true}}),
     )
     .await;
-    run("removePlugin", json!({"name": "p"})).await;
+    run("deletePlugin", json!({"name": "p"})).await;
 
     let trusted = json!({
         "name": "signer",
@@ -933,7 +933,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     let released = json!({"name": "r", "source": "github:acme/watch@1.0.0"});
     run("installPlugin", json!({"body": released})).await;
     release("1.1.0");
-    run("updatePlugin", json!({"name": "r", "body": {}})).await;
+    run("upgradePlugin", json!({"name": "r", "body": {}})).await;
     // A plugin that makes no change of its own, asked for an action that is a change.
     let mut probe = json!({"memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     probe["name"] = json!("q");
@@ -979,7 +979,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("setFlagTemplateAttachment", note("radio")).await;
     run("removeFlagTemplateAttachment", named("radio")).await;
     run(
-        "setFlagTemplate",
+        "editFlagTemplate",
         json!({"name": "radio", "body": {"description": "Changed"}}),
     )
     .await;
@@ -1084,10 +1084,10 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
             "rollout-schedules__rollout__flag",
             "rollout-schedules__rollout__template",
             "rollout-schedules__schedule-template-create",
+            "rollout-schedules__schedule-template-delete",
             "rollout-schedules__schedule-template-edit",
             "rollout-schedules__schedule-template-for",
             "rollout-schedules__schedule-template-list",
-            "rollout-schedules__schedule-template-remove",
             "rollout-schedules__stop",
         ]
     );
@@ -1239,7 +1239,7 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
     let found = done(&client, "listGuides", json!({"q": "quasarbloom"})).await;
     assert_eq!(found["guides"][0]["name"], "probe", "{found}");
 
-    done(&installer, "removePlugin", json!({"name": "probe"})).await;
+    done(&installer, "deletePlugin", json!({"name": "probe"})).await;
     assert!(
         !uris()
             .await

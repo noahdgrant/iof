@@ -384,7 +384,7 @@ function fieldSection(changes: Change[]): Section {
 function templateSection(changes: Change[]): Section {
   const rows = changes.flatMap(({ action, name, line, description }): Row[] => {
     if (action === "create_flag_template") return [{ name: name!, line, says: [description ? `New: ${description}` : "New"] }];
-    if (action === "set_flag_template") return [{ name: name!, line, says: ["Replaced whole: flags made from it keep what they were given"] }];
+    if (action === "edit_flag_template") return [{ name: name!, line, says: ["Replaced whole: flags made from it keep what they were given"] }];
     if (action === "set_flag_template_requirement") return [{ name: "Every new flag", line, says: ["Must come from a template"] }];
     return [];
   });

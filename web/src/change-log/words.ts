@@ -122,7 +122,7 @@ const SCHEDULE: Record<string, string> = { create: "created", pause: "paused", r
 const SCHEDULE_TEMPLATE: Record<string, string> = {
   "schedule-template-create": "created",
   "schedule-template-edit": "edited",
-  "schedule-template-remove": "removed",
+  "schedule-template-delete": "deleted",
 };
 
 /** The states a flag had before one was closed as kept or dropped, in the entries of then. */
@@ -149,7 +149,7 @@ export const ACTIONS: Record<Action, Words> = {
   create_flag: flags("Flag created", (given) => say`created ${{ ...flagOf(given), noun: true }}`),
   delete_flag: flags("Flag deleted", (given) => say`deleted ${{ ...flagOf(given), gone: true, noun: true }}`),
   create_flag_template: flags("Flag template created", (given) => say`created the flag template ${named(given)}`),
-  set_flag_template: flags("Flag template changed", (given) => say`changed the flag template ${named(given)}`),
+  edit_flag_template: flags("Flag template edited", (given) => say`edited the flag template ${named(given)}`),
   delete_flag_template: flags("Flag template deleted", (given) => say`deleted the flag template ${named(given)}`),
   set_flag_template_requirement: flags("Flag template requirement changed", (given) =>
     given.required ? say`required a flag template for every new flag` : say`stopped requiring a flag template for every new flag`,
@@ -254,7 +254,7 @@ export const ACTIONS: Record<Action, Words> = {
       ? say`set the group ${group(name ?? "")} to the devices whose ${all.join(any ? " or " : " and ")}`
       : say`removed the conditions of the group ${group(name ?? "")}`;
   }),
-  remove_group: fleet("Group deleted", ({ group: name }) => say`deleted the group ${{ ...group(name ?? ""), gone: true }}`),
+  delete_group: fleet("Group deleted", ({ group: name }) => say`deleted the group ${{ ...group(name ?? ""), gone: true }}`),
   make_group: fleet("Group made from a field", ({ group: name, field = "", device: from }) =>
     from
       ? say`made the group ${group(name ?? "")} from the field ${other(field)} when the device ${device(from)} checked in`
@@ -269,7 +269,7 @@ export const ACTIONS: Record<Action, Words> = {
     "Standing exclusion removed",
     ({ group: name, why = "" }) => say`removed the standing exclusion of the group ${group(name ?? "")}, which was: ${why}`,
   ),
-  remove_device: fleet("Device removed", (given) => say`removed the device ${{ ...device(given.device ?? ""), gone: true }}`),
+  delete_device: fleet("Device deleted", (given) => say`deleted the device ${{ ...device(given.device ?? ""), gone: true }}`),
   request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),
   set_device_fields: fleet("Device's fields set", (given) => fields(say`the device ${device(given.device ?? "")}`, given)),
   create_field: fleet("Field created", ({ on = "", name = "", choices }) =>
@@ -305,10 +305,10 @@ export const ACTIONS: Record<Action, Words> = {
   set_key_access: people("Key's access set", (given) => say`gave the key ${named(given)} ${access(given)}`),
   set_person_access: people("Person's access set", (given) => say`gave ${named(given)} ${access(given)}`),
   create_role: people("Role created", (given) => say`created the role ${named(given)}`),
-  set_role: people("Role changed", (given) => say`changed the permissions of the role ${named(given)}`),
+  edit_role: people("Role edited", (given) => say`edited the permissions of the role ${named(given)}`),
   delete_role: people("Role deleted", (given) => say`deleted the role ${named(given)}`),
   create_team: people("Team created", (given) => say`created the team ${named(given)}${linked(given)}`),
-  update_team: people("Team changed", (given) => say`changed the team ${named(given)}${linked(given)}`),
+  edit_team: people("Team edited", (given) => say`edited the team ${named(given)}${linked(given)}`),
   delete_team: people("Team deleted", (given) => say`deleted the team ${named(given)}`),
   set_team_members: people("Team's members set", (given) => {
     const members = given.members?.length ?? 0;
@@ -316,11 +316,11 @@ export const ACTIONS: Record<Action, Words> = {
   }),
 
   create_webhook: links("Webhook created", ({ url = "" }) => say`created the webhook to ${other(url)}`),
-  set_webhook: links("Webhook changed", ({ url = "" }) => say`changed the webhook to ${other(url)}`),
-  delete_webhook: links("Webhook removed", ({ url = "" }) => say`removed the webhook to ${other(url)}`),
+  edit_webhook: links("Webhook edited", ({ url = "" }) => say`edited the webhook to ${other(url)}`),
+  delete_webhook: links("Webhook deleted", ({ url = "" }) => say`deleted the webhook to ${other(url)}`),
   create_decision_hook: links("Decision hook created", ({ url = "" }) => say`created the decision hook at ${other(url)}`),
-  set_decision_hook: links("Decision hook changed", ({ url = "" }) => say`changed the decision hook at ${other(url)}`),
-  delete_decision_hook: links("Decision hook removed", ({ url = "" }) => say`removed the decision hook at ${other(url)}`),
+  edit_decision_hook: links("Decision hook edited", ({ url = "" }) => say`edited the decision hook at ${other(url)}`),
+  delete_decision_hook: links("Decision hook deleted", ({ url = "" }) => say`deleted the decision hook at ${other(url)}`),
   // Logged for a new hook and for a change of its rule alone.
   add_plugin_hook: links(
     "Plugin set as a decision hook",
@@ -349,8 +349,8 @@ export const ACTIONS: Record<Action, Words> = {
     given.install_admin ? say`made ${named(given)} an install admin` : say`stopped ${named(given)} being an install admin`,
   ),
   install_plugin: install((given) => say`installed the plugin ${named(given)}`),
-  update_plugin: install((given) => say`updated the plugin ${named(given)}`),
-  remove_plugin: install((given) => say`removed the plugin ${named(given)}`),
+  upgrade_plugin: install((given) => say`upgraded the plugin ${named(given)}`),
+  delete_plugin: install((given) => say`deleted the plugin ${named(given)}`),
   set_plugin_enabled: install((given) => say`turned the plugin ${named(given)} ${given.enabled ? "on" : "off"}`),
   set_plugin_grant: install((given) => say`set what the plugin ${named(given)} may do`),
   set_plugin_limits: install((given) => say`set the limits of the plugin ${named(given)}`),

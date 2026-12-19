@@ -65,7 +65,7 @@ step() { # step <what> <command...>
 run="$out/run"
 mkdir "$run"
 start_server "$run"
-"$iof" flag new fast-boot >/dev/null
+"$iof" flag create fast-boot >/dev/null
 "$iof" flag set fast-boot off >/dev/null
 port="$(free_port SOCK_STREAM)"
 start_broker "$run" "$port"

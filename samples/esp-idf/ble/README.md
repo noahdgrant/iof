@@ -60,9 +60,9 @@ iof-server serve "$demo/iof.toml" 2>"$demo/iof-server.log" &
 Then make the flag the firmware declares, and a key for the gateway:
 
 ```sh
-iof flag new status-led
+iof flag create status-led
 iof flag set status-led off
-iof key new ble connector
+iof key create ble connector
 ```
 
 The last command prints the gateway's key, once. Keep it for step 4.

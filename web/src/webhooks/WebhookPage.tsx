@@ -113,8 +113,8 @@ export function WebhookPage() {
         <PageHeading title={host(webhook.url)} />
         <span className="mr-auto" />
         {session.webhooks && <ChangeButton offer="Edit" onClick={() => setAsked("edit")}>Edit</ChangeButton>}
-        <ChangeButton offer="Remove" variant="warning" onClick={() => setAsked("remove")}>
-          Remove
+        <ChangeButton offer="Delete" variant="warning" onClick={() => setAsked("remove")}>
+          Delete
         </ChangeButton>
       </header>
       {/* What was last read stays, and so does a change under way, when reading it again fails. */}

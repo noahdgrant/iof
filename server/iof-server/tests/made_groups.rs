@@ -423,7 +423,7 @@ async fn a_removed_made_group_comes_back_at_the_next_check_in_with_its_value() {
         .done(Method::DELETE, "/v1/groups/site=oslo", Value::Null)
         .await;
     assert!(fleet.names().await.is_empty());
-    let removed = fleet.logged("remove_group").await;
+    let removed = fleet.logged("delete_group").await;
     assert_eq!(removed[0]["detail"], json!({"group": "site=oslo"}));
 
     fleet.checks_in("d1", None).await;

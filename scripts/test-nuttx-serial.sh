@@ -64,7 +64,7 @@ iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 
 start_server "$out"
-"$iof" flag new green-led >/dev/null
+"$iof" flag create green-led >/dev/null
 # The simulator says where its pseudo terminal is on the host's stdout, which is a file
 # here, so it is told to write it at each line.
 stdbuf -oL "$out/nuttx-tree/build/nuttx" </dev/null >"$out/device.log" 2>&1 &

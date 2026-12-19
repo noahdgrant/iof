@@ -140,7 +140,7 @@ start() {
   local uart=$2
   shift 2
   start_server "$run"
-  "$iof" flag new status-led >/dev/null
+  "$iof" flag create status-led >/dev/null
   "$iof" flag set status-led off >/dev/null
   (cd "$run/build" && esptool.py --chip esp32 merge_bin --fill-flash-size 4MB \
     -o "$run/flash.bin" "@flash_args" >/dev/null)
@@ -243,7 +243,7 @@ mqtt_case() {
     fail "the MQTT sample did not build for QEMU: $name"
   run="$out/$name"
   start_server "$run"
-  "$iof" flag new status-led >/dev/null
+  "$iof" flag create status-led >/dev/null
   "$iof" flag set status-led off >/dev/null
   start_broker "$run" "$port"
   IOF_CONNECTOR_KEY="$connector_key" "$connector" --broker "127.0.0.1:$port" \

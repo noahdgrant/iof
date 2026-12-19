@@ -111,7 +111,7 @@ async fn a_429_is_retried() {
 async fn it_gives_up_after_three_attempts() {
     let server = flaky("DELETE", "/v1/devices/d", 503, 3).await;
     assert_eq!(
-        client(&server.uri()).remove_device("d").await,
+        client(&server.uri()).delete_device("d").await,
         Err(busy(503))
     );
     assert_eq!(calls(&server).await, 3);
@@ -124,7 +124,7 @@ async fn each_retry_is_noticed_with_the_failed_attempts_number() {
     let seen = noticed.clone();
     let client = client(&server.uri())
         .on_retry(move |error, attempt| seen.lock().unwrap().push((error.clone(), attempt)));
-    assert_eq!(client.remove_device("d").await, Err(busy(503)));
+    assert_eq!(client.delete_device("d").await, Err(busy(503)));
     assert_eq!(*noticed.lock().unwrap(), [(busy(503), 1), (busy(503), 2)]);
 }
 

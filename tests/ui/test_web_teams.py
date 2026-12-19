@@ -60,7 +60,7 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     dialog.get_by_label("Provider group").fill("radio-devs")
     app.confirm("Save")
     expect(app.row("radio")).to_contain_text("radio-devsAda Admin")
-    detail = app.logged("update_team")[1]
+    detail = app.logged("edit_team")[1]
     assert (detail["name"], detail["provider_group"]) == ("radio", "radio-devs")
 
     # Who the provider group gave leaves with the link.
@@ -70,7 +70,7 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     app.check("unlink")
     app.confirm("Save")
     expect(app.row("watchers")).to_contain_text("Nobody yet")
-    assert app.logged("update_team")[1] == {"id": linked, "name": "watchers", "provider_group": None}
+    assert app.logged("edit_team")[1] == {"id": linked, "name": "watchers", "provider_group": None}
 
     seeded.api("DELETE", "/v1/flags/new-ui/owners/key/1")
     seeded.api("PUT", f"/v1/flags/new-ui/owners/team/{team}")
@@ -150,4 +150,4 @@ def test_no_teams_and_a_viewer(app, seeded):
     expect(app.row("firmware").get_by_text("ci-13")).to_be_hidden()
     app.row("firmware").get_by_text("2 more").click()
     expect(app.row("firmware").get_by_text("ci-13")).to_be_visible()
-    expect(app.button("Change firmware")).to_have_count(0)
+    expect(app.button("Actions for firmware")).to_have_count(0)

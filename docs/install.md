@@ -120,7 +120,7 @@ export IOF_KEY
 echo "$IOF_KEY"
 ```
 
-`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles.md) says what each permission and limit allows.
+`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key create <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role create` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles.md) says what each permission and limit allows.
 
 ## 6. Start the server
 
@@ -173,7 +173,7 @@ It prints `{"devices": []}`: no device has checked in yet. `iof --help` lists ev
 Each connector calls the server with a connector key of its own, which works only for the check-in call:
 
 ```sh
-iof key new leshan connector
+iof key create leshan connector
 ```
 
 Give the `key` it prints to whoever runs the connector: the [Leshan connector](../connectors/lwm2m-leshan/README.md), or one written with the [connector guide](connector.md). `iof key revoke <id> --yes` stops a key working.
@@ -183,11 +183,11 @@ Give the `key` it prints to whoever runs the connector: the [Leshan connector](.
 One server can serve several independent products, each in a project of its own: its flags, devices, groups, settings, keys, roles and change log, which nothing done in another project reaches. An install has the project `default`, and with one product there is nothing to do. An install admin makes another:
 
 ```sh
-iof project new sensor
+iof project create sensor
 iof --project sensor flag list
 ```
 
-`--project`, or `IOF_PROJECT`, says which project `iof` works in; without it, `iof` works in the project of your key. A connector key belongs to the project it was made in, and that decides the project of each device it checks in, so make one for each project's connector with `iof --project sensor key new <name> connector`.
+`--project`, or `IOF_PROJECT`, says which project `iof` works in; without it, `iof` works in the project of your key. A connector key belongs to the project it was made in, and that decides the project of each device it checks in, so make one for each project's connector with `iof --project sensor key create <name> connector`.
 
 A new project builds no flag sets until the configuration names its signing key, which must not be the key of another project. Make a key that only `iof` can read, and print its public half as the 65 bytes a `struct iof_key`'s `point` takes:
 

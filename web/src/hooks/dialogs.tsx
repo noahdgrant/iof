@@ -90,10 +90,10 @@ export function SetDecisionHook(props: Context & { hook?: DecisionHook; last?: D
 export function RemoveDecisionHook({ hook, project, csrf, onClose }: Context & { hook: DecisionHook }) {
   return (
     <ChangeDialog
-      title="Remove the decision hook"
+      title="Delete the decision hook"
       project={project}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
       change={() =>
         operator(project).DELETE("/v1/decision-hooks/{id}", { params: { path: { id: hook.id } }, headers: { "X-IoF-CSRF": csrf } })

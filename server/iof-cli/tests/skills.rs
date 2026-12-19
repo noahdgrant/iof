@@ -203,7 +203,7 @@ fn a_command_iof_does_not_have_is_found() {
 
 #[test]
 fn a_command_with_quotes_and_a_named_command_run() {
-    let text = "```sh\niof flag new dark-mode --description \"A darker screen\"\n```\n\
+    let text = "```sh\niof flag create dark-mode --description \"A darker screen\"\n```\n\
                 Then `iof flag enable` and `iof --help`.\n";
     assert_eq!(commands_refused("t", text), Vec::<String>::new());
 }

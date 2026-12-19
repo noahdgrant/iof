@@ -62,9 +62,9 @@ def test_a_project_is_renamed_and_keeps_what_it_holds(app, server):
 
     app.change("demo", "Rename")
     dialog = app.dialog()
-    expect(dialog.get_by_label("New name")).to_have_value("demo")
+    expect(dialog.get_by_label("Name", exact=True)).to_have_value("demo")
     expect(dialog.get_by_role("button", name="Rename")).to_be_disabled()
-    dialog.get_by_label("New name").fill("heat-pumps")
+    dialog.get_by_label("Name", exact=True).fill("heat-pumps")
     app.check("rename")
     app.confirm("Rename")
 
@@ -110,7 +110,7 @@ def test_the_default_project_is_renamed_and_stays_the_default(app, server):
 
     app.change("default", "Rename")
     expect(app.dialog()).to_contain_text("It stays the default project")
-    app.dialog().get_by_label("New name").fill("main")
+    app.dialog().get_by_label("Name", exact=True).fill("main")
     app.confirm("Rename")
 
     expect(app.names()).to_have_text(["main"])

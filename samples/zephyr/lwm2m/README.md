@@ -53,7 +53,7 @@ build/zephyr/zephyr.exe
 It registers with `coap://127.0.0.1:5683` under its hardware ID in hex, which is both its LwM2M endpoint name and its device ID. Once it has checked in, `iof device list` shows it. Create the flag and turn it on:
 
 ```sh
-iof flag new new-greeting
+iof flag create new-greeting
 iof flag set new-greeting on
 ```
 

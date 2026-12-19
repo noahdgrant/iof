@@ -109,10 +109,10 @@ The release is the one tagged `v1.2.0` or `1.2.0`, and it holds `iof-plugin-<nam
 To move to the newest release:
 
 ```sh
-iof plugin update watch
+iof plugin upgrade watch
 ```
 
-The web UI has an Update button on the plugin's page. The newest release is the one with the highest version. It passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. A publisher that changed its key is followed only when you trust the new one and name it with `--publisher <fingerprint>`. The plugin's grant, whether it is on, its storage, the settings the new version still describes and the limits you gave are kept. A refused update changes nothing, and nothing is updated unless you ask. A configuration entry that names the older release leaves the update in place until you change the entry.
+The web UI has an Upgrade button on the plugin's page. The newest release is the one with the highest version. It passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. A publisher that changed its key is followed only when you trust the new one and name it with `--publisher <fingerprint>`. The plugin's grant, whether it is on, its storage, the settings the new version still describes and the limits you gave are kept. A refused upgrade changes nothing, and nothing is upgraded unless you ask. A configuration entry that names the older release leaves the upgrade in place until you change the entry.
 
 ### Publishers
 
@@ -159,7 +159,7 @@ iof plugin show watch
 
 This one counts the events it receives, and when a flag is disabled asks each device of the group `beta` for a full report. To use it as a decision hook that refuses every change while you say so, add `--hook deny` to the grant and set `freeze=true`. A hook's time limit must be under the server's `request_timeout_seconds`.
 
-`iof plugin disable watch` stops it, and `iof plugin remove watch --yes` removes it with its storage. The change log of the install, `iof install-log show`, records each of these.
+`iof plugin disable watch` stops it, and `iof plugin delete watch --yes` removes it with its storage. The change log of the install, `iof install-log show`, records each of these.
 
 ## Rollout schedules
 
@@ -308,7 +308,7 @@ Attachment::new(
 )
 ```
 
-A plugin may also be a project's **field source**: it is asked at each check-in for a device's values of the fields defined as set by a plugin (`iof field new device tier --plugin --must-be-known`), and that check-in's flag set follows the answer. See [a field source](#a-field-source).
+A plugin may also be a project's **field source**: it is asked at each check-in for a device's values of the fields defined as set by a plugin (`iof field create device tier --plugin --must-be-known`), and that check-in's flag set follows the answer. See [a field source](#a-field-source).
 
 A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 

@@ -87,7 +87,7 @@ checked_in() { iof device show "$1" >/dev/null 2>&1; }
 
 # connector_key: a new connector key for the serial connector.
 connector_key() {
-  iof key new serial connector | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])'
+  iof key create serial connector | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])'
 }
 
 # wait_for_an_end: until one of the programs ends, then stops the rest and fails.

@@ -29,7 +29,7 @@ Back in the first, run `iof` inside the container, create the flag the device de
 
 ```sh
 iof() { docker compose -f samples/quickstart/compose.yaml exec -T quickstart iof "$@"; }
-iof flag new new-greeting
+iof flag create new-greeting
 iof flag set new-greeting on
 ```
 

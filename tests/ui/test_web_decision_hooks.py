@@ -68,13 +68,13 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     app.check("edit")
     app.confirm("Save")
     expect(row).to_contain_text("500 msAllow the change")
-    by, detail = app.logged("set_decision_hook")
+    by, detail = app.logged("edit_decision_hook")
     assert (by, detail["timeout_ms"], detail["on_no_answer"]) == ("Ada Admin", 500, "allow")
 
-    app.change(URL, "Remove")
+    app.change(URL, "Delete")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.check("remove")
-    app.confirm("Remove")
+    app.confirm("Delete")
     expect(main).to_contain_text("No decision hooks yet.")
     expect(app.page.get_by_role("heading", name="Decision hooks", exact=True)).to_be_focused()
     assert app.logged("delete_decision_hook")[0] == "Ada Admin"
@@ -102,8 +102,8 @@ def test_the_form_says_that_the_hook_changed_meanwhile(app, seeded):
     expect(dialog.get_by_label("How long")).to_have_value("500")
     dialog.get_by_role("button", name="Cancel").click()
 
-    app.change(URL, "Remove")
-    app.confirm("Remove")
+    app.change(URL, "Delete")
+    app.confirm("Delete")
     expect(app.row(other)).to_be_visible()
     expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 

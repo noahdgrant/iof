@@ -96,7 +96,7 @@ function AddOwner({ session, project, taken, onAdd }: { session: Session; projec
     setTyped("");
   };
   return (
-    <div role="group" aria-label="New owner" className="mb-3 flex flex-wrap items-center gap-1.5">
+    <div role="group" aria-label="Owner to add" className="mb-3 flex flex-wrap items-center gap-1.5">
       <select
         aria-label="Kind of owner"
         className={inline}

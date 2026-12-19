@@ -71,10 +71,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Noun {
-    /// Create, set, freeze, disable and remove flags, and set their owners
+    /// Create, set, freeze, disable and delete flags, and add and remove their owners
     #[command(subcommand)]
     Flag(FlagVerb),
-    /// List, make, change and remove flag templates, which new flags start from
+    /// List, create, edit and delete flag templates, which flags are created from
     #[command(subcommand)]
     Template(TemplateVerb),
     /// Create groups and set their devices
@@ -83,34 +83,34 @@ pub enum Noun {
     /// Hold groups off every flag of the project, whatever the flags' settings, as an admin
     #[command(subcommand, name = "standing-exclusion")]
     StandingExclusion(StandingVerb),
-    /// List, show and remove devices, and ask one for a full report
+    /// List, show and delete devices, and ask one for a full report
     #[command(subcommand)]
     Device(DeviceVerb),
     /// Define the custom fields of devices and flags
     #[command(subcommand)]
     Field(FieldVerb),
-    /// Create, list, change and revoke operator and connector keys
+    /// Create, list, set the access of and revoke operator and connector keys
     #[command(subcommand)]
     Key(KeyVerb),
     /// List the people who sign in to the web UI, and set their access
     #[command(subcommand)]
     Person(PersonVerb),
-    /// List roles, and make, change and remove custom ones
+    /// List roles, and create, edit and delete custom ones
     #[command(subcommand)]
     Role(RoleVerb),
-    /// List, make and remove teams, and set their members
+    /// List, create, edit and delete teams, and set their members
     #[command(subcommand)]
     Team(TeamVerb),
-    /// Register, change and remove the endpoints IoF tells what it did
+    /// Create, edit and delete the endpoints IoF tells what it did
     #[command(subcommand)]
     Webhook(WebhookVerb),
     /// See what was sent to a webhook, and what failed
     #[command(subcommand)]
     Delivery(DeliveryVerb),
-    /// Register, change and remove the services asked before a change takes effect
+    /// Create, edit and delete the services asked before a change takes effect
     #[command(subcommand, name = "decision-hook")]
     DecisionHook(DecisionHookVerb),
-    /// Install, grant, turn on and off and remove plugins, as an install admin
+    /// Install, grant, turn on and off, upgrade and delete plugins, as an install admin
     #[command(subcommand)]
     Plugin(PluginVerb),
     /// Trust the publishers whose signed plugins may be installed, as an install admin
@@ -124,7 +124,7 @@ pub enum Noun {
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
     /// Make the project match a file of flags, groups, settings and field values, or
-    /// change nothing
+    /// leave it as it is
     #[command(after_help = "Example:\n  iof import fleet.json --dry-run\n\n\
                             The file creates what it names, changes what exists to match it, and removes\n\
                             nothing. One with an error is refused whole, naming the line. A dry run prints\n\
@@ -199,17 +199,16 @@ pub enum FlagVerb {
     Reverts { name: String },
     /// Create a flag. A name already used is refused
     #[command(
-        visible_alias = "create",
-        after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"\n  \
+        after_help = "Example:\n  iof flag create dark-mode --description \"A darker screen\"\n  \
                       iof flag create dark-mode --template radio\n  \
-                      iof flag new dark-mode --firmware-range 2.1.0.. --hardware B"
+                      iof flag create dark-mode --firmware-range 2.1.0.. --hardware B"
     )]
-    New {
+    Create {
         name: String,
         /// What the flag turns on. With --template, it takes the place of the template's
         #[arg(long)]
         description: Option<String>,
-        /// Start the flag from this flag template, which gives it its limits, owners, field
+        /// Create the flag from this flag template, which gives it its limits, owners, field
         /// values and first settings
         #[arg(long)]
         template: Option<String>,
@@ -464,7 +463,7 @@ pub enum FlagVerb {
     Sync {
         /// The folder of flag files, one for each flag, NAME.live or NAME.restart
         folder: PathBuf,
-        /// Start each new flag from this flag template
+        /// Create each flag from this flag template
         #[arg(long)]
         template: Option<String>,
         /// Let each new flag run only on this firmware version and later, narrowing the
@@ -570,9 +569,9 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device tier --choice standard --choice vip\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown\n  iof field new device tier --plugin --must-be-known"
+        after_help = "Example:\n  iof field create device site\n  iof field create device tier --choice standard --choice vip\n  iof field create device modem --as-version\n  iof field create device channel --reported\n  iof field create device tier --must-be-known\n  iof field create device region --connector --may-be-unknown\n  iof field create device tier --plugin --must-be-known"
     )]
-    New {
+    Create {
         on: FieldOn,
         name: String,
         /// The device field holds a version, such as 38.30 or 1.2.3-rc.1, which conditions may compare
@@ -639,9 +638,9 @@ pub enum FieldVerb {
         #[arg(long, conflicts_with = "max_groups")]
         stop: bool,
     },
-    /// Remove a field and its values, as a project's admin. One a group's match uses stays
-    #[command(after_help = "Example:\n  iof field remove device site --yes")]
-    Remove {
+    /// Delete a field and its values, as a project's admin. One a group's match uses stays
+    #[command(after_help = "Example:\n  iof field delete device site --yes")]
+    Delete {
         on: FieldOn,
         name: String,
         /// Confirm the removal
@@ -695,12 +694,12 @@ pub enum TemplateVerb {
     /// Show one flag template
     #[command(after_help = "Example:\n  iof template show radio")]
     Show { name: String },
-    /// Make a flag template. Every part is optional
+    /// Create a flag template. Every part is optional
     #[command(
-        after_help = "Example:\n  iof template new radio --hardware B --owner team:2 \
+        after_help = "Example:\n  iof template create radio --hardware B --owner team:2 \
                       --all-devices off --group beta=on"
     )]
-    New {
+    Create {
         name: String,
         #[command(flatten)]
         parts: TemplateArgs,
@@ -708,8 +707,8 @@ pub enum TemplateVerb {
     /// Replace the whole flag template: a part left out is gone, but for its attachments,
     /// which `iof template attach` and `detach` change. No flag made from it changes. With
     /// no part and --yes, it gives a new flag nothing
-    #[command(after_help = "Example:\n  iof template set radio --group beta=10%")]
-    Set {
+    #[command(after_help = "Example:\n  iof template edit radio --group beta=10%")]
+    Edit {
         name: String,
         #[command(flatten)]
         parts: TemplateArgs,
@@ -717,9 +716,9 @@ pub enum TemplateVerb {
         #[arg(long)]
         yes: bool,
     },
-    /// Remove a flag template. The flags made from it keep what they were given
-    #[command(after_help = "Example:\n  iof template remove radio --yes")]
-    Remove {
+    /// Delete a flag template. The flags made from it keep what they were given
+    #[command(after_help = "Example:\n  iof template delete radio --yes")]
+    Delete {
         name: String,
         /// Confirm the removal
         #[arg(long)]
@@ -906,8 +905,8 @@ pub enum GroupVerb {
     #[command(after_help = "Example:\n  iof group list --search lab --limit 20")]
     List(Paging),
     /// Create a group
-    #[command(after_help = "Example:\n  iof group new beta")]
-    New { name: String },
+    #[command(after_help = "Example:\n  iof group create beta")]
+    Create { name: String },
     /// Replace the group's devices. With none, the group is emptied
     #[command(after_help = "Example:\n  iof group set beta sensor-17 sensor-18")]
     Set { name: String, devices: Vec<String> },
@@ -1018,9 +1017,9 @@ pub enum DeviceVerb {
     /// Show one device: versions, key IDs, each flag's state and pending changes
     #[command(after_help = "Example:\n  iof device show sensor-17")]
     Show { id: String },
-    /// Remove a device with its settings and group membership
-    #[command(after_help = "Example:\n  iof device remove sensor-17 --yes")]
-    Remove {
+    /// Delete a device with its settings and group membership
+    #[command(after_help = "Example:\n  iof device delete sensor-17 --yes")]
+    Delete {
         id: String,
         /// Confirm the removal
         #[arg(long)]
@@ -1234,8 +1233,8 @@ pub struct Limit {
 pub enum KeyVerb {
     /// Create an operator key with a role, or a connector key. The key is printed once and
     /// never again
-    #[command(after_help = "Example:\n  iof key new bob operator --group beta --own-flags")]
-    New {
+    #[command(after_help = "Example:\n  iof key create bob operator --group beta --own-flags")]
+    Create {
         name: String,
         /// viewer, operator, admin or a custom role of an operator key; connector for a key
         /// that reaches only the check-in call; or install-admin for a key that manages the
@@ -1289,22 +1288,24 @@ pub enum RoleVerb {
     /// List every role with its permissions. The admin role holds every permission
     #[command(after_help = "Example:\n  iof role list")]
     List,
-    /// Make a custom role with these permissions. `iof role list` shows every permission,
+    /// Create a custom role with these permissions. `iof role list` shows every permission,
     /// under admin
-    #[command(after_help = "Example:\n  iof role new rollout flags.set flags.retry devices.read")]
-    New {
+    #[command(
+        after_help = "Example:\n  iof role create rollout flags.set flags.retry devices.read"
+    )]
+    Create {
         name: String,
         permissions: Vec<String>,
     },
     /// Replace a custom role's permissions, at once for every key and person with it
-    #[command(after_help = "Example:\n  iof role set rollout flags.set devices.read")]
-    Set {
+    #[command(after_help = "Example:\n  iof role edit rollout flags.set devices.read")]
+    Edit {
         name: String,
         permissions: Vec<String>,
     },
-    /// Remove a custom role that no key, person or sign-in mapping uses
-    #[command(after_help = "Example:\n  iof role remove rollout --yes")]
-    Remove {
+    /// Delete a custom role that no key, person or sign-in mapping uses
+    #[command(after_help = "Example:\n  iof role delete rollout --yes")]
+    Delete {
         name: String,
         /// Confirm the removal
         #[arg(long)]
@@ -1317,9 +1318,9 @@ pub enum TeamVerb {
     /// List every team with its members
     #[command(after_help = "Example:\n  iof team list")]
     List,
-    /// Make a team
-    #[command(after_help = "Example:\n  iof team new radio --provider-group radio-devs")]
-    New {
+    /// Create a team
+    #[command(after_help = "Example:\n  iof team create radio --provider-group radio-devs")]
+    Create {
         name: String,
         /// The identity provider's group whose people join as they sign in
         #[arg(long = "provider-group", value_name = "GROUP")]
@@ -1349,9 +1350,9 @@ pub enum TeamVerb {
         #[arg(long = "person", value_name = "ID")]
         people: Vec<i64>,
     },
-    /// Remove a team that is no flag's only owner
-    #[command(after_help = "Example:\n  iof team remove 2 --yes")]
-    Remove {
+    /// Delete a team that is no flag's only owner
+    #[command(after_help = "Example:\n  iof team delete 2 --yes")]
+    Delete {
         id: i64,
         /// Confirm the removal
         #[arg(long)]
@@ -1367,21 +1368,21 @@ pub enum WebhookVerb {
     /// Register an https endpoint for these events. Its secret is printed once and never
     /// again. A mistyped event is refused with the list of events
     #[command(
-        after_help = "Example:\n  iof webhook new https://hooks.example.net/iof flag.disabled device.flag_reverted"
+        after_help = "Example:\n  iof webhook create https://hooks.example.net/iof flag.disabled device.flag_reverted"
     )]
-    New { url: String, events: Vec<String> },
+    Create { url: String, events: Vec<String> },
     /// Replace an endpoint's URL and events, keeping its secret
     #[command(
-        after_help = "Example:\n  iof webhook set 1 https://hooks.example.net/iof flag.disabled"
+        after_help = "Example:\n  iof webhook edit 1 https://hooks.example.net/iof flag.disabled"
     )]
-    Set {
+    Edit {
         id: i64,
         url: String,
         events: Vec<String>,
     },
-    /// Remove an endpoint with its secret and its deliveries
-    #[command(after_help = "Example:\n  iof webhook remove 1 --yes")]
-    Remove {
+    /// Delete an endpoint with its secret and its deliveries
+    #[command(after_help = "Example:\n  iof webhook delete 1 --yes")]
+    Delete {
         id: i64,
         /// Confirm the removal
         #[arg(long)]
@@ -1407,9 +1408,9 @@ pub enum DecisionHookVerb {
     /// Register an https service that allows or denies each change that can turn a flag on.
     /// Its secret is printed once and never again
     #[command(
-        after_help = "Example:\n  iof decision-hook new https://decide.example.net/iof 2000 deny"
+        after_help = "Example:\n  iof decision-hook create https://decide.example.net/iof 2000 deny"
     )]
-    New {
+    Create {
         url: String,
         /// How long a change waits for the answer, in milliseconds
         timeout_ms: u64,
@@ -1418,9 +1419,9 @@ pub enum DecisionHookVerb {
     },
     /// Replace a hook's URL, timeout and rule, keeping its secret
     #[command(
-        after_help = "Example:\n  iof decision-hook set 1 https://decide.example.net/iof 2000 allow"
+        after_help = "Example:\n  iof decision-hook edit 1 https://decide.example.net/iof 2000 allow"
     )]
-    Set {
+    Edit {
         id: i64,
         url: String,
         /// How long a change waits for the answer, in milliseconds
@@ -1428,9 +1429,9 @@ pub enum DecisionHookVerb {
         /// What happens to a change when the service gives no answer
         on_no_answer: NoAnswer,
     },
-    /// Remove a hook with its secret. No change is put to it again
-    #[command(after_help = "Example:\n  iof decision-hook remove 1 --yes")]
-    Remove {
+    /// Delete a hook with its secret. No change is put to it again
+    #[command(after_help = "Example:\n  iof decision-hook delete 1 --yes")]
+    Delete {
         id: i64,
         /// Confirm the removal
         #[arg(long)]
@@ -1497,23 +1498,23 @@ pub enum PluginVerb {
         #[arg(long)]
         call_timeout: Option<u64>,
     },
-    /// Update a plugin installed from a repository to its newest release. Its grant stays
+    /// Upgrade a plugin installed from a repository to its newest release. Its grant stays
     #[command(
-        after_help = "Example:\n  iof plugin update watch\n\nThe new version has to be higher, \
+        after_help = "Example:\n  iof plugin upgrade watch\n\nThe new version has to be higher, \
                       declare the same name and be signed by the same publisher. If the \
                       publisher changed its key, trust the new one and give its fingerprint \
                       as --publisher."
     )]
-    Update {
+    Upgrade {
         name: String,
         /// The fingerprint of another trusted publisher, which the new version may be
         /// signed by
         #[arg(long, value_name = "FINGERPRINT")]
         publisher: Option<String>,
     },
-    /// Remove a plugin with its grant, settings and storage
-    #[command(after_help = "Example:\n  iof plugin remove watch --yes")]
-    Remove {
+    /// Delete a plugin with its grant, settings and storage
+    #[command(after_help = "Example:\n  iof plugin delete watch --yes")]
+    Delete {
         name: String,
         /// Confirm the removal
         #[arg(long)]
@@ -1693,9 +1694,9 @@ pub enum ScheduleTemplateVerb {
                       --confirmed 95"
     )]
     Edit(ScheduleTemplateOptions),
-    /// Remove a schedule template. A schedule created from it goes on
-    #[command(after_help = "Example:\n  iof schedule template remove standard")]
-    Remove { name: String },
+    /// Delete a schedule template. A schedule created from it goes on
+    #[command(after_help = "Example:\n  iof schedule template delete standard")]
+    Delete { name: String },
     /// Say which schedule template `iof schedule create <flag>` would take from the flag's
     /// rollout, or why none
     #[command(after_help = "Example:\n  iof schedule template for dark-mode")]
@@ -1845,8 +1846,8 @@ pub enum ProjectVerb {
     #[command(after_help = "Example:\n  iof project list")]
     List,
     /// Create a project, as an install admin
-    #[command(after_help = "Example:\n  iof project new heat-pump")]
-    New { name: String },
+    #[command(after_help = "Example:\n  iof project create heat-pump")]
+    Create { name: String },
     /// Rename a project, as an install admin. Change what the server's configuration
     /// names it first
     #[command(
@@ -2013,8 +2014,8 @@ async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>,
         ScheduleVerb::Template(ScheduleTemplateVerb::Edit(options)) => {
             ("schedule-template-edit", schedule_template_body(options)?)
         }
-        ScheduleVerb::Template(ScheduleTemplateVerb::Remove { name }) => {
-            ("schedule-template-remove", json!({"name": name}))
+        ScheduleVerb::Template(ScheduleTemplateVerb::Delete { name }) => {
+            ("schedule-template-delete", json!({"name": name}))
         }
         ScheduleVerb::Template(ScheduleTemplateVerb::For { flag }) => {
             ("schedule-template-for", json!({"flag": flag}))
@@ -2341,7 +2342,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             FlagVerb::Show { name } => printed(client.flag(name).await?),
             FlagVerb::Status { name } => printed(client.flag_status(name).await?),
             FlagVerb::Reverts { name } => printed(client.flag_reverts(name).await?),
-            FlagVerb::New {
+            FlagVerb::Create {
                 name,
                 description,
                 template,
@@ -2603,10 +2604,10 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         Noun::Template(verb) => match verb {
             TemplateVerb::List => printed(client.templates().await?),
             TemplateVerb::Show { name } => printed(client.template(name).await?),
-            TemplateVerb::New { name, parts } => {
+            TemplateVerb::Create { name, parts } => {
                 printed(client.create_template(name, &parts.parts()?).await?)
             }
-            TemplateVerb::Set { name, parts, yes } => {
+            TemplateVerb::Edit { name, parts, yes } => {
                 let mut parts = parts.parts()?;
                 confirmed(
                     *yes || parts != TemplateParts::default(),
@@ -2623,11 +2624,11 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                         value: shown.value,
                     })
                     .collect();
-                printed(client.set_template(name, &parts).await?)
+                printed(client.edit_template(name, &parts).await?)
             }
-            TemplateVerb::Remove { name, yes } => {
+            TemplateVerb::Delete { name, yes } => {
                 confirmed(*yes, format!("removes the flag template \"{name}\""))?;
-                client.remove_template(name).await?;
+                client.delete_template(name).await?;
                 Ok(None)
             }
             TemplateVerb::Attach { .. } => Ok(None),
@@ -2646,7 +2647,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Group(verb) => match verb {
             GroupVerb::List(paging) => printed(client.find_groups(&paging.into()).await?),
-            GroupVerb::New { name } => printed(client.create_group(name).await?),
+            GroupVerb::Create { name } => printed(client.create_group(name).await?),
             GroupVerb::Set { name, devices } => {
                 client.set_group_devices(name, devices).await?;
                 Ok(None)
@@ -2662,7 +2663,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     *yes,
                     format!("deletes the group \"{name}\" with its devices or conditions"),
                 )?;
-                client.remove_group(name).await?;
+                client.delete_group(name).await?;
                 Ok(None)
             }
             GroupVerb::Devices { name, paging } => {
@@ -2730,12 +2731,12 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 printed(client.find_devices(&query).await?)
             }
             DeviceVerb::Show { id } => printed(client.device(id).await?),
-            DeviceVerb::Remove { id, yes } => {
+            DeviceVerb::Delete { id, yes } => {
                 confirmed(
                     *yes,
                     format!("removes device \"{id}\" with its settings and group membership"),
                 )?;
-                client.remove_device(id).await?;
+                client.delete_device(id).await?;
                 Ok(None)
             }
             DeviceVerb::Report { id } => {
@@ -2754,7 +2755,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         Noun::Field(verb) => match verb {
             FieldVerb::List => printed(client.fields().await?),
             // --choice takes no source, so the field is one operators set.
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2772,7 +2773,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     )
                     .await?,
             ),
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2803,7 +2804,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     "only a device field is set by a plugin".to_owned(),
                 )),
             },
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2838,7 +2839,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     "only a device field is set by the connector".to_owned(),
                 )),
             },
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2855,7 +2856,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     "only a device field must be known".to_owned(),
                 )),
             },
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2867,7 +2868,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     "only a device field is reported by devices".to_owned(),
                 )),
             },
-            FieldVerb::New {
+            FieldVerb::Create {
                 on,
                 name,
                 as_version,
@@ -2906,7 +2907,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 }
                 Ok(None)
             }
-            FieldVerb::Remove { on, name, yes } => {
+            FieldVerb::Delete { on, name, yes } => {
                 let target = FieldTarget::from(*on);
                 let what = match on {
                     FieldOn::Device => "device",
@@ -2916,12 +2917,12 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     *yes,
                     format!("removes the {what} field \"{name}\" and its value on every {what}"),
                 )?;
-                client.remove_field(target, name).await?;
+                client.delete_field(target, name).await?;
                 Ok(None)
             }
         },
         Noun::Key(verb) => match verb {
-            KeyVerb::New { name, role, limit } => {
+            KeyVerb::Create { name, role, limit } => {
                 if role != "connector" && role != "install-admin" {
                     let access = access(role, limit);
                     return printed(
@@ -2980,22 +2981,22 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Role(verb) => match verb {
             RoleVerb::List => printed(client.roles().await?),
-            RoleVerb::New { name, permissions } => {
+            RoleVerb::Create { name, permissions } => {
                 printed(client.create_role(name, permissions).await?)
             }
-            RoleVerb::Set { name, permissions } => {
-                client.set_role(name, permissions).await?;
+            RoleVerb::Edit { name, permissions } => {
+                client.edit_role(name, permissions).await?;
                 Ok(None)
             }
-            RoleVerb::Remove { name, yes } => {
+            RoleVerb::Delete { name, yes } => {
                 confirmed(*yes, format!("removes role \"{name}\""))?;
-                client.remove_role(name).await?;
+                client.delete_role(name).await?;
                 Ok(None)
             }
         },
         Noun::Team(verb) => match verb {
             TeamVerb::List => printed(client.teams().await?),
-            TeamVerb::New {
+            TeamVerb::Create {
                 name,
                 provider_group,
             } => printed(client.create_team(name, provider_group.as_deref()).await?),
@@ -3010,7 +3011,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     None if *no_provider_group => TeamLink::Unlink,
                     None => TeamLink::Keep,
                 };
-                client.update_team(*id, name, link).await?;
+                client.edit_team(*id, name, link).await?;
                 Ok(None)
             }
             TeamVerb::Set { id, keys, people } => {
@@ -3023,28 +3024,30 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.set_team_members(*id, &members).await?;
                 Ok(None)
             }
-            TeamVerb::Remove { id, yes } => {
+            TeamVerb::Delete { id, yes } => {
                 confirmed(
                     *yes,
                     format!("removes team {id} with its members and its ownership of flags"),
                 )?;
-                client.remove_team(*id).await?;
+                client.delete_team(*id).await?;
                 Ok(None)
             }
         },
         Noun::Webhook(verb) => match verb {
             WebhookVerb::List => printed(client.webhooks().await?),
-            WebhookVerb::New { url, events } => printed(client.create_webhook(url, events).await?),
-            WebhookVerb::Set { id, url, events } => {
-                client.set_webhook(*id, url, events).await?;
+            WebhookVerb::Create { url, events } => {
+                printed(client.create_webhook(url, events).await?)
+            }
+            WebhookVerb::Edit { id, url, events } => {
+                client.edit_webhook(*id, url, events).await?;
                 Ok(None)
             }
-            WebhookVerb::Remove { id, yes } => {
+            WebhookVerb::Delete { id, yes } => {
                 confirmed(
                     *yes,
                     format!("removes webhook {id} with its secret and its deliveries"),
                 )?;
-                client.remove_webhook(*id).await?;
+                client.delete_webhook(*id).await?;
                 Ok(None)
             }
         },
@@ -3053,7 +3056,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         }
         Noun::DecisionHook(verb) => match verb {
             DecisionHookVerb::List => printed(client.decision_hooks().await?),
-            DecisionHookVerb::New {
+            DecisionHookVerb::Create {
                 url,
                 timeout_ms,
                 on_no_answer,
@@ -3062,23 +3065,23 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     .create_decision_hook(url, *timeout_ms, (*on_no_answer).into())
                     .await?,
             ),
-            DecisionHookVerb::Set {
+            DecisionHookVerb::Edit {
                 id,
                 url,
                 timeout_ms,
                 on_no_answer,
             } => {
                 client
-                    .set_decision_hook(*id, url, *timeout_ms, (*on_no_answer).into())
+                    .edit_decision_hook(*id, url, *timeout_ms, (*on_no_answer).into())
                     .await?;
                 Ok(None)
             }
-            DecisionHookVerb::Remove { id, yes } => {
+            DecisionHookVerb::Delete { id, yes } => {
                 confirmed(
                     *yes,
                     format!("removes decision hook {id}, so no change is put to it again"),
                 )?;
-                client.remove_decision_hook(*id).await?;
+                client.delete_decision_hook(*id).await?;
                 Ok(None)
             }
         },
@@ -3178,15 +3181,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     ),
                 }
             }
-            PluginVerb::Update { name, publisher } => {
-                printed(client.update_plugin(name, publisher.as_deref()).await?)
+            PluginVerb::Upgrade { name, publisher } => {
+                printed(client.upgrade_plugin(name, publisher.as_deref()).await?)
             }
-            PluginVerb::Remove { name, yes } => {
+            PluginVerb::Delete { name, yes } => {
                 confirmed(
                     *yes,
                     format!("removes plugin \"{name}\" with its grant, settings and storage"),
                 )?;
-                client.remove_plugin(name).await?;
+                client.delete_plugin(name).await?;
                 Ok(None)
             }
             PluginVerb::Enable { name } => {
@@ -3232,7 +3235,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         }
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),
-            ProjectVerb::New { name } => printed(client.create_project(name).await?),
+            ProjectVerb::Create { name } => printed(client.create_project(name).await?),
             ProjectVerb::Rename { from, to } => printed(client.rename_project(from, to).await?),
         },
         Noun::InstallAdmin(verb) => match verb {

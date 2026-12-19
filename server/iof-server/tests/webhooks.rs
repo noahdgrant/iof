@@ -1274,7 +1274,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
                         "events": ["flag.created", "flag.disabled"]})
             ),
             (
-                &json!("set_webhook"),
+                &json!("edit_webhook"),
                 &json!({"id": 1, "url": "https://other.example.net:8443", "events": ["plugin"]})
             ),
             (

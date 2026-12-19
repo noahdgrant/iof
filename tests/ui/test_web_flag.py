@@ -140,7 +140,7 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     app.confirm("Turn off")
     app.made("set_setting", {"scope": "all", "value": "off"}, says="turned the flag off for all devices")
 
-    button("Change the share of all devices, now 0%").click()
+    button("Edit the share of all devices, now 0%").click()
     share = app.dialog().get_by_label("Share of all devices, in percent")
     share.fill("2.5")
     expect(app.dialog().get_by_role("button", name="Set", exact=True)).to_be_disabled()

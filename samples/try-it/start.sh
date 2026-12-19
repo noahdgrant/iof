@@ -59,13 +59,13 @@ for device in linux-1 linux-2 linux-3; do
   start_device "$device" "$key" >"$dir/$device.log" 2>&1
 done
 {
-  iof flag new new-greeting --description "The simulated devices' new greeting"
+  iof flag create new-greeting --description "The simulated devices' new greeting"
   iof flag set new-greeting on --device linux-1
-  iof group new lab
+  iof group create lab
   iof group add lab linux-2
   iof flag set new-greeting on --group lab
-  iof flag new faster-sync --description "Check in more often"
-  iof flag new low-power-radio --description "Lower the radio's transmit power"
+  iof flag create faster-sync --description "Check in more often"
+  iof flag create low-power-radio --description "Lower the radio's transmit power"
 } >/dev/null
 
 touch "$dir/ready"

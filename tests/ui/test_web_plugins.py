@@ -184,13 +184,13 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     expect(app.button("Turn on")).to_be_visible()
     assert app.installed_log("set_plugin_enabled")[1] == {"name": "example", "enabled": False}
 
-    app.button("Remove").click()
+    app.button("Delete").click()
     app.check("remove")
-    app.confirm("Remove")
+    app.confirm("Delete")
     app.heading("Plugins")
     expect(app.page.get_by_role("heading", name="Plugins", exact=True)).to_be_focused()
     expect(main).to_contain_text("No plugins yet.")
-    assert app.installed_log("remove_plugin")[0] == "Ada Admin"
+    assert app.installed_log("delete_plugin")[0] == "Ada Admin"
 
 
 @pytest.mark.changes("PUT /v1/plugins/{name}/limits")
@@ -355,7 +355,7 @@ def test_a_plugin_comes_from_a_url_signed_by_a_trusted_publisher(app, seeded, co
     for says in ["Version1.2.0", "Publisheracme", f"Installed from{url}", acme.fingerprint]:
         expect(origin).to_contain_text(says)
     # A URL has no versions to update to.
-    expect(app.button("Update")).to_have_count(0)
+    expect(app.button("Upgrade")).to_have_count(0)
 
     # A file can carry its signature.
     signed = tmp_path / "example.wasm.minisig"
@@ -406,11 +406,11 @@ def test_a_publisher_is_shown_by_the_fingerprint_the_server_has(app, seeded):
     app.page.reload()
     app.change("acme", "Remove")
     app.confirm("Remove")
-    expect(app.button("Change northwind")).to_be_visible()
+    expect(app.button("Actions for northwind")).to_be_visible()
     expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 
 
-@pytest.mark.changes("POST /v1/plugins/{name}/update")
+@pytest.mark.changes("POST /v1/plugins/{name}/upgrade")
 def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forge):
     open_plugins(app)
     dialog, acme, next_key, built = app.dialog(), Publisher(), Publisher(), component.read_bytes()
@@ -431,26 +431,26 @@ def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forg
     origin = section(app, "Component")
     expect(origin).to_contain_text("Version1.0.0")
 
-    app.button("Update").click()
+    app.button("Upgrade").click()
     expect(dialog).to_contain_text("Takes the newest release after version 1.0.0 of acme/watch.")
     expect(dialog).to_contain_text("The release must be signed by acme, the publisher of this version, unless you choose another.")
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/plugins/example/update", 400)
-    dialog.get_by_role("button", name="Update").click()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/plugins/example/upgrade", 400)
+    dialog.get_by_role("button", name="Upgrade").click()
     expect(dialog.get_by_role("alert")).to_contain_text("1.0.0")
     app.check("nothing-newer")
     release("1.1.0", acme)
-    app.confirm("Update")
+    app.confirm("Upgrade")
     expect(origin).to_contain_text("Version1.1.0")
-    by, detail = app.installed_log("update_plugin")
+    by, detail = app.installed_log("upgrade_plugin")
     assert (by, detail["version"]) == ("Ada Admin", "1.1.0")
 
     # A publisher's new key is followed only when the person names it.
     release("1.2.0", next_key)
-    app.button("Update").click()
-    dialog.get_by_role("button", name="Update").click()
+    app.button("Upgrade").click()
+    dialog.get_by_role("button", name="Upgrade").click()
     expect(dialog.get_by_role("alert")).to_be_visible()
     dialog.get_by_label("Signed by").select_option(next_key.fingerprint)
-    app.confirm("Update")
+    app.confirm("Upgrade")
     expect(origin).to_contain_text("Version1.2.0")
     expect(origin).to_contain_text("Publisheracme-2027")
 

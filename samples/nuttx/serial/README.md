@@ -53,8 +53,8 @@ Make the flag, which is off until you set it, and a key for the connector:
 
 ```sh
 sleep 1
-iof flag new green-led
-iof key new serial connector
+iof flag create green-led
+iof key create serial connector
 ```
 
 Keep the `key` the last command prints.

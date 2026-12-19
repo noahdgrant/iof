@@ -70,7 +70,7 @@ scp -q -r "$out/sample.elf" connectors/serial connectors/tcp \
 board_erase "$out/erase.log" || { cat "$out/erase.log" >&2; fail "the board was not erased"; }
 
 start_server "$out"
-"$iof" flag new new-led >/dev/null
+"$iof" flag create new-led >/dev/null
 "$iof" flag set new-led off >/dev/null
 ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:$http_port:127.0.0.1:$http_port" "$pi" \
   "IOF_CONNECTOR_KEY=$connector_key exec python3 $remote/serial/serial_connector.py \

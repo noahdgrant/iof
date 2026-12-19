@@ -22,10 +22,10 @@ allow_http = false            # true lets an endpoint be http, which anyone on t
 You need the admin role in the project, not limited to groups.
 
 ```sh
-iof webhook new https://hooks.example.net/iof flag.disabled device.flag_reverted
+iof webhook create https://hooks.example.net/iof flag.disabled device.flag_reverted
 ```
 
-The answer holds the endpoint's `secret`, which starts `whsec_`. IoF shows it only this once, so store it with your receiver. To change it, or if you lose it, remove the endpoint and register it again: a project has one endpoint for each URL. `iof webhook list`, `iof webhook set` and `iof webhook remove` manage endpoints, and the web UI has a Webhooks page.
+The answer holds the endpoint's `secret`, which starts `whsec_`. IoF shows it only this once, so store it with your receiver. To change it, or if you lose it, remove the endpoint and register it again: a project has one endpoint for each URL. `iof webhook list`, `iof webhook edit` and `iof webhook delete` manage endpoints, and the web UI has a Webhooks page.
 
 ## 3. Verify each delivery
 

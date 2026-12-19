@@ -82,10 +82,10 @@ export function RemoveWebhook({ webhook, project, csrf, onClose }: Context & { w
   const navigate = useNavigate();
   return (
     <ChangeDialog
-      title="Remove the webhook"
+      title="Delete the webhook"
       project={project}
       onClose={onClose}
-      label="Remove"
+      label="Delete"
       danger
       change={() =>
         operator(project).DELETE("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf } })

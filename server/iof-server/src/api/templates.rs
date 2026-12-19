@@ -375,7 +375,7 @@ async fn set(
         .execute(&mut *transaction)
         .await?;
     let detail = recorded(&name, &template);
-    api.log(&mut transaction, &caller, "set_flag_template", detail)
+    api.log(&mut transaction, &caller, "edit_flag_template", detail)
         .await?;
     let shown = shown(&mut transaction, &caller, &name, template, created_at).await?;
     transaction.commit().await?;
@@ -451,7 +451,7 @@ async fn changed(
     change(&mut template)?;
     write(&mut transaction, &caller.project, name, &template, true, 0).await?;
     let detail = recorded(name, &template);
-    api.log(&mut transaction, caller, "set_flag_template", detail)
+    api.log(&mut transaction, caller, "edit_flag_template", detail)
         .await?;
     let shown = shown(&mut transaction, caller, name, template, created_at).await?;
     transaction.commit().await?;

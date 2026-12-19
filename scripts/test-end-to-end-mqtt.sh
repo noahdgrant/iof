@@ -119,8 +119,8 @@ EOF
   export IOF_SERVER="http://127.0.0.1:$http_port" IOF_KEY
   IOF_KEY="$(cat "$dir/operator-key")"
   local connector_key
-  connector_key="$("$iof" key new mqtt connector | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-  "$iof" flag new e2e-flag >/dev/null
+  connector_key="$("$iof" key create mqtt connector | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
+  "$iof" flag create e2e-flag >/dev/null
   "$iof" flag set e2e-flag off >/dev/null
 
   start_broker "$dir" "$mqtt_port"

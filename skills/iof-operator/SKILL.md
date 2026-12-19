@@ -19,7 +19,7 @@ A project may have [decision hooks][docs/decision-hooks.md], which can refuse a 
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server][docs/mcp.md], use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `unfreezeFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server][docs/mcp.md], use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `deleteDevice`, `enableFlag`, `unfreezeFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -39,8 +39,8 @@ When the person's request could mean more than one project, ask which. A flag na
 ## Flags
 
 ```sh
-iof flag new dark-mode --description "A darker screen"
-iof flag new radio-v2 --firmware-range 2.1.0.. --hardware B
+iof flag create dark-mode --description "A darker screen"
+iof flag create radio-v2 --firmware-range 2.1.0.. --hardware B
 iof flag set dark-mode on --group beta
 iof flag set dark-mode on --device sensor-17
 iof flag set dark-mode unset --device sensor-17
@@ -121,7 +121,7 @@ A standing exclusion keeps a group's devices off every flag of the project, flag
 ## Groups and devices
 
 ```sh
-iof group new beta
+iof group create beta
 iof group add beta sensor-17 sensor-18
 iof group devices beta
 iof device list
@@ -137,18 +137,18 @@ A device or a flag can carry [custom fields][design/fields/decisions/2026-12-10-
 
 ```sh
 iof field list
-iof field new device site
-iof field new flag ticket
-iof field new device channel --reported
-iof field new device tier --must-be-known
-iof field new device region --connector --may-be-unknown
-iof field new device plan --plugin --must-be-known
+iof field create device site
+iof field create flag ticket
+iof field create device channel --reported
+iof field create device tier --must-be-known
+iof field create device region --connector --may-be-unknown
+iof field create device plan --plugin --must-be-known
 iof device fields sensor-17 site=oslo
 iof flag fields dark-mode ticket=UI-12
-iof group new oslo
+iof group create oslo
 iof group match oslo site=oslo
-iof field new device modem --as-version
-iof group new upgraded
+iof field create device modem --as-version
+iof group create upgraded
 iof group match upgraded --any 'firmware.version>=2.3.0' 'modem range 1.0.0..2.0.0'
 ```
 
@@ -164,7 +164,7 @@ A field made with `--plugin` is set by the project's field source, a plugin an i
 
 Such a field made with `--makes-groups`, or marked later with `iof field make-groups <name>`, makes the group `name=value` at the check-in that brings a value no group is named for, defined by the field equal to it. `--max-groups N` limits how many it makes. A made group shows `made_by` and takes settings like any other; its condition can't change, and it keeps its settings when no device has its value. `iof field make-groups <name> --stop` leaves its groups as ordinary ones. `iof group delete <group> --yes` deletes a group nothing names; a made one comes back at the next check-in with its value.
 
-`iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
+`iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field create` and `iof field delete`.
 
 A plugin may declare attachments: a typed value each flag or flag template can hold, such as the rollout schedules plugin's Rollout, which names a flag's schedule template. `iof flag attachments` lists what the plugins granted the project declare, with their options; `iof flag attach <flag> <plugin> <attachment> --<option> <value>` sets one, `iof template attach <template> <plugin> <attachment>` gives one to a template, so every flag made from it gets a copy, and `iof flag detach` or `iof template detach` removes one. Setting one needs what setting the flag's field values needs. The plugin may refuse a value: tell the person its reason.
 
@@ -204,7 +204,7 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device remove`, `iof flag enable`, `iof flag unfreeze`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+`iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device delete`, `iof flag enable`, `iof flag unfreeze`, `iof field delete` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
 
 <!-- x-release-please-start-version -->
 [design/fields/decisions/2026-12-10-fields-devices-report.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/design/fields/decisions/2026-12-10-fields-devices-report.md

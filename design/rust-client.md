@@ -54,7 +54,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `create_flag`, `delete_flag` | `POST /v1/flags`, `DELETE /v1/flags/{name}` |
 | `create_flag_from` | `POST /v1/flags` with a [template](templates.md) |
 | `create_flags` | `POST /v1/flag-batches` |
-| `templates`, `template`, `create_template`, `set_template`, `remove_template` | `GET /v1/flag-templates`, `/v1/flag-templates/{name}`, `POST`, `PUT`, `DELETE` |
+| `templates`, `template`, `create_template`, `edit_template`, `delete_template` | `GET /v1/flag-templates`, `/v1/flag-templates/{name}`, `POST`, `PUT`, `DELETE` |
 | `template_requirement`, `require_templates` | `GET`, `PUT /v1/flag-template-requirement` |
 | `set_limits` | `PUT /v1/flags/{name}/limits` |
 | `set_flag` with `Scope::AllDevices`, `Group` or `Device` | `PUT /v1/flags/{name}/settings/...` |
@@ -65,7 +65,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `preview_flag` with a `FlagChange` | `POST /v1/flags/{name}/preview` |
 | `create_group`, `set_group_devices` | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` |
 | `add_group_devices`, `remove_group_devices`, `group_devices` | `PATCH`, `GET /v1/groups/{group}/devices` |
-| `devices`, `device`, `remove_device` | `GET /v1/devices`, `GET`, `DELETE /v1/devices/{id}` |
+| `devices`, `device`, `delete_device` | `GET /v1/devices`, `GET`, `DELETE /v1/devices/{id}` |
 | `request_report` | `POST /v1/devices/{id}/report-requests` |
 | `create_key`, `revoke_key` | `POST /v1/keys`, `DELETE /v1/keys/{id}` |
 | `change_log` | `GET /v1/change-log` |

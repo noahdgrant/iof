@@ -22,7 +22,7 @@ export function RowMenu({ of, changes }: { of: string; changes: RowChange[] }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         ref={button}
-        aria-label={`Change ${of}`}
+        aria-label={`Actions for ${of}`}
         className="grid size-7 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-ink aria-expanded:bg-surface-muted"
       >
         <Ellipsis aria-hidden="true" className="size-4" />

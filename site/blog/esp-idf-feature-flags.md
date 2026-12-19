@@ -161,7 +161,7 @@ Two things to set up in your project:
 
 ## Turn it on with `iof`
 
-The [sample's steps](../../samples/esp-idf/serial/README.md) build the server, make the signing key, build and flash the firmware, and start the connector. Step 2 there also creates the flag with `iof flag new status-led` and sets it off. For a flag of your own, give `iof flag new` the name your header declares.
+The [sample's steps](../../samples/esp-idf/serial/README.md) build the server, make the signing key, build and flash the firmware, and start the connector. Step 2 there also creates the flag with `iof flag create status-led` and sets it off. For a flag of your own, give `iof flag create` the name your header declares.
 
 With those running, turn the flag on for all devices:
 

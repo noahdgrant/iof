@@ -67,7 +67,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `flags.retry` | retry a reverted flag |
 | `flags.owners` | add and remove a flag's owners |
 | `groups.manage` | create a group, set its devices or its match, and set a device's custom field values, which decide the groups defined by fields that hold it |
-| `devices.remove` | remove a device |
+| `devices.remove` | delete a device |
 | `devices.request-report` | ask a device for a full report |
 | `keys.manage` | list, make, change and revoke keys |
 | `people.manage` | list people and set their access |
@@ -151,7 +151,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 |---|---|---|---|
 | `GET /v1/projects`, `GET /v1/project` | any role | — | — |
 | `POST /v1/projects`, `PUT /v1/projects/{name}/name`, `GET /v1/install/change-log`, `PUT /v1/people/{id}/install-admin` | install admin | — | — |
-| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings`, `POST /v1/plugins/{name}/update` | install admin (IOF-239) | — | — |
+| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings`, `POST /v1/plugins/{name}/upgrade` | install admin (IOF-239) | — | — |
 | `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |
 | `POST /v1/plugins/{name}/actions/{action}` | what the action [declares](plugins.md#actions) | As the action declares | As the action declares |
 | `GET /v1/plugin-actions` | any role (IOF-393): the web UI shows anyone with a role each plugin's [place](ui.md#a-plugins-place) that offers them an action | — | — |
@@ -208,7 +208,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 
 A connector key is refused on every route here (IOF-120), and an operator key on the check-in call.
 
-Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `set_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `update_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `set_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `set_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md), the [import design](import.md) and the [templates design](templates.md) name their own. An entry that gives a key, person, team or owner by its ID also gives its `name` at the time ([decision](ui/decisions/2026-12-13-change-log-names.md)).
+Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `edit_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `edit_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `edit_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `edit_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md), the [import design](import.md) and the [templates design](templates.md) name their own. An entry that gives a key, person, team or owner by its ID also gives its `name` at the time ([decision](ui/decisions/2026-12-13-change-log-names.md)).
 
 A plugin calls these routes in the server's process with the role, groups and `own_flags` of its grant, in each project the grant names. It is never an install admin and never holds a key. A role a plugin is granted is in use, and can't be deleted. See the [plugins design](plugins.md).
 
@@ -246,7 +246,7 @@ An `[[oidc.map]]` entry is `{provider_group, role, groups, own_flags, project}`,
 
 | Command | Does |
 |---|---|
-| `iof key new <name> <role\|connector>`, `iof key set <id> <role>`, `iof person set <id> <role>` | take `--group`, repeated, and `--own-flags` |
+| `iof key create <name> <role\|connector>`, `iof key set <id> <role>`, `iof person set <id> <role>` | take `--group`, repeated, and `--own-flags` |
 | `iof role list`, `new <name> <permission>...`, `set <name> <permission>...`, `remove <name> --yes` | custom roles |
 | `iof flag own <flag> <key\|person\|team> <id>`, `iof flag disown ...` | a flag's owners |
 | `iof team list`, `new <name>`, `edit <id> <name>`, `set <id> --key <id> --person <id>`, `remove <id> --yes` | teams; `new` and `edit` take `--provider-group`. `edit` keeps the link unless given that or `--no-provider-group` |

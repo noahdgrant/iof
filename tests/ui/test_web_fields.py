@@ -167,7 +167,7 @@ def test_a_field_the_connector_sets_is_made_to_make_groups(app, seeded):
 def add_choices(dialog, *choices):
     """Adds each of `choices` to the open dialog's list, one at a time."""
     for choice in choices:
-        dialog.get_by_label("New choice").fill(choice)
+        dialog.get_by_label("Choice to add").fill(choice)
         dialog.get_by_role("button", name="Add choice").click()
 
 
@@ -190,9 +190,9 @@ def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded)
     # Each choice is an entry of its own, added once, and one can be taken out again.
     app.button("Edit tier").click()
     add_choices(dialog, "standard", "vip", "basic")
-    dialog.get_by_label("New choice").fill("vip")
+    dialog.get_by_label("Choice to add").fill("vip")
     expect(dialog.get_by_role("button", name="Add choice")).to_be_disabled()
-    dialog.get_by_label("New choice").fill("")
+    dialog.get_by_label("Choice to add").fill("")
     dialog.get_by_role("button", name="Remove basic").click()
     expect(listed_choices(dialog)).to_have_text(["standard", "vip"])
     app.check("choices")
@@ -231,8 +231,8 @@ def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app,
     expect(dialog.get_by_role("heading", name="Create device field")).to_be_visible()
     dialog.get_by_label("Name").fill("zone")
     # Enter adds the typed choice too.
-    dialog.get_by_label("New choice").fill("north")
-    dialog.get_by_label("New choice").press("Enter")
+    dialog.get_by_label("Choice to add").fill("north")
+    dialog.get_by_label("Choice to add").press("Enter")
     add_choices(dialog, "south")
     expect(listed_choices(dialog)).to_have_text(["north", "south"])
     app.check("create-with-choices")
@@ -244,6 +244,6 @@ def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app,
     app.button("Create").click()
     dialog.get_by_label("Name").fill("channel")
     dialog.get_by_label("The device").check()
-    expect(dialog.get_by_label("New choice")).to_have_count(0)
+    expect(dialog.get_by_label("Choice to add")).to_have_count(0)
     expect(dialog).to_contain_text("A field the device reports takes no choices")
     dialog.get_by_role("button", name="Cancel").click()

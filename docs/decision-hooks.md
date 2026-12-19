@@ -33,7 +33,7 @@ IoF may ask the same question twice, with the same `id`.
 You need the admin role in the project, not limited to groups.
 
 ```sh
-iof decision-hook new https://decide.example.net/iof 2000 deny
+iof decision-hook create https://decide.example.net/iof 2000 deny
 ```
 
 The two values after the URL are yours to choose, and neither has a default:

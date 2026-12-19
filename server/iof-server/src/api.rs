@@ -261,15 +261,15 @@ fn routes() -> Router<Api> {
         .route("/v1/flags/{name}/disable", put(disable).delete(enable))
         .route("/v1/flags/{name}/retries", post(retry))
         .route("/v1/groups", post(create_group).get(list_groups))
-        .route("/v1/groups/{group}", axum::routing::delete(remove_group))
+        .route("/v1/groups/{group}", axum::routing::delete(delete_group))
         .route(
             "/v1/groups/{group}/devices",
             get(list_group_devices)
                 .put(set_group_devices)
-                .patch(change_group_devices),
+                .patch(edit_group_devices),
         )
         .route("/v1/devices", get(list_devices))
-        .route("/v1/devices/{id}", get(show_device).delete(remove_device))
+        .route("/v1/devices/{id}", get(show_device).delete(delete_device))
         .route("/v1/devices/{id}/report-requests", post(request_report))
         .route("/v1/keys", post(create_key).get(list_keys))
         .route("/v1/keys/{id}", axum::routing::delete(revoke_key))
@@ -1771,7 +1771,7 @@ async fn create_group(
 /// a standing exclusion, whose removal is the admin's and the decision hooks' (IOF-400).
 /// A group IoF made from a field's values is made again at the next check-in with its
 /// value.
-async fn remove_group(
+async fn delete_group(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
@@ -1830,7 +1830,7 @@ async fn remove_group(
     api.log(
         &mut transaction,
         &caller,
-        "remove_group",
+        "delete_group",
         json!({"group": group}),
     )
     .await?;
@@ -1995,7 +1995,7 @@ fn once(devices: &[String]) -> Vec<String> {
 /// joined or left are logged, each way in an entry of its own, so an ID that was there
 /// already, or was not, changes nothing. Removing one from a standing exclusion's group is
 /// the admin's and the decision hooks' (IOF-400).
-async fn change_group_devices(
+async fn edit_group_devices(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
@@ -2014,7 +2014,7 @@ async fn change_group_devices(
         )));
     }
     let project = caller.project.as_str();
-    let mut regrouping = standing::Regrouping::new(&api, &caller, "change_group_devices");
+    let mut regrouping = standing::Regrouping::new(&api, &caller, "edit_group_devices");
     let (mut transaction, caller, added, removed) = loop {
         let mut written = regrouping.begin().await?;
         let transaction = &mut written;
@@ -2381,7 +2381,7 @@ async fn show_device(
 /// Removes the device's record, its settings, its group membership and its field values
 /// (IOF-95), which one that never checked in may have too. Change
 /// log entries that name it stay.
-async fn remove_device(
+async fn delete_device(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     id: Result<Path<String>, PathRejection>,
@@ -2427,7 +2427,7 @@ async fn remove_device(
     api.log(
         &mut transaction,
         &caller,
-        "remove_device",
+        "delete_device",
         json!({"device": id}),
     )
     .await?;

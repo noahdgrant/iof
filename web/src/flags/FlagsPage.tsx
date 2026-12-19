@@ -183,13 +183,13 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
         return (
           <ChangeButton
             plain
-            offer="Change rollout of"
+            offer="Edit rollout of"
             of={original.name}
             onClick={() => rollOut(original)}
             className="group relative -mx-2 -my-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-1 rounded-md border border-transparent px-2 py-1 text-left hover:border-line hover:bg-surface"
           >
             {/* Not an aria-label: the name has to hold the words shown, tags included (WCAG 2.5.3). */}
-            <span className="sr-only">Change rollout of {original.name}: </span>
+            <span className="sr-only">Edit rollout of {original.name}: </span>
             <span className="min-w-0 flex-1">{said}</span>
             <span aria-hidden="true" className="text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               ▾

@@ -42,7 +42,7 @@ iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 
 start_server "$out"
-"$iof" flag new green-led >/dev/null
+"$iof" flag create green-led >/dev/null
 "$out/build/iof-threadx-serial-device" "$out/state" "$out/retained" </dev/null \
   >"$out/device.log" 2>&1 &
 pids+=($!)

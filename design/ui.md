@@ -32,6 +32,7 @@ The pages the server first rendered itself covered every operator action, but lo
 - IOF-319: each flag's state across its devices, kept up to date.
 - IOF-320: what a change reaches, before it is made.
 - IOF-321, IOF-322: use from the keyboard, and WCAG 2.2 level AA.
+- IOF-406: one set of verbs for every action, held by a check.
 - IOF-194: projects, as the [projects design](projects.md) has them.
 - IOF-230: webhooks and their deliveries, as the [webhooks design](webhooks.md) has them, and decision hooks, as the [decision hooks design](decision-hooks.md) has them.
 - IOF-225, IOF-230: custom fields and the groups they define, as the [custom fields design](fields.md) has them.
@@ -131,8 +132,8 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 | `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
 | `/groups/{name}` | One [group](ui/decisions/2026-12-14-group-members-and-stale-list.md): its match, and one list of all its devices, those that have not checked in among them | Add devices, typed or from a file; remove chosen ones; set its match; export its IDs |
 | `/device-fields` | Under Fleet, after Groups, for anyone with a role not limited to groups: each [device field](fields.md), who sets its values, whether it holds a version or must be known, its choices and the groups it makes. A flag's fields are not here ([decision](fields/decisions/2026-12-18-device-fields-under-fleet-flag-fields-as-details.md)) | For a project's admins limited neither to groups nor to owned flags: create a device field; edit one operators set for its choices, or one the connector or a plugin sets for the groups it makes; delete one. A field the device reports is only deleted |
-| `/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
-| `/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; remove it |
+| `/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Delete a device by its ID |
+| `/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; delete it |
 | `/change-log` | Every change, newest first, [in words](ui/decisions/2026-12-13-change-log-names.md), with who made it and the detail on request. Searched, and filtered by flag, person and action. A flag's page leads to its part of it | |
 | `/roles` | Each role and its permissions | Make, edit and delete custom roles |
 | `/teams` | Each team, its provider group and members | Make, rename, link, fill and delete teams |
@@ -143,7 +144,7 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 | `/schedules` | Only where the [rollout schedules](rollout-schedules.md) plugin is on and granted the project, in the rail among the [plugins' places](#a-plugins-place): each schedule, its state, step, why it waits and its steps | Create, pause, resume and stop a schedule |
 | `/schedules/templates` | Where the rollout schedules plugin is on, to whoever may read devices: each [schedule template](rollout-schedules.md#schedule-templates), its steps, share and revert limit | Create, edit and remove a schedule template, for whoever may set any flag for all devices |
 | `/p/{plugin}` | A [plugin's place](#a-plugins-place) in the project, for anyone with a role there: the plugin's name, the title and summary of its guide, and a form for each of its actions offered on the plugin's page that the person's role may run, made from what the action [describes](plugins.md#actions) with no code for any plugin. Each form says whether the action only reads or changes what the plugin holds. A string whose choices one of the plugin's reading actions lists is a picker of their labels, read once as the form opens, and a text box while they are read or where they can't be. A flag's page has the same forms for the actions offered on a flag, with the flag filled in. The result is shown by its described shape. A plugin that is off, or not granted the project, has a note there in place of its forms | Run an action: one that changes nothing at once, one that changes something after a confirmation that lists what it sends |
-| `/plugins`, `/plugins/{name}` | For install admins: each plugin, whether it runs and who signed it, and the [publishers](plugin-sources.md) trusted; one plugin's state, why it failed, its status, grant, limits and settings, and where it came from | Install one from its file, a URL or a release; update one from a release; turn it on or off; set its settings, grant and limits; remove it; trust a publisher, once its key's fingerprint is shown, and stop trusting one |
+| `/plugins`, `/plugins/{name}` | For install admins: each plugin, whether it runs and who signed it, and the [publishers](plugin-sources.md) trusted; one plugin's state, why it failed, its status, grant, limits and settings, and where it came from | Install one from its file, a URL or a release; upgrade one from a release; turn it on or off; set its settings, grant and limits; delete it; trust a publisher, once its key's fingerprint is shown, and stop trusting one |
 | `/projects` | For install admins: the projects, and the install's change log | Create a project |
 | `/docs`, `/docs/{name}`, `/docs/plugins/{plugin}` | For anyone, signed in or not: IoF's [guides](#guides), each with its title and a line on what it is about, then the guides of the plugins the project is granted, each marked as its plugin's; a search over them that shows where each matched; one guide. In the rail under Help | |
 
@@ -223,6 +224,24 @@ Colours are tokens defined once, the mockup's, with good, warn and crit for stat
 A button has no trailing ellipsis, and on a page about one thing does not repeat its name: a flag's page has Close, Disable and Delete.
 
 What the [mockups](../research/2026-12-12-web-ui-mockups.md) show that IoF does not have is not specified by them.
+
+### One set of verbs
+
+The web UI, `iof`'s commands and help, the MCP server's tools and the documents name each action with one verb from this list ([decision](ui/decisions/2026-12-18-one-set-of-verbs.md), IOF-406):
+
+| Verb | For |
+|---|---|
+| Create | a thing with a name and a page of its own: a flag, a flag template, a group, a schedule template, a schedule, a webhook, a decision hook, a field, a role, a team, a key, a project |
+| Edit | changing a thing's own parts, such as its name, its rules or its limits |
+| Delete | getting rid of such a thing, a device and an installed plugin included |
+| Add, Remove | putting an existing thing into a list, or taking it out, such as a group's devices, a flag's owners, a template's group settings, a field's choices and the standing exclusions |
+| Turn on, Turn off, Pause, Resume, Stop, Close, Reopen | moving between states |
+| Set | giving a value, or a whole list at once: a flag's setting, a key's or a person's access, a field's values, a plugin's settings, the members of a team or a group |
+| Save | the button of a dialog that submits an edit |
+
+Other verbs name actions of their own, not another word for one of these, and stay: Enable and Disable, Freeze and Unfreeze, Import and Export, Install and Upgrade of a plugin, Revoke of a key, and Preview. New, Change, Update and Start are never the verb of an action, and a word that is a noun, such as the Change log, is not one.
+
+The verbs part of the checks holds the web UI to the list from the sources (`scripts/check-verbs.py`): it fails naming the file, the line and the word for a label in `web/src` that starts with New, Change, Update or Start, or with Remove of a thing that has a page of its own, or Delete of what a list holds, read from `offer=`, `aria-label=`, `title=`, `placeholder=`, `label=`, an object's `label:`, and the own text of a button, a menu item and a dialog's title. A form field's `label=` names the value it takes, not an action, so it is left out. A thing named before another noun, as in "Remove a group's devices", is what a list holds. A bare Remove or Delete it cannot tell alone, so a dialog's title, which names what it acts on, carries the verb it checks, and one control, such as a dialog and its button or a button and what the palette offers for it, that says both Remove and Delete fails it. The docs part runs the same script over the documents, for a button they name, but in the BLE connector's example app, which has buttons of its own, and for an `iof` command whose verb is New, Update, Change or Start, or one `iof` no longer has.
 
 ### Keeping the UI whole
 

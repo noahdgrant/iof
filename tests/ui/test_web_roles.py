@@ -16,7 +16,7 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
     expect(app.row("operator")).to_contain_text("Built in")
     expect(app.row("operator")).to_contain_text("Disable and enable flags")
     # A built-in role offers no change.
-    expect(app.button("Change operator")).to_have_count(0)
+    expect(app.button("Actions for operator")).to_have_count(0)
     app.check("roles")
 
     dialog = app.dialog()
@@ -42,7 +42,7 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
     app.check("edit")
     app.confirm("Save")
     expect(app.row("stopper")).not_to_contain_text("See devices")
-    assert app.logged("set_role") == ("Ada Admin", {"name": "stopper", "permissions": ["flags.disable", "flags.retry"]})
+    assert app.logged("edit_role") == ("Ada Admin", {"name": "stopper", "permissions": ["flags.disable", "flags.retry"]})
 
     key = seeded.api("POST", "/v1/keys", {"name": "stop", "kind": "operator", "role": "stopper"})["id"]
     app.change("stopper", "Delete")
@@ -76,7 +76,7 @@ def test_a_person_gives_a_role_only_what_they_have(app, seeded):
     app.check("beyond")
     dialog.get_by_label("Delete flags").uncheck()
     app.confirm("Save")
-    assert app.logged("set_role") == ("Vic Viewer", {"name": "mixed", "permissions": ["flags.disable"]})
+    assert app.logged("edit_role") == ("Vic Viewer", {"name": "mixed", "permissions": ["flags.disable"]})
 
 
 def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
@@ -86,7 +86,7 @@ def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
     expect(app.row("stopper")).to_contain_text("Disable and enable flags")
     expect(app.row("idle")).to_contain_text("None")
     expect(app.button("Create")).to_have_count(0)
-    expect(app.button("Change stopper")).to_have_count(0)
+    expect(app.button("Actions for stopper")).to_have_count(0)
     app.check("viewer")
 
     for limits in [{"groups": ["lab"], "own_flags": False}, {"groups": None, "own_flags": True}]:
@@ -94,7 +94,7 @@ def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
         expect(app.account()).to_contain_text("(admin")
         expect(app.row("stopper")).to_be_visible()
         expect(app.button("Create")).to_have_count(0)
-        expect(app.button("Change stopper")).to_have_count(0)
+        expect(app.button("Actions for stopper")).to_have_count(0)
 
 
 def test_another_persons_change_to_a_role_is_shown(app, seeded):
