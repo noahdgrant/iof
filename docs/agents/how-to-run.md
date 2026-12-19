@@ -6,8 +6,6 @@ How to run and verify the repository. Read by `ns-verify`.
 
 Each part of the checks says what it needs and how to run it alone in `scripts/checks/<part>/how-to-run.md`. A part without that file fails the checks. `scripts/check.sh --list` names the parts, and the **Checks** entry in [AGENTS.md](../../AGENTS.md) says how a run goes. These hold for every part:
 
-- `scripts/check.sh --changed`, which `.nightshift/check` runs, runs the parts the work in progress affects against `origin/main`, uncommitted changes included, or every part when that does not resolve.
-
 - `scripts/check.sh <part>...` runs only the parts named. Every run first runs `scripts/test-changed-parts.sh`, `scripts/check-ci-installs.py` and `scripts/check-old-words.sh`, which need `git` and `python3`. The run itself needs bash, `flock` and the usual GNU tools.
 - **A file with no pattern**: the `docs` part fails on a file of the working tree, untracked ones included, that no part's `paths`, sample's `check-paths` or `scripts/checks/shared-paths.txt` matches, and names it. `scripts/changed-parts.sh --unlisted` runs that check alone.
 - **A pattern the code shows is missing**: the `docs` part also fails when the code shows a file a part reads reading a file the part's patterns do not match, and names the file, the part and the pattern to add, in the part's `paths` or the sample's `check-paths`. `python3 scripts/check-path-edges.py` runs that check alone, and its header says which edges it reads from the code, such as Cargo path dependencies and Dockerfile `COPY` lines.
@@ -26,14 +24,7 @@ No part needs a board. The [hardware tests](../hardware-tests.md) are not parts:
 
 ## Add or move a file, a check or a CI job
 
-`scripts/checks/lib.sh` says how a part declares itself (`description`, `order`, `paths`, `how-to-run.md`, `run`, `reads`, `state`, `job`), and `scripts/checks/shared-paths.txt` says what its `all` and `none` patterns are for. Beyond those:
-
-- **A new check** is a directory under `scripts/checks/`, or a line in an existing part's `run`, never a list elsewhere.
-- **Every file needs a pattern.** Add it with the file, or when you move one, or the `docs` part fails naming the file and where its pattern belongs. A pattern that starts with `!` leaves files out of its part, as the parts that only build the server leave out its tests. A sample names the parts that read it in a `check-paths` file of its own, not in theirs.
-- **What a change runs, in CI**: on a change request, only the parts whose files changed (`scripts/changed-parts.sh`), less those that passed on the same content in an earlier run (`scripts/ci-passes.py`); a push to `main` runs them all. A file under `none` in `shared-paths.txt` runs no part, and one under `all` every part: keep `all` to what chooses the parts or how every part runs, such as `changed-parts.yml`. A change to a part's own files runs that part and `docs`; to a sample's `check-paths`, the parts it names and `docs`; to a part's `how-to-run.md`, only `docs`.
-- **A pass that is not kept**: a `run` script that passes without doing all its work, or whose result can change by itself, calls `pass_not_kept`. A file the part reads that its `paths` leave to another part in CI goes in its `reads`.
-- **CI jobs**: each job is a workflow of its own, `.github/workflows/check-<job>.yml`, which each part it runs lists in its `paths`. `check.yml` only chooses the parts and calls the jobs, and `scripts/test-changed-parts.sh` holds it to that: put what a job does in its workflow. Any workflow other than those runs only the parts whose `paths` name it.
-- **Platforms**: each platform has parts and a job of its own, and what several platforms build is in a shared folder of `agent/ports/`, tested by `core` ([platforms design](../../design/platforms.md#shared-folders-and-platforms)).
+A check is a directory under `scripts/checks/`. The header of `scripts/checks/lib.sh` says how it declares itself, `scripts/checks/shared-paths.txt` says which files belong to no part, and `scripts/changed-parts.sh` says what a change runs. The `docs` part fails on a file with no pattern and names where its pattern belongs.
 
 ## Build and run the change
 

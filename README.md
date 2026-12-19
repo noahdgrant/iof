@@ -17,12 +17,12 @@ To see the web UI, the [try-it guide](docs/try-it.md) runs IoF with sample flags
 
 ## What it does
 
-- **On/off flags** for new behaviour, off until you turn them on, for every device, a group, single devices or a percentage of them, limited by firmware version and hardware revision.
-- **Signed flag sets** that each device verifies before it changes anything.
-- **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server.
-- **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. The server depends on no device protocol.
-- **Operator tools:** the `iof` command-line tool, a web UI, an API, an [MCP server](docs/mcp.md), [webhooks](docs/webhooks.md) and [plugins](docs/plugins.md).
-- **Self-hosted** and open source: one server program and one data file.
+- **A bad flag turns itself off on the device.** A new flag stays on trial until the firmware confirms it works. A crash, a reported failure or lost contact reverts it without waiting for the server.
+- **Made for devices that are rarely online.** Devices that sleep, sit on metered links or check in once a day get their flags at the next check-in, and keep running the last good set in between.
+- **Roll out step by step.** Turn a flag on for one device, a group or a percentage of the fleet, limited by firmware version and hardware revision, and raise it on a schedule.
+- **Turn it off everywhere.** Disable a flag on every device at once, or freeze it so no new device gets it.
+- **Fits the firmware and connection you already have.** The agent runs on Zephyr, ESP-IDF, FreeRTOS, ThreadX, NuttX, Linux, bare metal and Rust. It reaches IoF over MQTT, LwM2M, BLE, a serial link or a protocol of your own.
+- **Self-hosted and open source**, with nothing to sign up for.
 
 ### What it doesn't do
 
