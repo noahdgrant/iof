@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """Checks the repository's documents agree: every requirement ID a document under design/
 or requirements/ cites is one requirements/iof.md defines, every relative link resolves
-but those of a decision Rejected or Superseded, which is a record of its day, the README links a design or the requirements by its living document or its folder, not
-by a decision, each row of its platform table links a sample, every sample has a
-README.md, each guarantee in docs/poor-links.md names a test that
-exists, design/ and requirements/
-hold only living documents and decisions, every route of the operator API is in a table of
-the server or roles design, every webhook event in the webhooks design and every key of the server's configuration
-file in the server design, and each decision is named by a date and a
-topic, has a Status, and is not edited once Accepted but for its Status. Prints each
-problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
+(a decision's only as the decision adds it), the README links a design or the requirements
+by its living document or its folder, not by a decision, each row of its platform table
+links a sample, every sample has a README.md, each guarantee in docs/poor-links.md names a
+test that exists, design/ and requirements/ hold only living documents and decisions,
+every route of the operator API is in a table of the server or roles design, every webhook
+event in the webhooks design and every key of the server's configuration file in the
+server design, and each decision is named by a date and a topic, has a Status, and is not
+edited once Accepted but for its Status. Prints each problem and exits 1, or prints a
+count and exits 0. scripts/test-check-docs.sh tests it.
 
 A living document is design/<area>.md or requirements/<name>.md, edited in place. A
 decision, an ADR, is design/<area>/decisions/<date>-<topic>.md, or the same under
-requirements/<name>/. Whether an Accepted decision was edited is checked against a base
-commit: the one IOF_DOCS_BASE names, none when it is set but empty, in a pull request's CI
-(GITHUB_BASE_REF is set) the base branch as HEAD, the pull request's merge, was merged into
-it, fetched from origin if need be, or else where HEAD left origin/main. Without one, that
-check is skipped, and says so.
+requirements/<name>/. Whether an Accepted decision was edited, and which links a decision
+adds, is checked against a base commit: the one IOF_DOCS_BASE names, none when it is set
+but empty, in a pull request's CI (GITHUB_BASE_REF is set) the base branch as HEAD, the
+pull request's merge, was merged into it, fetched from origin if need be, or else where
+HEAD left origin/main. Without one, those two checks are skipped, and it says so.
 
 Usage: check-docs.py [root]
 """
@@ -44,20 +44,58 @@ known = set(re.findall(r'^\| (IOF-\d+) \|', requirements.read_text(), re.M)) if 
 problems = [] if known else ['requirements/iof.md: defines no requirement']
 
 documents = doc_links['documents'](root)
+
+
+def git(*args):
+    """What git prints, or None when it fails."""
+    run = subprocess.run(['git', *args], capture_output=True, text=True)
+    return run.stdout if run.returncode == 0 else None
+
+
+def base_commit():
+    """The commit an Accepted decision is compared with, or None."""
+    if 'IOF_DOCS_BASE' in os.environ:
+        return os.environ['IOF_DOCS_BASE'] or None
+    if os.environ.get('GITHUB_BASE_REF'):
+        # The parents as the commit itself names them: git leaves out those a shallow clone lacks.
+        parents = re.findall(r'^parent (.+)$', (git('cat-file', 'commit', 'HEAD') or '').split('\n\n')[0], re.M)
+        if len(parents) != 2:
+            problems.append("HEAD is not the pull request's merge, so there is no base branch to compare the decisions with")
+            return None
+        if git('cat-file', '-e', parents[0] + '^{commit}') is None and \
+                git('fetch', '-q', '--depth=1', 'origin', parents[0]) is None:
+            problems.append(f'cannot fetch the base commit {parents[0]} from origin, to compare the decisions with')
+            return None
+        return parents[0]
+    found = git('merge-base', 'HEAD', 'origin/main')
+    return found.strip() if found else None
+
+
+base = base_commit()
+
+
+def at_base(name):
+    """The text of a file at the base commit, or None when it was not there."""
+    return git('show', f'{base}:{name}')
+
+
+# A decision keeps the links it had when it was written, as a citation does: what they
+# named may move since, and an Accepted decision cannot follow it. So a decision's links
+# are checked only as they are added, the links of a new decision and those a change to
+# one adds, such as the successor a Status of "Superseded by" names. Every other
+# document's links are checked as they are.
 for path in documents:
     if path.parts[0] in ('design', 'requirements'):
         for cited in sorted(set(re.findall(r'IOF-\d+', path.read_text()))):
             if cited not in known:
                 problems.append(f'{path}: cites {cited}, which requirements/iof.md does not define')
-    # A decision no longer in force keeps the links it had, and what they named may have
-    # moved since. Its links to decisions, its successor's among them, are still checked:
-    # no decision is ever removed, so they never go stale.
-    status = STATUS.search(path.read_text()) if DECISION.fullmatch(path.as_posix()) else None
-    retired = bool(status) and status.group(1).startswith(('Rejected', 'Superseded'))
-    for target, linked in doc_links['links'](path):
-        if retired and not DECISION.fullmatch(linked.as_posix()):
+    kept = set()
+    if DECISION.fullmatch(path.as_posix()):
+        if base is None:
             continue
-        if not linked.exists():
+        kept = set(doc_links['targets'](at_base(path.as_posix()) or ''))
+    for target, linked in doc_links['links'](path):
+        if target not in kept and not linked.exists():
             problems.append(f'{path}: link to {target} does not resolve')
 
 # The README links a design or the requirements by its living document, which holds what
@@ -186,40 +224,14 @@ for path in decisions:
                         'Rejected or Superseded by a link to the decision that replaces it')
 
 
-def git(*args):
-    """What git prints, or None when it fails."""
-    run = subprocess.run(['git', *args], capture_output=True, text=True)
-    return run.stdout if run.returncode == 0 else None
-
-
-def base_commit():
-    """The commit an Accepted decision is compared with, or None."""
-    if 'IOF_DOCS_BASE' in os.environ:
-        return os.environ['IOF_DOCS_BASE'] or None
-    if os.environ.get('GITHUB_BASE_REF'):
-        # The parents as the commit itself names them: git leaves out those a shallow clone lacks.
-        parents = re.findall(r'^parent (.+)$', (git('cat-file', 'commit', 'HEAD') or '').split('\n\n')[0], re.M)
-        if len(parents) != 2:
-            problems.append("HEAD is not the pull request's merge, so there is no base branch to compare the decisions with")
-            return None
-        if git('cat-file', '-e', parents[0] + '^{commit}') is None and \
-                git('fetch', '-q', '--depth=1', 'origin', parents[0]) is None:
-            problems.append(f'cannot fetch the base commit {parents[0]} from origin, to compare the decisions with')
-            return None
-        return parents[0]
-    found = git('merge-base', 'HEAD', 'origin/main')
-    return found.strip() if found else None
-
-
 def without_status(text):
     return STATUS.sub('', text)
 
 
 # A decision is frozen once Accepted: only its Status changes, as when a later decision
 # supersedes it.
-base = base_commit()
 if base is None:
-    unchecked = 'docs: no base commit, so edits to Accepted decisions are not checked'
+    unchecked = 'docs: no base commit, so edits to Accepted decisions and the links of decisions are not checked'
     print(unchecked)
     # So that the docs part's pass does not count for its next run (pass_not_kept in
     # scripts/checks/lib.sh).
@@ -233,7 +245,7 @@ else:
     for name in (listed or '').split('\0'):
         if not DECISION.fullmatch(name):
             continue
-        before = git('show', f'{base}:{name}') or ''
+        before = at_base(name) or ''
         if STATUS.findall(before) != ['Accepted']:
             continue
         path = root / name
