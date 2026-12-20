@@ -1,8 +1,8 @@
 # Add IoF to a ThreadX firmware
 
-<!-- group: Firmware -->
+<!-- group: Add to firmware -->
 
-This guide is for the firmware developer who adds the IoF agent to a firmware on Eclipse ThreadX. It says how to build the agent in and what your chip gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why the layer is shaped this way.
+Build the IoF agent into a firmware on Eclipse ThreadX, and give it what it needs from your chip. This is for the firmware developer. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why the layer is shaped this way.
 
 [`samples/threadx/serial`](../samples/threadx/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on. [`samples/threadx/mqtt`](../samples/threadx/mqtt/README.md) checks in over MQTT on ThreadX's Linux port, so it needs no board.
 

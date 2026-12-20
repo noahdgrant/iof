@@ -94,8 +94,37 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         .collect();
     assert_eq!(
         groups,
-        ["Get started", "Firmware", "Run the server", "Migrate"]
+        [
+            "Learn IoF",
+            "Operate a fleet",
+            "Run the server",
+            "Add to firmware",
+            "Connect devices",
+            "Extend IoF",
+            "Migrate",
+        ]
     );
+    let starts: Vec<&serde_json::Value> = list["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| &group["start"])
+        .collect();
+    assert_eq!(
+        starts,
+        ["tour", "flags", "install", "firmware", "connect", "plugins",]
+            .map(serde_json::Value::from)
+            .iter()
+            .chain([&serde_json::Value::Null])
+            .collect::<Vec<_>>()
+    );
+    let goals = list["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|group| group["goal"].is_string())
+        .count();
+    assert_eq!(goals, 5, "{list}");
     assert!(
         list["groups"]
             .as_array()
@@ -113,7 +142,7 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         assert_eq!(listed["group"], guide.group().name(), "{listed}");
     }
     let (_, read) = open(&install, "/v1/guides/zephyr").await;
-    assert_eq!(read["group"], "Firmware");
+    assert_eq!(read["group"], "Add to firmware");
 }
 
 #[tokio::test]
@@ -123,7 +152,10 @@ async fn a_search_still_finds_a_migration_guide_with_its_group() {
     assert_eq!(status, StatusCode::OK, "{found}");
     assert_eq!(names(&found), ["migrate-from-golioth"]);
     assert_eq!(found["guides"][0]["group"], "Migrate");
-    assert_eq!(found["groups"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        found["groups"].as_array().unwrap().len(),
+        iof_guides::Group::ALL.len()
+    );
 }
 
 #[tokio::test]

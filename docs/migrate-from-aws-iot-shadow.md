@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-If each of your things keeps its flags as booleans in its [device shadow](https://docs.aws.amazon.com/iot/latest/developerguide/iot-device-shadows.html), `iof convert aws-iot-shadow` reads every thing's shadow and turns the flags in it into an [import file](import.md): each thing's flags become its own device settings, so every device keeps what it runs. It changes nothing in AWS or in IoF and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the boolean flags in each thing's [device shadow](https://docs.aws.amazon.com/iot/latest/developerguide/iot-device-shadows.html) into an IoF [import file](import.md), so every device keeps what it runs. `iof convert aws-iot-shadow` reads every thing's shadow, and each thing's flags become its own device settings. It changes nothing in AWS or in IoF and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

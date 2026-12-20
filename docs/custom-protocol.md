@@ -1,8 +1,8 @@
 # Carry IoF over a protocol of your own
 
-<!-- group: Firmware -->
+<!-- group: Add to firmware -->
 
-IoF's server, its agent core and its connector interface do not depend on how a device talks to its device server (IOF-82, IOF-83). If your devices speak a protocol IoF has no transport for, such as a serial link or a radio of your own, you write two small pieces against it: an agent transport on the device and a connector at the device server. This guide is for the firmware developer and the integrator who do that together. It says what the two pieces must do and what to decide, and points to where each rule is defined. The worked example, over a serial link, is in this repository.
+Write an agent transport and a connector for a device protocol IoF has no transport for, such as a serial link or a radio of your own. IoF's server, its agent core and its connector interface do not depend on how a device talks to its device server (IOF-82, IOF-83), so those two small pieces are all it takes: the agent transport on the device and the connector at the device server. This is for the firmware developer and the integrator who write them together. It says what the two pieces must do and what to decide, and points to where each rule is defined. The worked example, over a serial link, is in this repository.
 
 ## What you write
 

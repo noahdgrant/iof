@@ -11,7 +11,7 @@ import { field } from "../components/form.tsx";
 import { cn } from "../lib/cn.ts";
 import { useProject } from "../lib/project.ts";
 import { Content } from "./Content.tsx";
-import { Group, type GuideGroup, kind } from "./groups.tsx";
+import { goals, Group, type GuideGroup, headingId, kind, split } from "./groups.tsx";
 import { contents, type Entry, reading, showsContents } from "./parts.ts";
 import { useGuide, useGuides, usePluginGuide } from "./reads.ts";
 
@@ -59,50 +59,87 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function Listing({ guides, label }: { guides: Listed[]; label: string }) {
-  const one = guides.length === 1 || guides.some((guide) => guide.plugin);
+/** One guide in a list: its title and, on one line, what it is about. */
+function Item({ guide, className }: { guide: Listed; className?: string }) {
   return (
-    <ul
-      aria-label={label}
-      className={`grid overflow-hidden rounded-lg border border-line bg-surface ${one ? "grid-cols-1" : "grid-cols-1 min-[900px]:grid-cols-2"}`}
-    >
+    <li className={cn("-mb-px flex min-w-0 flex-col gap-0.5 border-b border-line px-3.5 py-2", className)}>
+      <span className="flex flex-wrap items-baseline gap-2">
+        <GuideLink guide={guide} />
+        <Whose guide={guide} />
+      </span>
+      <p className="truncate text-ink-muted" title={guide.summary.replaceAll("`", "")}>
+        <Inline text={guide.summary} />
+      </p>
+    </li>
+  );
+}
+
+function Listing({ guides, label }: { guides: Listed[]; label: string }) {
+  return (
+    <ul aria-label={label} className="overflow-hidden rounded-lg border border-line bg-surface">
       {guides.map((guide) => (
-        <li
-          key={guidePath(guide)}
-          className={`-mb-px flex flex-col gap-0.5 border-b border-line px-3 py-2 ${one ? "" : "min-[900px]:odd:border-r"}`}
-        >
-          <span className="flex flex-wrap items-baseline gap-2">
-            <GuideLink guide={guide} />
-            <Whose guide={guide} />
-          </span>
-          <p className="line-clamp-2 text-ink-muted">
-            <Inline text={guide.summary} />
-          </p>
-        </li>
+        <Item key={guidePath(guide)} guide={guide} />
       ))}
     </ul>
   );
 }
 
-/** Where a newcomer begins: each guide a numbered card, in the order to read them. */
-function Steps({ guides, label }: { guides: Listed[]; label: string }) {
+/** A group's guides as one card: the guide to read first, marked, then the others in two
+ * columns on a wide window. */
+function Started({ start, rest, label }: { start: Listed | undefined; rest: Listed[]; label: string }) {
   return (
-    <ol aria-label={label} className="grid grid-cols-1 gap-2.5 min-[900px]:grid-cols-3">
-      {guides.map((guide, at) => (
-        <li
-          key={guide.name}
-          className="relative flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-3 hover:border-primary"
-        >
-          <span className="font-mono text-[11px] font-medium text-ink-muted">
-            {at + 1} · {guide.name}
-          </span>
-          <GuideLink guide={guide} className="text-[14.5px] font-semibold no-underline after:absolute after:inset-0" />
-          <p className="line-clamp-2 text-ink-muted">
-            <Inline text={guide.summary} />
+    <ul aria-label={label} className="grid grid-cols-1 overflow-hidden rounded-lg border border-line bg-surface min-[900px]:grid-cols-2">
+      {start && (
+        <li className="-mb-px flex flex-col gap-1 border-b border-line px-3.5 py-3 min-[900px]:col-span-2">
+          <span className="self-start rounded bg-primary/10 px-1.5 text-[11px] font-semibold text-primary">Start here</span>
+          <GuideLink guide={start} className="text-[14.5px] font-semibold" />
+          <p className="text-ink-muted">
+            <Inline text={start.summary} />
           </p>
         </li>
+      )}
+      {rest.map((guide, at) => (
+        <Item key={guidePath(guide)} guide={guide} className={at % 2 === 0 ? "min-[900px]:border-r" : undefined} />
       ))}
-    </ol>
+    </ul>
+  );
+}
+
+/** Where a newcomer begins: a card for each group with a goal, the whole card a link to the
+ * group's start guide, then the way to the migrations. */
+function Goals({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] }) {
+  const migrate = groups.find((group) => kind(group.name) === "tools");
+  return (
+    <section aria-labelledby="where-to-start" className="mt-2 flex flex-col gap-2">
+      <h2 id="where-to-start" className="text-[15px] font-semibold">
+        Where do you want to start?
+      </h2>
+      <ul aria-label="Places to start" className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
+        {goals(groups, guides).map(({ group, goal, start }) => (
+          <li
+            key={group.name}
+            className="relative flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-3 hover:border-primary"
+          >
+            <span className="text-[14.5px] font-semibold">{group.name}</span>
+            <span className="text-ink-muted">{goal}</span>
+            <span className="mt-auto pt-1.5">
+              <GuideLink guide={start} className="font-medium no-underline after:absolute after:inset-0" />
+              <span aria-hidden="true" className="text-primary">
+                {" "}
+                →
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {migrate && (
+        <p className="text-ink-muted">
+          Coming from another flag tool? <a href={`#${headingId(migrate.name)}`}>
+            Migrate your flags<span aria-hidden="true"> →</span>
+          </a>
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -141,16 +178,15 @@ function Grouped({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] })
   return (
     <>
       {groups.map((group) => {
-        const of = guides.filter((guide) => guide.group === group.name);
+        const { start, rest } = split(group, guides);
         const label = `${group.name} guides`;
-        const shown = {
-          steps: <Steps guides={of} label={label} />,
-          tools: <Migrations guides={of} label={label} />,
-          list: <Listing guides={of} label={label} />,
-        }[kind(group.name)];
         return (
           <Group key={group.name} group={group}>
-            {shown}
+            {kind(group.name) === "tools" ? (
+              <Migrations guides={rest} label={label} />
+            ) : (
+              <Started start={start} rest={rest} label={label} />
+            )}
           </Group>
         );
       })}
@@ -190,6 +226,16 @@ export function DocsPage() {
   const guides = listed.data?.guides;
   const ours = guides?.filter((guide) => !guide.plugin) ?? [];
   const theirs = guides?.filter((guide) => guide.plugin) ?? [];
+  const grouped = listed.data !== undefined && search === "";
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  // A link to a group, such as the one to the migrations, is followed once the groups are shown,
+  // and once only, so clearing a search later leaves the page where it is.
+  const followed = useRef<string>(undefined);
+  useEffect(() => {
+    if (!grouped || !hash || followed.current === hash) return;
+    followed.current = hash;
+    document.getElementById(hash)?.scrollIntoView();
+  }, [grouped, hash]);
   return (
     <>
       <PageHeader title="Docs">
@@ -214,9 +260,10 @@ export function DocsPage() {
           <Found guides={guides} />
         </>
       )}
-      {listed.data && search === "" && (
+      {grouped && (
         <>
           <p className="text-ink-muted">IoF's guides, as of the version this server runs.</p>
+          <Goals guides={ours} groups={listed.data.groups} />
           <Grouped guides={ours} groups={listed.data.groups} />
           {theirs.length > 0 && (
             <section className="mt-2 flex flex-col gap-2">

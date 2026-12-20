@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Rejected |
 | Date | 2026-12-18 |
 | Author | Noah Grant |
 | Requirements | IOF-396 to IOF-398 |

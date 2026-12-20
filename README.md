@@ -26,7 +26,7 @@ To see the web UI, the [demo guide](docs/demo.md) runs IoF with sample flags and
 - **Flag lifecycle:** close a flag once its behaviour is proven or given up, as kept, which leaves it on, or dropped, which leaves it off, for firmware that still asks. Reopen it if that was wrong, report the stale ones, and check a firmware's flags in its CI, where [a GitHub Action or GitLab CI file](docs/ci.md) creates its new flags, off.
 - **Operator tools:** disabling a flag on every device at once, a change log, an API, the `iof` command-line tool and a web UI.
 - **[Import and export](docs/import.md):** a project's flags, groups, settings and field values as one file, with a dry run that says what it would change.
-- **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's level.
+- **[AI agents](docs/mcp.md):** agent skills teach a coding agent to work with IoF, and its MCP server lets an AI agent read and operate IoF with an API key's level.
 - **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes and device reports.
 - **[Decision hooks](docs/decision-hooks.md):** your own services allow or deny a change that would turn a flag on, before it takes effect.
 - **[Plugins](docs/plugins.md):** add to the server with WebAssembly components it runs in a sandbox, with only what you grant them, written in any language that builds to one. One ships with the server, off until you turn it on: [rollout schedules](docs/plugins.md#rollout-schedules), which raise a percentage in steps.

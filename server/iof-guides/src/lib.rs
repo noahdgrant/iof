@@ -3,7 +3,7 @@
 //! manifest is a link to the repository's `docs`, so the guides are not copied, and the
 //! published crate holds them. The guides for working on IoF stay out: [`LEFT_OUT`].
 //!
-//! Each guide names its [`Group`] in a line under its title, `<!-- group: Firmware -->`, and
+//! Each guide names its [`Group`] in a line under its title, `<!-- group: Add to firmware -->`, and
 //! [`all`] lists the guides group by group.
 //!
 //! A guide's links are written for the repository. [`Guide::markdown`] gives them as every
@@ -30,30 +30,40 @@ pub struct Guide {
 /// ships nor is here.
 pub const LEFT_OUT: &[&str] = &["agents/", "assets/", "hardware-tests.md", "release.md"];
 
-/// The groups the guides are listed in, in the order they are shown.
+/// The groups the guides are listed in, in the order they are shown: each by what a reader is
+/// trying to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
-    GetStarted,
-    Firmware,
+    LearnIof,
+    OperateAFleet,
     RunTheServer,
+    AddToFirmware,
+    ConnectDevices,
+    ExtendIof,
     Migrate,
 }
 
 impl Group {
     /// Every group, in the order they are shown.
-    pub const ALL: [Group; 4] = [
-        Group::GetStarted,
-        Group::Firmware,
+    pub const ALL: [Group; 7] = [
+        Group::LearnIof,
+        Group::OperateAFleet,
         Group::RunTheServer,
+        Group::AddToFirmware,
+        Group::ConnectDevices,
+        Group::ExtendIof,
         Group::Migrate,
     ];
 
     /// The group's name, as a guide's group line and every surface write it.
     pub fn name(self) -> &'static str {
         match self {
-            Group::GetStarted => "Get started",
-            Group::Firmware => "Firmware",
+            Group::LearnIof => "Learn IoF",
+            Group::AddToFirmware => "Add to firmware",
+            Group::ConnectDevices => "Connect devices",
             Group::RunTheServer => "Run the server",
+            Group::OperateAFleet => "Operate a fleet",
+            Group::ExtendIof => "Extend IoF",
             Group::Migrate => "Migrate",
         }
     }
@@ -61,11 +71,44 @@ impl Group {
     /// What the group's guides are for, in one line.
     pub fn about(self) -> &'static str {
         match self {
-            Group::GetStarted => "Try IoF, run it for real, then do a task with it.",
-            Group::Firmware => "Build the agent into a device's firmware.",
-            Group::RunTheServer => "Connect, extend and operate an IoF server.",
+            Group::LearnIof => "What IoF does, on the pages in front of you.",
+            Group::AddToFirmware => "Build the agent into a device's firmware.",
+            Group::ConnectDevices => {
+                "Carry IoF's messages through the device server your devices use."
+            }
+            Group::RunTheServer => "For system admins: install, set up and size an IoF server.",
+            Group::OperateAFleet => {
+                "One guide for each thing IoF has, with how to do the everyday work with it."
+            }
+            Group::ExtendIof => "Have IoF call code of yours.",
             Group::Migrate => "Move flags you already have into IoF.",
         }
+    }
+
+    /// Who or what the group is for, in one line, where it is a place to start: the groups a
+    /// newcomer chooses among first. Migrate is reached from another tool, not chosen first.
+    pub fn goal(self) -> Option<&'static str> {
+        match self {
+            Group::LearnIof => {
+                Some("What you see here, and what a flag, a check-in and a revert are.")
+            }
+            Group::AddToFirmware => Some("For firmware developers putting the agent in a device."),
+            Group::ConnectDevices => Some("Reach your devices through the device server they use."),
+            Group::RunTheServer => Some("For system admins setting up IoF for real."),
+            Group::OperateAFleet => {
+                Some("Flags, devices, groups and the templates and fields that shape them.")
+            }
+            Group::ExtendIof | Group::Migrate => None,
+        }
+    }
+
+    /// The guide to read first in the group: its first, where the group has one to start with.
+    /// Migrate's guides are each for one tool, so none is first.
+    pub fn start(self) -> Option<&'static Guide> {
+        if self == Group::Migrate {
+            return None;
+        }
+        GUIDES.iter().find(|guide| guide.group() == self)
     }
 
     /// The group named `name`, as [`Group::name`] has it.
@@ -673,11 +716,15 @@ fn slug(text: &str) -> String {
         .collect()
 }
 
-/// The guides that ship, group by group, each group's in the order it shows them: a test
-/// fails on a guide out of its group's place. A guide added to `docs` is added here, or to
+/// The guides that ship, group by group, each group's in the order it shows them, its start
+/// first: a test fails on a guide out of its group's place. A guide added to `docs` is added here, or to
 /// [`LEFT_OUT`].
 static GUIDES: &[Guide] = &[
-    // Get started
+    // Learn IoF
+    Guide {
+        name: "tour",
+        source: include_str!("../docs/tour.md"),
+    },
     Guide {
         name: "demo",
         source: include_str!("../docs/demo.md"),
@@ -686,33 +733,49 @@ static GUIDES: &[Guide] = &[
         name: "quickstart",
         source: include_str!("../docs/quickstart.md"),
     },
+    // Operate a fleet
+    Guide {
+        name: "flags",
+        source: include_str!("../docs/flags.md"),
+    },
+    Guide {
+        name: "devices",
+        source: include_str!("../docs/devices.md"),
+    },
+    Guide {
+        name: "groups",
+        source: include_str!("../docs/groups.md"),
+    },
+    Guide {
+        name: "flag-templates",
+        source: include_str!("../docs/flag-templates.md"),
+    },
+    Guide {
+        name: "flag-fields",
+        source: include_str!("../docs/flag-fields.md"),
+    },
+    Guide {
+        name: "device-fields",
+        source: include_str!("../docs/device-fields.md"),
+    },
+    Guide {
+        name: "mcp",
+        source: include_str!("../docs/mcp.md"),
+    },
+    // Run the server
     Guide {
         name: "install",
         source: include_str!("../docs/install.md"),
     },
     Guide {
-        name: "task-freeze-a-flag-from-a-support-case",
-        source: include_str!("../docs/task-freeze-a-flag-from-a-support-case.md"),
+        name: "import",
+        source: include_str!("../docs/import.md"),
     },
     Guide {
-        name: "task-turn-a-templates-flags-off-for-a-group",
-        source: include_str!("../docs/task-turn-a-templates-flags-off-for-a-group.md"),
+        name: "load",
+        source: include_str!("../docs/load.md"),
     },
-    Guide {
-        name: "task-roll-out-a-templates-flags-by-a-schedule-template",
-        source: include_str!("../docs/task-roll-out-a-templates-flags-by-a-schedule-template.md"),
-    },
-    Guide {
-        name: "task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out",
-        source: include_str!(
-            "../docs/task-ship-a-flag-to-testers-retry-a-revert-and-roll-it-out.md"
-        ),
-    },
-    Guide {
-        name: "task-add-a-standing-exclusion",
-        source: include_str!("../docs/task-add-a-standing-exclusion.md"),
-    },
-    // Firmware
+    // Add to firmware
     Guide {
         name: "firmware",
         source: include_str!("../docs/firmware.md"),
@@ -746,18 +809,27 @@ static GUIDES: &[Guide] = &[
         source: include_str!("../docs/bare-metal.md"),
     },
     Guide {
+        name: "poor-links",
+        source: include_str!("../docs/poor-links.md"),
+    },
+    Guide {
         name: "custom-protocol",
         source: include_str!("../docs/custom-protocol.md"),
     },
     Guide {
-        name: "poor-links",
-        source: include_str!("../docs/poor-links.md"),
+        name: "ci",
+        source: include_str!("../docs/ci.md"),
     },
-    // Run the server
+    // Connect devices
+    Guide {
+        name: "connect",
+        source: include_str!("../docs/connect.md"),
+    },
     Guide {
         name: "connector",
         source: include_str!("../docs/connector.md"),
     },
+    // Extend IoF
     Guide {
         name: "plugins",
         source: include_str!("../docs/plugins.md"),
@@ -769,22 +841,6 @@ static GUIDES: &[Guide] = &[
     Guide {
         name: "webhooks",
         source: include_str!("../docs/webhooks.md"),
-    },
-    Guide {
-        name: "import",
-        source: include_str!("../docs/import.md"),
-    },
-    Guide {
-        name: "mcp",
-        source: include_str!("../docs/mcp.md"),
-    },
-    Guide {
-        name: "ci",
-        source: include_str!("../docs/ci.md"),
-    },
-    Guide {
-        name: "load",
-        source: include_str!("../docs/load.md"),
     },
     // Migrate
     Guide {

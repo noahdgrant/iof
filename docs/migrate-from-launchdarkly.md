@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-`iof convert launchdarkly` reads the flags of one LaunchDarkly project in one environment, from LaunchDarkly's REST API or from answers of it you saved, and turns them into an [import file](import.md). It changes nothing in LaunchDarkly or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the flags of one LaunchDarkly project in one environment into an IoF [import file](import.md). `iof convert launchdarkly` reads them from LaunchDarkly's REST API or from answers of it you saved. It changes nothing in LaunchDarkly or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

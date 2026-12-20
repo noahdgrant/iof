@@ -1,6 +1,6 @@
 # Quickstart: change a device with a flag, with no hardware
 
-<!-- group: Get started -->
+<!-- group: Learn IoF -->
 
 Run IoF on your computer, turn a flag on, and watch a simulated device change what it does. Then break the device's new behaviour and watch it turn the flag off by itself, and roll the flag out to every device step by step. The devices are the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, which reaches the server through the [serial connector](../connectors/serial/README.md) over a pseudo terminal. There are three of them, `linux-1`, `linux-2` and `linux-3`.
 

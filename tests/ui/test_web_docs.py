@@ -7,16 +7,18 @@ import urllib.parse
 
 from playwright.sync_api import expect
 
-import test_tasks_doc
-
-# The guide of each task, by its name and title, in the order of the Tasks table of
-# design/ui.md, which test_tasks_doc.py holds to the task tests and the guides. A row that
-# links no guide is left to it to fail.
-TASK_GUIDES = [
-    (link.group(1), task)
-    for task, *_, guide in test_tasks_doc.table(test_tasks_doc.DESIGN.read_text(), "Tasks")
-    if (link := test_tasks_doc.GUIDE_LINK.search(guide))
+# The groups of IoF's guides, in the order the page shows them, and those a newcomer starts from.
+GROUPS = [
+    "Learn IoF",
+    "Operate a fleet",
+    "Run the server",
+    "Add to firmware",
+    "Connect devices",
+    "Extend IoF",
+    "Migrate",
 ]
+GOALS = GROUPS[:5]
+START = "Where do you want to start?"
 
 # The chunk that draws a guide's Mermaid diagrams (web/src/docs/diagram.ts).
 DIAGRAM_CHUNK = re.compile(r"/assets/diagram-[^/]*\.js$")
@@ -24,6 +26,11 @@ DIAGRAM_CHUNK = re.compile(r"/assets/diagram-[^/]*\.js$")
 
 def guide_link(app, title):
     return app.page.get_by_role("link", name=title, exact=True)
+
+
+def start_title(listed, group):
+    """The title of the guide `group` starts with, as the API lists it."""
+    return next(guide["title"] for guide in listed["guides"] if guide["name"] == group["start"])
 
 
 def search(app, words):
@@ -217,27 +224,34 @@ def test_the_release_notes_open_from_help_with_the_running_versions_release_firs
 def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app, server):
     asked = []
     app.page.on("request", lambda request: asked.append(request.url))
+    listed = server.api("GET", "/v1/guides")
 
     app.open("docs")
     app.heading("Docs")
-    groups = app.page.get_by_role("main").get_by_role("heading", level=2)
-    expect(groups).to_have_text(["Get started", "Firmware", "Run the server", "Migrate"])
+    headings = app.page.get_by_role("main").get_by_role("heading", level=2)
+    expect(headings).to_have_text([START, *GROUPS])
 
-    # Where a newcomer begins: numbered cards, in the order to read them, trying IoF and
-    # installing it, then a guide for each task.
-    started = app.page.get_by_role("list", name="Get started guides").get_by_role("listitem")
-    expect(started).to_have_count(3 + len(TASK_GUIDES))
-    expect(started.nth(0)).to_contain_text("1 · demo")
-    expect(started.nth(1)).to_contain_text("2 · quickstart")
-    expect(started.nth(2)).to_contain_text("3 · install")
-    for at, (name, title) in enumerate(TASK_GUIDES, start=3):
-        expect(started.nth(at)).to_contain_text(f"{at + 1} · {name}")
-        expect(started.nth(at).get_by_role("link", name=title, exact=True)).to_be_visible()
+    # Each group's first listed guide is the one to read first, marked so; Migrate has none.
+    for group in listed["groups"]:
+        guides = app.page.get_by_role("list", name=f"{group['name']} guides", exact=True)
+        if group["start"] is None:
+            continue
+        first = guides.get_by_role("listitem").first
+        expect(first).to_contain_text("Start here")
+        expect(first.get_by_role("link").first).to_have_text(start_title(listed, group))
+        expect(guides.get_by_text("Start here", exact=True)).to_have_count(1)
 
-    firmware = app.page.get_by_role("list", name="Firmware guides")
+    firmware = app.page.get_by_role("list", name="Add to firmware guides")
     expect(firmware.get_by_role("link", name="Add IoF to a Zephyr application", exact=True)).to_be_visible()
-    served = app.page.get_by_role("list", name="Run the server guides")
-    expect(served.get_by_role("link", name="Write a connector", exact=True)).to_be_visible()
+    connect = app.page.get_by_role("list", name="Connect devices guides")
+    expect(connect.get_by_role("link", name="Write a connector", exact=True)).to_be_visible()
+
+    # A guide is listed by its title and its line, never by its file name.
+    main = app.page.get_by_role("main")
+    for guide in listed["guides"]:
+        expect(main.get_by_text(guide["name"], exact=True)).to_have_count(0)
+        expect(main.get_by_text(f"{guide['name']}.md")).to_have_count(0)
+    expect(main.get_by_text(re.compile(r"\d+ · [a-z0-9-]+"))).to_have_count(0)
 
     # The migrations are one card of links by the tool each leaves, ending with your own.
     tools = app.page.get_by_role("list", name="Migrate guides").get_by_role("link")
@@ -248,30 +262,69 @@ def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app,
     app.settle()
     app.check("grouped")
 
+    # On a phone the places to start and each group's list take one column.
+    wide = app.page.viewport_size
+    app.page.set_viewport_size({"width": 390, "height": wide["height"]})
+    app.check("grouped-on-a-phone")
+    app.page.set_viewport_size(wide)
+
     # A search lists its matches across every group, and clearing it brings the groups back.
     search(app, "golioth")
     expect(app.page.get_by_role("status")).to_contain_text("1 guide holds every one of")
     expect(guide_link(app, "Migrate from Golioth")).to_be_visible()
     expect(app.page.get_by_role("main").get_by_text("Migrate", exact=True)).to_be_visible()
-    expect(groups).to_have_count(0)
+    expect(headings).to_have_count(0)
     app.settle()
     app.check("found-across-groups")
     app.page.get_by_role("searchbox", name="Search the guides").fill("")
-    expect(groups).to_have_count(4)
+    expect(headings).to_have_count(1 + len(GROUPS))
     app.settle()
 
     elsewhere = [url for url in asked if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(server.url).netloc]
     assert elsewhere == [], "the Docs page asked another host"
 
 
-def test_each_task_guide_opens_from_get_started(app, server):
-    for name, title in TASK_GUIDES:
+def test_each_place_to_start_opens_its_groups_start_guide(app, server):
+    listed = server.api("GET", "/v1/guides")
+    starts = [(group, start_title(listed, group)) for group in listed["groups"] if group["goal"] is not None]
+    assert [group["name"] for group, _ in starts] == GOALS
+
+    app.open("docs")
+    app.heading("Docs")
+    cards = app.page.get_by_role("list", name="Places to start").get_by_role("listitem")
+    expect(cards).to_have_count(len(GOALS))
+    for at, (group, title) in enumerate(starts):
+        expect(cards.nth(at)).to_contain_text(group["name"])
+        expect(cards.nth(at)).to_contain_text(group["goal"])
+        expect(cards.nth(at).get_by_role("link")).to_have_text(title)
+    app.settle()
+    app.check("places-to-start")
+
+    for group, title in starts:
         app.open("docs")
         app.heading("Docs")
-        started = app.page.get_by_role("list", name="Get started guides")
-        started.get_by_role("link", name=title, exact=True).click()
+        card = app.page.get_by_role("list", name="Places to start").get_by_role("listitem").filter(has_text=group["name"])
+        # The whole card is the link: a click anywhere on it follows it.
+        card.click(position={"x": 12, "y": 12})
         app.heading(title)
-        expect(app.page).to_have_url(f"{server.url}/docs/{name}")
+        expect(app.page).to_have_url(re.compile(rf"/docs/{re.escape(group['start'])}(\?|$)"))
+    app.settle()
+
+
+def test_the_migrate_line_goes_to_the_migrate_group(app, server):
+    app.open("docs")
+    app.heading("Docs")
+    migrate = app.page.get_by_role("heading", level=2, name="Migrate", exact=True)
+    app.page.get_by_role("link", name="Migrate your flags", exact=True).click()
+    expect(app.page).to_have_url(re.compile(r"/docs(\?[^#]*)?#group-migrate$"))
+    expect(migrate).to_be_in_viewport()
+    expect(app.page.get_by_role("list", name="Migrate guides")).to_be_in_viewport()
+
+    # Opened at that link, the page shows the group once the guides are in.
+    app.page.goto("about:blank")
+    app.open("docs#group-migrate")
+    app.heading("Docs")
+    expect(migrate).to_be_in_viewport()
     app.settle()
 
 

@@ -8419,7 +8419,7 @@
                   "properties": {
                     "groups": {
                       "type": "array",
-                      "description": "The groups of IoF's guides, in the order every surface shows them: Get started, Firmware, Run the server, Migrate",
+                      "description": "The groups of IoF's guides, in the order every surface shows them, each with its line, its goal and its start guide",
                       "items": {
                         "$ref": "#/components/schemas/GuideGroup"
                       }
@@ -13200,16 +13200,32 @@
         "type": "object",
         "required": [
           "name",
-          "summary"
+          "summary",
+          "goal",
+          "start"
         ],
         "properties": {
           "name": {
             "type": "string",
-            "description": "The group's name, such as Firmware"
+            "description": "The group's name, such as Add to firmware"
           },
           "summary": {
             "type": "string",
             "description": "What the group's guides are for, in one line"
+          },
+          "goal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who or what the group is for, where it is one of the places a newcomer starts from; null otherwise"
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the guide to read first in the group, or null where none is first"
           }
         }
       },

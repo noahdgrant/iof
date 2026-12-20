@@ -72,7 +72,14 @@ fn listed(name: &str, whose: Whose, markdown: &str) -> Value {
 fn groups() -> Value {
     Group::ALL
         .into_iter()
-        .map(|group| json!({"name": group.name(), "summary": group.about()}))
+        .map(|group| {
+            json!({
+                "name": group.name(),
+                "summary": group.about(),
+                "goal": group.goal(),
+                "start": group.start().map(|guide| guide.name),
+            })
+        })
         .collect()
 }
 

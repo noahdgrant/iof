@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-`iof convert growthbook` reads the features of one GrowthBook environment, from GrowthBook's REST API or from a file of what it answered, and turns them into an [import file](import.md). It changes nothing in GrowthBook or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the features of one GrowthBook environment into an IoF [import file](import.md). `iof convert growthbook` reads them from GrowthBook's REST API or from a file of what it answered. It changes nothing in GrowthBook or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

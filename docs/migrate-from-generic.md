@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-If your flags live in a file or a database table of your own, write them out as CSV or JSON in the format below, and `iof convert generic` turns them into an [import file](import.md). It changes nothing in IoF and needs no key. The [converters design](../design/converters.md) says how every converter works.
+Turn flags that live in a file or a database table of your own into an IoF [import file](import.md). Write them out as CSV or JSON in the format below, and `iof convert generic` turns them into the import file. It changes nothing in IoF and needs no key. The [converters design](../design/converters.md) says how every converter works.
 
 ## The format
 

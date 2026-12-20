@@ -29,7 +29,7 @@ A consumer moving to IoF from another flag tool writes their own converter today
 - IOF-381: a percentage is carried, with a warning; per-device state becomes device settings.
 - IOF-382: a rule on a device property becomes a field and a group; the report names the fields to supply; a mapping file renames devices.
 - IOF-383: the report, on the terminal and as JSON, and exit 1 on a gap without `--accept-gaps`.
-- IOF-384: one source at a time, each with its guide, none editing another's files.
+- IOF-384: one source at a time, none editing another's files.
 
 ### Non-goals
 

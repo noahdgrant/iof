@@ -1,6 +1,6 @@
 # Try the web UI: one command, no hardware
 
-<!-- group: Get started -->
+<!-- group: Learn IoF -->
 
 Run IoF with its web UI, sign in, and look at sample flags, simulated devices that check in, custom fields and a plugin. One `docker run` does it, from the published demo image, `iof-demo`. You need Docker and a browser; no checkout of this repository.
 

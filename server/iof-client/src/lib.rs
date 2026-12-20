@@ -1832,12 +1832,18 @@ pub struct Guides {
     pub groups: Vec<GuideGroup>,
 }
 
-/// A group of IoF's guides, such as Firmware.
+/// A group of IoF's guides, such as Add to firmware.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuideGroup {
     pub name: String,
     /// What the group's guides are for, in one line.
     pub summary: String,
+    /// Who or what the group is for, where it is one of the places to start; `None` otherwise.
+    #[serde(default)]
+    pub goal: Option<String>,
+    /// The name of the guide to read first in the group, or `None` where none is first.
+    #[serde(default)]
+    pub start: Option<String>,
 }
 
 /// One guide as a list or a search shows it.

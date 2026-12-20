@@ -2,7 +2,7 @@
 
 <!-- group: Migrate -->
 
-`iof convert firebase-remote-config` reads a Remote Config client template, from its file or from Remote Config's REST API, and turns its boolean parameters into an [import file](import.md). It changes nothing in Firebase or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
+Turn the boolean parameters of a Remote Config client template into an IoF [import file](import.md). `iof convert firebase-remote-config` reads the template from its file or from Remote Config's REST API. It changes nothing in Firebase or in IoF, and needs no IoF key. The [converters design](../design/converters.md) says how every converter works.
 
 ## Convert
 

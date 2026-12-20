@@ -2,7 +2,7 @@
 
 <!-- group: Run the server -->
 
-The load harness, `iof-load`, tells an operator how many devices their IoF servers can serve and how fast a check-in is at that load. It is a fake connector: it checks in a simulated fleet, of the size and check-in pattern you give, with `iof-server` copies that are running, and measures them while it does (IOF-248, IOF-249).
+Find how many devices your IoF servers can serve, and how fast a check-in is at that load, with the load harness `iof-load`. It is a fake connector, for the operator: it checks in a simulated fleet, of the size and check-in pattern you give, with `iof-server` copies that are running, and measures them while it does (IOF-248, IOF-249).
 
 Each release runs the same scenario on the same kind of machine and puts the results in its release notes, beside the agent's costs ([release guide](release.md)). Those results hold for that scenario and that machine only. Run the harness with your own fleet's numbers on the machines you will use.
 

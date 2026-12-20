@@ -1,8 +1,8 @@
 # Create a firmware's flags from its CI
 
-<!-- group: Run the server -->
+<!-- group: Add to firmware -->
 
-A firmware declares its flags as files in a folder (see [what every firmware does](firmware.md)). `iof flag sync` reads that folder and creates, in the IoF project, each flag it declares that the project does not have. Run from the firmware repository's CI, it means a developer who adds a flag file does not also create the flag by hand, and `iof flag check` (IOF-268) does not fail the build on a flag the server lacks.
+Create in IoF each flag a firmware declares, by running `iof flag sync` from the firmware repository's CI. A firmware declares its flags as files in a folder (see [what every firmware does](firmware.md)), and `iof flag sync` reads that folder and creates, in the IoF project, each flag it declares that the project does not have. Then a developer who adds a flag file does not also create the flag by hand, and `iof flag check` (IOF-268) does not fail the build on a flag the server lacks.
 
 A flag that sync creates has no settings, so it is off for every device until an operator turns it on. Off is the safe state, so CI can create flags with no person watching. Sync changes no flag that exists, and closes or deletes none (IOF-374 to IOF-376).
 

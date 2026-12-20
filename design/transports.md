@@ -37,7 +37,7 @@ Every port runs the same agent core, but only the Zephyr package ships all four 
 
 - IOF-323 to IOF-332: the transports of the table, each shipped in its port.
 - IOF-333: no transport needs a client or stack that is not open source.
-- IOF-334: each is tested in CI with no board, has a sample and is in its guide.
+- IOF-334: each is tested in CI with no board and has a sample.
 - IOF-82, IOF-83: no change to a connector, the server or what the core does.
 - IOF-127, IOF-155: the core stays free of every operating system, and each C port is written in C on it.
 
