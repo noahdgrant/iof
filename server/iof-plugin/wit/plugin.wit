@@ -21,7 +21,10 @@ interface host {
         headers: list<tuple<string, string>>,
         body: option<list<u8>>,
         /// How long to wait for the whole answer, in milliseconds, after which the request
-        /// fails. None waits as long as the call may run.
+        /// fails. It waits at most until a tenth of the call's time limit is left, so that
+        /// the plugin can go on from a request that got no answer, which is also how long
+        /// none waits. What the server's functions wait for, such as storage, is not
+        /// counted against the limit, up to as long again as the limit.
         timeout-ms: option<u32>,
     }
 

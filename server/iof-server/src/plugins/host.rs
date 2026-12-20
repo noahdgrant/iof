@@ -321,7 +321,8 @@ impl Context {
     }
 
     async fn request(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
-        let running = self.live().await?;
+        // The check reads the database, and the request that follows is the plugin's time.
+        let running = self.operating(self.live()).await?;
         running.may_send(&request.method)?;
         let url = Url::parse(&request.url).map_err(failed)?;
         if !matches!(url.scheme(), "http" | "https") {
@@ -355,13 +356,26 @@ impl Context {
         if let Some(body) = request.body {
             sent = sent.body(body);
         }
-        if let Some(most) = request.timeout_ms {
-            sent = sent.timeout(Duration::from_millis(u64::from(most)));
+        // The plugin's own wait, and no longer than its call may still run, so that a service
+        // that does not answer fails the request and does not stop the plugin.
+        let given = request
+            .timeout_ms
+            .map(|most| Duration::from_millis(u64::from(most)));
+        let left = self.meter.as_ref().map(|meter| meter.request_may_take());
+        let most = match (given, left) {
+            (Some(given), Some(left)) => Some(given.min(left)),
+            (given, left) => given.or(left),
+        };
+        if let Some(most) = most {
+            if most.is_zero() {
+                return Err(failed("the call has no time left to wait for an answer"));
+            }
+            sent = sent.timeout(most);
         }
         // The URL is left out of an error, since it may carry a token.
-        let unanswered = |error: reqwest::Error| match request.timeout_ms {
+        let unanswered = |error: reqwest::Error| match most {
             Some(most) if error.is_timeout() => {
-                failed(format!("no answer came within its {most} ms"))
+                failed(format!("no answer came within its {} ms", most.as_millis()))
             }
             _ => failed(error.without_url()),
         };
@@ -391,50 +405,30 @@ impl Context {
     }
 }
 
-impl interface::Host for Context {
-    async fn call(
-        &mut self,
-        project: String,
-        method: String,
-        path: String,
-        body: Option<String>,
-    ) -> Result<Response, Error> {
-        // What the operation waits for, such as a decision hook, is not the plugin's time.
-        let meter = self.meter.clone();
-        if let Some(meter) = &meter {
-            meter.operation_starts();
+impl Context {
+    /// Runs `work`, which waits on the server, such as its database, with the plugin's clock
+    /// stopped, up to as long again as the call's time limit in all: the limit is for the
+    /// plugin's own work and its requests, so a server that is busy does not stop the
+    /// plugin, and one that loops on a host function is still stopped. Every host function
+    /// that waits on the database goes through it, except `call`, whose wait the operator API
+    /// holds to its own limits and which is not counted at all.
+    async fn operating<T>(&self, work: impl Future<Output = T>) -> T {
+        if let Some(meter) = &self.meter {
+            meter.wait_starts();
         }
-        let answer = self.operate(project, method, path, body).await;
-        if let Some(meter) = &meter {
-            meter.operation_ends();
+        let answer = work.await;
+        if let Some(meter) = &self.meter {
+            meter.wait_ends();
         }
         answer
     }
 
-    async fn projects(&mut self) -> Vec<String> {
-        self.running
-            .as_ref()
-            .map_or_else(Vec::new, |running| running.grant.projects.clone())
-    }
-
-    async fn settings(&mut self) -> Vec<(String, String)> {
-        self.running
-            .as_ref()
-            .map_or_else(Vec::new, |running| running.settings.clone())
-    }
-
-    async fn log(&mut self, message: String) {
-        let name = self
-            .running
-            .as_ref()
-            .map_or("being installed", |running| running.name.as_str());
-        eprintln!(
-            "iof-server: plugin {name}: {}",
-            shown(&message, LONGEST_LOG)
-        );
-    }
-
-    async fn emit(&mut self, project: String, event: String, data: String) -> Result<(), Error> {
+    async fn emit_operation(
+        &self,
+        project: String,
+        event: String,
+        data: String,
+    ) -> Result<(), Error> {
         let running = self.changing_more().await?;
         if !running.grant.projects.contains(&project) {
             return not_granted(format!(
@@ -463,8 +457,8 @@ impl interface::Host for Context {
         transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_get(
-        &mut self,
+    async fn storage_get_operation(
+        &self,
         project: Option<String>,
         key: String,
     ) -> Result<Option<Vec<u8>>, Error> {
@@ -483,8 +477,8 @@ impl interface::Host for Context {
         .map_err(failed)
     }
 
-    async fn storage_set(
-        &mut self,
+    async fn storage_set_operation(
+        &self,
         project: Option<String>,
         key: String,
         value: Vec<u8>,
@@ -534,7 +528,11 @@ impl interface::Host for Context {
         transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_delete(&mut self, project: Option<String>, key: String) -> Result<(), Error> {
+    async fn storage_delete_operation(
+        &self,
+        project: Option<String>,
+        key: String,
+    ) -> Result<(), Error> {
         let (running, _) = self.storage(true).await?;
         let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
         let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
@@ -552,7 +550,7 @@ impl interface::Host for Context {
         transaction.commit().await.map_err(failed)
     }
 
-    async fn storage_keys(&mut self, project: Option<String>) -> Result<Vec<String>, Error> {
+    async fn storage_keys_operation(&self, project: Option<String>) -> Result<Vec<String>, Error> {
         let (running, _) = self.storage(false).await?;
         let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
         let project = keys_of(running, &mut transaction, project).await?;
@@ -567,12 +565,12 @@ impl interface::Host for Context {
         .map_err(failed)
     }
 
-    async fn now(&mut self) -> Result<u64, Error> {
+    async fn now_operation(&self) -> Result<u64, Error> {
         let running = self.clock(false).await?;
         Ok(u64::try_from((running.plugins.clock())()).unwrap_or_default())
     }
 
-    async fn set_timer(&mut self, name: String, after_ms: u64) -> Result<(), Error> {
+    async fn set_timer_operation(&self, name: String, after_ms: u64) -> Result<(), Error> {
         let running = self.clock(true).await?;
         let now = (running.plugins.clock())();
         let due = now.saturating_add(i64::try_from(after_ms).unwrap_or(i64::MAX));
@@ -595,7 +593,7 @@ impl interface::Host for Context {
         transaction.commit().await.map_err(failed)
     }
 
-    async fn cancel_timer(&mut self, name: String) -> Result<(), Error> {
+    async fn cancel_timer_operation(&self, name: String) -> Result<(), Error> {
         let running = self.clock(true).await?;
         sqlx::query("DELETE FROM plugin_timers WHERE plugin = $1 AND name = $2")
             .bind(running.id)
@@ -604,6 +602,97 @@ impl interface::Host for Context {
             .await
             .map_err(failed)?;
         Ok(())
+    }
+}
+
+impl interface::Host for Context {
+    async fn call(
+        &mut self,
+        project: String,
+        method: String,
+        path: String,
+        body: Option<String>,
+    ) -> Result<Response, Error> {
+        // What the operation waits for, such as a decision hook, is not the plugin's time,
+        // however long, as the operator API holds it to its own limits.
+        let meter = self.meter.clone();
+        if let Some(meter) = &meter {
+            meter.operation_starts();
+        }
+        let answer = self.operate(project, method, path, body).await;
+        if let Some(meter) = &meter {
+            meter.operation_ends();
+        }
+        answer
+    }
+
+    async fn projects(&mut self) -> Vec<String> {
+        self.running
+            .as_ref()
+            .map_or_else(Vec::new, |running| running.grant.projects.clone())
+    }
+
+    async fn settings(&mut self) -> Vec<(String, String)> {
+        self.running
+            .as_ref()
+            .map_or_else(Vec::new, |running| running.settings.clone())
+    }
+
+    async fn log(&mut self, message: String) {
+        let name = self
+            .running
+            .as_ref()
+            .map_or("being installed", |running| running.name.as_str());
+        eprintln!(
+            "iof-server: plugin {name}: {}",
+            shown(&message, LONGEST_LOG)
+        );
+    }
+
+    async fn emit(&mut self, project: String, event: String, data: String) -> Result<(), Error> {
+        self.operating(self.emit_operation(project, event, data))
+            .await
+    }
+
+    async fn storage_get(
+        &mut self,
+        project: Option<String>,
+        key: String,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        self.operating(self.storage_get_operation(project, key))
+            .await
+    }
+
+    async fn storage_set(
+        &mut self,
+        project: Option<String>,
+        key: String,
+        value: Vec<u8>,
+    ) -> Result<(), Error> {
+        self.operating(self.storage_set_operation(project, key, value))
+            .await
+    }
+
+    async fn storage_delete(&mut self, project: Option<String>, key: String) -> Result<(), Error> {
+        self.operating(self.storage_delete_operation(project, key))
+            .await
+    }
+
+    async fn storage_keys(&mut self, project: Option<String>) -> Result<Vec<String>, Error> {
+        self.operating(self.storage_keys_operation(project)).await
+    }
+
+    async fn now(&mut self) -> Result<u64, Error> {
+        self.operating(self.now_operation()).await
+    }
+
+    async fn set_timer(&mut self, name: String, after_ms: u64) -> Result<(), Error> {
+        self.operating(self.set_timer_operation(name, after_ms))
+            .await
+    }
+
+    async fn cancel_timer(&mut self, name: String) -> Result<(), Error> {
+        self.operating(self.cancel_timer_operation(name)).await
     }
 
     async fn fetch(&mut self, request: HttpRequest) -> Result<HttpResponse, Error> {

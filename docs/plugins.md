@@ -163,9 +163,9 @@ This one counts the events it receives, and when a flag is disabled asks each de
 
 ## Rollout schedules
 
-IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules.md) has the whole behaviour.
+IoF ships two plugins: `rollout-schedules`, here, and `lookup`, which asks a service of yours about each device at its check-in, as its [guide](lookup.md) says. The rollout schedules plugin gives a flag's [percentage rollout](../design/percentage.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules.md) has the whole behaviour.
 
-It is off until a system admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, with its checksum and its signature as release assets, so a release signed with IoF's publisher key installs with `iof plugin install github:noahdgrant/iof@<version>`. To build it yourself:
+It is off until a system admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, with its checksum and its signature as release assets, so a release signed with IoF's publisher key installs with `iof plugin install github:noahdgrant/iof/rollout-schedules@<version>`. To build it yourself:
 
 ```sh
 cd server/plugins
@@ -321,7 +321,7 @@ Things to know:
 - An event may be sent again after the server restarts, with the same `id`.
 - Your plugin is not told of the events it caused. `host::emit` sends events of your own, which webhooks and other plugins receive as `plugin.<your name>.<event>`.
 - `decide` may only read, and a plugin that is a decision hook declares a call time under the server's `request_timeout_seconds`.
-- `host::fetch` takes a `timeout_ms`: give one to give up on a slow service yourself, and remember that you did, before the server stops waiting for you.
+- `host::fetch` takes a `timeout_ms`: give one to give up on a slow service yourself, and remember that you did, before the server stops waiting for you. A request gives up anyway once only a tenth of your call's time limit is left, so a service that hangs fails the request and does not stop your plugin. What an operator API call waits for, such as a decision hook, is not counted against the limit, and what storage, `emit`, the clock and timers wait for on the server is not counted up to as long again as the limit, so that tenth is left for your own code. A plugin that loops on them is still stopped.
 - Neither settings nor status is hidden from system admins. Put no secret in your status.
 
 ## A field source

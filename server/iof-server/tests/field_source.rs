@@ -792,3 +792,67 @@ async fn a_managing_groups_action_needs_a_project_admin() {
         assert_eq!(status.is_success(), allowed, "{level}: {status} {answer}");
     }
 }
+
+/// The probe, installed as `source` with a call limit of `call_timeout_ms`, as a field
+/// source granted `host`, running `commands` at each check-in.
+async fn limited_source(install: &Install, call_timeout_ms: u64, host: String, commands: &str) {
+    install
+        .install("source", &component("probe"), MEMORY, call_timeout_ms)
+        .await;
+    install
+        .grant("source", source(TIMEOUT - 1, 1, &[host]))
+        .await;
+    install
+        .settings("source", json!({"on_supply": commands}))
+        .await;
+    install.enable("source", true).await;
+}
+
+#[tokio::test]
+async fn a_fetch_with_no_timeout_gives_up_before_the_call_limit() {
+    let install = fleet().await;
+    let service = slow(Duration::from_millis(5000)).await;
+    let commands = format!("fetch GET {}/slow\nvalues channel=beta", service.uri());
+    limited_source(&install, 1000, service.address().to_string(), &commands).await;
+
+    check_in(&install, "d1").await;
+
+    let shown = install.show("source").await;
+    assert_eq!(shown["state"], "running", "{shown}");
+    let supplied = kept(&install, "supplied").await.unwrap();
+    let within: u64 = supplied
+        .strip_prefix("failed: no answer came within its ")
+        .and_then(|rest| rest.strip_suffix(" ms"))
+        .unwrap_or_else(|| panic!("{supplied}"))
+        .parse()
+        .unwrap();
+    assert!(within <= 900, "{supplied}");
+    assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
+}
+
+#[tokio::test]
+async fn a_fetch_with_no_time_left_fails_and_does_not_stop_the_plugin() {
+    let install = fleet().await;
+    let service = slow(Duration::from_millis(5000)).await;
+    let commands = format!(
+        "within 900 fetch GET {0}/slow\nfetch GET {0}/slow\nvalues channel=beta",
+        service.uri()
+    );
+    limited_source(&install, 1000, service.address().to_string(), &commands).await;
+
+    check_in(&install, "d1").await;
+
+    let shown = install.show("source").await;
+    assert_eq!(shown["state"], "running", "{shown}");
+    let supplied = kept(&install, "supplied").await.unwrap();
+    let said: Vec<&str> = supplied.lines().collect();
+    assert!(
+        said[0].starts_with("failed: no answer came within its "),
+        "{supplied}"
+    );
+    assert_eq!(
+        said[1], "failed: the call has no time left to wait for an answer",
+        "{supplied}"
+    );
+    assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
+}

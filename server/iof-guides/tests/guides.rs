@@ -118,7 +118,7 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
     assert_eq!(names(Group::RunTheServer), ["install", "import", "load"]);
     assert_eq!(
         names(Group::ExtendIof),
-        ["plugins", "decision-hooks", "webhooks"]
+        ["plugins", "decision-hooks", "webhooks", "lookup"]
     );
     assert_eq!(
         names(Group::OperateAFleet),
