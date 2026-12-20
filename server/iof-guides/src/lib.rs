@@ -842,6 +842,10 @@ static GUIDES: &[Guide] = &[
         name: "webhooks",
         source: include_str!("../docs/webhooks.md"),
     },
+    Guide {
+        name: "lookup",
+        source: include_str!("../docs/lookup.md"),
+    },
     // Migrate
     Guide {
         name: "migrate-from-aws-iot-shadow",

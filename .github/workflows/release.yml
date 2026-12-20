@@ -217,11 +217,14 @@ jobs:
           IOF_PUBLISHER_PASSWORD: ${{ secrets.IOF_PUBLISHER_PASSWORD }}
           IOF_REQUIRE_SIGNATURE: "1"
         run: |
-          file="$(scripts/release-plugins.sh --sign "${TAG#v}")"
-          files=("$file" "$file.sha256")
-          if [ -e "$file.minisig" ]; then
-            files+=("$file.minisig")
-          fi
+          built="$(scripts/release-plugins.sh --sign "${TAG#v}")"
+          files=()
+          while read -r file; do
+            files+=("$file" "$file.sha256")
+            if [ -e "$file.minisig" ]; then
+              files+=("$file.minisig")
+            fi
+          done <<<"$built"
           gh release upload "$TAG" -R "$REPO" --clobber "${files[@]}"
 
   image:

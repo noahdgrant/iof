@@ -2,7 +2,7 @@
 //! `on_decide`, `on_act` or `on_supply` holds the commands run at that call, one a line, with
 //! words split by spaces and the last taking the rest of the line. The results are the status
 //! line `ran`, and are stored under that name to be shown again; an action's are in its answer.
-//! It also fails on demand: `panic`, `loop`, `memory`, `error` and `sleep`. Its actions take a
+//! It also fails on demand: `panic`, `loop`, `get-forever`, `memory`, `error` and `sleep`. Its actions take a
 //! field of each kind and have each placement, and `places` lists the choices of `tune`'s
 //! `place` (IOF-393). It attaches a `note` to flags and templates, whose check refuses the
 //! text `refuse`, tries to write for `write` and panics for `panic` (IOF-403).
@@ -174,6 +174,10 @@ fn run(command: &str) -> Result<String, String> {
         "error" => return Err(rest.to_owned()),
         "loop" => loop {
             std::hint::black_box(0);
+        },
+        // Reads its storage without end, so that its time is spent waiting on the server.
+        "get-forever" => loop {
+            std::hint::black_box(host::storage_get(None, rest).ok());
         },
         "sleep" => {
             std::thread::sleep(std::time::Duration::from_secs(3600));

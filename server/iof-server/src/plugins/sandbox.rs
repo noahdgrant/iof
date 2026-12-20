@@ -70,12 +70,14 @@ pub(super) fn compile(bytes: &[u8]) -> Result<Compiled, String> {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Limits {
     pub memory_bytes: u64,
-    /// The component's own time. What the server's operations take is not counted.
+    /// The component's own time. What an operator API call waits for is not counted, and
+    /// what other host functions wait on the server for is not counted up to this long again.
     pub call_timeout: Duration,
 }
 
-/// The time a call has used. An operation of the server is not the component's time, so
-/// the clock is stopped while one runs.
+/// The time a call has used. An operator API call is not the component's time, so the clock
+/// is stopped while one runs. Other waits on the server stop it only up to the call's limit
+/// in all, after which waiting counts.
 #[derive(Debug)]
 pub(super) struct Meter {
     budget: Duration,
@@ -87,6 +89,10 @@ struct Spent {
     started: Instant,
     excused: Duration,
     operating_since: Option<Instant>,
+    /// What host functions waited on the server, such as for the database, so far, which
+    /// is excused only up to the budget.
+    waited: Duration,
+    waiting_since: Option<Instant>,
 }
 
 impl Meter {
@@ -97,6 +103,8 @@ impl Meter {
                 started: Instant::now(),
                 excused: Duration::ZERO,
                 operating_since: None,
+                waited: Duration::ZERO,
+                waiting_since: None,
             }),
         }
     }
@@ -106,21 +114,45 @@ impl Meter {
         self.spent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The component's own time so far.
+    /// The component's own time so far. What host functions waited on the server is not
+    /// counted, up to the budget, so a call that waits runs at most twice its limit, and one
+    /// that loops on a host function is still stopped.
     fn used(&self) -> Duration {
         let spent = self.spent();
         let operating = spent
             .operating_since
             .map_or(Duration::ZERO, |since| since.elapsed());
+        let waiting = spent
+            .waiting_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        let waited = (spent.waited + waiting).min(self.budget);
         spent
             .started
             .elapsed()
-            .saturating_sub(spent.excused + operating)
+            .saturating_sub(spent.excused + operating + waited)
     }
 
     /// How much of the budget is left, which is none once it is used up.
     fn left(&self) -> Duration {
         self.budget.saturating_sub(self.used())
+    }
+
+    /// How long a request the call makes may wait for its answer: what is left of the
+    /// budget, less a tenth of the budget, so that a request that gets no answer fails in
+    /// time for the plugin to go on from it, and does not stop the plugin.
+    pub(super) fn request_may_take(&self) -> Duration {
+        self.left().saturating_sub(self.budget / 10)
+    }
+
+    pub(super) fn wait_starts(&self) {
+        self.spent().waiting_since = Some(Instant::now());
+    }
+
+    pub(super) fn wait_ends(&self) {
+        let mut spent = self.spent();
+        if let Some(since) = spent.waiting_since.take() {
+            spent.waited += since.elapsed();
+        }
     }
 
     pub(super) fn operation_starts(&self) {

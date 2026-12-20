@@ -2297,3 +2297,37 @@ async fn an_action_that_says_it_changes_nothing_only_reads_from_another_host() {
     assert_eq!(answer["ran"], json!(["ok 404 "]));
     assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn a_plugin_that_loops_on_storage_is_stopped_near_its_limit() {
+    let install = Install::new().await;
+    let grant = json!({"projects": ["default"], "level": "viewer",
+                       "events": ["flag.created"], "storage_bytes": 65536});
+    install
+        .install("reader", &component("probe"), MEMORY, 200)
+        .await;
+    install.grant("reader", grant).await;
+    install
+        .settings("reader", json!({"on_event": "get-forever key"}))
+        .await;
+    install.enable("reader", true).await;
+    install.plugins.run_due().await;
+    install.flag("radio").await;
+
+    let started = std::time::Instant::now();
+    install.plugins.run_due().await;
+
+    // What it waits on the server is excused up to its limit again, and no more.
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    let shown = install.show("reader").await;
+    assert_eq!(shown["state"], "failed", "{shown}");
+    let said = shown["failure"]["reason"].as_str().unwrap();
+    assert!(
+        said.contains("it ran past its time limit of 200 ms"),
+        "{said}"
+    );
+}
