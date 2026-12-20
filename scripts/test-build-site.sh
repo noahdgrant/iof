@@ -38,10 +38,6 @@ The [quickstart](docs/quickstart.md) is here.
 
 [![A recording](docs/assets/quickstart.gif)](docs/quickstart.md)
 
-## What it does
-
-- Flags.
-
 ## How the parts fit together
 
 ```mermaid
