@@ -3,7 +3,7 @@
 //! manifest is a link to the repository's `docs`, so the guides are not copied, and the
 //! published crate holds them. The guides for working on IoF stay out: [`LEFT_OUT`].
 //!
-//! Each guide names its [`Group`] in a line under its title, `<!-- group: Firmware -->`, and
+//! Each guide names its [`Group`] in a line under its title, `<!-- group: Add to firmware -->`, and
 //! [`all`] lists the guides group by group.
 //!
 //! A guide's links are written for the repository. [`Guide::markdown`] gives them as every

@@ -81,7 +81,7 @@ The flag shows Frozen beside its name, in the list as well, and the bar says who
 
 ## Disable and enable
 
-Press **Disable** to turn the flag off on every device at once, whatever its settings say. It is the way to stop a behaviour that misbehaves. The flag keeps its settings, and the bar says who disabled it and when. Press **Enable** to end it. Enabling is not turning it on: the flag's settings, if it has any left, decide again who gets it.
+Press **Disable** to turn the flag off on every device at once, whatever its settings say. It is the way to stop a behaviour that misbehaves. The bar says who disabled it and when. Press **Enable** to end it. Enabling is not turning it on: it deletes the flag's settings for all devices, groups and single devices, keeping its limits, so the flag stays off until you choose who gets it. It ends a freeze too. A server whose admin set `restore_on_enable` keeps the settings instead, and they decide again who gets the flag ([Install](install.md)).
 
 ## Limits: firmware and hardware
 

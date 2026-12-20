@@ -14,7 +14,7 @@ Choose **Flag templates** under Release, and press **Create**. Give the template
 
 - **Description**: each new flag's, unless its creator gives one.
 - **Settings: who the new flag is on for**: a setting for **All devices**, and **Add group** for each group, each served on, off or a percentage.
-- **Firmware the flag works on** and **Hardware revisions the flag works on**, with **Add firmware** and **Add hardware revision**.
+- **Firmware the flag works on** and **Hardware revisions it works on**, with **Add firmware** and **Add hardware revision**.
 - **Owners, beside whoever creates the flag**: keys, people, teams or plugins.
 - **Details**: a value for each flag field the project has, a list of its choices or a box of text.
 - A section for each attachment a plugin on in the project declares, such as **Rollout** where the rollout schedules plugin is on.
