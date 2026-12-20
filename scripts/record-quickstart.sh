@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Records the README's terminal recording, docs/assets/quickstart.gif, by running the
 # quickstart of this checkout: scripts/quickstart-tape.py writes what is typed from
-# docs/quickstart.md, and VHS (https://github.com/charmbracelet/vhs) records it. A failed
-# run leaves the recording as it was. Run it again after the commands or their output
-# change.
+# docs/quickstart.md, and VHS (https://github.com/charmbracelet/vhs) records it. The tape
+# it recorded goes beside it, docs/assets/quickstart.tape, which scripts/test-quickstart-tape.sh
+# holds to the guide's commands. A failed run leaves both as they were. Run it again after
+# the commands or their output change.
 #
 # VHS runs in a container, with tmux for the two panes and Docker's command-line tool,
 # which reaches the quickstart through this computer's Docker socket.
@@ -53,4 +54,5 @@ docker cp "$work/." "$recorder:/work"
 docker start -a "$recorder"
 docker cp "$recorder:/work/quickstart.gif" "$work/quickstart.gif"
 mv "$work/quickstart.gif" "$out"
-echo "record-quickstart: wrote $out ($(wc -c <"$out") bytes)"
+cp "$work/quickstart.tape" docs/assets/quickstart.tape
+echo "record-quickstart: wrote $out ($(wc -c <"$out") bytes) and docs/assets/quickstart.tape"

@@ -121,16 +121,18 @@ for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]*)', (root / 'REA
     if not LIVING.fullmatch(target) and target not in ('design/', 'requirements/'):
         problems.append(f'README.md: links {target}, not a living document such as design/<area>.md or design/')
 
-# Each platform in the README's table has a sample, samples/<platform>/<transport>, and
-# its row links it. The table runs from its header to the next line that is not a row.
+# Each platform in the README's table links its folder of samples, samples/<platform>, which
+# holds at least one sample, samples/<platform>/<transport>. The table runs from its header to
+# the next line that is not a row.
 table = re.search(r'^\| Platform \| Start here \|\n\|[-|]+\|\n((?:\|.*\n)+)',
                   (root / 'README.md').read_text(), re.M)
 if not table:
     problems.append('README.md: no platform table, headed "| Platform | Start here |"')
 for row in table.group(1).splitlines() if table else []:
-    if not re.search(r'\]\(samples/[^/)#]+/[^/)#]+', row):
+    folder = re.search(r'\]\((samples/[^/)#]+)/?\)', row)
+    if not folder or not any(sample.is_dir() for sample in (root / folder.group(1)).glob('*')):
         problems.append(f'README.md: the platform table row {row.split("|")[1].strip()} '
-                        'links no sample under samples/')
+                        'links no folder of samples, samples/<platform>')
 
 # Every sample has a README.md that says what it shows and how to run it. A sample is a
 # directory under samples/ that holds a file and lies in no other that does, such as

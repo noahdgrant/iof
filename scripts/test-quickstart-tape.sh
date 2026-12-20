@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Tests scripts/quickstart-tape.py, which makes the README's recording from the
 # quickstart's own commands: what it types, what it waits to see, and that it fails rather
-# than record something else when the guide loses a command. It needs no Docker.
+# than record something else when the guide loses a command, and that the recording,
+# docs/assets/quickstart.gif, was made from the guide's commands as they are now. It needs
+# no Docker.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
@@ -64,6 +66,9 @@ for gone in ' up ' 'logs --follow' '^iof() ' 'flag set paint on' 'device show' \
     fail "without $gone it did not say what is missing: $(cat "$work/err")"
 done
 
-# The quickstart itself still has everything the recording needs.
+# The quickstart itself still has everything the recording needs, and the recording shows
+# its commands as they are now: the quickstart part runs them.
 scripts/quickstart-tape.py docs/quickstart.md "$work/out"
+diff docs/assets/quickstart.tape "$work/out/quickstart.tape" >&2 ||
+  fail "docs/assets/quickstart.gif shows commands docs/quickstart.md no longer has: record it again with scripts/record-quickstart.sh (docs/release.md#re-record-the-readmes-recording)"
 echo "quickstart-tape: the recording follows the quickstart's commands"
