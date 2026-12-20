@@ -31,12 +31,13 @@
 ^agent/ports/(esp-idf/iof|zephyr)/Kconfig$
 ^agent/ports/chip/examples/(p256m/src/p256m_verify\.[ch]|posix/src/chip_posix\.[ch]|stm32l476/src/chip_stm32l476\.c)$
 ^agent/rust/.*\.rs$
-^docs/assets/quickstart\.gif$
+^docs/assets/quickstart\.(gif|tape)$
 ^release-please-config\.json$
 ^samples/demo/(devices\.txt|dex\.yaml|sign-in\.py|start\.sh)$
 ^samples/quickstart/(compose\.yaml|iof|simulated\.sh|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-old-words\.sh$
+^scripts/(check|test-check)-package-boundaries\.(py|sh)$
 ^scripts/(check|test-check)-path-edges\.(py|sh)$
 ^scripts/(check|test-check)-platform-folders\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$

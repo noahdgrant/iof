@@ -36,6 +36,9 @@ scripts/check-sorted-lists.sh --paths scripts/checks/*/{paths,reads} samples/*/*
 # run the other skills' evals.
 python3 scripts/check-skills.py
 scripts/test-check-skills.sh
+# Tests stay in their package and no library compiles in its path; scripts/check.sh runs
+# the check itself on every run.
+scripts/test-check-package-boundaries.sh
 # The README's recording can still be made from the quickstart's commands.
 scripts/test-quickstart-tape.sh
 # How scripts/doc-links.py finds the documents and their links.

@@ -20,8 +20,10 @@ cd "$work/repo"
 cp "$here"/scripts/{check,changed-parts,retry}.sh "$here"/scripts/{ci-passes.py,network-retries.env} scripts/
 cp "$here/scripts/checks/lib.sh" scripts/checks/
 cp "$here/.nightshift/check" .nightshift/
-printf '#!/bin/sh\n' | tee scripts/test-changed-parts.sh scripts/check-old-words.sh >scripts/check-ci-installs.py
-chmod +x scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-ci-installs.py
+printf '#!/bin/sh\n' | tee scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-package-boundaries.py \
+  >scripts/check-ci-installs.py
+chmod +x scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-ci-installs.py \
+  scripts/check-package-boundaries.py
 printf 'all ^shared$\nnone ^\\.\nnone ^scripts/\n' >scripts/checks/shared-paths.txt
 printf '/build/\n/.check.*\n' >.gitignore
 # declare_part <name> <job>: a part that reads the folder of its name.

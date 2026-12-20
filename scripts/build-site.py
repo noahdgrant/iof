@@ -22,7 +22,7 @@ import shutil
 import sys
 import tomllib
 
-HOME_SECTIONS = ('Try it', 'What it does', 'How the parts fit together', 'Where to start')
+HOME_SECTIONS = ('Try it', 'How the parts fit together', 'Where to start')
 PICTURES = ('.gif', '.jpg', '.png', '.svg')
 ASSETS = ('favicon.ico', 'logo-dark.svg', 'logo-light.svg', 'social-preview.png')
 FRONT_MATTER = {'title': str, 'date': datetime.date, 'draft': bool, 'description': str}

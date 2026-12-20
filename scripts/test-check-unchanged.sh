@@ -22,8 +22,10 @@ cp "$here/scripts/checks/lib.sh" "$repo/scripts/checks/"
 cp "$here/.nightshift/check" "$repo/.nightshift/"
 cd "$repo"
 # What check.sh runs before any part.
-printf '#!/bin/sh\n' | tee scripts/test-changed-parts.sh scripts/check-old-words.sh >scripts/check-ci-installs.py
-chmod +x scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-ci-installs.py
+printf '#!/bin/sh\n' | tee scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-package-boundaries.py \
+  >scripts/check-ci-installs.py
+chmod +x scripts/test-changed-parts.sh scripts/check-old-words.sh scripts/check-ci-installs.py \
+  scripts/check-package-boundaries.py
 printf 'all ^shared$\nall ^scripts/checks/lib\\.sh$\nnone ^\\.\nnone ^scripts/\n' >scripts/checks/shared-paths.txt
 printf '/.check.log\n/.check.lock\n' >.gitignore
 

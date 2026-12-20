@@ -151,6 +151,8 @@ run_checks() {
   scripts/check-ci-installs.py
   # As an old name of disabling a flag can.
   scripts/check-old-words.sh
+  # As any part's Rust or build files can share a package's tests or compile in a path.
+  scripts/check-package-boundaries.py
 
   if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
   for part in "$@"; do
