@@ -49,6 +49,11 @@ enum Verb {
         /// including any retries the connector makes.
         #[arg(long, default_value_t = 10_000)]
         time_limit_ms: u64,
+        /// Run the checks one after another, not at the same time, for a service that
+        /// takes one connection for each device: the checks share their devices' IDs. Each
+        /// adapter must exit within the time limit of its reply to stop.
+        #[arg(long)]
+        one_at_a_time: bool,
     },
 }
 
@@ -58,11 +63,13 @@ async fn main() -> ExitCode {
         server,
         adapter,
         time_limit_ms,
+        one_at_a_time,
     }) = Cli::parse().noun;
     let options = Options {
         server,
         adapter,
         time_limit: Duration::from_millis(time_limit_ms),
+        one_at_a_time,
     };
     match run(&options).await {
         Ok(outcomes) => {

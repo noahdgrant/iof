@@ -146,6 +146,49 @@ fn correct_stub_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// The stub behind a lock that only one adapter may hold: a second adapter that starts
+/// while another runs exits at once, so the check it serves fails.
+fn alone(lock: &Path) -> String {
+    format!(
+        r#"mkdir '{lock}' 2>/dev/null || {{ echo "another adapter is running" >&2; exit 1; }}
+trap "rmdir '{lock}'" EXIT
+'{STUB}'"#,
+        lock = lock.display()
+    )
+}
+
+/// With --one-at-a-time no check starts before the last has stopped, so an adapter that
+/// refuses to run beside another passes every check; without it, the checks overlap and one
+/// fails.
+#[test]
+fn one_at_a_time_runs_no_two_checks_together() {
+    let lock = std::env::temp_dir().join(format!("iof-conformance-alone-{}", std::process::id()));
+    let _ = std::fs::remove_dir(&lock);
+    let adapter = alone(&lock);
+    let output = Command::new(SUITE)
+        .args(["connector", "check", "--one-at-a-time"])
+        .arg(server())
+        .args(["--time-limit-ms", TIME_LIMIT_MS, "--", "sh", "-c", &adapter])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+         pass refusal-not-retried\npass unavailable-retried\n",
+        "{output:?}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+
+    let output = scripted(&adapter, TIME_LIMIT_MS);
+    let _ = std::fs::remove_dir(&lock);
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("\nfail ")
+            || String::from_utf8_lossy(&output.stdout).starts_with("fail "),
+        "{output:?}"
+    );
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+}
+
 /// A second connector, in Python, written against docs/connector.md, passes every check: the
 /// guide says all a connector needs (IOF-46).
 #[test]

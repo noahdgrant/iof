@@ -47,7 +47,7 @@ jobs:
       # A shard that fails leaves the others to say what they find.
       fail-fast: false
       matrix:
-        scenario: [lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow]
+        scenario: [lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow, azure-twin]
         # The Zephyr job's image, for native_sim; the JDK and Rust are added below. It is
         # here so that the caches' keys can name it.
         image: ['ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335']
@@ -91,7 +91,7 @@ jobs:
         run: |
           {
             echo "tools=e2e-build-${{ matrix.scenario }}-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', '**/rust-toolchain.toml', 'scripts/test-end-to-end*.sh', 'scripts/test-ble-*.sh', 'scripts/end-to-end-lib.sh') }}"
-            echo "locks=${{ hashFiles('server/Cargo.lock', 'server/Cargo.toml', 'connectors/ble-gateway/Cargo.*', 'connectors/mqtt/Cargo.*', 'connectors/aws-shadow/Cargo.*') }}"
+            echo "locks=${{ hashFiles('server/Cargo.lock', 'server/Cargo.toml', 'connectors/ble-gateway/Cargo.*', 'connectors/mqtt/Cargo.*', 'connectors/aws-shadow/Cargo.*', 'connectors/azure-twin/Cargo.*') }}"
             echo "server-tools=e2e-server-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('**/rust-toolchain.toml') }}"
           } >>"$GITHUB_OUTPUT"
       - name: Restore the server's build
@@ -113,6 +113,7 @@ jobs:
             connectors/ble-gateway/target
             connectors/mqtt/target
             connectors/aws-shadow/target
+            connectors/azure-twin/target
             build/end-to-end
             build/end-to-end-cache
           key: ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}
@@ -160,11 +161,11 @@ jobs:
             20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
-      # The MQTT and AWS IoT Device Shadow end-to-end tests' broker. The job runs in a
-      # container, which has no Docker, so Mosquitto comes from the image's Ubuntu 24.04
-      # packages, pinned.
+      # The MQTT, AWS IoT Device Shadow and Azure IoT Hub device twin end-to-end tests'
+      # broker. The job runs in a container, which has no Docker, so Mosquitto comes from the
+      # image's Ubuntu 24.04 packages, pinned.
       - name: Install Mosquitto
-        if: matrix.scenario == 'mqtt' || matrix.scenario == 'aws-shadow'
+        if: matrix.scenario == 'mqtt' || matrix.scenario == 'aws-shadow' || matrix.scenario == 'azure-twin'
         timeout-minutes: 12
         run: scripts/apt-install.sh mosquitto=2.0.18-1build3
       - name: Run the end-to-end tests
@@ -216,6 +217,7 @@ jobs:
             connectors/ble-gateway/target
             connectors/mqtt/target
             connectors/aws-shadow/target
+            connectors/azure-twin/target
             build/end-to-end
             build/end-to-end-cache
           key: ${{ steps.build-cache.outputs.cache-primary-key }}

@@ -201,8 +201,14 @@ config IOF_MQTT_REPORT_SIZE
 	  declared flag, so the size grows with them. The firmware developer
 	  sets it; there is no default.
 
+# What shadow and twin mode share: the documents' envelope, delivery on the service's
+# answer and dropping a set the core already took.
+config IOF_MQTT_DOCUMENT
+	bool
+
 config IOF_MQTT_SHADOW
 	bool "Shadow mode"
+	select IOF_MQTT_DOCUMENT
 	help
 	  The transport's mode for an AWS IoT Device Shadow (see iof/mqtt.h
 	  and design/aws-shadow.md): the flag set and the report travel as
@@ -221,6 +227,30 @@ config IOF_MQTT_SHADOW_DOCUMENT_SIZE
 	  accepted document echoing the largest report, with what the shadow
 	  service adds to each. The firmware developer sets it; there is no
 	  default.
+
+config IOF_MQTT_TWIN
+	bool "Twin mode"
+	select IOF_MQTT_DOCUMENT
+	help
+	  The transport's mode for an Azure IoT Hub device twin (see iof/mqtt.h
+	  and design/azure-twin.md): the flag set and the report travel as
+	  base64 under one key of the twin's desired and reported properties.
+	  Off unless set; a firmware that sets it still uses the plain topics
+	  unless it gives a twin. It seeds its request IDs from
+	  sys_rand32_get(), so the build needs an entropy source, as its TLS
+	  does.
+
+config IOF_MQTT_TWIN_DOCUMENT_SIZE
+	int "Bytes of RAM for a twin document, twice"
+	depends on IOF_MQTT_TWIN
+	help
+	  The largest twin document the transport sends or takes, held in two
+	  buffers of this size, or in the larger of the two modes' sizes when
+	  shadow mode is built too. It must hold a desired patch with the
+	  largest flag set in base64, about a third larger than the set, the
+	  reported patch of the largest report, and the full twin IoT Hub
+	  gives at each connection, with the application's own properties.
+	  The firmware developer sets it; there is no default.
 
 endif
 

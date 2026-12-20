@@ -177,6 +177,19 @@ static const struct iof_mqtt_config mqtt_config = {
 
 `IOF_MQTT_AWS_SHADOW("sensor-7")` is the classic shadow's. The transport takes every message on the three topics, so keep your own state in another shadow. The report is delivered when the service accepts it, not on the PUBACK. Connect to AWS IoT with TLS and the device's certificate, as your application already does. The device of the AWS IoT Device Shadow end-to-end test is the MQTT one built with its `overlay-shadow.conf`.
 
+**Azure IoT Hub device twins.** A device on IoT Hub can carry IoF's messages in its device twin instead, through the [Azure IoT Hub device twin connector](../connectors/azure-twin/README.md); the [design](../design/azure-twin.md) says how. Set `CONFIG_IOF_MQTT_TWIN=y` and `CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE`, the largest document the transport sends or takes, held twice in RAM: the full twin the transport asks for at each connection, with the largest set and the largest report, each in base64, a third larger, and your application's properties. Give `iof_mqtt_init` a `twin` with the key the integrator chose, and no topics: the transport uses IoT Hub's. IoF sets no default for the key, and the IoT Hub device ID is the device ID:
+
+```c
+static const struct iof_mqtt_twin twin = {.key = "iof"};
+static const struct iof_mqtt_config mqtt_config = {
+	.client = &client,
+	.message_id = 1,
+	.twin = &twin,
+};
+```
+
+Connect to IoT Hub as your application already does: with TLS on port 8883, the device ID as the client ID, `<hub>.azure-devices.net/<device ID>/?api-version=2021-04-12` as the user name, and the device's signature or certificate. The transport takes every twin answer and desired patch on the connection, so keep your own state in reported properties you never need answered. The report is delivered when IoT Hub answers it with 204, not on the PUBACK. A build may have both modes, but a configuration gives a `shadow` or a `twin`, not both. The device of the Azure IoT Hub device twin end-to-end test is the MQTT one built with its `overlay-twin.conf`.
+
 ## 8. Or connect it over a serial link
 
 A device on a UART can reach IoF through the [serial connector](../connectors/serial/README.md), with the serial example transport in [`iof/serial.h`](../agent/ports/zephyr/include/iof/serial.h). The package does not build it. Your application adds `agent/ports/zephyr/src/serial.c` and `agent/core/src/serial_frame.c` to its build, sets `CONFIG_UART_INTERRUPT_DRIVEN=y`, and defines two sizes, for which IoF has no default:

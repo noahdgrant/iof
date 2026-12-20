@@ -1,7 +1,8 @@
 /* The MQTT transport on native_sim, through Zephyr's MQTT client and a fake broker, on
  * MQTT 3.1.1 or 5 as the test case picks (IOF-62, IOF-137, IOF-138): the subscription,
  * flag sets, check-ins, their delivery and server contact, on the plain topics and, in a
- * build with CONFIG_IOF_MQTT_SHADOW, in shadow mode (design/aws-shadow.md). */
+ * build with CONFIG_IOF_MQTT_SHADOW, in shadow mode (design/aws-shadow.md), and with
+ * CONFIG_IOF_MQTT_TWIN in twin mode (design/azure-twin.md). */
 #include <errno.h>
 #include <string.h>
 
@@ -208,8 +209,13 @@ static void disconnect(void)
 	broker_close();
 }
 
+/* The suites share one broker: a listening socket each would run out of sockets in a
+ * build with every mode. */
 static void *setup(void)
 {
+	if (broker_addr.sin_port != 0) {
+		return NULL;
+	}
 	broker_addr.sin_family = AF_INET;
 	broker_addr.sin_port = htons(broker_start());
 	zsock_inet_pton(AF_INET, "127.0.0.1", &broker_addr.sin_addr);
@@ -803,11 +809,75 @@ ZTEST(iof_mqtt, test_init_refuses_a_shadow_without_shadow_mode)
 }
 #endif
 
-#if defined(CONFIG_IOF_MQTT_SHADOW)
+#if !defined(CONFIG_IOF_MQTT_TWIN)
+/* A build without twin mode refuses a twin rather than use the plain topics. */
+ZTEST(iof_mqtt, test_init_refuses_a_twin_without_twin_mode)
+{
+	static const struct iof_mqtt_twin twin = {.key = "iof"};
+	struct iof_mqtt_config with_twin = mqtt_config;
+
+	with_twin.check_in_topic = NULL;
+	with_twin.flag_set_topic = NULL;
+	with_twin.twin = &twin;
+	zassert_equal(iof_mqtt_init(&with_twin), -ENOTSUP);
+}
+#endif
+
+/* The two modes carry the messages differently, so a configuration has one. */
+ZTEST(iof_mqtt, test_init_refuses_both_a_shadow_and_a_twin)
+{
+	static const struct iof_mqtt_shadow shadow = {
+		.key = "iof",
+		.accepted_topic = "a",
+		.rejected_topic = "r",
+	};
+	static const struct iof_mqtt_twin twin = {.key = "iof"};
+	struct iof_mqtt_config both = mqtt_config;
+
+	both.shadow = &shadow;
+	both.twin = &twin;
+	zassert_equal(iof_mqtt_init(&both), -EINVAL);
+}
+
+#if defined(CONFIG_IOF_MQTT_SHADOW) || defined(CONFIG_IOF_MQTT_TWIN)
 #include <stdio.h>
 
 #include <zephyr/sys/base64.h>
 
+/* What the shadow and twin suites share. */
+
+/* The pending report, as a copy. */
+static size_t take_pending(uint8_t *buf, uint32_t *sequence)
+{
+	size_t len;
+
+	zassert_ok(iof_core_report_take(buf, CONFIG_IOF_MQTT_REPORT_SIZE, &len, sequence));
+	return len;
+}
+
+static bool report_is_pending(void)
+{
+	uint8_t buf[CONFIG_IOF_MQTT_REPORT_SIZE];
+	size_t len;
+	uint32_t sequence;
+
+	return iof_core_report_take(buf, sizeof(buf), &len, &sequence) != IOF_ERR_NO_REPORT;
+}
+
+/* Publishes a document to the device and waits until the transport has taken it and
+ * acknowledged it. */
+static void send_document(const char *topic, uint16_t message_id, const char *document)
+{
+	reset_events();
+	broker_publish(topic, message_id, (const uint8_t *)document, strlen(document));
+	pump_until(MQTT_EVT_PUBLISH);
+	zassert_true(taken & BIT(MQTT_EVT_PUBLISH));
+	zassert_equal(broker_receive_puback(), message_id);
+}
+
+#endif
+
+#if defined(CONFIG_IOF_MQTT_SHADOW)
 /* Shadow mode, on a named shadow (design/aws-shadow.md). */
 
 #define SHADOW IOF_MQTT_AWS_NAMED_SHADOW("dev-1", "iof")
@@ -862,24 +932,6 @@ static void shadow_before(void *fixture)
 
 ZTEST_SUITE(iof_mqtt_shadow, NULL, setup, shadow_before, after, NULL);
 
-/* The pending report, as a copy. */
-static size_t take_pending(uint8_t *buf, uint32_t *sequence)
-{
-	size_t len;
-
-	zassert_ok(iof_core_report_take(buf, CONFIG_IOF_MQTT_REPORT_SIZE, &len, sequence));
-	return len;
-}
-
-static bool report_is_pending(void)
-{
-	uint8_t buf[CONFIG_IOF_MQTT_REPORT_SIZE];
-	size_t len;
-	uint32_t sequence;
-
-	return iof_core_report_take(buf, sizeof(buf), &len, &sequence) != IOF_ERR_NO_REPORT;
-}
-
 /* Takes the check-in the broker got, checks that it is exactly the reported document of
  * `report` with a token, and gives the token. */
 static void receive_shadow_check_in(const uint8_t *report, size_t len, char *token, size_t cap)
@@ -913,17 +965,6 @@ static void receive_shadow_check_in(const uint8_t *report, size_t len, char *tok
 		 "{\"state\":{\"reported\":{\"iof\":\"%s\"}},\"clientToken\":\"%s\"}", encoded,
 		 token);
 	zassert_str_equal(document, expected);
-}
-
-/* Publishes a document to the device and waits until the transport has taken it and
- * acknowledged it. */
-static void send_document(const char *topic, uint16_t message_id, const char *document)
-{
-	reset_events();
-	broker_publish(topic, message_id, (const uint8_t *)document, strlen(document));
-	pump_until(MQTT_EVT_PUBLISH);
-	zassert_true(taken & BIT(MQTT_EVT_PUBLISH));
-	zassert_equal(broker_receive_puback(), message_id);
 }
 
 /* The shadow's answer to an update with `token`, with the service's additions around it. */
@@ -1309,6 +1350,568 @@ ZTEST(iof_mqtt_shadow, test_other_topic_is_left_to_application)
 	reset_events();
 	app_payload_len = 0;
 	broker_publish(SHADOW "get/accepted", 9, message, sizeof(message));
+	pump_until(MQTT_EVT_PUBLISH);
+	zassert_false(taken & BIT(MQTT_EVT_PUBLISH));
+	zassert_equal(app_payload_len, sizeof(message));
+	zassert_equal(broker_receive_puback(), 9);
+}
+#endif
+
+#if defined(CONFIG_IOF_MQTT_TWIN)
+/* Twin mode, on IoT Hub's own topics (design/azure-twin.md). */
+
+#define DESIRED_TOPIC "$iothub/twin/PATCH/properties/desired/?$version=7"
+#define REPORTED_PREFIX "$iothub/twin/PATCH/properties/reported/?$rid="
+#define GET_PREFIX "$iothub/twin/GET/?$rid="
+#define TWIN_SIZE CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE
+
+static const struct iof_mqtt_twin twin = {.key = "iof"};
+/* The $rid of the GET of the twin at the last connection. */
+static char get_rid[16];
+
+/* `len` bytes in base64, in a buffer of the test's. */
+static const char *encode(const uint8_t *bytes, size_t len)
+{
+	static char encoded[700];
+	size_t encoded_len;
+
+	/* Zephyr's base64_encode writes nothing for no bytes. */
+	encoded[0] = '\0';
+	zassert_ok(base64_encode(encoded, sizeof(encoded), &encoded_len, bytes, len));
+	return encoded;
+}
+
+/* Takes the transport's GET of the full twin, an empty QoS 0 publish, and keeps its $rid. */
+static void receive_get(void)
+{
+	struct broker_packet packet;
+	struct broker_publish publish;
+
+	broker_receive_publish(&packet, &publish);
+	zassert_equal(strncmp(publish.topic, GET_PREFIX, strlen(GET_PREFIX)), 0, "topic %s",
+		      publish.topic);
+	zassert_equal(publish.qos, 0);
+	zassert_equal(publish.payload_len, 0);
+	zassert_true(strlen(publish.topic + strlen(GET_PREFIX)) < sizeof(get_rid));
+	strcpy(get_rid, publish.topic + strlen(GET_PREFIX));
+}
+
+/* Takes the transport's SUBSCRIBE of IoT Hub's two twin filters and answers it, the last
+ * with `last_code`. */
+static void answer_twin_subscription(uint8_t last_code)
+{
+	struct broker_subscription subscription;
+	const uint8_t codes[] = {1, last_code};
+
+	broker_receive_subscription(&subscription);
+	zassert_equal(subscription.message_id, MESSAGE_ID);
+	zassert_equal(subscription.count, 2);
+	zassert_str_equal(subscription.topics[0], "$iothub/twin/PATCH/properties/desired/#");
+	zassert_str_equal(subscription.topics[1], "$iothub/twin/res/#");
+	for (size_t i = 0; i < 2; i++) {
+		zassert_equal(subscription.qos[i], 1);
+	}
+	reset_events();
+	broker_suback_codes(subscription.message_id, codes, sizeof(codes));
+	pump_until(MQTT_EVT_SUBACK);
+	zassert_true(taken & BIT(MQTT_EVT_SUBACK));
+}
+
+static void twin_before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+	start_agent();
+	mqtt_config = (struct iof_mqtt_config){
+		.client = &client,
+		.message_id = MESSAGE_ID,
+		.twin = &twin,
+	};
+	zassert_ok(iof_mqtt_init(&mqtt_config));
+	connect(false);
+	answer_twin_subscription(1);
+	receive_get();
+}
+
+ZTEST_SUITE(iof_mqtt_twin, NULL, setup, twin_before, after, NULL);
+
+/* Takes the check-in the broker got, checks that it is exactly the reported patch of
+ * `report`, {"iof":{"report":"<base64>","token":"<rid>"}}, and gives its $rid. */
+static void receive_twin_check_in(const uint8_t *report, size_t len, char *rid, size_t cap)
+{
+	struct broker_packet packet;
+	struct broker_publish publish;
+	static char expected[800];
+
+	broker_receive_publish(&packet, &publish);
+	zassert_equal(strncmp(publish.topic, REPORTED_PREFIX, strlen(REPORTED_PREFIX)), 0,
+		      "topic %s", publish.topic);
+	zassert_equal(publish.qos, 1);
+	zassert_equal(publish.message_id, MESSAGE_ID);
+	zassert_true(strlen(publish.topic + strlen(REPORTED_PREFIX)) < cap);
+	strcpy(rid, publish.topic + strlen(REPORTED_PREFIX));
+	snprintf(expected, sizeof(expected), "{\"iof\":{\"report\":\"%s\",\"token\":\"%s\"}}",
+		 encode(report, len), rid);
+	zassert_equal(publish.payload_len, strlen(expected));
+	zassert_mem_equal(publish.payload, expected, publish.payload_len);
+}
+
+/* Checks in, takes the check-in at the broker and acknowledges it, giving its $rid. */
+static void twin_check_in(char *rid)
+{
+	uint8_t pending[CONFIG_IOF_MQTT_REPORT_SIZE];
+	uint32_t sequence;
+	size_t len = report_is_pending() ? take_pending(pending, &sequence) : 0;
+
+	zassert_ok(iof_mqtt_check_in());
+	receive_twin_check_in(pending, len, rid, 16);
+	acknowledge();
+}
+
+/* IoT Hub's answer of `status` to the request `rid`, with `body`. */
+static void twin_answer(int status, const char *rid, const char *body)
+{
+	static char topic[64];
+
+	snprintf(topic, sizeof(topic), "$iothub/twin/res/%d/?$rid=%s&$version=4", status, rid);
+	send_document(topic, 40, body);
+}
+
+/* A desired patch of a set, as IoT Hub sends it: the base64 set under the key, with the
+ * application's own property and the version. */
+static void send_patch(uint16_t message_id, const uint8_t *set, size_t len)
+{
+	static char document[900];
+
+	snprintf(document, sizeof(document), "{\"led\":\"on\",\"iof\":\"%s\",\"$version\":7}",
+		 encode(set, len));
+	send_document(DESIRED_TOPIC, message_id, document);
+}
+
+/* The full twin with a set at desired.<key>, as IoT Hub answers a GET. */
+static void send_twin(const char *rid, int status, const uint8_t *set, size_t len)
+{
+	static char document[900];
+
+	snprintf(document, sizeof(document),
+		 "{\"desired\":{\"iof\":\"%s\",\"$version\":7},\"reported\":{\"iof\":\"\","
+		 "\"$version\":3}}",
+		 encode(set, len));
+	twin_answer(status, rid, document);
+}
+
+/* Configuration */
+
+ZTEST(iof_mqtt_twin, test_init_refuses_missing_or_unusable_twin_settings)
+{
+	struct iof_mqtt_twin bad;
+	struct iof_mqtt_config with_bad = mqtt_config;
+
+	with_bad.twin = &bad;
+	const char *const keys[] = {NULL, "", "a\"b", "a\\b", "a\nb", "a.b", "a$b", "a b"};
+
+	for (size_t i = 0; i < ARRAY_SIZE(keys); i++) {
+		bad.key = keys[i];
+		zassert_equal(iof_mqtt_init(&with_bad), -EINVAL, "key %zu", i);
+	}
+	/* IoT Hub names the topics, so one given would go unused. */
+	bad = twin;
+	with_bad.check_in_topic = "a";
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+	with_bad.check_in_topic = NULL;
+	with_bad.flag_set_topic = "b";
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+}
+
+/* Subscription and the full twin */
+
+ZTEST(iof_mqtt_twin, test_check_in_and_the_twin_wait_for_both_filters_to_be_granted)
+{
+	disconnect();
+	connect(false);
+	answer_twin_subscription(0x80);
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_SEND);
+	/* No GET: the sync would see one sent before the ping. */
+	sync();
+}
+
+/* A kept session needs no subscription, and the twin is asked for again. */
+ZTEST(iof_mqtt_twin, test_kept_session_asks_for_the_twin_again)
+{
+	char first[16];
+
+	strcpy(first, get_rid);
+	disconnect();
+	connect(true);
+	receive_get();
+	zassert_true(strcmp(first, get_rid) != 0);
+	send_twin(get_rid, 200, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+ZTEST(iof_mqtt_twin, test_full_twin_carries_the_flag_set)
+{
+	send_twin(get_rid, 200, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F29));
+}
+
+/* A twin for another request, one IoT Hub did not give, one with no set and one given again
+ * once the wait is over are taken and hand the core nothing: a check of any would ready a
+ * report. */
+ZTEST(iof_mqtt_twin, test_twin_answer_that_is_not_the_set_is_dropped)
+{
+	send_twin("iof-other", 200, ok_large, sizeof(ok_large));
+	twin_answer(200, get_rid, "{\"desired\":{\"led\":\"on\",\"$version\":7},\"reported\":{}}");
+	send_twin(get_rid, 200, ok_large, sizeof(ok_large));
+	disconnect();
+	connect(true);
+	receive_get();
+	send_twin(get_rid, 429, ok_large, sizeof(ok_large));
+	send_twin(get_rid, 200, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* The twin can hold the application's properties too, past the buffer. Its set is not taken,
+ * and the next set is. */
+ZTEST(iof_mqtt_twin, test_twin_larger_than_its_buffer_is_dropped)
+{
+	static char document[TWIN_SIZE + 2];
+
+	memset(document, ' ', sizeof(document) - 1);
+	memcpy(document, "{\"desired\":{\"iof\":\"AQID\"}}", 26);
+	twin_answer(200, get_rid, document);
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	send_patch(8, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+}
+
+/* Check-ins and their delivery */
+
+ZTEST(iof_mqtt_twin, test_check_in_is_the_reported_patch)
+{
+	char rid[16];
+
+	twin_check_in(rid);
+	zassert_equal(strncmp(rid, "iof-", 4), 0, "rid %s", rid);
+}
+
+/* The broker took the patch; IoT Hub may still refuse it. */
+ZTEST(iof_mqtt_twin, test_puback_alone_delivers_nothing)
+{
+	char rid[16];
+
+	read_flag_on_trial();
+	twin_check_in(rid);
+	zassert_true(report_is_pending());
+	fake_uptime = CONFIG_IOF_CONTACT_LIMIT_S + 1;
+	iof_core_tick();
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+ZTEST(iof_mqtt_twin, test_204_with_the_rid_delivers_and_is_contact)
+{
+	char rid[16];
+
+	read_flag_on_trial();
+	twin_check_in(rid);
+	twin_answer(204, rid, "");
+	zassert_false(report_is_pending());
+	fake_uptime = CONFIG_IOF_CONTACT_LIMIT_S + 1;
+	iof_core_tick();
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* Another request's, the GET's, or an earlier check-in's, as when the firmware checked in
+ * again. */
+ZTEST(iof_mqtt_twin, test_answer_with_another_rid_delivers_nothing)
+{
+	char first[16];
+	char second[16];
+
+	twin_check_in(first);
+	twin_answer(204, "iof-other", "");
+	twin_answer(204, get_rid, "");
+	zassert_true(report_is_pending());
+	twin_check_in(second);
+	zassert_true(strcmp(first, second) != 0);
+	twin_answer(204, first, "");
+	zassert_true(report_is_pending());
+	twin_answer(204, second, "");
+	zassert_false(report_is_pending());
+}
+
+/* IoT Hub's errors: a malformed patch, throttling and its own failure. Each ends the wait. */
+ZTEST(iof_mqtt_twin, test_error_answers_leave_the_report_pending)
+{
+	static const int statuses[] = {400, 429, 500, 503};
+	char rid[16];
+
+	for (size_t i = 0; i < ARRAY_SIZE(statuses); i++) {
+		twin_check_in(rid);
+		twin_answer(statuses[i], rid, "{\"errorCode\":1}");
+		zassert_true(report_is_pending(), "status %d", statuses[i]);
+		twin_answer(204, rid, "");
+		zassert_true(report_is_pending(), "status %d", statuses[i]);
+	}
+	twin_check_in(rid);
+	twin_answer(204, rid, "");
+	zassert_false(report_is_pending());
+}
+
+/* Topics of IoT Hub's answers that are not of its shape are taken and deliver nothing; a
+ * $rid after another property still counts. */
+ZTEST(iof_mqtt_twin, test_answer_topic_without_status_or_rid_delivers_nothing)
+{
+	static char topics[7][64];
+	char rid[16];
+
+	twin_check_in(rid);
+	snprintf(topics[0], sizeof(topics[0]), "$iothub/twin/res/20/?$rid=%s", rid);
+	snprintf(topics[1], sizeof(topics[1]), "$iothub/twin/res/2040/?$rid=%s", rid);
+	snprintf(topics[2], sizeof(topics[2]), "$iothub/twin/res/abc/?$rid=%s", rid);
+	snprintf(topics[3], sizeof(topics[3]), "$iothub/twin/res/204/$rid=%s", rid);
+	snprintf(topics[4], sizeof(topics[4]), "$iothub/twin/res/204");
+	snprintf(topics[5], sizeof(topics[5]), "$iothub/twin/res/204/?$version=3&rid=%s", rid);
+	snprintf(topics[6], sizeof(topics[6]), "$iothub/twin/res/204/?$version=3&$rid=%s", rid);
+	for (size_t i = 0; i < 6; i++) {
+		send_document(topics[i], 50 + i, "");
+		zassert_true(report_is_pending(), "topic %s", topics[i]);
+	}
+	send_document(topics[6], 60, "");
+	zassert_false(report_is_pending());
+}
+
+/* The answer is in the topic, so a body larger than the buffer does not hide it. */
+ZTEST(iof_mqtt_twin, test_answer_whose_body_is_larger_than_its_buffer_still_counts)
+{
+	static char body[TWIN_SIZE + 2];
+	char rid[16];
+
+	memset(body, ' ', sizeof(body) - 1);
+	twin_check_in(rid);
+	twin_answer(204, rid, body);
+	zassert_false(report_is_pending());
+}
+
+/* IoT Hub may answer a patch sent before a reconnection. */
+ZTEST(iof_mqtt_twin, test_reconnection_keeps_the_wait_for_the_answer)
+{
+	char rid[16];
+
+	twin_check_in(rid);
+	disconnect();
+	connect(true);
+	receive_get();
+	twin_answer(204, rid, "");
+	zassert_false(report_is_pending());
+}
+
+ZTEST(iof_mqtt_twin, test_check_in_with_nothing_pending_is_an_empty_string)
+{
+	char rid[16];
+
+	twin_check_in(rid);
+	twin_answer(204, rid, "");
+	twin_check_in(rid);
+	twin_answer(204, rid, "");
+}
+
+/* IoT Hub raises a change event only for a patch that changes the twin, so two check-ins
+ * with nothing to report, and a report sent again, are patches that differ: each carries its
+ * own $rid as its token. */
+ZTEST(iof_mqtt_twin, test_every_check_in_changes_the_twin)
+{
+	char first[16];
+	char second[16];
+	char expected[64];
+	struct broker_packet packet;
+	struct broker_publish publish;
+
+	twin_check_in(first);
+	twin_answer(204, first, "");
+	zassert_ok(iof_mqtt_check_in());
+	broker_receive_publish(&packet, &publish);
+	strcpy(second, publish.topic + strlen(REPORTED_PREFIX));
+	zassert_true(strcmp(first, second) != 0);
+	snprintf(expected, sizeof(expected), "{\"iof\":{\"report\":\"\",\"token\":\"%s\"}}",
+		 second);
+	zassert_equal(publish.payload_len, strlen(expected));
+	zassert_mem_equal(publish.payload, expected, publish.payload_len);
+	acknowledge();
+	twin_answer(204, second, "");
+}
+
+/* A pending report sent again carries a new token, so it is a new change too. */
+ZTEST(iof_mqtt_twin, test_a_report_sent_again_changes_the_twin)
+{
+	char first[16];
+	char second[16];
+
+	read_flag_on_trial();
+	twin_check_in(first);
+	twin_answer(500, first, "");
+	zassert_true(report_is_pending());
+	twin_check_in(second);
+	zassert_true(strcmp(first, second) != 0);
+	twin_answer(204, second, "");
+	zassert_false(report_is_pending());
+}
+
+/* A key of the document's size makes the patch larger than CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE.
+ * Nothing is sent, so the next is not busy. */
+ZTEST(iof_mqtt_twin, test_report_whose_document_does_not_fit_sends_nothing)
+{
+	static char long_key[TWIN_SIZE + 1];
+	static struct iof_mqtt_twin long_twin;
+	static struct iof_mqtt_config long_config;
+
+	memset(long_key, 'k', sizeof(long_key) - 1);
+	long_twin.key = long_key;
+	long_config = mqtt_config;
+	long_config.twin = &long_twin;
+	disconnect();
+	zassert_ok(iof_mqtt_init(&long_config));
+	connect(false);
+	answer_twin_subscription(1);
+	receive_get();
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_TOO_SMALL);
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_TOO_SMALL);
+	assert_pending();
+	sync();
+}
+
+#if defined(CONFIG_MQTT_VERSION_5_0)
+ZTEST(iof_mqtt_twin, test_refused_puback_ends_the_wait)
+{
+	uint8_t pending[CONFIG_IOF_MQTT_REPORT_SIZE];
+	uint32_t sequence;
+	size_t len = take_pending(pending, &sequence);
+	char rid[16];
+
+	zassert_ok(iof_mqtt_check_in());
+	receive_twin_check_in(pending, len, rid, sizeof(rid));
+	reset_events();
+	broker_puback(MESSAGE_ID, 0x87); /* Not authorized */
+	pump_until(MQTT_EVT_PUBACK);
+	/* The patch never reached IoT Hub, so its $rid is no longer awaited. */
+	twin_answer(204, rid, "");
+	zassert_true(report_is_pending());
+	twin_check_in(rid);
+	twin_answer(204, rid, "");
+	zassert_false(report_is_pending());
+}
+#endif
+
+/* Flag sets */
+
+ZTEST(iof_mqtt_twin, test_desired_patch_carries_the_flag_set)
+{
+	send_patch(7, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F29));
+}
+
+/* The set the twin gave and the patch that wrote it may both arrive: the core takes it once. */
+ZTEST(iof_mqtt_twin, test_patch_with_the_set_last_taken_is_dropped)
+{
+	send_twin(get_rid, 200, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	drain_work_queue();
+	send_patch(8, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+}
+
+/* A patch of the application's own properties, a refusal, one that is not JSON and one whose
+ * value is not base64 are each acknowledged, and none reaches the core. */
+ZTEST(iof_mqtt_twin, test_desired_patch_without_a_set_is_dropped)
+{
+	const char *const documents[] = {
+		"{\"led\":\"on\",\"$version\":2}",
+		"{\"iof\":\"\",\"$version\":3}",
+		"{\"iof\":\"AQ\"}",
+		"{\"iof\":7}",
+		"{\"iof\":null}",
+		"{\"iof\":\"AQID",
+		"[1,2]",
+		"not json",
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(documents); i++) {
+		send_document(DESIRED_TOPIC, 10 + i, documents[i]);
+	}
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* The patch is read whole and acknowledged, so the client reads the next packet from where it
+ * starts. */
+ZTEST(iof_mqtt_twin, test_patch_larger_than_its_buffer_is_dropped)
+{
+	static char document[TWIN_SIZE + 2];
+
+	memset(document, ' ', sizeof(document) - 1);
+	memcpy(document, "{\"iof\":\"AQID\"}", 14);
+	send_document(DESIRED_TOPIC, 7, document);
+	sync();
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	send_patch(8, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+}
+
+/* 513 bytes are 684 in base64: the patch fits the document buffer, and the set does not fit
+ * the 512 of the receive buffer. */
+ZTEST(iof_mqtt_twin, test_patch_whose_set_is_larger_than_receive_buffer_is_dropped)
+{
+	send_patch(7, too_large, sizeof(too_large));
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	send_patch(8, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+ZTEST(iof_mqtt_twin, test_patch_while_core_checks_last_is_dropped)
+{
+	static const uint8_t junk[100];
+
+	hold_check = true;
+	send_patch(7, ok_large, sizeof(ok_large));
+	send_patch(8, junk, sizeof(junk));
+	k_sem_give(&release_check);
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 1);
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+ZTEST(iof_mqtt_twin, test_patch_the_core_could_not_store_is_taken_again)
+{
+	fail_store = true;
+	send_patch(7, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+	fail_store = false;
+	send_patch(8, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* IoT Hub's other topics, such as a direct method's, are the application's. */
+ZTEST(iof_mqtt_twin, test_other_topic_is_left_to_application)
+{
+	static const uint8_t message[] = "{}";
+
+	reset_events();
+	app_payload_len = 0;
+	broker_publish("$iothub/methods/POST/reboot/?$rid=1", 9, message, sizeof(message));
 	pump_until(MQTT_EVT_PUBLISH);
 	zassert_false(taken & BIT(MQTT_EVT_PUBLISH));
 	zassert_equal(app_payload_len, sizeof(message));

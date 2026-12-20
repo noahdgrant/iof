@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`agent/ports/zephyr/include/iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), [`agent/ports/zephyr/src/mqtt.c`](../agent/ports/zephyr/src/mqtt.c) |
-| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT connector](../connectors/mqtt/README.md), [AWS IoT Device Shadow design](aws-shadow.md) |
+| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT connector](../connectors/mqtt/README.md), [AWS IoT Device Shadow design](aws-shadow.md), [Azure IoT Hub device twin design](azure-twin.md) |
 
 ## Summary
 
@@ -103,6 +103,10 @@ A message on the flag set topic is read whole into `CONFIG_IOF_RECEIVE_BUFFER_SI
 ### Shadow mode
 
 `CONFIG_IOF_MQTT_SHADOW` and a `shadow` in the configuration carry the same messages inside an AWS IoT Device Shadow document instead of as raw bytes: the check-in on the shadow's `update` topic, the set from its `update/delta` topic, and delivery on `update/accepted` in place of the PUBACK. The [AWS IoT Device Shadow design](aws-shadow.md) says how.
+
+### Twin mode
+
+`CONFIG_IOF_MQTT_TWIN` and a `twin` in the configuration carry them inside an Azure IoT Hub device twin: the check-in as a reported-properties patch, the set from a desired-properties patch or from the full twin the transport asks for at each connection, and delivery on IoT Hub's 2xx answer in place of the PUBACK. The topics are IoT Hub's, so the configuration gives none, and they match by their start. A configuration gives a `shadow` or a `twin`, not both; the two modes share the envelope and its buffers. The [Azure IoT Hub device twin design](azure-twin.md) says how.
 
 ## Alternatives considered
 

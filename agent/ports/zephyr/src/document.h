@@ -1,6 +1,6 @@
-/* The envelope of the MQTT transport's shadow mode (design/aws-shadow.md): a JSON document
- * with one string under a path of keys, whose value is base64. It knows nothing of AWS: the
- * transport gives it the paths, so a device twin mode can give its own. Portable C with no
+/* The envelope of the MQTT transport's shadow and twin modes (design/aws-shadow.md,
+ * design/azure-twin.md): a JSON document with one string under a path of keys, whose value is
+ * base64. It knows nothing of AWS or Azure: the transport gives it each mode's paths. Portable C with no
  * heap; a path is an array of keys ended by NULL, from the document's root, and a key holds
  * no '"', '\' or control character. */
 #ifndef IOF_ZEPHYR_DOCUMENT_H
@@ -28,9 +28,12 @@ int iof_document_decode(const uint8_t *text, size_t text_len, uint8_t *out, size
 			size_t *out_len);
 
 /* Writes {"<path[0]>":{...{"<last>":"<base64 of bytes>"}...},"<member>":"<value>"} into
- * `buf`, the member left out when `member` is NULL; `value` holds no character a JSON
- * string must escape. Returns 0 and sets `*out_len`, or -ENOMEM when it would pass `cap`. */
+ * `buf`, the member left out when `member` is NULL, or with `inside` put beside the last
+ * key instead, {"<path[0]>":{...{"<last>":"<base64>","<member>":"<value>"}...}}; `value`
+ * holds no character a JSON string must escape. Returns 0 and sets `*out_len`, or -ENOMEM
+ * when it would pass `cap`. */
 int iof_document_write(uint8_t *buf, size_t cap, const char *const *path, const uint8_t *bytes,
-		       size_t len, const char *member, const char *value, size_t *out_len);
+		       size_t len, const char *member, const char *value, bool inside,
+		       size_t *out_len);
 
 #endif

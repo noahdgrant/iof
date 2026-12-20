@@ -76,6 +76,10 @@ if (iof_flag_is_on(IOF_FLAG_FAST_JOIN)) { ... }
 
 `iof_flag_is_on` reads off until a signed flag set turns the flag on, so keep the old behaviour on the path taken when it reads off. Confirm a flag once the new behaviour works, as [the firmware guide](firmware.md#read-confirm-and-fail-a-flag) says. Once every device runs firmware with the agent, remove the property from the twins' desired properties, by setting it to `null`, so nothing reads both.
 
+### Or keep the twins
+
+A fleet need not move to plain MQTT. The [Azure IoT Hub device twin connector](../connectors/azure-twin/README.md) carries IoF's signed sets and the device's reports inside each device twin, under one key of your choosing, so the devices keep the connection and the credentials they have. On Zephyr, build the agent's MQTT transport in [twin mode](zephyr.md#7-or-connect-it-over-mqtt), and set up IoT Hub as [the connector guide](connector.md#azure-iot-hub-device-twins) says. Use a key other than your old flags' property, and drop the Azure IoT SDK's twin callback from the connection the transport uses: the transport takes every twin answer and desired patch on it.
+
 ## Import
 
 ```sh

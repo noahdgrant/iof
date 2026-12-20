@@ -3,7 +3,7 @@
 # devices on NuttX's simulator and ThreadX's Linux port are those platforms' parts'.
 # Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
 # the server, postgres, ui and image parts build and start the server with it.
-!^connectors/(aws-shadow|ble-gateway|mqtt)/tests/
+!^connectors/(aws-shadow|azure-twin|ble-gateway|mqtt)/tests/
 !^connectors/mqtt/src/test_support\.rs$
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
@@ -13,13 +13,14 @@
 ^agent/core/
 ^agent/ports/zephyr/
 ^connectors/aws-shadow/
+^connectors/azure-twin/
 ^connectors/ble-gateway/
 ^connectors/lwm2m-leshan/
 ^connectors/mqtt/
 ^connectors/serial/
 ^connectors/tcp/
 ^protocol/
-^scripts/(test-end-to-end|test-end-to-end-aws-shadow|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven|prefetch-maven|maven-from-sources)\.sh$
+^scripts/(test-end-to-end|test-end-to-end-aws-shadow|test-end-to-end-azure-twin|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven|prefetch-maven|maven-from-sources)\.sh$
 ^scripts/cache-mtimes\.py$
 ^scripts/fetch-pinned\.py$
 ^scripts/maven-sources\.txt$
