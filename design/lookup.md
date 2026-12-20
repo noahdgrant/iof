@@ -8,10 +8,10 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
+| Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`field_source.rs`](../server/iof-server/src/field_source.rs), [`plugins/lookup`](../server/plugins/lookup) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [access levels design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes), [the event of a first check-in](webhooks.md#events), and the [fields a plugin sets](fields.md#fields-a-plugin-sets) with the field source that sets them at a check-in, interface 0.4.0's `supply`, `timeout-ms` and `managing-groups`, and the [decisions that build left open](lookup/decisions/2026-12-18-field-source-at-check-ins.md). It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes), [the event of a first check-in](webhooks.md#events), and the [fields a plugin sets](fields.md#fields-a-plugin-sets) with the field source that sets them at a check-in, interface 0.4.0's `supply`, `timeout-ms` and `managing-groups`, and the [decisions that build left open](lookup/decisions/2026-12-18-field-source-at-check-ins.md); and [the lookup plugin](#the-lookup-plugin) but for its `try` and `changed` actions, with its settings, when it asks, the signed request, the answer and each kind of no answer, the [guide](../docs/lookup.md) with its sample service, and the [decisions its build made](lookup/decisions/2026-12-20-lookup-plugin.md). It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
