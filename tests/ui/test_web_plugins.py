@@ -1,5 +1,7 @@
 """The plugins page and a plugin's page of the web application (design/ui.md, "Pages"). The
 changes are the install's, so they are read from its change log."""
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -303,7 +305,12 @@ def test_a_plugin_that_failed_says_why_and_is_run_again(app, seeded, component):
     expect(app.dialog()).to_contain_text("it is granted no project")
     expect(app.dialog()).to_contain_text("It may call api.example.net.")
     app.confirm("Run again")
-    expect(app.page.get_by_role("heading", name="example", exact=True)).to_be_focused()
+    # The limit stops it again as soon as it starts. Where that comes before the page is read
+    # again, the button pressed is still there and the focus goes back to it; where not, the
+    # button has gone and the focus goes to the page's heading.
+    focused = app.page.locator(":focus")
+    expect(focused).to_have_count(1)
+    expect(focused).to_have_accessible_name(re.compile(r"^(example|Run again)$"))
     by, detail = app.installed_log("set_plugin_enabled")
     assert (by, detail["enabled"]) == ("Ada Admin", True)
 
