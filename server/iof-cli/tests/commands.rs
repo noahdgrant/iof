@@ -2998,6 +2998,140 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
     );
 }
 
+// The lookup plugin's actions, `changed` and `try` (IOF-340, IOF-345, IOF-346, IOF-347).
+
+/// `iof plugin act lookup changed` and `try`, which only a project admin may run: a viewer and
+/// a member are refused, naming what they lack.
+#[test]
+fn the_lookup_plugins_actions_are_run_by_a_project_admin_alone() {
+    let server = Server::start();
+    let admin = server.system_admin();
+    let root = |args: &[&str]| answer(server.as_key(&admin, None, args));
+    // The consumer's service, which knows every device's channel.
+    let listener = server
+        .runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let service = axum::Router::new().route(
+        "/devices",
+        post(async || Json(json!({"fields": {"channel": "beta", "tier": "vip"}}))),
+    );
+    server
+        .runtime
+        .spawn(async move { axum::serve(listener, service).await });
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("lookup.wasm");
+    std::fs::write(&file, component("lookup")).unwrap();
+    root(&["plugin", "install", file.to_str().unwrap()]);
+    root(&[
+        "plugin",
+        "grant",
+        "lookup",
+        "--in-project",
+        "default",
+        "--level",
+        "viewer",
+        "--storage-bytes",
+        "1048576",
+        "--clock",
+        "--host",
+        &address,
+        "--field-source-timeout",
+        "5000",
+        "--field-source-max-concurrent",
+        "2",
+    ]);
+    let url = format!("url=http://{address}/devices");
+    root(&[
+        "plugin",
+        "set",
+        "lookup",
+        &url,
+        "secret=s3cret",
+        "timeout_ms=2000",
+        "refresh_seconds=3600",
+        "retry_seconds=60",
+        "allow_http=true",
+    ]);
+    root(&["plugin", "enable", "lookup"]);
+    server.ok(&[
+        "field",
+        "create",
+        "device",
+        "channel",
+        "--plugin",
+        "--may-be-unknown",
+    ]);
+    server.device("d1");
+    server.device("d2");
+
+    let tried = answer(server.iof(&["plugin", "act", "lookup", "try", "--device", "d1"]));
+    assert_eq!(
+        tried,
+        json!({"device": "d1", "status": 200, "takes": {"channel": "beta"}, "ignored": ["tier"]})
+    );
+    let marked = answer(server.iof(&[
+        "plugin",
+        "act",
+        "lookup",
+        "changed",
+        "--devices",
+        "d1",
+        "--devices",
+        "d2",
+    ]));
+    assert_eq!(marked, json!({"all": false, "devices": ["d1", "d2"]}));
+    let all = answer(server.iof(&["plugin", "act", "lookup", "changed", "--all"]));
+    assert_eq!(all, json!({"all": true, "devices": []}));
+    let help = server.iof(&["plugin", "act", "lookup", "changed", "--help"]);
+    let help = String::from_utf8_lossy(&help.stdout);
+    for said in [
+        "--devices <TEXT>",
+        "--all",
+        "Every device of the project changed",
+    ] {
+        assert!(help.contains(said), "{said}: {help}");
+    }
+    // Nor a device IoF does not know.
+    let unknown = server.iof(&["plugin", "act", "lookup", "changed", "--devices", "d3"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        stderr(&unknown).contains("no device has the ID \"d3\""),
+        "{}",
+        stderr(&unknown)
+    );
+    // The plugin refuses what names neither.
+    let neither = server.iof(&["plugin", "act", "lookup", "changed"]);
+    assert_eq!(neither.status.code(), Some(1));
+    assert!(
+        stderr(&neither).contains("give the \"devices\" that changed, or \"all\": true"),
+        "{}",
+        stderr(&neither)
+    );
+
+    for (name, level) in [("eve", "viewer"), ("bea", "member")] {
+        let key = server.ok(&["key", "create", name, level])["key"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for args in [
+            &["plugin", "act", "lookup", "try", "--device", "d1"][..],
+            &["plugin", "act", "lookup", "changed", "--all"][..],
+        ] {
+            let refused = server.as_key(&key, None, args);
+            assert_eq!(refused.status.code(), Some(1), "{level} {args:?}");
+            assert!(
+                stderr(&refused).contains(&format!(
+                    "this needs the permission groups.manage, and the key \"{name}\" is a {level}"
+                )),
+                "{}",
+                stderr(&refused)
+            );
+        }
+    }
+}
+
 // Rollout schedules, the plugin shipped with the server (IOF-210, IOF-213, IOF-236).
 
 #[test]

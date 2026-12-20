@@ -1112,6 +1112,123 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     );
 }
 
+/// The lookup plugin's `try` and `changed` are tools, which only a project admin may call
+/// (IOF-345, IOF-347).
+#[tokio::test]
+async fn the_lookup_plugins_actions_are_tools_a_project_admin_alone_may_call() {
+    let service = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({"fields": {"channel": "beta", "tier": "vip"}})),
+        )
+        .mount(&service)
+        .await;
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let client = server.connect(&root, None).await;
+    let component = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        support::component("lookup"),
+    );
+    let installed = json!({
+        "name": "lookup", "component": component,
+        "memory_bytes": 33_554_432, "call_timeout_ms": 10_000,
+    });
+    done(&client, "installPlugin", json!({"body": installed})).await;
+    let grant = json!({
+        "projects": ["default"], "level": "viewer", "clock": true, "storage_bytes": 1_048_576,
+        "hosts": [service.address().to_string()],
+        "field_source": {"timeout_ms": 5000, "max_concurrent": 2},
+    });
+    done(
+        &client,
+        "setPluginGrant",
+        json!({"name": "lookup", "body": grant}),
+    )
+    .await;
+    let settings = json!({
+        "url": format!("{}/devices", service.uri()), "secret": "s3cret", "timeout_ms": "2000",
+        "refresh_seconds": "3600", "retry_seconds": "60", "allow_http": "true",
+    });
+    done(
+        &client,
+        "setPluginSettings",
+        json!({"name": "lookup", "body": {"settings": settings}}),
+    )
+    .await;
+    done(
+        &client,
+        "setPluginEnabled",
+        json!({"name": "lookup", "body": {"enabled": true}}),
+    )
+    .await;
+    let field = json!({"on": "device", "name": "channel", "plugin": true, "must_be_known": false});
+    done(&client, "createField", json!({"body": field})).await;
+    server
+        .sql("INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d1', 0, 0)")
+        .await;
+    let plugins = Plugins::new(
+        server.pool.clone(),
+        Arc::new(api::system_time),
+        Options::default(),
+    );
+    plugins.run_due().await;
+    let mut tools: Vec<String> = client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|tool| tool.name.to_string())
+        .filter(|tool| tool.starts_with("lookup__"))
+        .collect();
+    tools.sort_unstable();
+    assert_eq!(tools, ["lookup__changed", "lookup__try"]);
+
+    let admin = server.connect(&server.admin, None).await;
+    assert_eq!(
+        done(&admin, "lookup__try", json!({"device": "d1"})).await,
+        json!({"device": "d1", "status": 200, "takes": {"channel": "beta"}, "ignored": ["tier"]})
+    );
+    assert_eq!(
+        done(&admin, "lookup__changed", json!({"devices": ["d1"]})).await,
+        json!({"all": false, "devices": ["d1"]})
+    );
+    assert_eq!(
+        done(&admin, "lookup__changed", json!({"all": true})).await,
+        json!({"all": true, "devices": []})
+    );
+    let neither = refused(&admin, "lookup__changed", json!({})).await;
+    assert_eq!(neither["status"], 400, "{neither}");
+    for (name, level, called) in [
+        ("eve", Level::Viewer, "a viewer"),
+        ("bea", Level::Member, "a member"),
+    ] {
+        let key = server.key(name, level).await;
+        let client = server.connect(&key, None).await;
+        for (tool, arguments) in [
+            ("lookup__try", json!({"device": "d1"})),
+            ("lookup__changed", json!({"all": true})),
+        ] {
+            let refusal = refused(&client, tool, arguments).await;
+            assert_eq!(refusal["status"], 403, "{tool}: {refusal}");
+            assert_eq!(
+                refusal["error"],
+                format!(
+                    "this needs the permission groups.manage, and the key \"{name}\" is {called}"
+                ),
+                "{tool}"
+            );
+        }
+    }
+    // Only the project admin's try asked the service.
+    assert_eq!(service.received_requests().await.unwrap().len(), 1);
+}
+
 /// IoF's guides and the project's plugins' guides are resources, read through the API, with
 /// each link to another guide as its URI (IOF-398).
 #[tokio::test]

@@ -39,7 +39,7 @@ Answer `200` with the device's values:
 {"fields": {"channel": "stable", "tier": "standard"}}
 ```
 
-These replace every value of the project's fields a plugin sets, so a field you leave out has no value afterwards. A name that is no such field is ignored. **Answer `404` for a device you do not know**, never an empty `fields`, which would clear its values. Anything other than a `200` of this shape is no answer, and the device keeps the values it has: no connection, no answer within `timeout_ms`, another status, a redirect, a body over 64 KiB, and a value that is not text, is empty or holds a control character. IoF tries each request once.
+These replace every value of the project's fields a plugin sets, so a field you leave out has no value afterwards. A name that is no such field is ignored. **Answer `404` for a device you do not know**, never an empty `fields`, which would clear its values. Anything other than a `200` of this shape is no answer, and the device keeps the values it has: no connection, no answer within `timeout_ms`, another status, a redirect, a body over 64 KiB, a name given twice, even one that is no such field, and a value that is not text, is empty or holds a control character. IoF tries each request once.
 
 This service, in Python with nothing to install, verifies each request and answers from a table; yours reads your own records. It takes the secret from `LOOKUP_SECRET` and listens on the port `PORT` names:
 
@@ -123,7 +123,7 @@ iof plugin grant lookup --in-project default --level viewer --storage-bytes <byt
   --field-source-timeout <ms> --field-source-max-concurrent <count>
 ```
 
-`--field-source-timeout` is how long a check-in waits for the plugin, and `--field-source-max-concurrent` how many devices each server copy asks about at once: the [plugin guide](plugins.md#a-field-source) says how they work. The plugin keeps some 200 bytes for each device, more with a long URL, field names or versions, so give `--storage-bytes` for the whole fleet. When its storage is full it can't remember a request that got no answer, and asks again at each check-in.
+`--field-source-timeout` is how long a check-in waits for the plugin, and `--field-source-max-concurrent` how many devices each server copy asks about at once: the [plugin guide](plugins.md#a-field-source) says how they work. The plugin keeps some 320 bytes for each device, more with a long URL, field names or versions, and some 60 more once a request has seen a mark of `changed`. Each device named in a `changed` keeps a mark of some 50 bytes more, and `--all` one for the project. Give `--storage-bytes` for the whole fleet, and for every project the plugin is granted, which share it. When its storage is full it can't remember a request that got no answer, and asks again at each check-in.
 
 Then give it its settings and turn it on:
 
@@ -151,9 +151,35 @@ At a check-in the plugin asks your service about the device when:
 - IoF has no answer from it for the device, or did not take the last, such as one that came after the check-in stopped waiting;
 - the last answer is `refresh_seconds` old;
 - a field a plugin sets has been defined since the last request; or
-- the device's firmware version or hardware revision differs from what the last request said;
+- the device's firmware version or hardware revision differs from what the last request said; or
+- someone said the device changed since the last request was sent, with `changed`;
 
-unless a request about it got no answer less than `retry_seconds` ago. And it asks whenever `url` has changed since the last request, even within `retry_seconds` of no answer, so a fixed URL takes effect at once. Otherwise the device keeps its values and nothing is sent. While the plugin is off or failed, nothing is asked, and devices keep their values.
+unless a request about it got no answer less than `retry_seconds` ago and nobody has said since that it changed. And it asks whenever `url` has changed since the last request, even within `retry_seconds` of no answer, so a fixed URL takes effect at once. Otherwise the device keeps its values and nothing is sent. While the plugin is off or failed, nothing is asked, and devices keep their values.
+
+## When a record changes
+
+An answer is good for `refresh_seconds`. When your records change, tell IoF, and each device named is asked about at its next check-in:
+
+```sh
+iof plugin act lookup changed --devices SN-004211 --devices SN-004212
+iof plugin act lookup changed --all
+```
+
+It answers what it marked, such as `{"all": false, "devices": ["SN-004211", "SN-004212"]}`. It marks only devices IoF knows, and refuses the whole list, marking none, when one is not. A mark made while a request about the device is out still stands, so the device is asked about again after it. Changing `url` marks every device. `iof plugin set` replaces every setting, so give them all again with the new `url`, as in [step 3](#3-install-grant-and-set-up-the-plugin). A project admin runs it, from `iof`, the plugin's page in the web UI, the API (`POST /v1/plugins/lookup/actions/changed` with `{"devices": [...]}` or `{"all": true}`) or the MCP server's `lookup__changed`, since what the service says decides which devices a group holds.
+
+## Try a device
+
+To see what the service says of a device without waiting for its check-in, a project admin runs `try`:
+
+```sh
+iof plugin act lookup try --device SN-004211
+```
+
+```json
+{"device": "SN-004211", "status": 200, "takes": {"channel": "stable"}, "ignored": ["tier"]}
+```
+
+It sends the request a check-in would, whatever the plugin keeps of the device, and stores nothing: the device keeps its values, and its next check-in asks only for the reasons above. `takes` is what IoF would take, and `ignored` names what the answer gives that is no field a plugin sets, such as a misspelt name. When IoF would take nothing, `no_answer` says why, beside `status` when the service answered at all. It is refused while a setting is missing and for a device IoF does not know.
 
 ## What it costs
 
@@ -172,5 +198,5 @@ They hold for that machine and the release this guide comes with only.
 ## When it goes wrong
 
 - **The service is down or slow**: check-ins go on, and devices keep their values. A new device has none, so it is off for any flag a group of a field that must be known turns off. The plugin logs each request that got no answer, and `iof plugin show lookup` shows the last for each project, as of when the plugin last started.
-- **A device has the wrong values**: check what the service answers for it, and that each name in `fields` is a field set by a plugin. The device's page shows each value with when it was set.
+- **A device has the wrong values**: `try` it, to see what the service answers and what IoF ignores, and then mark it with `changed`. The device's page shows each value with when it was set.
 - **Another service for another project**: install a second copy under another name, such as `iof plugin install github:noahdgrant/iof/lookup@<version> --as lookup-lab`, and grant it that project.
