@@ -96,10 +96,10 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         groups,
         [
             "Learn IoF",
+            "Operate a fleet",
+            "Run the server",
             "Add to firmware",
             "Connect devices",
-            "Run the server",
-            "Operate a fleet",
             "Extend IoF",
             "Migrate",
         ]
@@ -112,7 +112,7 @@ async fn each_of_iofs_guides_is_listed_with_its_group_and_the_groups_in_order() 
         .collect();
     assert_eq!(
         starts,
-        ["tour", "firmware", "connect", "install", "flags", "plugins",]
+        ["tour", "flags", "install", "firmware", "connect", "plugins",]
             .map(serde_json::Value::from)
             .iter()
             .chain([&serde_json::Value::Null])

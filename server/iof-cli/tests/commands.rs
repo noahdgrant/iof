@@ -4180,10 +4180,10 @@ fn iof_docs_lists_iofs_guides_under_their_groups_in_order() {
         headings,
         [
             "Learn IoF",
+            "Operate a fleet",
+            "Run the server",
             "Add to firmware",
             "Connect devices",
-            "Run the server",
-            "Operate a fleet",
             "Extend IoF",
             "Migrate",
         ],

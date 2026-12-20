@@ -73,10 +73,10 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
         Group::ALL.map(Group::name),
         [
             "Learn IoF",
+            "Operate a fleet",
+            "Run the server",
             "Add to firmware",
             "Connect devices",
-            "Run the server",
-            "Operate a fleet",
             "Extend IoF",
             "Migrate",
         ]
@@ -86,10 +86,10 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
         starts,
         [
             Some("tour"),
+            Some("flags"),
+            Some("install"),
             Some("firmware"),
             Some("connect"),
-            Some("install"),
-            Some("flags"),
             Some("plugins"),
             None,
         ]
@@ -107,10 +107,10 @@ fn each_guide_names_its_group_and_the_guides_come_in_group_order() {
         goals,
         [
             Group::LearnIof,
+            Group::OperateAFleet,
+            Group::RunTheServer,
             Group::AddToFirmware,
             Group::ConnectDevices,
-            Group::RunTheServer,
-            Group::OperateAFleet,
         ]
     );
     assert_eq!(names(Group::LearnIof), ["tour", "demo", "quickstart"]);

@@ -1178,10 +1178,10 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
         groups,
         [
             "Learn IoF",
+            "Operate a fleet",
+            "Run the server",
             "Add to firmware",
             "Connect devices",
-            "Run the server",
-            "Operate a fleet",
             "Extend IoF",
             "Migrate",
         ]

@@ -10,10 +10,10 @@ from playwright.sync_api import expect
 # The groups of IoF's guides, in the order the page shows them, and those a newcomer starts from.
 GROUPS = [
     "Learn IoF",
+    "Operate a fleet",
+    "Run the server",
     "Add to firmware",
     "Connect devices",
-    "Run the server",
-    "Operate a fleet",
     "Extend IoF",
     "Migrate",
 ]

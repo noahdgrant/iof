@@ -35,10 +35,10 @@ pub const LEFT_OUT: &[&str] = &["agents/", "assets/", "hardware-tests.md", "rele
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
     LearnIof,
+    OperateAFleet,
+    RunTheServer,
     AddToFirmware,
     ConnectDevices,
-    RunTheServer,
-    OperateAFleet,
     ExtendIof,
     Migrate,
 }
@@ -47,10 +47,10 @@ impl Group {
     /// Every group, in the order they are shown.
     pub const ALL: [Group; 7] = [
         Group::LearnIof,
+        Group::OperateAFleet,
+        Group::RunTheServer,
         Group::AddToFirmware,
         Group::ConnectDevices,
-        Group::RunTheServer,
-        Group::OperateAFleet,
         Group::ExtendIof,
         Group::Migrate,
     ];
@@ -733,6 +733,48 @@ static GUIDES: &[Guide] = &[
         name: "quickstart",
         source: include_str!("../docs/quickstart.md"),
     },
+    // Operate a fleet
+    Guide {
+        name: "flags",
+        source: include_str!("../docs/flags.md"),
+    },
+    Guide {
+        name: "devices",
+        source: include_str!("../docs/devices.md"),
+    },
+    Guide {
+        name: "groups",
+        source: include_str!("../docs/groups.md"),
+    },
+    Guide {
+        name: "flag-templates",
+        source: include_str!("../docs/flag-templates.md"),
+    },
+    Guide {
+        name: "flag-fields",
+        source: include_str!("../docs/flag-fields.md"),
+    },
+    Guide {
+        name: "device-fields",
+        source: include_str!("../docs/device-fields.md"),
+    },
+    Guide {
+        name: "mcp",
+        source: include_str!("../docs/mcp.md"),
+    },
+    // Run the server
+    Guide {
+        name: "install",
+        source: include_str!("../docs/install.md"),
+    },
+    Guide {
+        name: "import",
+        source: include_str!("../docs/import.md"),
+    },
+    Guide {
+        name: "load",
+        source: include_str!("../docs/load.md"),
+    },
     // Add to firmware
     Guide {
         name: "firmware",
@@ -786,48 +828,6 @@ static GUIDES: &[Guide] = &[
     Guide {
         name: "connector",
         source: include_str!("../docs/connector.md"),
-    },
-    // Run the server
-    Guide {
-        name: "install",
-        source: include_str!("../docs/install.md"),
-    },
-    Guide {
-        name: "import",
-        source: include_str!("../docs/import.md"),
-    },
-    Guide {
-        name: "load",
-        source: include_str!("../docs/load.md"),
-    },
-    // Operate a fleet
-    Guide {
-        name: "flags",
-        source: include_str!("../docs/flags.md"),
-    },
-    Guide {
-        name: "devices",
-        source: include_str!("../docs/devices.md"),
-    },
-    Guide {
-        name: "groups",
-        source: include_str!("../docs/groups.md"),
-    },
-    Guide {
-        name: "flag-templates",
-        source: include_str!("../docs/flag-templates.md"),
-    },
-    Guide {
-        name: "flag-fields",
-        source: include_str!("../docs/flag-fields.md"),
-    },
-    Guide {
-        name: "device-fields",
-        source: include_str!("../docs/device-fields.md"),
-    },
-    Guide {
-        name: "mcp",
-        source: include_str!("../docs/mcp.md"),
     },
     // Extend IoF
     Guide {
