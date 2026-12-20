@@ -89,6 +89,10 @@ if (iof_flag_is_on(IOF_FLAG_FAST_OTA)) { ... }
 
 `iof_flag_is_on` reads off until a signed flag set turns the flag on, so keep the old behaviour on the path taken when it reads off. The agent reports what the device runs, so the reported state no longer needs writing back. Confirm a flag once the new behaviour works, as [the firmware guide](firmware.md#read-confirm-and-fail-a-flag) says. Once every device runs firmware with the agent, remove the delta handling and the flags from the shadow, or delete the named shadow kept for them.
 
+### Or keep the shadow
+
+A fleet need not move to plain MQTT. The [AWS IoT Device Shadow connector](../connectors/aws-shadow/README.md) carries IoF's signed sets and the device's reports inside each thing's shadow, under one key in a named shadow of your choosing, so the devices keep the connection, the certificates and the policies they have. On Zephyr, build the agent's MQTT transport in [shadow mode](zephyr.md#7-or-connect-it-over-mqtt), and set up AWS IoT as [the connector guide](connector.md#aws-iot-device-shadow) says. Keep the flags out of that shadow: the transport takes every message on its topics.
+
 ## Import
 
 ```sh

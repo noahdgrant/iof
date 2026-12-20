@@ -1,7 +1,5 @@
-//! What the tests share: a fake IoF, and a Mosquitto broker in a container.
-
-// Each test file uses only some of this.
-#![allow(dead_code)]
+//! What the tests of this crate and of the connectors built on it share: a fake IoF, and a
+//! Mosquitto broker in a container. Behind the `test-support` feature, for tests only.
 
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -100,7 +98,7 @@ impl FakeIof {
 }
 
 /// Mosquitto 2.0.22, by digest, so every run uses the same broker.
-const MOSQUITTO: &str =
+pub const MOSQUITTO: &str =
     "eclipse-mosquitto@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279";
 
 /// A broker in a container, removed when dropped.

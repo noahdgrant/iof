@@ -157,6 +157,26 @@ A fleet whose devices already speak MQTT reaches IoF through its own broker. The
 
 On the server side, the integrator runs a connector such as the [MQTT connector](../connectors/mqtt/README.md), whose README gives the topics. The device of the MQTT end-to-end test, [`tests/end-to-end/mqtt-device`](../tests/end-to-end/mqtt-device), is a complete application.
 
+**AWS IoT Device Shadow.** A device on AWS IoT can carry IoF's messages in its shadow instead, through the [AWS IoT Device Shadow connector](../connectors/aws-shadow/README.md); the [design](../design/aws-shadow.md) says how. Set `CONFIG_IOF_MQTT_SHADOW=y` and `CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE`, the largest shadow document the transport sends or takes, held twice in RAM: the delta of the largest set and the accepted document of the largest report, each in base64, a third larger, with what the service adds. Give `iof_mqtt_init` a `shadow` with the key the integrator chose and the shadow's accepted and rejected topics, the shadow's `update` as the check-in topic and its `update/delta` as the flag set topic. IoF sets no default for any of them, and the thing name is the device ID:
+
+```c
+#define SHADOW IOF_MQTT_AWS_NAMED_SHADOW("sensor-7", "iof")
+static const struct iof_mqtt_shadow shadow = {
+	.key = "iof",
+	.accepted_topic = SHADOW "update/accepted",
+	.rejected_topic = SHADOW "update/rejected",
+};
+static const struct iof_mqtt_config mqtt_config = {
+	.client = &client,
+	.check_in_topic = SHADOW "update",
+	.flag_set_topic = SHADOW "update/delta",
+	.message_id = 1,
+	.shadow = &shadow,
+};
+```
+
+`IOF_MQTT_AWS_SHADOW("sensor-7")` is the classic shadow's. The transport takes every message on the three topics, so keep your own state in another shadow. The report is delivered when the service accepts it, not on the PUBACK. Connect to AWS IoT with TLS and the device's certificate, as your application already does. The device of the AWS IoT Device Shadow end-to-end test is the MQTT one built with its `overlay-shadow.conf`.
+
 ## 8. Or connect it over a serial link
 
 A device on a UART can reach IoF through the [serial connector](../connectors/serial/README.md), with the serial example transport in [`iof/serial.h`](../agent/ports/zephyr/include/iof/serial.h). The package does not build it. Your application adds `agent/ports/zephyr/src/serial.c` and `agent/core/src/serial_frame.c` to its build, sets `CONFIG_UART_INTERRUPT_DRIVEN=y`, and defines two sizes, for which IoF has no default:

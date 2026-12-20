@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`agent/ports/zephyr/include/iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), [`agent/ports/zephyr/src/mqtt.c`](../agent/ports/zephyr/src/mqtt.c) |
-| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT connector](../connectors/mqtt/README.md) |
+| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT connector](../connectors/mqtt/README.md), [AWS IoT Device Shadow design](aws-shadow.md) |
 
 ## Summary
 
@@ -99,6 +99,10 @@ A message on the flag set topic is read whole into `CONFIG_IOF_RECEIVE_BUFFER_SI
 ### Settings
 
 `CONFIG_IOF_MQTT` turns the transport on and depends on `CONFIG_MQTT_LIB`. It is off unless set: an application may use MQTT for its own messages and carry IoF another way. `CONFIG_IOF_MQTT_REPORT_SIZE` bounds a report; it has no default and the build fails without it.
+
+### Shadow mode
+
+`CONFIG_IOF_MQTT_SHADOW` and a `shadow` in the configuration carry the same messages inside an AWS IoT Device Shadow document instead of as raw bytes: the check-in on the shadow's `update` topic, the set from its `update/delta` topic, and delivery on `update/accepted` in place of the PUBACK. The [AWS IoT Device Shadow design](aws-shadow.md) says how.
 
 ## Alternatives considered
 

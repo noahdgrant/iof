@@ -643,6 +643,7 @@ dependencies = [
  "clap",
  "hex",
  "http",
+ "iof-mqtt-connector",
  "reqwest",
  "rumqttc",
  "serde_json",

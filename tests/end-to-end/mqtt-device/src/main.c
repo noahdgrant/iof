@@ -3,7 +3,9 @@
  * are the test arguments (-testargs <address> <port>); on a board, such as the hardware
  * tests' (scripts/test-board-mqtt.sh), they are CONFIG_E2E_BROKER_ADDRESS and
  * CONFIG_E2E_BROKER_PORT, reached over Ethernet on the board's USB. Its client ID is its
- * device ID, and its topics are those of the MQTT connector under the root iof.
+ * device ID, and its topics are those of the MQTT connector under the root iof, or with
+ * overlay-shadow.conf those of its thing's named shadow "iof", under the key "iof"
+ * (scripts/test-end-to-end-aws-shadow.sh).
  *
  * Like a firmware, it checks in when the agent says a report is ready and every two
  * seconds, so that a report not delivered goes again and a flag change reaches it, and it
@@ -218,12 +220,28 @@ int main(void)
 		LOG_ERR("the agent failed to start");
 		return 1;
 	}
+#ifdef CONFIG_IOF_MQTT_SHADOW
+#define SHADOW IOF_MQTT_AWS_NAMED_SHADOW(DEVICE_ID, "iof")
+	static const struct iof_mqtt_shadow shadow = {
+		.key = "iof",
+		.accepted_topic = SHADOW "update/accepted",
+		.rejected_topic = SHADOW "update/rejected",
+	};
+	static const struct iof_mqtt_config mqtt_config = {
+		.client = &client,
+		.check_in_topic = SHADOW "update",
+		.flag_set_topic = SHADOW "update/delta",
+		.message_id = 1,
+		.shadow = &shadow,
+	};
+#else
 	static const struct iof_mqtt_config mqtt_config = {
 		.client = &client,
 		.check_in_topic = "iof/" DEVICE_ID "/check-in",
 		.flag_set_topic = "iof/" DEVICE_ID "/flag-set",
 		.message_id = 1,
 	};
+#endif
 	if (start_network() != 0) {
 		LOG_ERR("the network failed to start");
 		return 1;

@@ -43,14 +43,24 @@ trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$work/target"
 
 # release <tag> <tree>: unpacks the tag into the tree and runs its workspaces' tests
-# against the current server, each from the first of its directories the tree has. Fails
-# when any step fails, including a missing workspace.
+# against the current server, each from the first of its directories the tree has. A
+# workspace the release's own scripts/conformance-workspaces.sh names under none of its
+# directories came after the release, and is not run. Fails when any step fails,
+# including a missing workspace the release names.
 release() {
   git archive "$1" | tar -x -C "$2" || return 1
-  local entry dirs dir place needs args image
+  local entry dirs dir place needs args image named source
+  # shellcheck disable=SC2016 # expands in the inner shell
+  named="$(bash -c '. "$1" && for entry in "${conformance_workspaces[@]}"; do
+    dirs=${entry%% *}; printf "%s\n" ${dirs//|/ }; done' _ "$2/scripts/conformance-workspaces.sh")" ||
+    return 1
   for entry in "${conformance_workspaces[@]}"; do
     read -r dirs needs args <<<"$entry"
     dir=${dirs%%|*}
+    if ! grep -qxF -f <(printf '%s\n' "${dirs//|/$'\n'}") <<<"$named"; then
+      echo "$dir not run: $1 came before it"
+      continue
+    fi
     for place in ${dirs//|/ }; do
       if [ -d "$2/$place" ]; then
         dir=$place
@@ -62,9 +72,14 @@ release() {
       continue
     fi
     # The images its tests run, by digest, pulled first, where a registry's bad moment is
-    # tried again (scripts/retry.sh); the tests' docker run tries nothing again.
+    # tried again (scripts/retry.sh); the tests' docker run tries nothing again. They are
+    # named in its tests, or in its sources and those of the packages it takes by path, such
+    # as the MQTT connector's test support.
     if [ "$needs" = docker ]; then
-      for image in $(grep -rhoE '[a-z0-9._/-]+@sha256:[0-9a-f]{64}' "$2/$dir/tests" 2>/dev/null | sort -u); do
+      for image in $(for source in "$2/$dir/tests" "$2/$dir/src" $(sed -n \
+        's|^[^#]*path *= *"\([^"]*\)".*|'"$2/$dir"'/\1/src|p' "$2/$dir/Cargo.toml" 2>/dev/null); do
+        grep -rhoE '[a-z0-9._/-]+@sha256:[0-9a-f]{64}' "$source" 2>/dev/null || true
+      done | sort -u); do
         scripts/retry.sh docker pull -q "$image" >/dev/null || return 1
       done
     fi

@@ -307,6 +307,13 @@ must_fail no_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole nu
   CONFIG_IOF_MQTT_REPORT_SIZE
 must_fail zero_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole number above 0" \
   CONFIG_IOF_MQTT_REPORT_SIZE=0
+# Shadow mode's setting, which the plain mode does not need.
+must_fail no_IOF_MQTT_SHADOW_DOCUMENT_SIZE \
+  "Set CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE to a whole number above 0" \
+  CONFIG_IOF_MQTT_SHADOW=y CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE
+must_fail zero_IOF_MQTT_SHADOW_DOCUMENT_SIZE \
+  "Set CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE to a whole number above 0" \
+  CONFIG_IOF_MQTT_SHADOW=y CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE=0
 # An application with Zephyr's MQTT library that does not turn the transport on needs none
 # of its settings.
 sed '/^CONFIG_IOF_MQTT/d' "$app/prj.conf" >"$out/mqtt_off.conf"

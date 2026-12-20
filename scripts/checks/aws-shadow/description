@@ -1,0 +1,1 @@
+The AWS IoT Device Shadow connector, and with Docker running its tests against a Mosquitto broker and the stand-in

@@ -11,6 +11,10 @@
 #   mqtt                  the agent, Mosquitto, the MQTT connector and the server, on
 #                         MQTT 3.1.1 and 5 (IOF-62, IOF-137), when mosquitto is on PATH or
 #                         Docker is running
+#   aws-shadow            the agent in the MQTT transport's shadow mode, Mosquitto, the
+#                         stand-in for the shadow service, the AWS IoT Device Shadow
+#                         connector and the server, on MQTT 3.1.1 and 5 (IOF-139), when
+#                         mosquitto is on PATH or Docker is running
 #
 # IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
@@ -21,10 +25,10 @@ set -euo pipefail
 scenario=${IOF_E2E_SCENARIO:-}
 versions=()
 case $scenario in
-  '' | ble | serial | mqtt) ;;
+  '' | ble | serial | mqtt | aws-shadow) ;;
   lwm2m-1.0 | lwm2m-1.1) versions=("${scenario#lwm2m-}") ;;
   *)
-    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial or mqtt" >&2
+    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt or aws-shadow" >&2
     exit 2
     ;;
 esac
@@ -49,16 +53,17 @@ if [ -n "${ZEPHYR_BASE:-}" ]; then
     # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
     scripts/test-end-to-end-serial.sh
   fi
-  if runs mqtt; then
+  for mqtt in mqtt aws-shadow; do
+    runs "$mqtt" || continue
     if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
-      scripts/test-end-to-end-mqtt.sh
+      "scripts/test-end-to-end-$mqtt.sh"
     elif [ -n "${CI:-}" ]; then
-      echo "Neither mosquitto nor Docker is there, so CI would not run the MQTT end-to-end test (see scripts/checks/end-to-end/run)" >&2
+      echo "Neither mosquitto nor Docker is there, so CI would not run the $mqtt end-to-end test (see scripts/checks/end-to-end/run)" >&2
       exit 1
     else
-      pass_not_kept "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
+      pass_not_kept "The $mqtt end-to-end test not run: neither mosquitto nor Docker is there"
     fi
-  fi
+  done
 elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2
   exit 1

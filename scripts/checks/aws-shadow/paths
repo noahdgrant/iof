@@ -1,0 +1,14 @@
+# Its conformance test builds iof-server and the suite, but runs neither's own tests.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it. It builds
+# the MQTT connector's library, and its tests use that crate's test-support feature.
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+!^tests/conformance/tests/
+^\.github/actions/rust-cache/
+^\.github/workflows/check-connectors\.yml$
+^connectors/aws-shadow/
+^connectors/mqtt/
+^protocol/
+^server/
+^tests/conformance/

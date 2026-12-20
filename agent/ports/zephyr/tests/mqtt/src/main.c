@@ -1,6 +1,7 @@
 /* The MQTT transport on native_sim, through Zephyr's MQTT client and a fake broker, on
  * MQTT 3.1.1 or 5 as the test case picks (IOF-62, IOF-137, IOF-138): the subscription,
- * flag sets, check-ins, their delivery and server contact. */
+ * flag sets, check-ins, their delivery and server contact, on the plain topics and, in a
+ * build with CONFIG_IOF_MQTT_SHADOW, in shadow mode (design/aws-shadow.md). */
 #include <errno.h>
 #include <string.h>
 
@@ -35,6 +36,14 @@ static const uint8_t key_1[] = {
 static const struct iof_key key = {.id = 1, .point = key_1};
 
 static struct iof_platform platform;
+/* The store's writes fail while a test sets this, as on a worn or full flash. */
+static bool fail_store;
+static int (*real_store_write)(void *ctx, uint32_t id, const void *data, size_t len);
+
+static int store_write(void *ctx, uint32_t id, const void *data, size_t len)
+{
+	return fail_store ? -EIO : real_store_write(ctx, id, data, len);
+}
 static const struct iof_config config = {
 	.platform = &platform,
 	.device_id = "dev-1",
@@ -207,13 +216,12 @@ static void *setup(void)
 	return NULL;
 }
 
-/* Each test starts the agent on an empty store, with a full report pending, as on a
- * device's first start, and connects on a clean session. */
-static void before(void *fixture)
+/* Starts the agent on an empty store, with a full report pending, as on a device's first
+ * start. */
+static void start_agent(void)
 {
 	const struct flash_area *area;
 
-	ARG_UNUSED(fixture);
 	zassert_ok(flash_area_open(DT_FIXED_PARTITION_ID(DT_CHOSEN(iof_partition)), &area));
 	zassert_ok(flash_area_erase(area, 0, area->fa_size));
 	flash_area_close(area);
@@ -222,11 +230,20 @@ static void before(void *fixture)
 	platform.reset_was_crash = no_crash;
 	platform.reset_handled = crash_handled;
 	platform.uptime_s = uptime_s;
+	real_store_write = platform.store_write;
+	platform.store_write = store_write;
+	fail_store = false;
 	fake_uptime = 0;
 	hold_check = false;
 	zassert_ok(iof_init(&config));
 	k_sem_reset(&report_ready);
+}
 
+/* Each test starts the agent and connects on a clean session. */
+static void before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+	start_agent();
 	mqtt_config = (struct iof_mqtt_config){
 		.client = &client,
 		.check_in_topic = CHECK_IN_TOPIC,
@@ -769,3 +786,532 @@ ZTEST(iof_mqtt, test_other_topic_is_left_to_application)
 	zassert_mem_equal(app_payload, message, sizeof(message));
 	zassert_equal(broker_receive_puback(), 9);
 }
+
+#if !defined(CONFIG_IOF_MQTT_SHADOW)
+/* A build without shadow mode refuses a shadow rather than use the plain topics. */
+ZTEST(iof_mqtt, test_init_refuses_a_shadow_without_shadow_mode)
+{
+	static const struct iof_mqtt_shadow shadow = {
+		.key = "iof",
+		.accepted_topic = "a",
+		.rejected_topic = "r",
+	};
+	struct iof_mqtt_config with_shadow = mqtt_config;
+
+	with_shadow.shadow = &shadow;
+	zassert_equal(iof_mqtt_init(&with_shadow), -ENOTSUP);
+}
+#endif
+
+#if defined(CONFIG_IOF_MQTT_SHADOW)
+#include <stdio.h>
+
+#include <zephyr/sys/base64.h>
+
+/* Shadow mode, on a named shadow (design/aws-shadow.md). */
+
+#define SHADOW IOF_MQTT_AWS_NAMED_SHADOW("dev-1", "iof")
+#define UPDATE_TOPIC SHADOW "update"
+#define DELTA_TOPIC SHADOW "update/delta"
+#define ACCEPTED_TOPIC SHADOW "update/accepted"
+#define REJECTED_TOPIC SHADOW "update/rejected"
+
+static const struct iof_mqtt_shadow shadow = {
+	.key = "iof",
+	.accepted_topic = ACCEPTED_TOPIC,
+	.rejected_topic = REJECTED_TOPIC,
+};
+
+/* Takes the transport's SUBSCRIBE of the shadow's three topics and answers it, the last
+ * with `last_code`. */
+static void answer_shadow_subscription(uint8_t last_code)
+{
+	struct broker_subscription subscription;
+	const uint8_t codes[] = {1, 1, last_code};
+
+	broker_receive_subscription(&subscription);
+	zassert_equal(subscription.message_id, MESSAGE_ID);
+	zassert_equal(subscription.count, 3);
+	zassert_str_equal(subscription.topics[0], DELTA_TOPIC);
+	zassert_str_equal(subscription.topics[1], ACCEPTED_TOPIC);
+	zassert_str_equal(subscription.topics[2], REJECTED_TOPIC);
+	for (size_t i = 0; i < 3; i++) {
+		zassert_equal(subscription.qos[i], 1);
+	}
+	reset_events();
+	broker_suback_codes(subscription.message_id, codes, sizeof(codes));
+	pump_until(MQTT_EVT_SUBACK);
+	zassert_true(taken & BIT(MQTT_EVT_SUBACK));
+}
+
+static void shadow_before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+	start_agent();
+	mqtt_config = (struct iof_mqtt_config){
+		.client = &client,
+		.check_in_topic = UPDATE_TOPIC,
+		.flag_set_topic = DELTA_TOPIC,
+		.message_id = MESSAGE_ID,
+		.shadow = &shadow,
+	};
+	zassert_ok(iof_mqtt_init(&mqtt_config));
+	connect(false);
+	answer_shadow_subscription(1);
+}
+
+ZTEST_SUITE(iof_mqtt_shadow, NULL, setup, shadow_before, after, NULL);
+
+/* The pending report, as a copy. */
+static size_t take_pending(uint8_t *buf, uint32_t *sequence)
+{
+	size_t len;
+
+	zassert_ok(iof_core_report_take(buf, CONFIG_IOF_MQTT_REPORT_SIZE, &len, sequence));
+	return len;
+}
+
+static bool report_is_pending(void)
+{
+	uint8_t buf[CONFIG_IOF_MQTT_REPORT_SIZE];
+	size_t len;
+	uint32_t sequence;
+
+	return iof_core_report_take(buf, sizeof(buf), &len, &sequence) != IOF_ERR_NO_REPORT;
+}
+
+/* Takes the check-in the broker got, checks that it is exactly the reported document of
+ * `report` with a token, and gives the token. */
+static void receive_shadow_check_in(const uint8_t *report, size_t len, char *token, size_t cap)
+{
+	struct broker_packet packet;
+	struct broker_publish publish;
+	static char document[1100];
+	static char expected[1100];
+	static char encoded[700];
+	size_t encoded_len;
+	static const char marker[] = "\"clientToken\":\"";
+
+	receive_check_in(UPDATE_TOPIC, &packet, &publish);
+	zassert_true(publish.payload_len < sizeof(document));
+	memcpy(document, publish.payload, publish.payload_len);
+	document[publish.payload_len] = '\0';
+	const char *start = strstr(document, marker);
+
+	zassert_not_null(start, "no token in %s", document);
+	start += strlen(marker);
+	const char *end = strchr(start, '"');
+
+	zassert_not_null(end);
+	zassert_true((size_t)(end - start) < cap);
+	memcpy(token, start, end - start);
+	token[end - start] = '\0';
+	/* Zephyr's base64_encode writes nothing for no bytes. */
+	encoded[0] = '\0';
+	zassert_ok(base64_encode(encoded, sizeof(encoded), &encoded_len, report, len));
+	snprintf(expected, sizeof(expected),
+		 "{\"state\":{\"reported\":{\"iof\":\"%s\"}},\"clientToken\":\"%s\"}", encoded,
+		 token);
+	zassert_str_equal(document, expected);
+}
+
+/* Publishes a document to the device and waits until the transport has taken it and
+ * acknowledged it. */
+static void send_document(const char *topic, uint16_t message_id, const char *document)
+{
+	reset_events();
+	broker_publish(topic, message_id, (const uint8_t *)document, strlen(document));
+	pump_until(MQTT_EVT_PUBLISH);
+	zassert_true(taken & BIT(MQTT_EVT_PUBLISH));
+	zassert_equal(broker_receive_puback(), message_id);
+}
+
+/* The shadow's answer to an update with `token`, with the service's additions around it. */
+static void answer(const char *topic, const char *token)
+{
+	static char document[256];
+
+	if (strcmp(topic, ACCEPTED_TOPIC) == 0) {
+		snprintf(document, sizeof(document),
+			 "{\"state\": {\"reported\": {\"iof\": \"\"}}, \"metadata\": {\"reported\": "
+			 "{\"iof\": {\"timestamp\": 1766000000}}}, \"version\": 7, \"timestamp\": "
+			 "1766000000, \"clientToken\": \"%s\"}",
+			 token);
+	} else {
+		snprintf(document, sizeof(document),
+			 "{\"code\":409,\"message\":\"Version conflict\",\"clientToken\":\"%s\"}",
+			 token);
+	}
+	send_document(topic, 40, document);
+}
+
+/* Checks in, takes the check-in at the broker and acknowledges it, giving its token. */
+static void shadow_check_in(char *token)
+{
+	uint8_t pending[CONFIG_IOF_MQTT_REPORT_SIZE];
+	uint32_t sequence;
+	size_t len = report_is_pending() ? take_pending(pending, &sequence) : 0;
+
+	zassert_ok(iof_mqtt_check_in());
+	receive_shadow_check_in(pending, len, token, 16);
+	acknowledge();
+}
+
+/* The delta of a set, as the service sends it: the base64 set under state.<key>. */
+static void send_delta(uint16_t message_id, const uint8_t *set, size_t len)
+{
+	static char encoded[700];
+	static char document[900];
+	size_t encoded_len;
+
+	zassert_ok(base64_encode(encoded, sizeof(encoded), &encoded_len, set, len));
+	snprintf(document, sizeof(document),
+		 "{\"version\":3,\"timestamp\":1766000000,\"state\":{\"led\":\"on\",\"iof\":\"%s\"},"
+		 "\"metadata\":{\"iof\":{\"timestamp\":1766000000}}}",
+		 encoded);
+	send_document(DELTA_TOPIC, message_id, document);
+}
+
+/* Configuration */
+
+ZTEST(iof_mqtt_shadow, test_init_refuses_missing_shadow_settings)
+{
+	struct iof_mqtt_shadow bad;
+	struct iof_mqtt_config with_bad = mqtt_config;
+
+	with_bad.shadow = &bad;
+	const char *const keys[] = {NULL, "", "a\"b", "a\\b", "a\nb"};
+
+	for (size_t i = 0; i < ARRAY_SIZE(keys); i++) {
+		bad = shadow;
+		bad.key = keys[i];
+		zassert_equal(iof_mqtt_init(&with_bad), -EINVAL, "key %zu", i);
+	}
+	bad = shadow;
+	bad.accepted_topic = NULL;
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+	bad.accepted_topic = "";
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+	bad = shadow;
+	bad.rejected_topic = NULL;
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+	bad.rejected_topic = "";
+	zassert_equal(iof_mqtt_init(&with_bad), -EINVAL);
+}
+
+/* Subscription */
+
+ZTEST(iof_mqtt_shadow, test_check_in_waits_for_every_topic_to_be_granted)
+{
+	(void)mqtt_abort(&client);
+	broker_close();
+	connect(false);
+	answer_shadow_subscription(0x80);
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_SEND);
+	disconnect();
+	connect(false);
+	answer_shadow_subscription(1);
+	zassert_ok(iof_mqtt_check_in());
+}
+
+/* Check-ins and their delivery */
+
+ZTEST(iof_mqtt_shadow, test_check_in_is_the_reported_document)
+{
+	char token[16];
+
+	shadow_check_in(token);
+	zassert_equal(strncmp(token, "iof-", 4), 0, "token %s", token);
+}
+
+/* The broker took the update; the shadow service may still reject it. */
+ZTEST(iof_mqtt_shadow, test_puback_alone_delivers_nothing)
+{
+	char token[16];
+
+	read_flag_on_trial();
+	shadow_check_in(token);
+	zassert_true(report_is_pending());
+	fake_uptime = CONFIG_IOF_CONTACT_LIMIT_S + 1;
+	iof_core_tick();
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+ZTEST(iof_mqtt_shadow, test_accepted_document_with_the_token_delivers_and_is_contact)
+{
+	char token[16];
+
+	read_flag_on_trial();
+	shadow_check_in(token);
+	answer(ACCEPTED_TOPIC, token);
+	zassert_false(report_is_pending());
+	fake_uptime = CONFIG_IOF_CONTACT_LIMIT_S + 1;
+	iof_core_tick();
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* Another device's, or an earlier check-in's, as when the firmware checked in again. */
+ZTEST(iof_mqtt_shadow, test_accepted_document_with_another_token_delivers_nothing)
+{
+	char first[16];
+	char second[16];
+
+	shadow_check_in(first);
+	answer(ACCEPTED_TOPIC, "iof-connector");
+	zassert_true(report_is_pending());
+	shadow_check_in(second);
+	zassert_true(strcmp(first, second) != 0);
+	answer(ACCEPTED_TOPIC, first);
+	zassert_true(report_is_pending());
+	answer(ACCEPTED_TOPIC, second);
+	zassert_false(report_is_pending());
+}
+
+ZTEST(iof_mqtt_shadow, test_rejected_document_leaves_the_report_pending)
+{
+	char token[16];
+
+	shadow_check_in(token);
+	answer(REJECTED_TOPIC, token);
+	zassert_true(report_is_pending());
+	/* The wait is over, so the accepted document of that token no longer delivers. */
+	answer(ACCEPTED_TOPIC, token);
+	zassert_true(report_is_pending());
+	shadow_check_in(token);
+	answer(ACCEPTED_TOPIC, token);
+	zassert_false(report_is_pending());
+}
+
+/* The service may answer an update sent before a reconnection. */
+ZTEST(iof_mqtt_shadow, test_reconnection_keeps_the_wait_for_the_answer)
+{
+	char token[16];
+
+	shadow_check_in(token);
+	disconnect();
+	/* The session kept the subscription the transport saw granted, so it sends none. */
+	connect(true);
+	answer(ACCEPTED_TOPIC, token);
+	zassert_false(report_is_pending());
+}
+
+ZTEST(iof_mqtt_shadow, test_check_in_with_nothing_pending_is_an_empty_string)
+{
+	char token[16];
+
+	shadow_check_in(token);
+	answer(ACCEPTED_TOPIC, token);
+	shadow_check_in(token);
+	answer(ACCEPTED_TOPIC, token);
+}
+
+/* A key of 760 characters makes the document larger than the 768 bytes of
+ * CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE. Nothing is sent, so the next is not busy. */
+ZTEST(iof_mqtt_shadow, test_report_whose_document_does_not_fit_sends_nothing)
+{
+	static char long_key[761];
+	static struct iof_mqtt_shadow long_shadow;
+	static struct iof_mqtt_config long_config;
+
+	memset(long_key, 'k', sizeof(long_key) - 1);
+	long_shadow = shadow;
+	long_shadow.key = long_key;
+	long_config = mqtt_config;
+	long_config.shadow = &long_shadow;
+	disconnect();
+	zassert_ok(iof_mqtt_init(&long_config));
+	connect(false);
+	answer_shadow_subscription(1);
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_TOO_SMALL);
+	zassert_equal(iof_mqtt_check_in(), IOF_ERR_TOO_SMALL);
+	assert_pending();
+	sync();
+}
+
+#if defined(CONFIG_MQTT_VERSION_5_0)
+ZTEST(iof_mqtt_shadow, test_refused_puback_ends_the_wait)
+{
+	uint8_t pending[CONFIG_IOF_MQTT_REPORT_SIZE];
+	uint32_t sequence;
+	size_t len = take_pending(pending, &sequence);
+	char token[16];
+
+	zassert_ok(iof_mqtt_check_in());
+	receive_shadow_check_in(pending, len, token, sizeof(token));
+	reset_events();
+	broker_puback(MESSAGE_ID, 0x87); /* Not authorized */
+	pump_until(MQTT_EVT_PUBACK);
+	/* The update never reached the service, so its token is no longer awaited. */
+	answer(ACCEPTED_TOPIC, token);
+	zassert_true(report_is_pending());
+	shadow_check_in(token);
+	answer(ACCEPTED_TOPIC, token);
+	zassert_false(report_is_pending());
+}
+#endif
+
+/* Flag sets */
+
+ZTEST(iof_mqtt_shadow, test_delta_carries_the_flag_set)
+{
+	send_delta(7, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F29));
+}
+
+/* A JSON encoder may write "/" as "\/". Six bytes of 0xff are "////////" in base64: the
+ * core refuses them, which readies a report, and the same bytes unescaped are then the set
+ * it last took, which is dropped. */
+ZTEST(iof_mqtt_shadow, test_delta_with_escaped_slashes_is_read)
+{
+	static const uint8_t ones[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
+	send_document(DELTA_TOPIC, 7, "{\"state\":{\"iof\":\"\\/\\/\\/\\/\\/\\/\\/\\/\"}}");
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	drain_work_queue();
+	send_delta(8, ones, sizeof(ones));
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+}
+
+/* The service may publish the same delta after each report: the core takes it once, so
+ * the device does not report it again and again. */
+ZTEST(iof_mqtt_shadow, test_delta_with_the_set_last_taken_is_dropped)
+{
+	send_delta(7, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	drain_work_queue();
+	send_delta(8, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+}
+
+/* A delta of the shadow's other state, a refusal, one that is not JSON and one whose value
+ * is not base64 are each acknowledged, and none reaches the core: a check of any would ready
+ * a report. */
+ZTEST(iof_mqtt_shadow, test_delta_without_a_set_is_dropped)
+{
+	const char *const documents[] = {
+		"{\"state\":{\"led\":\"on\"},\"version\":2}",
+		"{\"state\":{\"iof\":\"\"}}",
+		"{\"state\":{\"iof\":\"AQ\"}}",
+		"{\"state\":{\"iof\":7}}",
+		"{\"state\":{\"iof\":\"AQID",
+		"[1,2]",
+		"not json",
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(documents); i++) {
+		send_document(DELTA_TOPIC, 10 + i, documents[i]);
+	}
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* The document buffer is 768 bytes. The delta is read whole and acknowledged, so the client
+ * reads the next packet from where it starts. */
+ZTEST(iof_mqtt_shadow, test_document_larger_than_its_buffer_is_dropped)
+{
+	static char document[800];
+
+	memset(document, ' ', sizeof(document) - 1);
+	memcpy(document, "{\"state\":{\"iof\":\"AQID\"}}", 24);
+	reset_events();
+	broker_publish(DELTA_TOPIC, 7, (const uint8_t *)document, strlen(document));
+	pump_until(MQTT_EVT_PUBLISH);
+	zassert_equal(broker_receive_puback(), 7);
+	sync();
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	send_delta(8, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+}
+
+/* 513 bytes are 684 in base64: the delta fits the 768 bytes of the document buffer, and
+ * the set does not fit the 512 of the receive buffer. */
+ZTEST(iof_mqtt_shadow, test_delta_whose_set_is_larger_than_receive_buffer_is_dropped)
+{
+	static char encoded[700];
+	static char document[768];
+	size_t encoded_len;
+
+	zassert_ok(base64_encode(encoded, sizeof(encoded), &encoded_len, too_large,
+				 sizeof(too_large)));
+	zassert_equal(encoded_len, 684);
+	snprintf(document, sizeof(document), "{\"state\":{\"iof\":\"%s\"}}", encoded);
+	zassert_equal(strlen(document), 704);
+	send_document(DELTA_TOPIC, 7, document);
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	send_delta(8, ok_large, sizeof(ok_large));
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* The second delta must not reach the set buffer the core still reads, nor be checked: a
+ * check of it would refuse it and ready a second report. */
+ZTEST(iof_mqtt_shadow, test_delta_while_core_checks_last_is_dropped)
+{
+	static const uint8_t junk[100];
+
+	hold_check = true;
+	send_delta(7, ok_large, sizeof(ok_large));
+	send_delta(8, junk, sizeof(junk));
+	k_sem_give(&release_check);
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 1);
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* The scan follows 16 levels: the document's object, and 15 arrays in a member before the
+ * set. One more and the document is dropped. */
+ZTEST(iof_mqtt_shadow, test_delta_nested_deeper_than_the_scan_follows_is_dropped)
+{
+	static char encoded[700];
+	static char document[768];
+	size_t encoded_len;
+
+	zassert_ok(base64_encode(encoded, sizeof(encoded), &encoded_len, ok_large,
+				 sizeof(ok_large)));
+	snprintf(document, sizeof(document),
+		 "{\"x\":[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]],\"state\":{\"iof\":\"%s\"}}", encoded);
+	send_document(DELTA_TOPIC, 7, document);
+	drain_work_queue();
+	zassert_equal(k_sem_count_get(&report_ready), 0);
+	snprintf(document, sizeof(document),
+		 "{\"x\":[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]],\"state\":{\"iof\":\"%s\"}}", encoded);
+	send_document(DELTA_TOPIC, 8, document);
+	zassert_ok(k_sem_take(&report_ready, WAIT));
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* A set the core could not store is not the set it took: the same delta again is checked
+ * again, and taken once the store works. */
+ZTEST(iof_mqtt_shadow, test_delta_the_core_could_not_store_is_taken_again)
+{
+	fail_store = true;
+	send_delta(7, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_false(iof_flag_is_on(IOF_FLAG_F00));
+	fail_store = false;
+	send_delta(8, ok_large, sizeof(ok_large));
+	drain_work_queue();
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+}
+
+/* A message on a topic of none of the shadow's is the application's. */
+ZTEST(iof_mqtt_shadow, test_other_topic_is_left_to_application)
+{
+	static const uint8_t message[] = "{}";
+
+	reset_events();
+	app_payload_len = 0;
+	broker_publish(SHADOW "get/accepted", 9, message, sizeof(message));
+	pump_until(MQTT_EVT_PUBLISH);
+	zassert_false(taken & BIT(MQTT_EVT_PUBLISH));
+	zassert_equal(app_payload_len, sizeof(message));
+	zassert_equal(broker_receive_puback(), 9);
+}
+#endif

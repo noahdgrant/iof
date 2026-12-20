@@ -5,7 +5,7 @@
 //! IOF_CONFORMANCE_SERVER_PROGRAM names, which is how scripts/check-earlier-connectors.sh
 //! runs a release's connector against a newer server (IOF-110).
 
-mod common;
+use iof_mqtt_connector::test_support as common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
