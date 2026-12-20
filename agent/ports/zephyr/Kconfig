@@ -201,6 +201,27 @@ config IOF_MQTT_REPORT_SIZE
 	  declared flag, so the size grows with them. The firmware developer
 	  sets it; there is no default.
 
+config IOF_MQTT_SHADOW
+	bool "Shadow mode"
+	help
+	  The transport's mode for an AWS IoT Device Shadow (see iof/mqtt.h
+	  and design/aws-shadow.md): the flag set and the report travel as
+	  base64 in the shadow's JSON documents. Off unless set; a firmware
+	  that sets it still uses the plain topics unless it gives a shadow. It
+	  seeds its clientTokens from sys_rand32_get(), so the build needs an
+	  entropy source, as its TLS does.
+
+config IOF_MQTT_SHADOW_DOCUMENT_SIZE
+	int "Bytes of RAM for a shadow document, twice"
+	depends on IOF_MQTT_SHADOW
+	help
+	  The largest shadow document the transport sends or takes, held in
+	  two buffers of this size. It must hold a delta with the largest
+	  flag set in base64, about a third larger than the set, and the
+	  accepted document echoing the largest report, with what the shadow
+	  service adds to each. The firmware developer sets it; there is no
+	  default.
+
 endif
 
 endif

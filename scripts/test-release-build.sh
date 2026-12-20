@@ -20,7 +20,7 @@ archive="$(scripts/release-build.sh "$version")"
 [ "$archive" = "dist/$name.tar.gz" ] || fail "it printed \"$archive\", not dist/$name.tar.gz"
 (cd dist && sha256sum -c --quiet "$name.tar.gz.sha256") || fail "the .sha256 does not verify"
 
-contents="$(tar -tzf "$archive" | sort)"
+contents="$(tar -tzf "$archive" | LC_ALL=C sort)"
 expected="$(printf '%s\n' "$name/" "$name/LICENSE" "$name/NOTICE" "$name/iof" "$name/iof-server")"
 [ "$contents" = "$expected" ] || fail "the archive holds:
 $contents"

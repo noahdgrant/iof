@@ -1,7 +1,7 @@
 name: Connectors (Rust and Python)
 
 # The connectors written in Rust and Python, and the conformance suite they pass against
-# iof-server (the conformance, earlier-connectors, tcp, mqtt and ble-gateway parts). The
+# iof-server (the conformance, earlier-connectors, tcp, mqtt, aws-shadow and ble-gateway parts). The
 # Earlier connectors job runs each release's connector tests, which
 # need the tags; this one runs that part's own tests.
 #
@@ -43,6 +43,7 @@ jobs:
             server/target
             tests/conformance/target
             connectors/mqtt/target
+            connectors/aws-shadow/target
             connectors/ble-gateway/target
       # The conformance suite checks each report with the cddl tool.
       - name: Cache cddl

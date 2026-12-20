@@ -108,3 +108,74 @@ tests/conformance/target/release/iof-conformance connector check \
 ```
 
 It prints `pass <check>` or `fail <check>: <reason>` for each check, and exits 0 when the connector passes all of them. A connector that passes carries IoF's messages correctly.
+
+## AWS IoT Device Shadow
+
+A fleet whose devices keep an AWS IoT Device Shadow needs no connector of its own: the [AWS IoT Device Shadow connector](../connectors/aws-shadow/README.md) carries the set and the report in each thing's shadow, over the MQTT connection the device already holds to AWS IoT, and passes the conformance suite. The [design](../design/aws-shadow.md) says how. To set it up:
+
+1. **Choose a shadow and a key.** Use a named shadow that holds nothing else, such as `iof`, and a key, such as `iof`. The devices and the connector take both; IoF sets no default. Each device's thing name is its device ID.
+2. **Give the devices the shadow's topics.** On Zephyr, the MQTT transport's shadow mode takes them ([Zephyr guide](zephyr.md#7-or-connect-it-over-mqtt)). Each device's certificate is attached to its thing, and it connects with its thing name as its client ID, so the policy below can name its own topics with `${iot:Connection.Thing.ThingName}`.
+3. **Attach a policy to the devices' certificates** that lets each device use its own shadow's topics and no other's. With `REGION` and `ACCOUNT` yours:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {"Effect": "Allow", "Action": "iot:Connect",
+        "Resource": "arn:aws:iot:REGION:ACCOUNT:client/${iot:Connection.Thing.ThingName}"},
+       {"Effect": "Allow", "Action": "iot:Publish",
+        "Resource": "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update"},
+       {"Effect": "Allow", "Action": "iot:Subscribe",
+        "Resource": [
+          "arn:aws:iot:REGION:ACCOUNT:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/delta",
+          "arn:aws:iot:REGION:ACCOUNT:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/accepted",
+          "arn:aws:iot:REGION:ACCOUNT:topicfilter/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/rejected"
+        ]},
+       {"Effect": "Allow", "Action": "iot:Receive",
+        "Resource": [
+          "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/delta",
+          "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/accepted",
+          "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/${iot:Connection.Thing.ThingName}/shadow/name/iof/update/rejected"
+        ]}
+     ]
+   }
+   ```
+
+   Add these statements to the policy your devices already have; it keeps the rest of what they do.
+4. **Make a certificate for the connector** and attach a policy that lets it connect as its client ID, subscribe to and receive every thing's `update/accepted` and `update/rejected`, and publish to every thing's `update`. A policy treats the `+` of a topic filter as a plain character, so the filter is the one the connector subscribes with:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {"Effect": "Allow", "Action": "iot:Connect",
+        "Resource": "arn:aws:iot:REGION:ACCOUNT:client/iof-connector"},
+       {"Effect": "Allow", "Action": "iot:Publish",
+        "Resource": "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/*/shadow/name/iof/update"},
+       {"Effect": "Allow", "Action": "iot:Subscribe",
+        "Resource": [
+          "arn:aws:iot:REGION:ACCOUNT:topicfilter/$aws/things/+/shadow/name/iof/update/accepted",
+          "arn:aws:iot:REGION:ACCOUNT:topicfilter/$aws/things/+/shadow/name/iof/update/rejected"
+        ]},
+       {"Effect": "Allow", "Action": "iot:Receive",
+        "Resource": [
+          "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/*/shadow/name/iof/update/accepted",
+          "arn:aws:iot:REGION:ACCOUNT:topic/$aws/things/*/shadow/name/iof/update/rejected"
+        ]}
+     ]
+   }
+   ```
+
+   The connector's certificate can then write any thing's shadow under that name, so keep its key as you keep the connector key. A principal that can write a shadow can at worst withhold a set or offer an older one, which the agent refuses: it trusts only a set's signature.
+5. **Run the connector** with the account's data endpoint, the certificate and a [connector key](#1-get-a-connector-key). Set `--max-document-bytes` to AWS's shadow document size quota, or less; the README's [Size](../connectors/aws-shadow/README.md#size) says what it means for how many flags a set holds.
+
+   ```sh
+   IOF_CONNECTOR_KEY="$IOF_CONNECTOR_KEY" iof-aws-shadow-connector \
+     --broker "$(aws iot describe-endpoint --endpoint-type iot:Data-ATS --query endpointAddress --output text):8883" \
+     --client-id iof-connector --ca-file AmazonRootCA1.pem \
+     --cert-file connector.pem.crt --key-file connector.pem.key --keep-alive-s 30 \
+     --shadow-name iof --key iof --max-document-bytes 8192 --iof-url "$IOF_SERVER" \
+     --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000
+   ```
+
+For the classic shadow, give the connector `--classic-shadow`, and drop `name/iof/` from every topic above.

@@ -5,7 +5,8 @@
 # server/target whatever CARGO_TARGET_DIR says; it runs every release's workspaces
 # against that server, the Docker one only with Docker, and a moved one from where the
 # release has it; it names each release that fails, a release without a workspace
-# included; and in CI without Docker it fails.
+# included; a workspace a release's own list does not name is not run for it; and in CI
+# without Docker it fails.
 set -euo pipefail
 # What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
 unset IOF_CHECK_NOT_KEPT
@@ -38,7 +39,14 @@ git init -q "$repo"
 commit() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m "$1"; }
 mkdir -p "$repo/scripts/checks"
 cp scripts/checks/lib.sh "$repo/scripts/checks/"
-cp scripts/check-earlier-connectors.sh scripts/conformance-workspaces.sh "$repo/scripts/"
+cp scripts/check-earlier-connectors.sh "$repo/scripts/"
+# The releases' list: the suite and the MQTT connector, each with where it was before.
+cat >"$repo/scripts/conformance-workspaces.sh" <<'SH'
+conformance_workspaces=(
+  "tests/conformance|connectors/conformance -"
+  "connectors/mqtt|connectors/mqtt-example docker --test conformance -- --ignored"
+)
+SH
 git -C "$repo" add scripts
 commit start
 
@@ -81,6 +89,8 @@ release v0.11.0 pass pass
 # The current tree fails, so a pass shows each release ran from its own tree.
 echo fail >"$repo/tests/conformance/outcome"
 echo fail >"$repo/connectors/mqtt/outcome"
+# A workspace added since, which no release names, and none has.
+sed -i 's|^)$|  "connectors/later docker --test conformance -- --ignored"\n)|' "$repo/scripts/conformance-workspaces.sh"
 
 # With Docker: each release's workspaces run, and every broken release is named.
 run yes ""
@@ -98,6 +108,9 @@ grep -qx "1/connectors/conformance test --locked" "$work/log" ||
   fail "v0.1.0's suite did not run from where that release has it: $(cat "$work/log")"
 grep -qx "5/tests/conformance test --locked" "$work/log" ||
   fail "v0.11.0's suite did not run from tests/conformance: $(cat "$work/log")"
+grep -qx "connectors/later not run: v0.11.0 came before it" "$work/out" ||
+  fail "it did not say the workspace added since v0.11.0 was not run for it: $(cat "$work/out")"
+! grep -q connectors/later "$work/log" || fail "a workspace no release names ran"
 
 # Without Docker, outside CI: the Docker workspace is skipped, so v0.10.0 passes.
 run "" ""

@@ -52,6 +52,7 @@ flowchart LR
 | Protocol | Start here |
 |---|---|
 | A protocol of your own | [Guide](docs/custom-protocol.md) |
+| AWS IoT Device Shadow | [Connector](connectors/aws-shadow/README.md) |
 | BLE | [Gateway](connectors/ble-gateway/README.md) and [Android library](connectors/ble-android/README.md) |
 | LwM2M 1.0 and 1.1 | [Connector](connectors/lwm2m-leshan/README.md) |
 | MQTT 3.1.1 and 5 | [Connector](connectors/mqtt/README.md) |

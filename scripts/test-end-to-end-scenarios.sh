@@ -13,7 +13,8 @@ fail() { echo "test-end-to-end-scenarios: $1" >&2; exit 1; }
 
 run="$PWD/scripts/checks/end-to-end/run"
 mkdir "$tmp/scripts" "$tmp/bin"
-for test in test-end-to-end test-ble-end-to-end test-ble-radio test-end-to-end-serial test-end-to-end-mqtt; do
+for test in test-end-to-end test-ble-end-to-end test-ble-radio test-end-to-end-serial test-end-to-end-mqtt \
+  test-end-to-end-aws-shadow; do
   printf '#!/usr/bin/env bash\necho "%s${*:+ $*}"\n' "$test" >"$tmp/scripts/$test.sh"
   chmod +x "$tmp/scripts/$test.sh"
 done
@@ -39,7 +40,8 @@ expect "" 0 "test-end-to-end
 test-ble-end-to-end
 test-ble-radio
 test-end-to-end-serial
-test-end-to-end-mqtt"
+test-end-to-end-mqtt
+test-end-to-end-aws-shadow"
 expect lwm2m-1.0 0 "$(only lwm2m-1.0)
 test-end-to-end 1.0"
 expect lwm2m-1.1 0 "$(only lwm2m-1.1)
@@ -51,12 +53,14 @@ expect serial 0 "$(only serial)
 test-end-to-end-serial"
 expect mqtt 0 "$(only mqtt)
 test-end-to-end-mqtt"
-unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial or mqtt"
+expect aws-shadow 0 "$(only aws-shadow)
+test-end-to-end-aws-shadow"
+unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt or aws-shadow"
 expect zigbee 2 "$unknown"
 
 # CI runs each scenario in a shard of its own, and no other.
 shards="$(sed -n 's/^        scenario: \[\(.*\)\]$/\1/p' .github/workflows/check-end-to-end.yml)"
-[ "$shards" = "lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt" ] ||
+[ "$shards" = "lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow" ] ||
   fail "the shards in .github/workflows/check-end-to-end.yml are '$shards', not the scenarios"
 
 # Change requests only read the caches, so that they cannot push main's out of the

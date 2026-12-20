@@ -19,6 +19,12 @@ rumqttc = { version = "0.25.1", default-features = false }
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "io-std", "net", "signal"] }
 
+[features]
+# The fake IoF and the Mosquitto broker in `test_support`, for tests only: this crate's and
+# those of the connectors built on it.
+test-support = []
+
 [dev-dependencies]
+iof-mqtt-connector = { path = ".", features = ["test-support"] }
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
 tokio = { version = "1.54.1", features = ["test-util"] }

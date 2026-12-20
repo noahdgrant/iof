@@ -8,3 +8,12 @@ tests:
   iof.zephyr.mqtt.v5_0:
     extra_configs:
       - CONFIG_MQTT_VERSION_5_0=y
+  iof.zephyr.mqtt.shadow.v3_1_1:
+    extra_configs:
+      - CONFIG_IOF_MQTT_SHADOW=y
+      - CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE=768
+  iof.zephyr.mqtt.shadow.v5_0:
+    extra_configs:
+      - CONFIG_MQTT_VERSION_5_0=y
+      - CONFIG_IOF_MQTT_SHADOW=y
+      - CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE=768

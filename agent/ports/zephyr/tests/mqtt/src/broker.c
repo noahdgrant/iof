@@ -152,6 +152,44 @@ void broker_receive_subscribe(struct broker_subscribe *subscribe)
 	zassert_equal(p - packet.body, packet.len, "more than one topic");
 }
 
+void broker_receive_subscription(struct broker_subscription *subscription)
+{
+	struct broker_packet packet;
+
+	broker_receive(&packet);
+	zassert_equal(packet.type, SUBSCRIBE);
+	const uint8_t *p = packet.body;
+	const uint8_t *end = packet.body + packet.len;
+
+	subscription->message_id = u16(p);
+	p += 2;
+	p += skip_properties(p);
+	subscription->count = 0;
+	while (p < end) {
+		size_t i = subscription->count++;
+
+		zassert_true(i < ARRAY_SIZE(subscription->topics), "more than three topics");
+		size_t topic_len = u16(p);
+
+		p += 2;
+		copy_topic(subscription->topics[i], sizeof(subscription->topics[i]), p, topic_len);
+		p += topic_len;
+		subscription->qos[i] = *p & 0x03;
+		p++;
+	}
+	zassert_equal(p, end);
+}
+
+void broker_suback_codes(uint16_t message_id, const uint8_t *codes, size_t count)
+{
+	uint8_t suback[2 + 2 + PROPERTIES + 3] = {SUBACK, (uint8_t)(2 + PROPERTIES + count),
+						  message_id >> 8, message_id & 0xff};
+
+	zassert_true(count <= 3);
+	memcpy(&suback[4 + PROPERTIES], codes, count);
+	send_all(suback, 4 + PROPERTIES + count);
+}
+
 void broker_receive_publish(struct broker_packet *packet, struct broker_publish *publish)
 {
 	broker_receive(packet);

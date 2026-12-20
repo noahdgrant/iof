@@ -46,6 +46,19 @@ void broker_receive(struct broker_packet *packet);
 
 void broker_receive_subscribe(struct broker_subscribe *subscribe);
 
+/* A SUBSCRIBE from the client with up to three topics, read from a packet. */
+struct broker_subscription {
+	uint16_t message_id;
+	size_t count;
+	char topics[3][64];
+	uint8_t qos[3];
+};
+
+void broker_receive_subscription(struct broker_subscription *subscription);
+
+/* Answers a SUBSCRIBE with one return code a topic. */
+void broker_suback_codes(uint16_t message_id, const uint8_t *codes, size_t count);
+
 /* Waits for a PUBLISH and reads it; `packet` holds its bytes. */
 void broker_receive_publish(struct broker_packet *packet, struct broker_publish *publish);
 

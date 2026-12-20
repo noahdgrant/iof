@@ -10,6 +10,7 @@
 ^\.github/workflows/check-connectors\.yml$
 ^\.github/workflows/earlier-connectors\.yml$
 ^connectors/(serial|tcp)/adapter\.py$
+^connectors/aws-shadow/
 ^connectors/mqtt/
 ^protocol/
 ^scripts/(check-earlier-connectors|test-check-earlier-connectors|test-conformance-server-program|conformance-workspaces)\.sh$

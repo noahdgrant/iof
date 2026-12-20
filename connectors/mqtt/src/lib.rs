@@ -5,6 +5,8 @@
 mod connector;
 mod device_server;
 mod fields;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod topic;
 
 pub use connector::{Answer, Connector, ConnectorKey, IofUrl, Refused, Settings};

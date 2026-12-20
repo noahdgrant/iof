@@ -1,7 +1,7 @@
 //! The connector against a fake IoF: how it calls the check-in call, and what it does with
 //! each answer in the protocol design's answer table. These need no broker.
 
-mod common;
+use iof_mqtt_connector::test_support as common;
 
 use std::time::Duration;
 

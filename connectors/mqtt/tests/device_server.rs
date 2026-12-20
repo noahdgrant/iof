@@ -2,7 +2,7 @@
 //! Docker, so it is ignored by default; scripts/check.sh runs it when Docker is running and
 //! in CI.
 
-mod common;
+use iof_mqtt_connector::test_support as common;
 
 use std::time::Duration;
 
