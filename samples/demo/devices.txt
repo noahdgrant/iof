@@ -1,7 +1,7 @@
 # The demo's simulated devices (docs/demo.md), which start.sh starts and the demo check part
 # finds: each line is a device's ID, firmware version, hardware revision and region, and, for a
 # device that fails trials, the flag and how many of its trials fail, a number or `always`.
-# Firmware 2.1.0 is a build of its own, with the flag quick-boot (samples/demo/device).
+# Firmware 2.1.0 is a build of its own, with the flag quick-boot (samples/linux/demo).
 linux-1 1.0.0 r1 eu-west
 linux-2 1.0.0 r1 us-east
 linux-3 1.1.0 r1 eu-west

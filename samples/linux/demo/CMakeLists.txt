@@ -1,8 +1,8 @@
-# The demo's simulated device (samples/demo): the Linux sample's program, samples/linux/serial,
+# The simulated device of the demo image (samples/demo): the program of samples/linux/serial
 # with more flags and a behaviour of its own, src/behaviour.c, in place of the greeting. The
 # demo stage of the Dockerfile builds it.
 #
-#   cmake -S samples/demo/device -B build
+#   cmake -S samples/linux/demo -B build
 #   cmake --build build
 #
 # It makes two programs, as a fleet runs more than one firmware: iof-demo-device declares the
@@ -16,7 +16,7 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
-set(sample ${iof_root}/samples/linux/serial/src)
+set(sample ${CMAKE_CURRENT_LIST_DIR}/../serial/src)
 
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)

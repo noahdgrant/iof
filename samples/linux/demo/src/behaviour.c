@@ -1,4 +1,4 @@
-/* The demo device's behaviour (samples/linux/serial/src/main.c calls it): a greeting every
+/* The demo device's behaviour (../../serial/src/main.c calls it): a greeting every
  * two seconds, more of the log while verbose-logging is on, and a line for each flag as it
  * turns on and off. It has no radio, sensor or network, so the other flags change that line
  * alone; IoF sends, tries, confirms and reverts them as it would on a product. */

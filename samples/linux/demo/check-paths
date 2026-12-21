@@ -1,0 +1,2 @@
+# The parts of the checks that read this program (scripts/checks/lib.sh).
+docs ^(CMakeLists\.txt|flags(-2\.1\.0)?/[^/]+|src/behaviour\.c)$

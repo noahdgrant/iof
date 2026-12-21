@@ -132,8 +132,8 @@ COPY --from=dex /srv/dex/web /srv/dex/web
 COPY --from=plugins /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
 # The simulated devices' own program, built here so that a start only compiles the new public
 # key in, as the Linux sample is above.
-COPY samples/demo/device/ samples/demo/device/
-RUN cmake -S samples/demo/device -B /opt/demo-device \
+COPY samples/linux/demo/ samples/linux/demo/
+RUN cmake -S samples/linux/demo -B /opt/demo-device \
     && cmake --build /opt/demo-device --parallel \
     && chown -R iof /opt/demo-device
 COPY samples/demo/dex.yaml samples/demo/devices.txt samples/demo/people.txt /etc/iof-demo/
