@@ -76,7 +76,7 @@ Removing a device removes its values (IOF-95), and deleting a flag removes its v
 
 ### Edit a field
 
-A project admin can edit any part of a definition, several at once, in one transaction (IOF-407; [decision](fields/decisions/2026-12-21-edit-a-device-field.md)). What the edit leaves out stays as it is, and an edit that changes nothing is taken and not logged.
+A project admin can edit any part of a definition, several at once, in one transaction (IOF-407; [decision](fields/decisions/2026-12-21-edit-a-device-field.md)). What the edit leaves out stays as it is, and an edit that changes nothing is taken and not logged. An edit may carry `was`, the parts as the caller read them, and is then refused with 409 if any has changed since, so it writes over no one else's change; the web UI sends every part of the field as it read it.
 
 - **Its name.** The values, the groups' conditions, the flag templates and the groups the field made follow, and a name another field has is refused. Each group it made keeps its own name, since settings, templates and plugins name it so, and a check-in finds it by its condition, so its value gets no second group. IoF takes only the new name afterwards: firmware, a connector or a plugin that sends the old one is ignored, and the device loses the value at its next report or check-in.
 - **The version mark.** Taking it off is refused while a group compares versions of the field, naming each. Putting it on is not refused: a value that is no version meets no comparison.

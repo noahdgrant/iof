@@ -44,6 +44,9 @@ pub(super) struct FieldEdit {
     max_groups: Option<Option<i64>>,
     /// Empty to take the list off.
     choices: Option<Vec<String>>,
+    /// The parts as the caller read them, in the same terms: the edit is refused if any of
+    /// them has changed since, so it writes over no one else's.
+    was: Option<Box<FieldEdit>>,
 }
 
 /// Tells a member that is `null` from one left out.
@@ -115,9 +118,20 @@ async fn edited(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
     (target, name): (Target, &str),
-    edit: FieldEdit,
+    mut edit: FieldEdit,
 ) -> Result<(NewField, NewField), Error> {
     let before = read(transaction, project, target, name).await?;
+    if let Some(was) = edit.was.take() {
+        if was.was.is_some() {
+            return Err(Error::BadRequest("\"was\" holds no \"was\"".to_owned()));
+        }
+        if was.applied(&before).ok().as_ref() != Some(&before) {
+            return Err(Error::Conflict(format!(
+                "the {} field \"{name}\" has changed since it was read: read it again",
+                target.as_str()
+            )));
+        }
+    }
     let after = edit.applied(&before).map_err(Error::BadRequest)?;
     fits(transaction, project, &before, &after).await?;
     Ok((before, after))

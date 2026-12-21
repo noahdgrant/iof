@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { creation, definitions, draftOf, edited, groupsMade, NEW, withChoice } from "./fields.ts";
+import { creation, definitions, draftOf, edited, groupsMade, NEW, readOf, withChoice } from "./fields.ts";
 
 it("reads which fields make groups, and how many", () => {
   const fields = definitions({
@@ -70,4 +70,17 @@ it("sends only what an edit changes, and takes off by name what the new source c
   expect(edited(site!, { ...siteDraft, source: "plugin" })).toEqual({ connector: false, plugin: true });
   expect(edited(site!, { ...siteDraft, source: "operators" })).toEqual({ connector: false, makes_groups: false });
   expect(edited(site!, { ...siteDraft, groups: { makes: "each", max: "" } })).toEqual({ max_groups: null });
+});
+
+it("an edit says what it read of the field, every part of it", () => {
+  const [site, tier] = definitions({
+    device: ["site", "tier"],
+    flag: [],
+    connector: ["site"],
+    must_be_known: ["site"],
+    makes_groups: { site: { max_groups: 20 } },
+    choices: { device: { tier: ["gold", "basic"] } },
+  });
+  expect(readOf(site!)).toEqual({ version: false, reported: false, connector: true, plugin: false, must_be_known: true, makes_groups: true, max_groups: 20, choices: [] });
+  expect(readOf(tier!)).toEqual({ version: false, reported: false, connector: false, plugin: false, must_be_known: false, makes_groups: false, max_groups: null, choices: ["gold", "basic"] });
 });

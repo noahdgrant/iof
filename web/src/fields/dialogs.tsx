@@ -8,7 +8,7 @@ import { Checked, Choice, field as box, inline, Labelled } from "../components/f
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
-import { creation, type Draft, draftOf, edited, type Field, type Making, NEW, SETS, supplied, withChoice, wrongMax } from "./fields.ts";
+import { creation, type Draft, draftOf, edited, type Field, type Making, NEW, readOf, SETS, supplied, withChoice, wrongMax } from "./fields.ts";
 
 const Help = ({ children }: { children: ReactNode }) => <p className="mt-1 text-xs text-ink-muted">{children}</p>;
 
@@ -245,7 +245,7 @@ export function EditField({ field, project, csrf, onClose }: Context & { field: 
       label="Save"
       ready={edit !== undefined && whole(draft) && (!requires || counted !== undefined)}
       refused={requires ? error?.message : undefined}
-      change={() => operator(project).PATCH("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf }, body: edit ?? {} })}
+      change={() => operator(project).PATCH("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf }, body: { ...edit, was: readOf(field) } })}
     >
       <Parts on={on} field={field} draft={draft} onChange={setDraft}>
         {requires && !error && (

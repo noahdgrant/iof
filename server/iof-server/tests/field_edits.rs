@@ -589,6 +589,43 @@ async fn a_release_that_turns_on_more_than_the_hooks_were_asked_about_is_refused
     );
 }
 
+/// An edit that says what it read is refused once someone else has changed it, so it
+/// writes over no one's change.
+#[tokio::test]
+async fn an_edit_made_from_what_has_since_changed_is_refused() {
+    let fleet = Fleet::new().await;
+    let choices = json!({"choices": ["standard", "vip"], "was": {"choices": []}});
+    fleet.edit(TIER, choices).await;
+    let stale = json!({"choices": ["gold"], "was": {"choices": []}});
+    let said = fleet.not_edited(StatusCode::CONFLICT, TIER, stale).await;
+    assert!(said.contains("changed since it was read"), "{said}");
+    let listed = fleet.read("/v1/fields").await;
+    assert_eq!(
+        listed["choices"]["device"]["tier"],
+        json!(["standard", "vip"])
+    );
+
+    // All that the web UI read of it, which leaves out nothing.
+    let read = json!({"version": false, "reported": false, "connector": false,
+                      "plugin": false, "must_be_known": false, "makes_groups": false,
+                      "max_groups": null, "choices": ["standard", "vip"]});
+    fleet
+        .edit(TIER, json!({"version": true, "was": read.clone()}))
+        .await;
+    let said = fleet
+        .not_edited(
+            StatusCode::CONFLICT,
+            TIER,
+            json!({"choices": [], "was": read.clone()}),
+        )
+        .await;
+    assert!(said.contains("tier"), "{said}");
+    let nested = json!({"version": false, "was": {"was": {}}});
+    fleet
+        .not_edited(StatusCode::BAD_REQUEST, TIER, nested)
+        .await;
+}
+
 #[tokio::test]
 async fn an_edit_that_changes_nothing_is_not_logged_and_an_unknown_part_is_refused() {
     let fleet = Fleet::new().await;

@@ -2052,6 +2052,19 @@ async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
 
     let made = r#""groups": [{"name": "region=north", "match": {"region": "north"}, "made_by": "region"}]"#;
     install.import(&file(&[fields, made])).await;
+    // One value makes one group, whether the other is the project's or the file's.
+    let again =
+        r#""groups": [{"name": "north", "match": {"region": "north"}, "made_by": "region"}]"#;
+    let reason = "the field \"region\" made the group \"region=north\" of the value \"north\", \
+                  so it made no group \"north\" of it too";
+    install.refuses(&file(&[again]), 2, reason).await;
+    let twice = r#""groups": [
+{"name": "region=east", "match": {"region": "east"}, "made_by": "region"},
+{"name": "east", "match": {"region": "east"}, "made_by": "region"}
+]"#;
+    let reason = "the field \"region\" made the group \"region=east\" of the value \"east\", so \
+                  it made no group \"east\" of it too";
+    install.refuses(&file(&[twice]), 4, reason).await;
     let changed = r#""groups": [{"name": "region=north", "match": {"region": "south"}}]"#;
     let reason =
         "the field \"region\" made the group \"region=north\", so its condition can't change";

@@ -517,6 +517,7 @@ impl Plan {
             state: &view.state,
             held: &view.held,
             contradicted: BTreeSet::new(),
+            made: BTreeMap::new(),
             refusals,
             plan: Self {
                 sees_devices: roles::has(caller, Permission::DevicesRead),
@@ -1124,6 +1125,9 @@ struct Planner<'a> {
     held: &'a BTreeMap<String, (String, u64)>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
+    /// The new groups the file says a field made, by the field and its value, so that no two
+    /// are made for one value.
+    made: BTreeMap<(String, String), String>,
     refusals: Vec<Refusal>,
     plan: Plan,
 }
@@ -1362,20 +1366,41 @@ impl<'a> Planner<'a> {
                 let condition = &conditions[0].value;
                 match &condition.test {
                     // Its name may be of the field's name before a rename (IOF-407).
-                    Test::Equals(_) => (condition.field == *field).then_some(()),
+                    Test::Equals(value) => (condition.field == *field).then_some(value),
                     _ => None,
                 }
             }
             _ => None,
         };
-        if one.is_none() {
+        let Some(value) = one else {
             let message = format!(
                 "a group the field \"{field}\" makes has one condition, that the field equals a \
                  value"
             );
             self.refuse(*line, message);
             return false;
+        };
+        // A check-in finds the group a value makes by its condition, so one value makes one.
+        let condition = [Condition {
+            field: field.clone(),
+            test: Test::Equals(value.clone()),
+        }];
+        let stored = self.state.groups.iter().find(|(_, stored)| {
+            stored.made_by.as_ref() == Some(field) && stored.conditions == condition
+        });
+        let other = stored
+            .map(|(other, _)| other.clone())
+            .or_else(|| self.made.get(&(field.clone(), value.clone())).cloned());
+        if let Some(other) = other {
+            let message = format!(
+                "the field \"{field}\" made the group \"{other}\" of the value \"{value}\", so it \
+                 made no group \"{name}\" of it too"
+            );
+            self.refuse(*line, message);
+            return false;
         }
+        self.made
+            .insert((field.clone(), value.clone()), name.to_owned());
         true
     }
 
