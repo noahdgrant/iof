@@ -23,7 +23,7 @@ use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
 use crate::database::Bit;
-use crate::field_source::{self, Answer};
+use crate::field_source::{self, Answer, Call};
 use crate::made_groups::{self, Through};
 use crate::must_know;
 use crate::plugins::{FieldSource, Plugins};
@@ -175,7 +175,7 @@ pub async fn check_in_with_fields(
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
     let mut supplying = match plugins {
-        Some(_) => Supplying::Ask,
+        Some(plugins) => Supplying::Ask(plugins.calls().begin(device_id, now)),
         None => Supplying::Done,
     };
     let mut attempt = 1;
@@ -200,8 +200,8 @@ pub async fn check_in_with_fields(
         let Some((stored, device, pending)) = decided else {
             // The database is let go while the field source answers.
             let asking = std::mem::replace(&mut supplying, Supplying::Done);
-            if let (Supplying::Asking(source, question), Some(plugins)) = (asking, plugins) {
-                let answer = field_source::ask(plugins, source, project, question, now).await;
+            if let (Supplying::Asking(source, question, call), Some(plugins)) = (asking, plugins) {
+                let answer = field_source::ask(plugins, source, project, question, call).await;
                 supplying = Supplying::Answered(answer);
             }
             continue;
@@ -257,10 +257,10 @@ struct Given<'a> {
 enum Supplying {
     /// To be asked, if the project has one, once the report and the connector's values are
     /// applied.
-    Ask,
+    Ask(Call),
     /// To be asked now, with this question, the report and the connector's values applied
     /// and the database let go.
-    Asking(FieldSource, (String, i64)),
+    Asking(FieldSource, (String, i64), Call),
     /// It answered, about the device as it was then.
     Answered(Answer),
     /// Nothing to ask, or the answer was dropped: each later attempt applies the report as
@@ -317,17 +317,16 @@ async fn decide(
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
     let mut transaction = crate::database::begin_write(connection).await?;
-    match supplying {
-        Supplying::Ask => {
+    match std::mem::replace(supplying, Supplying::Done) {
+        Supplying::Ask(call) => {
             apply(&mut transaction, project, device_id, given, now).await?;
-            *supplying = Supplying::Done;
             if let Some((source, fields)) =
                 field_source::of_project(&mut transaction, project).await?
             {
                 let question =
                     field_source::question(&mut transaction, project, device_id, &fields).await?;
                 transaction.commit().await?;
-                *supplying = Supplying::Asking(source, question);
+                *supplying = Supplying::Asking(source, question, call);
                 return Ok(None);
             }
         }
@@ -342,9 +341,9 @@ async fn decide(
             .fetch_optional(&mut *transaction)
             .await?;
             if since == Some(answer.since) {
-                field_source::store(&mut transaction, project, device_id, answer, now).await?;
+                field_source::store(&mut transaction, project, device_id, &answer, now).await?;
+                *supplying = Supplying::Answered(answer);
             } else {
-                *supplying = Supplying::Done;
                 apply(&mut transaction, project, device_id, given, now).await?;
             }
         }
@@ -684,7 +683,7 @@ mod tests {
         let answer = Answer {
             supply: Supply::Values(vec![("channel".to_owned(), "beta".to_owned())]),
             source,
-            started: NOW,
+            call: field_source::Calls::default().begin("d1", NOW),
             since: NOW,
         };
         sqlx::query("DELETE FROM devices WHERE id = 'd1'")

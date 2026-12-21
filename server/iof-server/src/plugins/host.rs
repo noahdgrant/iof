@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, header};
 use reqwest::{Client, Url, redirect};
 use serde_json::json;
-use sqlx::AnyConnection;
+use sqlx::{AnyConnection, AnyPool};
 use tower::ServiceExt;
 
 use super::sandbox::{Meter, interface};
@@ -74,6 +74,15 @@ impl OnlyReads {
 }
 
 impl Running {
+    /// The connections for what changes something, or for what only reads.
+    fn database(&self, changes: bool) -> &AnyPool {
+        if changes {
+            self.plugins.pool()
+        } else {
+            self.plugins.reads()
+        }
+    }
+
     /// Refuses a change in a call that may only read, and remembers that it tried.
     fn may_change(&self) -> Result<(), Error> {
         match self.reading_only {
@@ -200,7 +209,9 @@ impl Context {
     }
 
     /// The call, once the plugin is seen to still be on and as it was when the call began.
-    async fn live(&self) -> Result<&Running, Error> {
+    /// It is seen where what follows is done: a change's check takes its turn with the
+    /// other changes, and a read's waits for none of them.
+    async fn live(&self, changes: bool) -> Result<&Running, Error> {
         let Some(running) = &self.running else {
             return not_granted("a plugin is granted nothing while it is asked what it is");
         };
@@ -210,7 +221,7 @@ impl Context {
         )
         .bind(running.id)
         .bind(running.generation)
-        .fetch_optional(running.plugins.pool())
+        .fetch_optional(running.database(changes))
         .await
         .map_err(failed)?;
         match current {
@@ -221,7 +232,7 @@ impl Context {
 
     /// As `live`, for what changes something.
     async fn changing(&self) -> Result<&Running, Error> {
-        let running = self.live().await?;
+        let running = self.live(true).await?;
         running.may_change()?;
         Ok(running)
     }
@@ -237,9 +248,9 @@ impl Context {
 
     /// The running call and the name `project` has now, read on a connection of its own.
     /// What writes in the project reads the name with [`named_now`] in its own transaction.
-    async fn in_project(&self, project: &str) -> Result<(&Running, String), Error> {
-        let running = self.live().await?;
-        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+    async fn in_project(&self, project: &str, changes: bool) -> Result<(&Running, String), Error> {
+        let running = self.live(changes).await?;
+        let mut connection = running.database(changes).acquire().await.map_err(failed)?;
         let name = named_now(running, &mut connection, project).await?;
         Ok((running, name))
     }
@@ -249,7 +260,7 @@ impl Context {
         let running = if changes {
             self.changing().await?
         } else {
-            self.live().await?
+            self.live(false).await?
         };
         match running.grant.storage_bytes {
             Some(most) => Ok((running, most)),
@@ -262,7 +273,7 @@ impl Context {
         let running = if changes {
             self.changing_more().await?
         } else {
-            self.live().await?
+            self.live(false).await?
         };
         if !running.grant.clock {
             return not_granted("the plugin is not granted a clock and timers");
@@ -277,18 +288,19 @@ impl Context {
         path: String,
         body: Option<String>,
     ) -> Result<Response, Error> {
-        let (running, project) = self.in_project(&project).await?;
+        let changes = method != "GET";
+        let (running, project) = self.in_project(&project, changes).await?;
         let method = Method::from_bytes(method.as_bytes()).map_err(failed)?;
-        if method != Method::GET {
+        if changes {
             running.may_change()?;
         }
-        if running.supplying && method != Method::GET {
+        if running.supplying && changes {
             return not_granted("a field source may only read the operator API");
         }
         if !path.starts_with("/v1/") {
             return Err(failed("an operation's path starts /v1/"));
         }
-        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
+        let mut connection = running.database(changes).acquire().await.map_err(failed)?;
         let caller = super::caller(&mut connection, running.id, &project)
             .await
             .map_err(failed)?;
@@ -322,7 +334,7 @@ impl Context {
 
     async fn request(&self, request: HttpRequest) -> Result<HttpResponse, Error> {
         // The check reads the database, and the request that follows is the plugin's time.
-        let running = self.operating(self.live()).await?;
+        let running = self.operating(self.live(false)).await?;
         running.may_send(&request.method)?;
         let url = Url::parse(&request.url).map_err(failed)?;
         if !matches!(url.scheme(), "http" | "https") {
@@ -463,7 +475,7 @@ impl Context {
         key: String,
     ) -> Result<Option<Vec<u8>>, Error> {
         let (running, _) = self.storage(false).await?;
-        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        let mut transaction = running.plugins.reads().begin().await.map_err(failed)?;
         let project = keys_of(running, &mut transaction, project).await?;
         sqlx::query_scalar(
             "SELECT value FROM plugin_storage
@@ -552,7 +564,7 @@ impl Context {
 
     async fn storage_keys_operation(&self, project: Option<String>) -> Result<Vec<String>, Error> {
         let (running, _) = self.storage(false).await?;
-        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        let mut transaction = running.plugins.reads().begin().await.map_err(failed)?;
         let project = keys_of(running, &mut transaction, project).await?;
         sqlx::query_scalar(
             "SELECT key FROM plugin_storage

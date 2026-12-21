@@ -183,15 +183,27 @@ It sends the request a check-in would, whatever the plugin keeps of the device, 
 
 ## What it costs
 
-Each request a check-in makes adds the service's time to that check-in. Having a field source on costs time at every check-in of the project even when the plugin sends nothing, since IoF still calls the plugin. Measure it on your own servers with the [load harness](load.md) before you turn it on for a large fleet.
+Each request a check-in makes adds the service's time to that check-in. The plugin also costs writes to the database, each of which waits for the disk:
 
-What the harness measured on one copy on SQLite, on a laptop with 16 CPUs (Intel Core i9-11900H) and 32 GB, with 100 devices each checking in every 2 seconds, 50 check-ins a second offered, a field set by a plugin, the guide's sample service answering every device, `--field-source-timeout 2000`, `--field-source-max-concurrent 16` and `timeout_ms=1000`:
-
-| Run | Check-ins a second | Median | 99th percentile |
+| A check-in | With no field source | The plugin, answer fresh | The plugin, asking the service |
 |---|---|---|---|
-| No field source | 49.9 | 17 ms | 0.78 s |
-| The plugin, every answer fresh (`refresh_seconds=3600`) | 42.5 | 3.5 s | 4.5 s |
-| The plugin, asking at every check-in (`refresh_seconds=0`) | 38.8 | 5.0 s | 6.7 s |
+| That gets no new flag set | 1 write | 1 on SQLite, 2 on PostgreSQL | 3 |
+| That gets a new flag set | 2 | 3 | 4 |
+
+Measure it on your own servers with the [load harness](load.md) before you turn it on for a large fleet.
+
+What the harness measured on one copy on SQLite, on a laptop with 16 CPUs (Intel Core i9-11900H) and 32 GB whose disk takes some 9 ms for each write, with 100 devices, a field set by a plugin, the guide's sample service answering every device, `--field-source-timeout 2000`, `--field-source-max-concurrent 16` and `timeout_ms=1000`. Every device had checked in and been asked about before the times began. Each device then checked in every 2 seconds, which offers 50 check-ins a second, or every 5 seconds, which offers 20, and 5 seconds in a flag every device had on was disabled, which a device sees at its next check-in. Each run took 90 seconds and was made twice; where the two differ, the table gives the slower:
+
+| Run | Check-ins a second offered | Answered | Median | 99th percentile | The disabled flag off on every device after |
+|---|---|---|---|---|---|
+| No field source | 50 | 50.0 | 16 ms | 0.61 s | 2.9 s |
+| The plugin, every answer fresh (`refresh_seconds=3600`) | 50 | 50.0 | 18 ms | 1.6 s | 4.0 s |
+| The plugin, asking at every check-in (`refresh_seconds=0`) | 20 | 20.0 | 43 ms | 0.09 s | 5.0 s |
+| The plugin, asking at every check-in (`refresh_seconds=0`) | 50 | 40.4 | 13 s | 21 s | 4.2 s |
+
+**Every change that reaches the whole fleet slows check-ins for some seconds, and more with the plugin on.** The 99th percentile of the first two rows is that moment: every device needs a new flag set at once, which takes 3 writes each with the plugin and 2 without. Check-ins then took up to 2 seconds with the plugin and 0.9 without, and were back to normal some 6 seconds after the change, and 4 without. A larger fleet takes longer.
+
+In the last row the check-ins ask for more writes than the disk takes, so they wait for each other, and most go on with no answer after their 2 seconds: give `refresh_seconds` a time that keeps the requests under what your disk takes.
 
 They hold for that machine and the release this guide comes with only.
 

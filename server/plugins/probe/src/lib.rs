@@ -400,8 +400,8 @@ impl Plugin for Probe {
     /// Runs the commands of `on_supply`, keeping their results and the question in its
     /// install-wide keys `supplied` and `question` when it has storage. A command `values
     /// <name>=<value> ...` answers those values, `values from <command>` the pairs the body
-    /// of that command's answer holds, such as a fetch's, `none` answers no values, and
-    /// without any of them it answers `unchanged`.
+    /// of that command's answer holds, such as a fetch's, or `unchanged` where the body is
+    /// that word, `none` answers no values, and without any of them it answers `unchanged`.
     fn supply(question: Question) -> Result<Supplied, String> {
         let asked = serde_json::json!({
             "project": question.project,
@@ -418,7 +418,10 @@ impl Plugin for Probe {
             if let Some(asked) = command.strip_prefix("values from ") {
                 // A fetch says `ok <status> <body>`.
                 let said = run(asked)?;
-                answer = Supplied::Values(pairs(said.splitn(3, ' ').nth(2).unwrap_or_default()));
+                answer = match said.splitn(3, ' ').nth(2).unwrap_or_default() {
+                    "unchanged" => Supplied::Unchanged,
+                    body => Supplied::Values(pairs(body)),
+                };
             } else if let Some(values) = command.strip_prefix("values ") {
                 answer = Supplied::Values(pairs(values));
             } else if command == "none" {

@@ -21,9 +21,9 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, ValueRef};
 
 pub use copy::move_to_postgres;
-pub(crate) use snapshots::Snapshots;
 #[cfg(test)]
 pub(crate) use snapshots::tests::opened;
+pub(crate) use snapshots::{Snapshots, short_reads};
 
 /// Where the state is, as the configuration chooses.
 #[derive(Clone, PartialEq, Eq)]
@@ -156,7 +156,7 @@ pub async fn open(location: impl Into<Location>) -> Result<AnyConnection, String
 }
 
 /// Opens the database for serving: one connection, which every request takes in turn but
-/// for the long reads, which `Snapshots` does.
+/// for the long reads, which `Snapshots` does, and those of plugins' calls, `short_reads`.
 ///
 /// SQLite has one writer at a time, so a second connection would only wait for the first
 /// or fail as busy. On PostgreSQL the connection holds the install's data lock while a
