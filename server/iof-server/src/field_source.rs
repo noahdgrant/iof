@@ -5,7 +5,8 @@
 //! transaction that decides the flag set, stores the answer, so that check-in's set follows
 //! it. No answer in time keeps the device's values.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
 use sqlx::AnyConnection;
@@ -14,15 +15,75 @@ use crate::conditions;
 use crate::connector_fields::{self, Source};
 use crate::plugins::{self, FieldSource, Plugins, Supply};
 
-/// What a project's field source answered at a check-in that began at `started`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The check-ins of this server that may still store an answer of a field source. It holds
+/// those under way and nothing of the others, so it does not grow with the fleet.
+#[derive(Default)]
+pub(crate) struct Calls(Arc<Mutex<UnderWay>>);
+
+#[derive(Default)]
+struct UnderWay {
+    /// Each by its device, when it began and a number of its own. A device ID that two
+    /// projects use is one device here: at worst an answer is written that need not be, and
+    /// a project renamed meanwhile changes nothing.
+    calls: BTreeSet<(String, i64, u64)>,
+    begun: u64,
+}
+
+impl Calls {
+    /// Counts a check-in of `device_id` that began at `started` until what this returns is
+    /// dropped. A check-in does so before it first waits for anything, the database included,
+    /// so none that began later can end without seeing it.
+    pub(crate) fn begin(&self, device_id: &str, started: i64) -> Call {
+        let mut under_way = locked(&self.0);
+        under_way.begun += 1;
+        let key = (device_id.to_owned(), started, under_way.begun);
+        under_way.calls.insert(key.clone());
+        Call {
+            all: self.0.clone(),
+            key,
+        }
+    }
+}
+
+fn locked(under_way: &Mutex<UnderWay>) -> MutexGuard<'_, UnderWay> {
+    // Each use makes one change to the set, so a panic leaves it whole.
+    under_way.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A check-in that may still store its field source's answer. Dropping it says that it no
+/// longer can, however the check-in ended.
+pub(crate) struct Call {
+    all: Arc<Mutex<UnderWay>>,
+    key: (String, i64, u64),
+}
+
+impl Call {
+    /// The time the check-in began, Unix milliseconds.
+    fn started(&self) -> i64 {
+        self.key.1
+    }
+
+    /// Whether a check-in of the same device that began earlier may still store an answer.
+    fn follows_one_under_way(&self) -> bool {
+        let (device, started, _) = &self.key;
+        let earlier = (device.clone(), i64::MIN, 0)..(device.clone(), *started, 0);
+        locked(&self.all).calls.range(earlier).next().is_some()
+    }
+}
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        locked(&self.all).calls.remove(&self.key);
+    }
+}
+
+/// What a project's field source answered at a check-in.
 pub(crate) struct Answer {
     pub supply: Supply,
     /// The field source that answered, as it was granted when it was asked.
     pub source: FieldSource,
-    /// The time the call began, Unix milliseconds: of two answers for a device, the one
-    /// whose call began later is kept.
-    pub started: i64,
+    /// The check-in: of two answers for a device, that of the one that began later is kept.
+    pub call: Call,
     /// The device's first check-in when it was asked about, which tells it from a device
     /// removed and checked in again since.
     pub since: i64,
@@ -86,22 +147,27 @@ pub(crate) async fn ask(
     source: FieldSource,
     project: &str,
     (question, since): (String, i64),
-    started: i64,
+    call: Call,
 ) -> Answer {
     Answer {
         supply: plugins.supply(source, project.to_owned(), question).await,
         source,
-        started,
+        call,
         since,
     }
 }
 
 /// Stores `answer` for `device_id` at `now`, in the transaction that decides its set,
 /// unless its field source is no longer the project's under the grant it was asked under,
-/// or an answer from a call that began later is kept already. `values` replaces the values
-/// of every field a plugin sets: a name that is not such a field is left out, and a value
-/// that is not text a field holds, or a name given twice, takes none of them, with the
-/// reason on stderr.
+/// or an answer from a call that began later is kept already.
+///
+/// `unchanged` is written only where values from a call that began earlier may still come,
+/// which must not undo it. SQLite has one server, which knows its calls. On PostgreSQL
+/// another copy may have such a call, so there it is always written.
+///
+/// `values` replaces the values of every field a plugin sets: a name that is not such a
+/// field is left out, and a value that is not text a field holds, or a name given twice,
+/// takes none of them, with the reason on stderr.
 pub(crate) async fn store(
     connection: &mut AnyConnection,
     project: &str,
@@ -128,12 +194,18 @@ pub(crate) async fn store(
             .bind(device_id)
             .fetch_optional(&mut *connection)
             .await?;
-    if later.flatten().is_some_and(|kept| kept > answer.started) {
+    if later
+        .flatten()
+        .is_some_and(|kept| kept > answer.call.started())
+    {
         return Ok(());
     }
     let Some(values) = values else {
+        if connection.backend_name() == "SQLite" && !answer.call.follows_one_under_way() {
+            return Ok(());
+        }
         sqlx::query("UPDATE devices SET supply_started_at = $1 WHERE project = $2 AND id = $3")
-            .bind(answer.started)
+            .bind(answer.call.started())
             .bind(project)
             .bind(device_id)
             .execute(&mut *connection)
@@ -170,10 +242,41 @@ pub(crate) async fn store(
         "UPDATE devices SET supplied_at = $1, supply_started_at = $2 WHERE project = $3 AND id = $4",
     )
     .bind(now)
-    .bind(answer.started)
+    .bind(answer.call.started())
     .bind(project)
     .bind(device_id)
     .execute(connection)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_in_sees_the_earlier_ones_of_its_device_until_they_end_and_none_is_kept() {
+        let calls = Calls::default();
+        let call = calls.begin("d1", 100);
+        let _later = calls.begin("d1", 101);
+        let _at_once = calls.begin("d1", 100);
+        let _of_another = calls.begin("d0", 1);
+        let _of_another = calls.begin("d10", 1);
+        assert!(!call.follows_one_under_way());
+
+        let earlier = [calls.begin("d1", 99), calls.begin("d1", 99)];
+        for one in earlier {
+            assert!(call.follows_one_under_way());
+            drop(one);
+        }
+        assert!(!call.follows_one_under_way());
+
+        drop((call, _later, _at_once));
+        let left: Vec<String> = locked(&calls.0)
+            .calls
+            .iter()
+            .map(|(device, ..)| device.clone())
+            .collect();
+        assert_eq!(left, ["d0", "d10"]);
+    }
 }

@@ -21,8 +21,9 @@ use tokio::task::JoinSet;
 use sqlx::postgres::PgConnection;
 
 use crate::api::{Clock, PageCounts};
-use crate::database::{Bit, Snapshots, postgres};
+use crate::database::{Bit, Snapshots, postgres, short_reads};
 use crate::decision_hooks::{self, Rule, Verdict};
+use crate::field_source::Calls;
 use crate::keys::{Caller, Holder, Kind};
 use crate::projects;
 use crate::roles::Level;
@@ -1616,6 +1617,10 @@ struct Inner {
     pool: AnyPool,
     /// Opened by the first read that asks for it.
     snapshots: OnceLock<Snapshots>,
+    /// As `snapshots`.
+    reads: OnceLock<AnyPool>,
+    /// The check-ins that may store a field source's answer.
+    calls: Calls,
     page_counts: PageCounts,
     clock: Clock,
     options: Options,
@@ -1698,6 +1703,8 @@ impl Plugins {
         Self(Arc::new(Inner {
             pool,
             snapshots: OnceLock::new(),
+            reads: OnceLock::new(),
+            calls: Calls::default(),
             page_counts: PageCounts::default(),
             clock,
             options,
@@ -1717,6 +1724,23 @@ impl Plugins {
         self.0
             .snapshots
             .get_or_init(|| Snapshots::of(self.pool().connect_options().as_ref().clone()))
+    }
+
+    /// The database for what a plugin's call only reads, which waits for no check-in's
+    /// commit. What a change checks first is read where it is made, on `pool`.
+    pub(crate) fn reads(&self) -> &AnyPool {
+        self.0
+            .reads
+            .get_or_init(|| short_reads(self.pool().connect_options().as_ref().clone()))
+    }
+
+    pub(crate) fn calls(&self) -> &Calls {
+        &self.0.calls
+    }
+
+    /// The plugin `id` as it is now, for a call of it.
+    async fn row_to_call(&self, id: i64) -> Result<Option<Row>, sqlx::Error> {
+        by_id(&mut *self.reads().acquire().await?, id).await
     }
 
     /// A permit for each question to a decision hook the server may have out.
@@ -2394,7 +2418,7 @@ impl Plugins {
         }
         let component: Vec<u8> = sqlx::query_scalar("SELECT component FROM plugins WHERE id = $1")
             .bind(row.id)
-            .fetch_one(self.pool())
+            .fetch_one(self.reads())
             .await
             .map_err(|error| NotReady::Unread(format!("cannot read it: {error}")))?;
         let (compiled, _) = compile(component).await.map_err(NotReady::Broken)?;
@@ -2441,14 +2465,15 @@ impl Plugins {
         result
     }
 
-    /// Keeps the most memory and the longest time a plugin's calls have used, unless an
-    /// system admin changed it since the call began.
+    /// Keeps the most memory and the longest time a plugin's calls have used, unless a
+    /// system admin changed it since the call began. A call that used no more writes nothing,
+    /// so that a check-in that calls a plugin makes no commit for it.
     async fn keep_usage(&self, row: &Row, used: sandbox::Usage) {
         let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         let kept = sqlx::query(
             "UPDATE plugins SET peak_memory_bytes = CASE WHEN peak_memory_bytes < $1 THEN $1 ELSE peak_memory_bytes END,
                  slowest_call_ms = CASE WHEN slowest_call_ms < $2 THEN $2 ELSE slowest_call_ms END
-             WHERE id = $3 AND generation = $4",
+             WHERE id = $3 AND generation = $4 AND (peak_memory_bytes < $1 OR slowest_call_ms < $2)",
         )
         .bind(stored(used.peak_memory_bytes))
         .bind(stored(used.call_ms))
@@ -2564,11 +2589,7 @@ impl Plugins {
         changes: bool,
     ) -> Result<Result<Value, String>, String> {
         let _turn = self.turn(id).await?;
-        let row = match self.pool().acquire().await {
-            Ok(mut connection) => by_id(&mut connection, id).await,
-            Err(error) => Err(error),
-        };
-        let row = match row {
+        let row = match self.row_to_call(id).await {
             Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
             Ok(Some(row)) if row.enabled => {
                 return Err(format!(
@@ -2633,11 +2654,7 @@ impl Plugins {
         request: String,
     ) -> Result<Option<Result<(), String>>, String> {
         let _turn = self.turn(id).await?;
-        let row = match self.pool().acquire().await {
-            Ok(mut connection) => by_id(&mut connection, id).await,
-            Err(error) => Err(error),
-        };
-        let row = match row {
+        let row = match self.row_to_call(id).await {
             Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
             Ok(_) => return Ok(None),
             Err(error) => return Err(format!("cannot read the plugin: {error}")),
@@ -2676,7 +2693,7 @@ impl Plugins {
     /// the name it has now: read with the grant, so the two agree (IOF-386).
     async fn step_with(&self, id: i64, mut export: sandbox::Export, event: Option<i64>) -> bool {
         let row = async {
-            let mut transaction = self.pool().begin().await?;
+            let mut transaction = self.reads().begin().await?;
             let row = by_id(&mut transaction, id).await?;
             if let (Some(event), sandbox::Export::Event(body)) = (event, &mut export) {
                 let project: Option<Option<String>> =
@@ -2892,11 +2909,7 @@ impl Plugins {
     /// Calls `supply` of the field source, if it is on, has not failed and is still the
     /// field source of `project` under the same grant, and stops it if the call fails.
     async fn supplied(&self, source: FieldSource, project: &str, question: String) -> Supply {
-        let row = match self.pool().acquire().await {
-            Ok(mut connection) => by_id(&mut connection, source.id).await,
-            Err(error) => Err(error),
-        };
-        let row = match row {
+        let row = match self.row_to_call(source.id).await {
             Ok(Some(row))
                 if row.enabled
                     && row.failure.is_none()
@@ -2936,11 +2949,7 @@ impl Plugins {
         // It is never closed.
         let _turn = self.questions().acquire_owned().await;
         let unanswered = |why: String| Verdict::Unanswered(why, hook.on_no_answer);
-        let row = match self.pool().acquire().await {
-            Ok(mut connection) => by_id(&mut connection, hook.id).await,
-            Err(error) => Err(error),
-        };
-        let row = match row {
+        let row = match self.row_to_call(hook.id).await {
             Ok(Some(row)) if row.enabled => row,
             // Turned off or removed since the hooks were listed, so it is a hook no more.
             Ok(_) => return Verdict::Allowed,
@@ -2984,8 +2993,8 @@ mod tests {
         let path = dir.path().join("iof.db");
         crate::database::migrate(path.as_path()).await.unwrap();
         let pool = crate::database::pool(path.as_path()).await.unwrap();
-        pool.close().await;
         let plugins = Plugins::new(pool, Arc::new(|| 0), Options::default());
+        plugins.reads().close().await;
         let hook = Hook {
             id: 1,
             name: "gate".to_owned(),
