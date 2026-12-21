@@ -8,13 +8,7 @@ import { count } from "../lib/count.ts";
 export function Fact({ number, words, tone, children }: { number: number; words: string; tone?: "warn" | "crit"; children?: ReactNode }) {
   return (
     <li className="grid grid-cols-[3.5rem_1fr] gap-x-3 border-t border-line py-2.5">
-      <b
-        className={cn(
-          "text-right text-xl leading-6 font-semibold tabular-nums",
-          tone === "warn" && "text-warn",
-          tone === "crit" && "text-crit",
-        )}
-      >
+      <b className={cn("text-right text-xl leading-6 font-semibold tabular-nums", tone === "warn" && "text-warn", tone === "crit" && "text-crit")}>
         {count(number)}
       </b>
       <div className="min-w-0 leading-6">

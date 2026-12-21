@@ -57,8 +57,7 @@ export function status(flag: Flag): Status {
 
 /** Whether what decides a flag on its devices is the same in two reads of it. */
 export function sameRules(one: Flag, other: Flag): boolean {
-  const rules = ({ state, disabled, frozen, limits, settings }: Flag) =>
-    hashKey([state, Boolean(disabled), Boolean(frozen), limits, settings]);
+  const rules = ({ state, disabled, frozen, limits, settings }: Flag) => hashKey([state, Boolean(disabled), Boolean(frozen), limits, settings]);
   return rules(one) === rules(other);
 }
 

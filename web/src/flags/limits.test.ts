@@ -10,8 +10,7 @@ describe.each([
   [{ min: "38.30", max: "38.40.1.2" }, "38.30 to 38.40.1.2"],
 ])("a firmware limit", (limit, words) => {
   it(`reads as "${words}"`, () => expect(limitWords(limit)).toBe(words));
-  it(`comes out of its form as it went in: ${words}`, () =>
-    expect(limitsOf([draftOf(limit)], [])).toEqual({ firmware: [limit], hardware: [] }));
+  it(`comes out of its form as it went in: ${words}`, () => expect(limitsOf([draftOf(limit)], [])).toEqual({ firmware: [limit], hardware: [] }));
 });
 
 it("is no limit while a row is empty", () => {

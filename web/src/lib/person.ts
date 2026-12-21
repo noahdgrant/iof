@@ -4,8 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { readSession, type Level, type Session } from "../api/client.ts";
 
-export const useSession = (project: string | undefined) =>
-  useQuery({ queryKey: ["session", project], queryFn: () => readSession(project) });
+export const useSession = (project: string | undefined) => useQuery({ queryKey: ["session", project], queryFn: () => readSession(project) });
 
 /** Whether the person's level grants the permission. A member's flag permissions hold only
  * on the flags they own: `mayOnFlag` says whether they hold on one. */

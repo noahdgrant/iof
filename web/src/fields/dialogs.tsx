@@ -121,13 +121,28 @@ function noValue(known: Draft["known"]): string {
 function renamed(field: Field, draft: Draft): string | undefined {
   const name = draft.name.trim();
   if (name === "" || name === field.name) return undefined;
-  const follows = field.on === "flag" ? "Flags and flag templates keep their values under the new name." : `Devices keep their values, and conditions use the new name.${field.makesGroups ? " The groups it made keep their names." : ""}`;
+  const follows =
+    field.on === "flag"
+      ? "Flags and flag templates keep their values under the new name."
+      : `Devices keep their values, and conditions use the new name.${field.makesGroups ? " The groups it made keep their names." : ""}`;
   const sender = { operators: undefined, device: "The firmware", connector: "The connector", plugin: "The plugin" }[draft.source];
   return sender ? `${follows} ${sender} must send ${name} instead of ${field.name}, or devices lose the value.` : follows;
 }
 
 /** The parts of a field, for the dialogs that create and edit one. */
-function Parts({ on, field, draft, onChange, children }: { on: Field["on"]; field?: Field; draft: Draft; onChange: (draft: Draft) => void; children?: ReactNode }) {
+function Parts({
+  on,
+  field,
+  draft,
+  onChange,
+  children,
+}: {
+  on: Field["on"];
+  field?: Field;
+  draft: Draft;
+  onChange: (draft: Draft) => void;
+  children?: ReactNode;
+}) {
   const { type, source, known, groups, choices } = draft;
   const name = draft.name.trim();
   const device = on === "device";
@@ -167,7 +182,8 @@ function Parts({ on, field, draft, onChange, children }: { on: Field["on"]; fiel
             note={
               <>
                 {SOURCE_NOTES[source]}
-                {moved && ` Devices keep the values they have until ${source === "operators" ? "someone changes them" : `${SETS[source].toLowerCase()} gives new ones`}.`}
+                {moved &&
+                  ` Devices keep the values they have until ${source === "operators" ? "someone changes them" : `${SETS[source].toLowerCase()} gives new ones`}.`}
               </>
             }
           />
@@ -195,7 +211,8 @@ function Parts({ on, field, draft, onChange, children }: { on: Field["on"]; fiel
 }
 
 /** Whether the draft can be sent as it stands. */
-const whole = ({ name, source, known, groups }: Draft) => name.trim() !== "" && known !== undefined && !(supplied(source) && groups.makes === "each" && wrongMax(groups.max));
+const whole = ({ name, source, known, groups }: Draft) =>
+  name.trim() !== "" && known !== undefined && !(supplied(source) && groups.makes === "each" && wrongMax(groups.max));
 
 /** Creates a field of devices, from Fleet's Device fields, or of flags, from Project settings
  * (design/ui.md). */
@@ -294,9 +311,7 @@ export function DeleteField({ field: { on, name }, project, csrf, onClose }: Con
       onClose={onClose}
       label="Delete"
       danger
-      change={() =>
-        operator(project).DELETE("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).DELETE("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       <p>
         Deletes the {on} field and its value on every {on} that has one.

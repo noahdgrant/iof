@@ -47,8 +47,7 @@ function move(flag: string, state: Lifecycle, { project, csrf }: Context) {
 const MEANS = {
   kept: {
     on: "Whatever its settings say.",
-    reverted:
-      "They keep it off only while their firmware has the check. Firmware without the check runs the behaviour on them, with no automatic revert.",
+    reverted: "They keep it off only while their firmware has the check. Firmware without the check runs the behaviour on them, with no automatic revert.",
     trial: "The behaviour is not proven there yet.",
     unreported: "Nothing says yet that the behaviour works there.",
     declared: "gets it on",
@@ -154,9 +153,7 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
   const making = useMake(onClose);
   return (
     <Dialog title={`Close ${flag.name}`} project={project} onClose={onClose} className="w-[min(560px,94%)]">
-      <p className="text-ink-muted">
-        What became of the behaviour? Either way the flag's check then comes out of the firmware, and the flag stays on record.
-      </p>
+      <p className="text-ink-muted">What became of the behaviour? Either way the flag's check then comes out of the firmware, and the flag stays on record.</p>
       <fieldset className="my-3.5 grid gap-2.5 sm:grid-cols-2">
         <legend className="sr-only">Outcome</legend>
         {(["kept", "dropped"] as const).map((each) => {
@@ -180,17 +177,13 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
               />
               <span>
                 <b className="block font-semibold">{OUTCOMES[each].title}</b>
-                <span className="block text-xs text-ink-muted">
-                  {barred ? "Needs the permission to set a flag for all devices." : OUTCOMES[each].says}
-                </span>
+                <span className="block text-xs text-ink-muted">{barred ? "Needs the permission to set a flag for all devices." : OUTCOMES[each].says}</span>
               </span>
             </label>
           );
         })}
       </fieldset>
-      <div aria-live="polite">
-        {outcome && <Closing flag={flag} outcome={outcome} context={props} readsDevices={readsDevices} />}
-      </div>
+      <div aria-live="polite">{outcome && <Closing flag={flag} outcome={outcome} context={props} readsDevices={readsDevices} />}</div>
       <Failure message={making.failed} />
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
@@ -237,13 +230,7 @@ export function Reopen(props: Context & { flag: Flag; readsDevices: boolean }) {
 
 /** At the top of a closed flag's page: what became of it, what older firmware gets, who
  * still declares it and what is left to do. */
-export function ClosedBanner(props: {
-  flag: Flag;
-  outcome: Outcome;
-  counts: DeviceCounts | undefined;
-  project: string | undefined;
-  readsDevices: boolean;
-}) {
+export function ClosedBanner(props: { flag: Flag; outcome: Outcome; counts: DeviceCounts | undefined; project: string | undefined; readsDevices: boolean }) {
   const { flag, outcome, counts, project, readsDevices } = props;
   const declared = useDeclared(flag.name, project, readsDevices);
   const disabled = flag.disabled !== null;
@@ -269,8 +256,7 @@ export function ClosedBanner(props: {
           </p>
           {outcome === "kept" && reverted > 0 && (
             <p className="mt-1.5 text-crit">
-              {count(reverted)} {devicesWord(reverted)} reverted it. {reverted === 1 ? "It keeps" : "They keep"} it off only
-              while the firmware has the check.
+              {count(reverted)} {devicesWord(reverted)} reverted it. {reverted === 1 ? "It keeps" : "They keep"} it off only while the firmware has the check.
             </p>
           )}
         </div>

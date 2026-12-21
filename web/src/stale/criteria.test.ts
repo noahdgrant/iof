@@ -24,10 +24,7 @@ it("measures each state by the days given for it", () => {
 it("gives a reason for each criterion a flag meets", () => {
   const search = staleSearch({ active: "90", kept: "30", least: "100", version: "2.0.0" });
   expect(reasons(flag({ stale: ["age", "on_at_least"] }), search)).toEqual(["Active 90 days or more", "On at least 100%"]);
-  expect(reasons(flag({ state: "kept", stale: ["age", "not_declared_from"] }), search)).toEqual([
-    "Closed 30 days or more",
-    "Not in 2.0.0 or later",
-  ]);
+  expect(reasons(flag({ state: "kept", stale: ["age", "not_declared_from"] }), search)).toEqual(["Closed 30 days or more", "Not in 2.0.0 or later"]);
 });
 
 it("lists the firmware that declares it, the most used first", () => {

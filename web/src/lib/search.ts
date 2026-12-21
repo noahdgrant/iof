@@ -14,8 +14,7 @@ export interface ListSearch {
 export const text = (given: unknown) => (typeof given === "string" && given !== "" ? given : undefined);
 
 /** `given` where it is one of `values`, so that the URL asks for nothing the API refuses. */
-export const one = <T extends string>(values: readonly T[], given: unknown): T | undefined =>
-  values.find((value) => value === given);
+export const one = <T extends string>(values: readonly T[], given: unknown): T | undefined => values.find((value) => value === given);
 
 /** The sort a press on a column's heading asks for: the other way round for the column the
  * list is sorted by. `unsorted` is the order of a URL that names none. */

@@ -53,10 +53,7 @@ export interface ScheduleTemplateFor {
 }
 
 /** What `create` takes: steps of its own, or a schedule template's. */
-export type Create = { flag: string; group?: string } & (
-  | { steps: Step[]; confirmed_percent: number; revert_limit?: number }
-  | { schedule_template: string }
-);
+export type Create = { flag: string; group?: string } & ({ steps: Step[]; confirmed_percent: number; revert_limit?: number } | { schedule_template: string });
 
 /** Calls an action of the plugin. The API's document leaves what each takes and answers to
  * the plugin, so the types here are the plugin's. */
@@ -133,7 +130,9 @@ export const rule = ({ confirmed_percent: share, revert_limit: limit }: Pick<Sch
 
 /** A schedule template's steps in one line: `10% for 1 day, then 50% for 1 day, then 100%`. */
 export const ladder = (steps: Step[]) =>
-  steps.map(({ percent, wait_seconds: wait }, at) => (at === steps.length - 1 && wait === 0 ? `${percent}%` : `${percent}% for ${duration(wait)}`)).join(", then ");
+  steps
+    .map(({ percent, wait_seconds: wait }, at) => (at === steps.length - 1 && wait === 0 ? `${percent}%` : `${percent}% for ${duration(wait)}`))
+    .join(", then ");
 
 export const targetOf = (group: string | null | undefined) => (group ? `the group ${group}` : "all devices");
 
@@ -179,8 +178,7 @@ export function settingNow({ settings }: Set, group: string | undefined): string
 }
 
 /** The share a flag is on for now where a schedule sets it, as its settings have it. */
-export const shareNow = ({ settings }: Set, group: string | undefined) =>
-  percentOf((group ? settings.groups[group] : undefined) ?? settings.all_devices);
+export const shareNow = ({ settings }: Set, group: string | undefined) => percentOf((group ? settings.groups[group] : undefined) ?? settings.all_devices);
 
 /** Why no schedule can be created for the flag, if none can. */
 export function barred({ name, state, disabled, frozen }: Pick<Flag, "name" | "state" | "disabled" | "frozen">): string | undefined {
@@ -190,8 +188,7 @@ export function barred({ name, state, disabled, frozen }: Pick<Flag, "name" | "s
 }
 
 /** What lets a schedule take its next step, where `share` percent of the devices must confirm. */
-export const confirmedBy = (share: number | undefined) =>
-  `${share === undefined ? "enough" : `${share}%`} of the devices it is on for have confirmed the flag`;
+export const confirmedBy = (share: number | undefined) => `${share === undefined ? "enough" : `${share}%`} of the devices it is on for have confirmed the flag`;
 
 /** Whether reverts pause a schedule with this limit, in words. */
 export const pausesOn = (limit: number | null) =>

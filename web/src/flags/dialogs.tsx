@@ -55,8 +55,7 @@ export const switchOf = (flag: Flag, on: boolean): Switch => (flag.disabled ? "e
 
 export type Target = { group: string } | { device: string } | "all";
 
-const targetWords = (target: Target) =>
-  target === "all" ? "all devices" : "group" in target ? `group ${target.group}` : `device ${target.device}`;
+const targetWords = (target: Target) => (target === "all" ? "all devices" : "group" in target ? `group ${target.group}` : `device ${target.device}`);
 
 /** The API call that sets, or with `unset` clears, a flag's setting for a target. */
 function putSetting(flag: string, target: Target, value: string, { project, csrf }: Context) {
@@ -196,15 +195,7 @@ export function SettingChange(props: Context & { flag: string; target: Target; v
       says: `${flag} has no setting for ${to} after this, so the rules below it decide.`,
     },
   }[value];
-  return (
-    <FlagChange
-      {...props}
-      {...words}
-      off={value !== "on"}
-      change={settingChange(target, value)}
-      make={() => putSetting(flag, target, value, props)}
-    />
-  );
+  return <FlagChange {...props} {...words} off={value !== "on"} change={settingChange(target, value)} make={() => putSetting(flag, target, value, props)} />;
 }
 
 /** Retries the flag on one device, or on every device that reverted it. A retry says how
@@ -268,9 +259,7 @@ export function Retry(props: Context & { flag: string; device?: string; asks?: b
       <ReachLine>
         {asked &&
           reach.data &&
-          (device && reach.data.devices === undefined
-            ? "Reaches the device at its next check-in, if it reverted the flag."
-            : retries(reach.data))}
+          (device && reach.data.devices === undefined ? "Reaches the device at its next check-in, if it reverted the flag." : retries(reach.data))}
       </ReachLine>
     </ChangeDialog>
   );
@@ -377,7 +366,13 @@ export function CreateFlag(props: Context) {
               setGone(undefined);
             }}
           >
-            {required ? <option value="" disabled>Choose a template</option> : <option value="">None</option>}
+            {required ? (
+              <option value="" disabled>
+                Choose a template
+              </option>
+            ) : (
+              <option value="">None</option>
+            )}
             {offered.map((each) => (
               <option key={each.name} value={each.name}>
                 {each.name}
@@ -445,8 +440,7 @@ export function CreateFlag(props: Context) {
 }
 
 /** A setting for all devices as a percentage: on is 100, off and none are 0. */
-export const percentOf = (value: string | null | undefined) =>
-  value === "on" ? 100 : value?.endsWith("%") ? Number(value.slice(0, -1)) : 0;
+export const percentOf = (value: string | null | undefined) => (value === "on" ? 100 : value?.endsWith("%") ? Number(value.slice(0, -1)) : 0);
 
 const valueOf = (percent: number) => (percent >= 100 ? "on" : percent <= 0 ? "off" : `${percent}%`);
 
@@ -503,12 +497,20 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
       change={() => putSetting(flag.name, target, value!, props)}
     >
       <p className="mb-3 text-ink-muted">
-        On for {now}% of {of} now.{" "}
-        {group === undefined ? "Group and device settings still override this." : "Device settings still override this."}
+        On for {now}% of {of} now. {group === undefined ? "Group and device settings still override this." : "Device settings still override this."}
       </p>
       <PercentChips percent={percent} onPick={(chip) => setTyped(String(chip))} />
       <Labelled label={`Share of ${of}, in percent`}>
-        <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <input
+          data-start
+          type="number"
+          min="0"
+          max="100"
+          step="1"
+          className={cn(field, "block w-28")}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
       </Labelled>
       {group !== undefined && <Rest percent={percent} />}
       <Impact preview={percent === undefined ? undefined : reach.data} percent={percent} group={group !== undefined} waits={flag.frozen !== null} />

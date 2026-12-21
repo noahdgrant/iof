@@ -30,7 +30,12 @@ function Steps({ schedule }: { schedule: Schedule }) {
       {schedule.steps.map(({ percent, wait_seconds: wait }, at) => {
         const current = at + 1 === schedule.step;
         return (
-          <li key={at} aria-current={current ? "step" : undefined} title={`Step ${at + 1}: ${percent}%, then waits ${duration(wait)}`} className="flex items-center gap-1">
+          <li
+            key={at}
+            aria-current={current ? "step" : undefined}
+            title={`Step ${at + 1}: ${percent}%, then waits ${duration(wait)}`}
+            className="flex items-center gap-1"
+          >
             {at > 0 && (
               <span aria-hidden="true" className="text-ink-muted">
                 →
@@ -39,7 +44,11 @@ function Steps({ schedule }: { schedule: Schedule }) {
             <span
               className={cn(
                 "rounded border px-1.5",
-                current ? "border-primary bg-primary font-medium text-on-primary" : at + 1 < schedule.step ? "border-line text-ink" : "border-line text-ink-muted",
+                current
+                  ? "border-primary bg-primary font-medium text-on-primary"
+                  : at + 1 < schedule.step
+                    ? "border-line text-ink"
+                    : "border-line text-ink-muted",
               )}
             >
               {percent}%

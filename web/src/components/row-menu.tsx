@@ -16,7 +16,10 @@ export interface RowChange {
 export function RowMenu({ of, changes }: { of: string; changes: RowChange[] }) {
   const button = useRef<HTMLButtonElement>(null);
   const picked = useRef<RowChange>(undefined);
-  useOffers(button, changes.map(({ label, onSelect }) => ({ label, of, run: onSelect })));
+  useOffers(
+    button,
+    changes.map(({ label, onSelect }) => ({ label, of, run: onSelect })),
+  );
   if (changes.length === 0) return null;
   return (
     <DropdownMenu>

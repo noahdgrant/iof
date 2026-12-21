@@ -1,6 +1,7 @@
-//! Long reads, such as a count across a fleet, beside the requests that take the
-//! database in turn: on a connection of their own, off the thread that serves requests.
-//! See "Reads beside check-ins" in `design/server.md`.
+//! Reads beside the requests that take the database in turn. Long ones, such as a count
+//! across a fleet, are on a connection of their own, off the thread that serves requests:
+//! see "Reads beside check-ins" in `design/server.md`. The short ones of plugins' calls are
+//! on others, so that they wait for neither.
 
 use sqlx::any::{AnyConnectOptions, AnyPoolOptions};
 use sqlx::{Any, AnyConnection, AnyPool, Row, Transaction};
@@ -8,6 +9,45 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
 use super::postgres;
+
+/// How many of the [`short_reads`] run at once. Each takes well under a millisecond on
+/// SQLite, and on PostgreSQL this is how many connections a copy holds for them at most.
+const SHORT_READS: u32 = 4;
+
+/// Connections that can only read, for reads as short as a row or two: each sees every
+/// change answered before it began, and waits for no change under way.
+///
+/// SQLite writes its write-ahead log back by itself, and these do not start it over as
+/// [`Snapshots`] does: once it is written back, a read takes nothing from it, so the next
+/// change uses its space again.
+pub(crate) fn short_reads(options: AnyConnectOptions) -> AnyPool {
+    only_reading(&options, SHORT_READS).connect_lazy_with(options)
+}
+
+/// A pool of at most `most` connections that can only read, whose transactions each read
+/// one moment, of the database `options` opens, which has been migrated.
+fn only_reading(options: &AnyConnectOptions, most: u32) -> AnyPoolOptions {
+    let sqlite = options.database_url.scheme() == "sqlite";
+    AnyPoolOptions::new()
+        .max_connections(most)
+        .after_connect(move |connection, _| {
+            Box::pin(async move {
+                // A SQLite transaction reads one moment as it is. One of PostgreSQL
+                // does from this level up.
+                let reads_only = if sqlite {
+                    "PRAGMA query_only = ON"
+                } else {
+                    "SET SESSION CHARACTERISTICS AS TRANSACTION \
+                     ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                };
+                sqlx::raw_sql(reads_only).execute(&mut *connection).await?;
+                if !sqlite {
+                    postgres::without_jit(connection).await?;
+                }
+                Ok(())
+            })
+        })
+}
 
 /// One connection that can only read. The reads take it in turn, so however many are
 /// asked for at once, they keep one thread and one connection busy.
@@ -18,34 +58,15 @@ impl Snapshots {
     /// the first read.
     pub(crate) fn of(options: AnyConnectOptions) -> Self {
         let sqlite = options.database_url.scheme() == "sqlite";
-        let pool = AnyPoolOptions::new()
-            .max_connections(1)
-            .after_connect(move |connection, _| {
-                Box::pin(async move {
-                    // A SQLite transaction reads one moment as it is. One of PostgreSQL
-                    // does from this level up.
-                    let reads_only = if sqlite {
-                        "PRAGMA query_only = ON"
-                    } else {
-                        "SET SESSION CHARACTERISTICS AS TRANSACTION \
-                         ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-                    };
-                    sqlx::raw_sql(reads_only).execute(&mut *connection).await?;
-                    if !sqlite {
-                        postgres::without_jit(connection).await?;
-                    }
-                    Ok(())
-                })
+        let pool = only_reading(&options, 1).before_acquire(move |connection, _| {
+            Box::pin(async move {
+                if sqlite {
+                    // The log is tried again at the next read, and this one goes on.
+                    let _ = start_log_over(connection).await;
+                }
+                Ok(true)
             })
-            .before_acquire(move |connection, _| {
-                Box::pin(async move {
-                    if sqlite {
-                        // The log is tried again at the next read, and this one goes on.
-                        let _ = start_log_over(connection).await;
-                    }
-                    Ok(true)
-                })
-            });
+        });
         Self(pool.connect_lazy_with(options))
     }
 
@@ -302,5 +323,71 @@ pub(super) mod tests {
         // 40 MB were written, and SQLite writes its log back from 4 MB.
         println!("the log reached {largest} bytes");
         assert!(largest < 12_000_000, "{largest} bytes");
+    }
+
+    /// Three callers whose reads follow each other with no pause, as plugins' calls do on a
+    /// busy server, while changes are made.
+    #[tokio::test]
+    async fn the_write_ahead_log_stays_small_while_short_reads_follow_each_other() {
+        let (dir, pool, _snapshots) = opened().await;
+        // PostgreSQL has no such log.
+        if !dir.path().join("iof.db").exists() {
+            return;
+        }
+        let reads = short_reads(pool.connect_options().as_ref().clone());
+        add_flag(&pool, "f").await;
+        let log = dir.path().join("iof.db-wal");
+        let written = std::cell::Cell::new(false);
+        let reader = async || {
+            while !written.get() {
+                let mut transaction = reads.begin().await.unwrap();
+                assert_eq!(flags(&mut transaction).await.unwrap(), ["f"]);
+            }
+        };
+        let writer = async {
+            let mut largest = 0;
+            for change in 0..200 {
+                sqlx::query("UPDATE flags SET description = $1")
+                    .bind(format!("{change:04}").repeat(50_000))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                largest = largest.max(std::fs::metadata(&log).unwrap().len());
+            }
+            written.set(true);
+            largest
+        };
+
+        let (largest, (), (), ()) = tokio::join!(writer, reader(), reader(), reader());
+
+        // 40 MB were written, and SQLite writes its log back from 4 MB.
+        println!("the log reached {largest} bytes");
+        assert!(largest < 12_000_000, "{largest} bytes");
+    }
+
+    /// A change under way holds the one connection requests take, and, on PostgreSQL, the
+    /// lock of the data.
+    #[tokio::test]
+    async fn a_short_read_waits_for_no_change_and_cannot_write() {
+        let (_dir, pool, _snapshots) = opened().await;
+        let reads = short_reads(pool.connect_options().as_ref().clone());
+        add_flag(&pool, "before").await;
+        let mut connection = pool.acquire().await.unwrap();
+        let mut change = super::super::begin_write(&mut connection).await.unwrap();
+        sqlx::query("DELETE FROM flags")
+            .execute(&mut *change)
+            .await
+            .unwrap();
+
+        let reading = async { flags(&mut reads.begin().await.unwrap()).await };
+        let read = tokio::time::timeout(PATIENCE, reading).await;
+        assert_eq!(read.unwrap().unwrap(), ["before"]);
+        change.commit().await.unwrap();
+        let next = flags(&mut reads.begin().await.unwrap()).await;
+        assert_eq!(next.unwrap(), Vec::<String>::new());
+
+        let written = sqlx::query("DELETE FROM flags").execute(&reads).await;
+        let why = written.unwrap_err().to_string();
+        assert!(why.contains("read"), "{why}");
     }
 }

@@ -14,11 +14,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
 use iof_protocol::vectors::open_sign1;
+use iof_server::database;
+use iof_server::made_groups::Through;
+use iof_server::sets::check_in_with_fields;
+use iof_server_test_support::database as test_database;
 
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
 mod support;
-use support::{Install, MEMORY, TIMEOUT, component, options};
+use support::{Install, MEMORY, NOW, TIMEOUT, component, options};
 
 /// A full report of `device`, protocol version [1, 0], firmware 1.0.0 on hardware A, which
 /// declares `new-radio`.
@@ -855,4 +859,293 @@ async fn a_fetch_with_no_time_left_fails_and_does_not_stop_the_plugin() {
         "{supplied}"
     );
     assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
+}
+
+/// How long something that has to happen may take before the test fails.
+const PATIENCE: Duration = Duration::from_secs(50);
+
+/// A service that answers each request when the test says, and as it says.
+struct Asked(tokio::net::TcpListener);
+
+impl Asked {
+    async fn start() -> Self {
+        Self(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap())
+    }
+
+    fn host(&self) -> String {
+        self.0.local_addr().unwrap().to_string()
+    }
+
+    /// The next request, once it has come.
+    async fn next(&self) -> Waiting {
+        let (mut socket, _) = tokio::time::timeout(PATIENCE, self.0.accept())
+            .await
+            .expect("no request came")
+            .unwrap();
+        let mut read = Vec::new();
+        while !read.windows(4).any(|end| end == b"\r\n\r\n") {
+            assert_ne!(socket.read_buf(&mut read).await.unwrap(), 0);
+        }
+        Waiting(socket)
+    }
+}
+
+/// A request that waits for its answer.
+struct Waiting(tokio::net::TcpStream);
+
+impl Waiting {
+    async fn answer(mut self, body: &str) {
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        self.0.write_all(answer.as_bytes()).await.unwrap();
+    }
+}
+
+/// A fleet whose field source answers each check-in what `service` says: `unchanged`, or
+/// the values it gives.
+async fn answered_by(service: &Asked) -> Install {
+    let install = fleet().await;
+    let commands = format!("values from fetch GET http://{}/", service.host());
+    let grant = source(TIMEOUT - 1, 4, &[service.host()]);
+    source_plugin(&install, "source", grant, &commands).await;
+    install
+}
+
+/// Checks `d1` in through `database` at `now`.
+async fn check_in_at(install: &Install, database: &sqlx::AnyPool, now: i64) {
+    let plugins = Some(&install.plugins);
+    let through = Through::UNNAMED;
+    check_in_with_fields(
+        database, plugins, None, "default", "d1", None, None, through, now,
+    )
+    .await
+    .unwrap();
+}
+
+/// When the call began that the record of `d1` says was the last to be kept.
+async fn call_kept(install: &Install) -> Option<i64> {
+    sqlx::query_scalar("SELECT supply_started_at FROM devices WHERE id = 'd1'")
+        .fetch_one(&install.pool)
+        .await
+        .unwrap()
+}
+
+/// What `call_kept` is after an `unchanged` that began at `now` and could undo nothing: on
+/// SQLite nothing is written, and on PostgreSQL, where another copy may have an earlier
+/// call out, it always is.
+fn unwritten_after(now: i64) -> Option<i64> {
+    std::env::var_os("IOF_TEST_POSTGRES").map(|_| now)
+}
+
+#[tokio::test]
+async fn values_from_an_earlier_call_do_not_undo_a_later_unchanged() {
+    let service = Asked::start().await;
+    let install = answered_by(&service).await;
+    let earlier = check_in_at(&install, &install.pool, NOW);
+    let later = async {
+        let earlier_asks = service.next().await;
+        let answers = async { service.next().await.answer("unchanged").await };
+        tokio::join!(check_in_at(&install, &install.pool, NOW + 1), answers);
+        earlier_asks.answer("channel=beta").await;
+    };
+
+    tokio::join!(earlier, later);
+
+    assert_eq!(values(&install, "d1").await.0, json!({}));
+}
+
+/// The earlier one is held up before its report is applied, so before its plugin call.
+#[tokio::test]
+async fn values_of_a_check_in_that_waited_for_the_database_do_not_undo_a_later_unchanged() {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        // The connection held here holds the lock every other waits for.
+        return;
+    }
+    let service = Asked::start().await;
+    let install = answered_by(&service).await;
+    let waits = database::pool(test_database::database(install.dir.path()))
+        .await
+        .unwrap();
+    let held = waits.acquire().await.unwrap();
+    let earlier = async {
+        tokio::join!(check_in_at(&install, &waits, NOW), async {
+            service.next().await.answer("channel=beta").await;
+        });
+    };
+    let later = async {
+        // Its request comes first: the earlier check-in has no connection yet.
+        let answers = async { service.next().await.answer("unchanged").await };
+        tokio::join!(check_in_at(&install, &install.pool, NOW + 1), answers);
+        drop(held);
+    };
+
+    // Polled first, the later one is the first to wait for a request.
+    let mut earlier = std::pin::pin!(earlier);
+    let mut later = std::pin::pin!(later);
+    tokio::select! {
+        biased;
+        () = &mut later => earlier.await,
+        () = &mut earlier => panic!("the earlier check-in did not wait"),
+    }
+
+    assert_eq!(values(&install, "d1").await.0, json!({}));
+}
+
+#[tokio::test]
+async fn an_unchanged_with_no_other_call_out_leaves_the_record_unwritten() {
+    let service = Asked::start().await;
+    let install = answered_by(&service).await;
+
+    tokio::join!(check_in_at(&install, &install.pool, NOW), async {
+        service.next().await.answer("unchanged").await;
+    });
+
+    assert_eq!(call_kept(&install).await, unwritten_after(NOW));
+}
+
+/// Of two calls, only one that began earlier can undo an answer.
+#[tokio::test]
+async fn an_unchanged_with_only_a_later_call_out_leaves_the_record_unwritten() {
+    let service = Asked::start().await;
+    let install = answered_by(&service).await;
+    let (ended, has_ended) = tokio::sync::oneshot::channel();
+    let earlier = async {
+        check_in_at(&install, &install.pool, NOW).await;
+        let kept = call_kept(&install).await;
+        ended.send(()).unwrap();
+        kept
+    };
+    let later = async {
+        let earlier_asks = service.next().await;
+        tokio::join!(check_in_at(&install, &install.pool, NOW + 1), async {
+            let later_asks = service.next().await;
+            earlier_asks.answer("unchanged").await;
+            has_ended.await.unwrap();
+            later_asks.answer("channel=beta").await;
+        });
+    };
+
+    let (kept, ()) = tokio::join!(earlier, later);
+
+    assert_eq!(kept, unwritten_after(NOW));
+    assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
+}
+
+/// As when a check-in passes the request timeout: its answer goes nowhere.
+#[tokio::test]
+async fn a_check_in_that_was_given_up_does_not_have_a_later_unchanged_written() {
+    let service = Asked::start().await;
+    let install = answered_by(&service).await;
+    let given_up = tokio::select! {
+        () = check_in_at(&install, &install.pool, NOW) => panic!("it was not answered"),
+        asks = service.next() => asks,
+    };
+
+    tokio::join!(check_in_at(&install, &install.pool, NOW + 1), async {
+        service.next().await.answer("unchanged").await;
+    });
+    given_up.answer("channel=beta").await;
+
+    assert_eq!(call_kept(&install).await, unwritten_after(NOW + 1));
+    assert_eq!(values(&install, "d1").await.0, json!({}));
+}
+
+/// The lookup plugin reads the clock and its storage before it asks its service, so its
+/// request comes only once those reads, its row's and the check of its grant are done.
+#[tokio::test]
+async fn what_a_plugin_call_reads_does_not_wait_for_the_connection_check_ins_take() {
+    let service = Asked::start().await;
+    let install = fleet().await;
+    install
+        .install("source", &component("lookup"), MEMORY, TIMEOUT)
+        .await;
+    let mut grant = source(TIMEOUT - 1, 1, &[service.host()]);
+    grant["clock"] = json!(true);
+    install.grant("source", grant).await;
+    let settings = json!({
+        "url": format!("http://{}/", service.host()), "secret": "s", "timeout_ms": "30000",
+        "refresh_seconds": "0", "retry_seconds": "0", "allow_http": "true",
+    });
+    install.settings("source", settings).await;
+    install.enable("source", true).await;
+
+    tokio::join!(check_in_at(&install, &install.pool, NOW), async {
+        // Its turn comes once the check-in has applied its report.
+        let held = install.pool.acquire().await.unwrap();
+        let asks = service.next().await;
+        drop(held);
+        asks.answer(r#"{"fields": {"channel": "beta"}}"#).await;
+    });
+
+    assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
+}
+
+#[tokio::test]
+async fn a_plugin_turned_off_while_its_call_runs_reads_nothing_more() {
+    let service = Asked::start().await;
+    let install = fleet().await;
+    let url = format!("http://{}/", service.host());
+    let commands = format!("fetch GET {url}\nfetch GET {url}\nvalues channel=beta");
+    let grant = source(TIMEOUT - 1, 1, &[service.host()]);
+    source_plugin(&install, "source", grant, &commands).await;
+
+    tokio::join!(check_in_at(&install, &install.pool, NOW), async {
+        let asks = service.next().await;
+        install.enable("source", false).await;
+        asks.answer("").await;
+    });
+
+    let asked_again = tokio::time::timeout(Duration::ZERO, service.0.accept()).await;
+    assert!(asked_again.is_err());
+    assert_eq!(values(&install, "d1").await.0, json!({}));
+}
+
+#[tokio::test]
+async fn a_plugin_call_reads_what_it_wrote() {
+    let install = fleet().await;
+    let commands = "set mine 1\nget mine\nset mine 2\nget mine";
+    source_plugin(&install, "source", source(TIMEOUT - 1, 1, &[]), commands).await;
+
+    check_in(&install, "d1").await;
+
+    let supplied = kept(&install, "supplied").await.unwrap();
+    assert_eq!(supplied, "ok\nok 1\nok\nok 2");
+}
+
+/// Each check-in calls the plugin, so a write at each call is a commit at each check-in.
+/// PostgreSQL makes a new version of a row at any update of it, even one that changes
+/// nothing; SQLite writes nothing then, and has no version to look at.
+#[tokio::test]
+async fn a_call_that_used_no_more_than_the_ones_before_leaves_the_plugins_row_unwritten() {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_none() {
+        return;
+    }
+    let install = fleet().await;
+    source_plugin(&install, "source", source(TIMEOUT - 1, 1, &[]), "").await;
+    let version = async || -> String {
+        sqlx::query_scalar("SELECT xmin::text FROM plugins WHERE name = 'source'")
+            .fetch_one(&install.pool)
+            .await
+            .unwrap()
+    };
+    let installed = version().await;
+    check_in(&install, "d1").await;
+    assert_ne!(
+        version().await,
+        installed,
+        "the first call used more than none"
+    );
+    // More than any call uses, so that how long the next one takes does not matter.
+    sqlx::query("UPDATE plugins SET peak_memory_bytes = $1, slowest_call_ms = $1")
+        .bind(i64::MAX)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    let kept = version().await;
+
+    check_in(&install, "d1").await;
+
+    assert_eq!(version().await, kept);
 }

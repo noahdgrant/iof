@@ -36,33 +36,29 @@ const all = ({
   makes_groups = {},
   choices = {},
 }: components["schemas"]["FieldDefinitions"]): Field[] => [
-  ...device.map(
-    (name): Field => ({
-      on: "device",
-      name,
-      version: versions.includes(name),
-      reported: reported.includes(name),
-      connector: connector.includes(name),
-      plugin: plugin.includes(name),
-      mustBeKnown: must_be_known.includes(name),
-      makesGroups: name in makes_groups,
-      maxGroups: makes_groups[name]?.max_groups,
-      choices: choices.device?.[name],
-    }),
-  ),
-  ...flag.map(
-    (name): Field => ({
-      on: "flag",
-      name,
-      version: false,
-      reported: false,
-      connector: false,
-      plugin: false,
-      mustBeKnown: false,
-      makesGroups: false,
-      choices: choices.flag?.[name],
-    }),
-  ),
+  ...device.map((name): Field => ({
+    on: "device",
+    name,
+    version: versions.includes(name),
+    reported: reported.includes(name),
+    connector: connector.includes(name),
+    plugin: plugin.includes(name),
+    mustBeKnown: must_be_known.includes(name),
+    makesGroups: name in makes_groups,
+    maxGroups: makes_groups[name]?.max_groups,
+    choices: choices.device?.[name],
+  })),
+  ...flag.map((name): Field => ({
+    on: "flag",
+    name,
+    version: false,
+    reported: false,
+    connector: false,
+    plugin: false,
+    mustBeKnown: false,
+    makesGroups: false,
+    choices: choices.flag?.[name],
+  })),
 ];
 
 /** The choices of each field on `on` that lists them, by name. */
@@ -122,7 +118,8 @@ export const draftOf = (field: Field): Draft => ({
 export const supplied = (source: Source): boolean => source === "connector" || source === "plugin";
 
 /** Why the typed limit can't be one, or false. */
-export const wrongMax = (max: string): string | false => max.trim() !== "" && !/^[1-9][0-9]*$/.test(max.trim()) && "Give a whole number from 1, or leave it empty for no limit";
+export const wrongMax = (max: string): string | false =>
+  max.trim() !== "" && !/^[1-9][0-9]*$/.test(max.trim()) && "Give a whole number from 1, or leave it empty for no limit";
 
 /** Every part of the field the draft says, as the API takes it. What its source can't have is left off. */
 const parts = ({ name, type, source, known, groups, choices }: Draft) => {

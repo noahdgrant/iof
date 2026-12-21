@@ -82,12 +82,7 @@ const STATE_KINDS = { off: "neutral", on_trial: "warn", confirmed: "good", rever
 /** What the device last reported of the flag, or nothing where it reported none. */
 export function reported(flag: DeviceFlag): { words: string; kind: Kind; detail?: string } | undefined {
   if (!flag.state) return undefined;
-  const detail =
-    flag.state === "reverted" && flag.revert_reason
-      ? REVERTS[flag.revert_reason]
-      : flag.confirmed_by_condition
-        ? "By its condition"
-        : undefined;
+  const detail = flag.state === "reverted" && flag.revert_reason ? REVERTS[flag.revert_reason] : flag.confirmed_by_condition ? "By its condition" : undefined;
   return { words: STATES[flag.state], kind: STATE_KINDS[flag.state], detail };
 }
 

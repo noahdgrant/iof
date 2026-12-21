@@ -9,8 +9,7 @@ const ALLOWED = ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "M
 
 /** A font may also be under the SIL Open Font License, which lets it be bundled with
  * software under another licence. It is allowed for the font packages only. */
-const allowed = (name: string, license: string) =>
-  ALLOWED.includes(license) || (license === "OFL-1.1" && name.startsWith("@fontsource/"));
+const allowed = (name: string, license: string) => ALLOWED.includes(license) || (license === "OFL-1.1" && name.startsWith("@fontsource/"));
 
 const MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
 
@@ -80,7 +79,10 @@ export function licences({ alsoBundled }: { alsoBundled: string[] }): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "THIRD-PARTY-LICENSES.txt",
-        source: [...directories].sort().map(notice).join(`\n${"-".repeat(72)}\n\n`),
+        source: [...directories]
+          .sort()
+          .map(notice)
+          .join(`\n${"-".repeat(72)}\n\n`),
       });
     },
   };

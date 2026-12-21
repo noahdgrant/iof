@@ -122,13 +122,7 @@ function Single(props: Given & { field: Field }) {
       return <ChoicesPicker {...props} from={field.from} />;
     case "boolean":
       return (
-        <input
-          {...shared}
-          type="checkbox"
-          className="size-4 accent-primary"
-          checked={draft === true}
-          onChange={(event) => onChange(event.target.checked)}
-        />
+        <input {...shared} type="checkbox" className="size-4 accent-primary" checked={draft === true} onChange={(event) => onChange(event.target.checked)} />
       );
     case "choice":
       return (
@@ -227,7 +221,8 @@ function List(props: { label: string; help: ReactNode; item: Field; itemDefault:
 function ItemInput(props: { label: string; item: Field; draft: Draft; onChange: (draft: Draft) => void; where: Where }) {
   const { label, item, draft, onChange, where } = props;
   const id = useId();
-  if (item.kind === "list") return <List label={label} help={null} item={item.item} itemDefault={item.itemDefault} draft={draft} onChange={onChange} where={where} />;
+  if (item.kind === "list")
+    return <List label={label} help={null} item={item.item} itemDefault={item.itemDefault} draft={draft} onChange={onChange} where={where} />;
   return <Single id={id} label={label} required field={item} draft={draft} onChange={onChange} where={where} />;
 }
 
@@ -289,7 +284,13 @@ export function Fields({ fields, draft, onChange, where }: { fields: Named[]; dr
   return (
     <>
       {fields.map((named) => (
-        <FieldInput key={named.name} named={named} draft={held[named.name] ?? named.initial} onChange={(changed) => onChange({ ...held, [named.name]: changed })} where={where} />
+        <FieldInput
+          key={named.name}
+          named={named}
+          draft={held[named.name] ?? named.initial}
+          onChange={(changed) => onChange({ ...held, [named.name]: changed })}
+          where={where}
+        />
       ))}
     </>
   );

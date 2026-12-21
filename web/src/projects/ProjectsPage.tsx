@@ -33,11 +33,19 @@ function CreateProject({ csrf, onClose }: Pick<Context, "csrf" | "onClose">) {
       change={() => operator(undefined).POST("/v1/projects", { headers: { "X-IoF-CSRF": csrf }, body: { name } })}
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="water-meters" />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          spellCheck={false}
+          className={field}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="water-meters"
+        />
       </Labelled>
       <p className="text-ink-muted">
-        It starts with no flags, devices or keys, and can't be deleted. Its devices get flags once the server's
-        configuration gives it a signing key.
+        It starts with no flags, devices or keys, and can't be deleted. Its devices get flags once the server's configuration gives it a signing key.
       </p>
     </ChangeDialog>
   );

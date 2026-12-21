@@ -60,7 +60,15 @@ it("offers an action that manages groups only to a project admin", () => {
 it("reads a string's choices from the list the reading action answers, each by its label", () => {
   const from = { action: "places", list: "places", value: "id", label: "name" };
   const answer = {
-    places: [{ id: "beta", name: "Group beta" }, { id: "lab" }, { id: "", name: "Nameless" }, { id: 3, name: "Not text" }, "loose", { id: "gamma", name: "" }, { id: "beta", name: "Again" }],
+    places: [
+      { id: "beta", name: "Group beta" },
+      { id: "lab" },
+      { id: "", name: "Nameless" },
+      { id: 3, name: "Not text" },
+      "loose",
+      { id: "gamma", name: "" },
+      { id: "beta", name: "Again" },
+    ],
   };
   expect(choicesOf(from, answer)).toEqual([
     { value: "beta", label: "Group beta" },

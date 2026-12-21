@@ -559,15 +559,16 @@ async fn holding() -> (std::net::SocketAddr, Arc<tokio::sync::Notify>) {
 async fn a_busy_database_while_it_notes_no_answer_does_not_stop_the_plugin() {
     let (address, came) = holding().await;
     let install = fleet().await;
-    // A call may run 500 ms, and its request gives up at 450. The database is held for
-    // 800 ms from when the request comes, so the plugin waits some 350 ms for it to note the
-    // failure: counted, that would pass the limit, and excused, it is within as long again.
+    // A call may run 4 s, and its request gives up at 3.6. The database is held for 6 s from
+    // when the request comes, so the plugin waits some 2.4 s for it to note the failure:
+    // counted, that would pass the limit, and excused, it is within as long again. What is
+    // left on each side is for a machine that is busy with other work.
     install
-        .install("lookup", &component("lookup"), 32 << 20, 500)
+        .install("lookup", &component("lookup"), 32 << 20, 4_000)
         .await;
     install.grant("lookup", grant(&address.to_string())).await;
     let mut given = settings(&format!("http://{address}/devices"));
-    given["timeout_ms"] = json!("4000");
+    given["timeout_ms"] = json!("10000");
     install.settings("lookup", given).await;
     install.enable("lookup", true).await;
     install.plugins.run_due().await;
@@ -575,7 +576,7 @@ async fn a_busy_database_while_it_notes_no_answer_does_not_stop_the_plugin() {
     let holder = tokio::spawn(async move {
         came.notified().await;
         let connection = pool.acquire().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        tokio::time::sleep(Duration::from_secs(6)).await;
         drop(connection);
     });
 

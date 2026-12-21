@@ -20,7 +20,15 @@ function useDeviceId(device: Device | undefined): { id: string; box: ReactNode }
     id: typed.trim(),
     box: (
       <Labelled label="Device ID">
-        <input data-start required autoComplete="off" spellCheck={false} className={`${field} font-mono`} value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          spellCheck={false}
+          className={`${field} font-mono`}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
       </Labelled>
     ),
   };
@@ -43,15 +51,8 @@ export function RemoveDevice({ device, project, csrf, onClose }: Context & { dev
       goTo={device && (() => navigate({ to: "/devices", search: { project } }))}
     >
       {box}
-      <p>
-        Removes its record, its own flag settings and its place in every group that lists it. If it checks in again, it is a new
-        device.
-      </p>
-      {own.length > 0 && (
-        <p className="mt-2 text-warn">
-          It has its own setting for {own.join(", ")}. Without it, the flag's other rules decide.
-        </p>
-      )}
+      <p>Removes its record, its own flag settings and its place in every group that lists it. If it checks in again, it is a new device.</p>
+      {own.length > 0 && <p className="mt-2 text-warn">It has its own setting for {own.join(", ")}. Without it, the flag's other rules decide.</p>}
     </ChangeDialog>
   );
 }
@@ -65,9 +66,7 @@ export function RequestReport({ device, project, csrf, onClose }: Context & { de
       onClose={onClose}
       label="Request"
       ready={id !== ""}
-      change={() =>
-        operator(project).POST("/v1/devices/{id}/report-requests", { params: { path: { id } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).POST("/v1/devices/{id}/report-requests", { params: { path: { id } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       {box}
       <p>The device is asked at its next check-in for everything it knows: its versions, its keys and the state of every flag.</p>
@@ -81,7 +80,9 @@ export function SetDeviceFields({ device, project, csrf, onClose }: Context & { 
   const { id, box } = useDeviceId(device);
   const [given, setGiven] = useState<Record<string, string>>(device ? setByOperators(device) : {});
   const defined = useFields(project);
-  const names = defined.data?.device.filter((name) => !defined.data.reported?.includes(name) && !defined.data.connector?.includes(name) && !defined.data.plugin?.includes(name));
+  const names = defined.data?.device.filter(
+    (name) => !defined.data.reported?.includes(name) && !defined.data.connector?.includes(name) && !defined.data.plugin?.includes(name),
+  );
   const fields = Object.fromEntries((names ?? []).flatMap((name) => (given[name] ? [[name, given[name]]] : [])));
   return (
     <ChangeDialog
@@ -100,8 +101,8 @@ export function SetDeviceFields({ device, project, csrf, onClose }: Context & { 
       }
     >
       <p className="mb-3 text-ink-muted">
-        {device ? "A field left empty has no value." : "These replace every value set on the device. A field left empty has no value."} The
-        values decide which groups defined by fields hold it.
+        {device ? "A field left empty has no value." : "These replace every value set on the device. A field left empty has no value."} The values decide which
+        groups defined by fields hold it.
       </p>
       {box}
       {names?.length === 0 && <p>The project has no device fields that operators set.</p>}

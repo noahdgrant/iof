@@ -21,9 +21,7 @@ export function useDeclared(name: string, project: string | undefined, enabled: 
 }
 
 export function Versions({ versions }: { versions: { firmware_version: string | null; devices: number }[] }) {
-  const newestFirst = [...versions].sort((a, b) =>
-    (b.firmware_version ?? "").localeCompare(a.firmware_version ?? "", undefined, { numeric: true }),
-  );
+  const newestFirst = [...versions].sort((a, b) => (b.firmware_version ?? "").localeCompare(a.firmware_version ?? "", undefined, { numeric: true }));
   const most = Math.max(...versions.map((each) => each.devices));
   return (
     <ul aria-label="Devices by firmware version" className="max-h-32 overflow-y-auto">

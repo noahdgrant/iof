@@ -7,6 +7,8 @@
     "generate": "openapi-typescript ../server/iof-server/openapi.json -o src/api/schema.d.ts",
     "typecheck": "npm run generate && tsc --noEmit",
     "lint": "eslint --max-warnings 0 .",
+    "format": "prettier --write .",
+    "formatted": "prettier --check .",
     "test": "npm run generate && vitest run",
     "build": "npm run generate && vite build"
   },
@@ -42,6 +44,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",

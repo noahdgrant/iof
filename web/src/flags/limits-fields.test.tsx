@@ -32,9 +32,7 @@ it("gives a form its hardware as rows, and says limits are rarely needed", () =>
 });
 
 it("tells the narrowing dialog that no hardware leaves each flag's own, with no firmware note", () => {
-  const html = renderToStaticMarkup(
-    <LimitsFields legend="Limits" narrowing drafts={[]} hardware={[]} onDrafts={() => {}} onHardware={() => {}} />,
-  );
+  const html = renderToStaticMarkup(<LimitsFields legend="Limits" narrowing drafts={[]} hardware={[]} onDrafts={() => {}} onHardware={() => {}} />);
   expect(html).toContain("Hardware revisions to narrow them to (none: each keeps its own)");
   expect(html).not.toContain("any hardware");
   expect(html).not.toContain("rarely needed");

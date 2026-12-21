@@ -23,9 +23,7 @@ export const state = (plugin: Plugin) => STATES[plugin.state];
 /** Who signed a plugin, and how it stands out where that is not a publisher trusted now. */
 export function signedBy(signed: Plugin["signed_by"]): { words: string; kind: Kind | undefined } {
   if (!signed) return { words: "Unsigned", kind: "warn" };
-  return signed.trusted
-    ? { words: signed.publisher, kind: undefined }
-    : { words: `${signed.publisher}, no longer trusted`, kind: "crit" };
+  return signed.trusted ? { words: signed.publisher, kind: undefined } : { words: `${signed.publisher}, no longer trusted`, kind: "crit" };
 }
 
 /** Whether it came from a repository's releases, which alone have versions to update to. */
@@ -103,7 +101,14 @@ const above0 = (typed: string): number | undefined => (/^[1-9][0-9]*$/.test(type
 /** Why a typed number of a field source can't be one, or false. */
 export const wrongAbove0 = (typed: string): string | false => above0(typed) === undefined && "Give a whole number from 1: IoF sets no default";
 
-const linesIn = (typed: string) => [...new Set(typed.split("\n").map((line) => line.trim()).filter(Boolean))];
+const linesIn = (typed: string) => [
+  ...new Set(
+    typed
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  ),
+];
 
 /** The grant a form holds, or nothing while a part of it is wrong. */
 export function grantOf(draft: GrantDraft): Grant | undefined {

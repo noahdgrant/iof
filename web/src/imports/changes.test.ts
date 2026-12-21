@@ -3,7 +3,18 @@ import { describe, expect, it } from "vitest";
 import { counted, heldIn, inWords, reached, sections, takesAway, unchanged, type Imported } from "./changes.ts";
 
 /** What the server counts of a flag. */
-const effect = (given: object = {}) => ({ turns_on: 0, turns_off: 0, reverted: 0, on_trial: 0, not_yet_reported: 0, declaring: 5, versions: [{ firmware_version: "1.4.0", devices: 5 }], kept_off_now: [], kept_off_after: [], ...given });
+const effect = (given: object = {}) => ({
+  turns_on: 0,
+  turns_off: 0,
+  reverted: 0,
+  on_trial: 0,
+  not_yet_reported: 0,
+  declaring: 5,
+  versions: [{ firmware_version: "1.4.0", devices: 5 }],
+  kept_off_now: [],
+  kept_off_after: [],
+  ...given,
+});
 
 /** The sections of a preview, each as its count and title over its rows in words. `counts` is
  * what is counted of each flag, once it is. */
@@ -21,7 +32,10 @@ function said(changes: object[], warnings: object[] = [], file: object = {}, cou
     });
   });
   return Object.fromEntries(
-    shown.map(({ number, title, rows }) => [`${number} ${title}`, rows.map(({ name, devices, says }) => [name, ...(devices ? [devices] : []), ...says.map(inWords)])]),
+    shown.map(({ number, title, rows }) => [
+      `${number} ${title}`,
+      rows.map(({ name, devices, says }) => [name, ...(devices ? [devices] : []), ...says.map(inWords)]),
+    ]),
   );
 }
 
@@ -152,7 +166,12 @@ describe("a flag closed or reopened", () => {
 
 describe("a flag whose devices are counted", () => {
   it("says so in the same words, whatever changes it", () => {
-    const changes = [set("a", "all", "10%", "25%"), set("b", "all", "on", "off"), set("c", "group", "unset", "50%", { group: "lab" }), { action: "disable_flag", flag: "d" }];
+    const changes = [
+      set("a", "all", "10%", "25%"),
+      set("b", "all", "on", "off"),
+      set("c", "group", "unset", "50%", { group: "lab" }),
+      { action: "disable_flag", flag: "d" },
+    ];
     const counts = { a: { turns_on: 1200 }, b: { turns_off: 1 }, c: { turns_on: 2, turns_off: 3 }, d: {} };
     expect(said(changes, [], { flags: [{ name: "d", disabled: true }] }, counts)).toEqual({
       "2 flags are set for fewer devices": [
@@ -160,7 +179,9 @@ describe("a flag whose devices are counted", () => {
         ["b", "Turns off on 1 device", "Off for all devices"],
       ],
       "1 flag is set for more devices": [["a", "Turns on for 1,200 devices", "25% of all devices, was 10%"]],
-      "1 flag is set for different devices": [["c", "Turns on for 2 devices and off on 3 devices", "50% of group lab, in place of the setting for all devices"]],
+      "1 flag is set for different devices": [
+        ["c", "Turns on for 2 devices and off on 3 devices", "50% of group lab, in place of the setting for all devices"],
+      ],
     });
   });
 
@@ -173,7 +194,10 @@ describe("a flag whose devices are counted", () => {
   });
 
   it("comes after all the rest where the file names only its group", () => {
-    const changes = [{ action: "set_group_devices", group: "lab", added: ["d"], removed: [] }, { action: "create_field", on: "flag", name: "ticket" }];
+    const changes = [
+      { action: "set_group_devices", group: "lab", added: ["d"], removed: [] },
+      { action: "create_field", on: "flag", name: "ticket" },
+    ];
     const shown = said(changes, [], {}, { a: { turns_on: 1 }, b: {} });
     expect(Object.entries(shown).at(-1)).toEqual(["1 flag changes through its groups", [["a", "Turns on for 1 device"]]]);
   });
@@ -187,7 +211,10 @@ describe("a flag whose devices are counted", () => {
   });
 
   it("is summed up", () => {
-    const named = sections({ changes: [0, 1, 2].map((at) => ({ line: at, ...set(`f-${at}`, "all", "off", "on") })), warnings: [] } as unknown as Imported, NONE);
+    const named = sections(
+      { changes: [0, 1, 2].map((at) => ({ line: at, ...set(`f-${at}`, "all", "off", "on") })), warnings: [] } as unknown as Imported,
+      NONE,
+    );
     const sum = (...given: object[]) => reached(named, new Map(given.map((each, at) => [`f-${at}`, effect(each)])));
     expect(sum({ turns_on: 1 }, {}, { turns_off: 2 })).toBe("1 flag turns off on devices and 1 turns on.");
     expect(sum({ turns_on: 1 }, { turns_on: 1 })).toBe("2 flags turn on for devices.");
@@ -204,17 +231,30 @@ it("says a new flag is off until something turns it on", () => {
   const create = (flag: string, description = "") => ({ action: "create_flag", flag, name: flag, description });
   const none = { firmware: [], hardware: [] };
   expect(
-    said([create("a", "The new display"), create("b"), set("b", "all", "unset", "25%"), { action: "set_limits", flag: "b", from: none, firmware: [{ min: "1.4.0" }], hardware: ["B"] }]),
+    said([
+      create("a", "The new display"),
+      create("b"),
+      set("b", "all", "unset", "25%"),
+      { action: "set_limits", flag: "b", from: none, firmware: [{ min: "1.4.0" }], hardware: ["B"] },
+    ]),
   ).toEqual({
     "1 flag is set for more devices": [["b", "25% of all devices"]],
-    "2 new flags": [["a", "The new display", "Off on every device"], ["b", "Limited to firmware 1.4.0 and later on hardware B"]],
+    "2 new flags": [
+      ["a", "The new display", "Off on every device"],
+      ["b", "Limited to firmware 1.4.0 and later on hardware B"],
+    ],
   });
 });
 
 it("says which way limits move a flag", () => {
   const none = { firmware: [], hardware: [] };
   const some = { firmware: [{ exact: "2.0.0" }], hardware: [] };
-  expect(said([{ action: "set_limits", flag: "a", from: none, ...some }, { action: "set_limits", flag: "b", from: some, ...none }])).toEqual({
+  expect(
+    said([
+      { action: "set_limits", flag: "a", from: none, ...some },
+      { action: "set_limits", flag: "b", from: some, ...none },
+    ]),
+  ).toEqual({
     "1 flag is set for fewer devices": [["a", "Limited to firmware 2.0.0"]],
     "1 flag is set for more devices": [["b", "On any firmware and hardware, was firmware 2.0.0"]],
   });
@@ -224,7 +264,18 @@ it("says what a group gains, loses and was", () => {
   const changes = [
     { action: "create_group", group: "new" },
     { action: "set_group_devices", group: "new", added: ["a", "b"], removed: [] },
-    { action: "set_group_match", group: "lab", match: { site: "oslo" }, from: { conditions: [{ field: "site", op: "equals", value: "x" }, { field: "modem", op: "below", value: "2.0.0" }], any: true } },
+    {
+      action: "set_group_match",
+      group: "lab",
+      match: { site: "oslo" },
+      from: {
+        conditions: [
+          { field: "site", op: "equals", value: "x" },
+          { field: "modem", op: "below", value: "2.0.0" },
+        ],
+        any: true,
+      },
+    },
     { action: "set_group_devices", group: "old", added: [], removed: ["c"] },
   ];
   expect(said(changes)).toEqual({
@@ -267,8 +318,17 @@ it("takes something away where a flag can turn off", () => {
 });
 
 it("says each section in short", () => {
-  const changes = [set("a", "all", "on", "off"), set("b", "all", "off", "on"), set("c", "all", "off", "on"), { action: "create_field", on: "flag", name: "ticket" }];
-  expect(sections({ changes, warnings: [] } as unknown as Imported, NONE).map(({ brief }) => brief)).toEqual(["1 set for fewer", "2 set for more", "1 new field"]);
+  const changes = [
+    set("a", "all", "on", "off"),
+    set("b", "all", "off", "on"),
+    set("c", "all", "off", "on"),
+    { action: "create_field", on: "flag", name: "ticket" },
+  ];
+  expect(sections({ changes, warnings: [] } as unknown as Imported, NONE).map(({ brief }) => brief)).toEqual([
+    "1 set for fewer",
+    "2 set for more",
+    "1 new field",
+  ]);
 });
 
 it("says what a file does to fields, groups and templates beside flags", () => {
@@ -321,13 +381,13 @@ it("says which groups a file makes standing exclusions, and why", () => {
 
 it("says what is so already", () => {
   const counts = (unchanged: number) => ({ created: 0, changed: 0, unchanged });
-  expect(
-    unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2), templates: counts(1), standing_exclusions: counts(0) }),
-  ).toBe("1 flag, 4 groups, 2 fields and 1 template");
-  expect(
-    unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(2) }),
-  ).toBe("2 standing exclusions");
-  expect(
-    unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(0) }),
-  ).toBe("");
+  expect(unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2), templates: counts(1), standing_exclusions: counts(0) })).toBe(
+    "1 flag, 4 groups, 2 fields and 1 template",
+  );
+  expect(unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(2) })).toBe(
+    "2 standing exclusions",
+  );
+  expect(unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0), standing_exclusions: counts(0) })).toBe(
+    "",
+  );
 });

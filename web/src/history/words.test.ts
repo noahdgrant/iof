@@ -13,13 +13,9 @@ it("says what was done to a flag, and for whom", () => {
   expect(words("create_flag", { name: flag })).toBe("created the flag new-ui");
   expect(words("set_setting", { flag, scope: "all", value: "on" })).toBe("turned new-ui on for all devices");
   expect(words("set_setting", { flag, scope: "group", group: "lab", value: "25%" })).toBe("set new-ui to 25% of the group lab");
-  expect(words("set_setting", { flag, scope: "device", device: "s-1", value: "unset" })).toBe(
-    "cleared the setting of new-ui for the device s-1",
-  );
+  expect(words("set_setting", { flag, scope: "device", device: "s-1", value: "unset" })).toBe("cleared the setting of new-ui for the device s-1");
   expect(words("enable_flag", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
-  expect(words("enable_flag", { flag, settings_cleared: 1, unfrozen: true })).toBe(
-    "enabled new-ui, which cleared its settings and ended its freeze",
-  );
+  expect(words("enable_flag", { flag, settings_cleared: 1, unfrozen: true })).toBe("enabled new-ui, which cleared its settings and ended its freeze");
   expect(words("freeze_flag", { flag, devices: 1200 })).toBe("froze new-ui on the 1,200 devices that have it");
   expect(words("freeze_flag", { flag, devices: 1 })).toBe("froze new-ui on the 1 device that has it");
   expect(words("freeze_flag", { flag, devices: 0 })).toBe("froze new-ui on the 0 devices that have it");
@@ -32,7 +28,9 @@ it("says what was done to a flag, and for whom", () => {
   expect(words("set_state", { flag, state: "active", from: "dropped" })).toBe("reopened new-ui");
   expect(words("set_flag_fields", { flag, fields: { area: "power" } })).toBe("set the fields of new-ui to area = power");
   expect(words("set_flag_fields", { flag, fields: {} })).toBe("cleared the fields of new-ui");
-  expect(words("set_flag_attachment", { flag, plugin: "rollout-schedules", attachment: "rollout" })).toBe("set the attachment rollout of the plugin rollout-schedules of new-ui");
+  expect(words("set_flag_attachment", { flag, plugin: "rollout-schedules", attachment: "rollout" })).toBe(
+    "set the attachment rollout of the plugin rollout-schedules of new-ui",
+  );
   expect(words("remove_flag_attachment", { flag, plugin: "rollout-schedules", attachment: "rollout" })).toBe(
     "detached the attachment rollout of the plugin rollout-schedules from new-ui",
   );
@@ -49,12 +47,8 @@ it("says of an entry from before flags were closed what was done then", () => {
 
 it("names who denied a change and why", () => {
   const hooks = [{ id: 1, url: "https://gate.example", reason: "not on a Friday" }];
-  expect(words("deny_change", { flag: "new-ui", hooks })).toBe(
-    "was denied a change to new-ui by the decision hook at https://gate.example: not on a Friday",
-  );
-  expect(words("hook_unanswered", { flag: "new-ui", hooks: [{ plugin: "freeze" }] })).toBe(
-    "changed new-ui with no answer from the plugin freeze",
-  );
+  expect(words("deny_change", { flag: "new-ui", hooks })).toBe("was denied a change to new-ui by the decision hook at https://gate.example: not on a Friday");
+  expect(words("hook_unanswered", { flag: "new-ui", hooks: [{ plugin: "freeze" }] })).toBe("changed new-ui with no answer from the plugin freeze");
 });
 
 it("says what a group holds", () => {
@@ -63,9 +57,7 @@ it("says what a group holds", () => {
   expect(words("add_group_devices", { group: "lab", devices: ["a"] })).toBe("added the device a to the group lab");
   expect(words("remove_group_devices", { group: "lab", devices: ["a", "b", "c"] })).toBe("removed 3 devices from the group lab");
   expect(words("remove_group_devices", { group: "lab", devices: ["c"] })).toBe("removed the device c from the group lab");
-  expect(words("set_group_match", { group: "north", match: { site: "oslo" } })).toBe(
-    "set the group north to the devices whose site is oslo",
-  );
+  expect(words("set_group_match", { group: "north", match: { site: "oslo" } })).toBe("set the group north to the devices whose site is oslo");
   const conditions = [
     { field: "site", op: "equals", value: "oslo" },
     { field: "modem", op: "at_least", value: "2.0.0" },
@@ -112,8 +104,12 @@ it("says what was done to a schedule, and by name what another plugin did", () =
   expect(words("plugin_action", { ...schedule, action: "stop", group: "lab" })).toBe("stopped the rollout schedule of new-ui for the group lab");
   expect(words("plugin_action", { plugin: "canary", action: "probe", flag: "new-ui" })).toBe("used probe of the plugin canary on new-ui");
   // An action that names no flag.
-  expect(words("plugin_action", { plugin: "rollout-schedules", action: "schedule-template-create", flag: null, group: null })).toBe("created a rollout schedule template");
-  expect(words("plugin_action", { plugin: "rollout-schedules", action: "schedule-template-edit", flag: null, group: null })).toBe("edited a rollout schedule template");
+  expect(words("plugin_action", { plugin: "rollout-schedules", action: "schedule-template-create", flag: null, group: null })).toBe(
+    "created a rollout schedule template",
+  );
+  expect(words("plugin_action", { plugin: "rollout-schedules", action: "schedule-template-edit", flag: null, group: null })).toBe(
+    "edited a rollout schedule template",
+  );
   expect(words("plugin_action", { plugin: "canary", action: "tidy", flag: null, group: null })).toBe("used tidy of the plugin canary");
 });
 
@@ -178,9 +174,7 @@ it("says how many flags one setting was given, or the one flag it is asked of", 
 });
 
 it("says which values a field takes, or that it takes any", () => {
-  expect(words("create_field", { on: "device", name: "tier", choices: ["standard", "vip"] })).toBe(
-    "created the device field tier, which takes standard, vip",
-  );
+  expect(words("create_field", { on: "device", name: "tier", choices: ["standard", "vip"] })).toBe("created the device field tier, which takes standard, vip");
   expect(words("create_field", { on: "flag", name: "state" })).toBe("created the flag field state");
 });
 

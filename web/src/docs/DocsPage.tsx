@@ -116,10 +116,7 @@ function Goals({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] }) {
       </h2>
       <ul aria-label="Places to start" className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
         {goals(groups, guides).map(({ group, goal, start }) => (
-          <li
-            key={group.name}
-            className="relative flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-3 hover:border-primary"
-          >
+          <li key={group.name} className="relative flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-3 hover:border-primary">
             <span className="text-[14.5px] font-semibold">{group.name}</span>
             <span className="text-ink-muted">{goal}</span>
             <span className="mt-auto pt-1.5">
@@ -134,7 +131,8 @@ function Goals({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] }) {
       </ul>
       {migrate && (
         <p className="text-ink-muted">
-          Coming from another flag tool? <a href={`#${headingId(migrate.name)}`}>
+          Coming from another flag tool?{" "}
+          <a href={`#${headingId(migrate.name)}`}>
             Migrate your flags<span aria-hidden="true"> →</span>
           </a>
         </p>
@@ -182,11 +180,7 @@ function Grouped({ guides, groups }: { guides: Listed[]; groups: GuideGroup[] })
         const label = `${group.name} guides`;
         return (
           <Group key={group.name} group={group}>
-            {kind(group.name) === "tools" ? (
-              <Migrations guides={rest} label={label} />
-            ) : (
-              <Started start={start} rest={rest} label={label} />
-            )}
+            {kind(group.name) === "tools" ? <Migrations guides={rest} label={label} /> : <Started start={start} rest={rest} label={label} />}
           </Group>
         );
       })}

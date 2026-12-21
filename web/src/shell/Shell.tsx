@@ -7,12 +7,7 @@ import { useState, type ReactNode } from "react";
 import logoDark from "../../../docs/assets/logo-dark.svg";
 import { ApiError } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu.tsx";
 import { standing, useSession } from "../lib/person.ts";
 import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { signInPage } from "../signin/back.ts";
@@ -97,12 +92,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
                 <DropdownMenuContent align="start">
                   {data.projects.map((name) => (
                     <DropdownMenuItem key={name} asChild>
-                      <Link
-                        to="/flags"
-                        search={{ project: named(name) }}
-                        className="text-ink"
-                        aria-current={name === data.project ? "true" : undefined}
-                      >
+                      <Link to="/flags" search={{ project: named(name) }} className="text-ink" aria-current={name === data.project ? "true" : undefined}>
                         {name}
                       </Link>
                     </DropdownMenuItem>
@@ -123,34 +113,40 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
             <kbd className="font-sans text-[11px]">{paletteKeys()}</kbd>
           </button>
           <nav aria-label="Pages">
-            {sections.filter(({ pages }) => pages.length > 0).map(({ heading, pages }) => (
-              <div key={heading}>
-                <h2 className="px-2 pt-4 pb-1 text-[15px] font-semibold text-nav-heading">{heading}</h2>
-                <ul className="flex flex-col gap-0.5">
-                  {pages.map((page) => (
-                    <li key={`${page.to} ${page.params?.plugin ?? ""}`}>
-                      {page.to in built ? (
-                        <Link
-                          to={page.to}
-                          params={page.params}
-                          search={{ project }}
-                          activeOptions={{ includeSearch: false }}
-                          className={`${ITEM} text-nav-ink-muted hover:bg-nav-hover hover:text-nav-ink aria-[current=page]:bg-nav-current aria-[current=page]:text-nav-on-current`}
-                        >
-                          {page.label}
-                        </Link>
-                      ) : (
-                        <span aria-disabled="true" title="Not built yet" className={`${ITEM} text-nav-ink-muted`}>
-                          {page.label}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {sections
+              .filter(({ pages }) => pages.length > 0)
+              .map(({ heading, pages }) => (
+                <div key={heading}>
+                  <h2 className="px-2 pt-4 pb-1 text-[15px] font-semibold text-nav-heading">{heading}</h2>
+                  <ul className="flex flex-col gap-0.5">
+                    {pages.map((page) => (
+                      <li key={`${page.to} ${page.params?.plugin ?? ""}`}>
+                        {page.to in built ? (
+                          <Link
+                            to={page.to}
+                            params={page.params}
+                            search={{ project }}
+                            activeOptions={{ includeSearch: false }}
+                            className={`${ITEM} text-nav-ink-muted hover:bg-nav-hover hover:text-nav-ink aria-[current=page]:bg-nav-current aria-[current=page]:text-nav-on-current`}
+                          >
+                            {page.label}
+                          </Link>
+                        ) : (
+                          <span aria-disabled="true" title="Not built yet" className={`${ITEM} text-nav-ink-muted`}>
+                            {page.label}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
           </nav>
-          <div role="group" aria-label="Account" className="mt-auto flex flex-col items-start gap-1.5 border-t border-nav-line px-2 pt-3 text-xs text-nav-ink-muted">
+          <div
+            role="group"
+            aria-label="Account"
+            className="mt-auto flex flex-col items-start gap-1.5 border-t border-nav-line px-2 pt-3 text-xs text-nav-ink-muted"
+          >
             <span className="break-words">
               {data.name} ({standing(data)})
             </span>

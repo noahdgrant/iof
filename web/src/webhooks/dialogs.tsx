@@ -68,9 +68,7 @@ export function EditWebhook({ webhook, project, csrf, onClose }: Context & { web
       label="Save"
       ready={ready}
       replaces={[webhook.url, webhook.events]}
-      change={() =>
-        operator(project).PUT("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf }, body })
-      }
+      change={() => operator(project).PUT("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf }, body })}
     >
       <p className="mb-3 text-ink-muted">Its signing secret stays the same.</p>
       {fields}
@@ -87,9 +85,7 @@ export function RemoveWebhook({ webhook, project, csrf, onClose }: Context & { w
       onClose={onClose}
       label="Delete"
       danger
-      change={() =>
-        operator(project).DELETE("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).DELETE("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf } })}
       // Its page is gone with it, so the list takes its place.
       goTo={() => navigate({ to: "/webhooks", search: { project } })}
     >

@@ -99,11 +99,22 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
         />
       )}
       {where === "current" ? (
-        <span aria-hidden="true" className={cn("absolute -top-[3px] -left-[3px] z-10 size-[22px] rounded-full border-2", NODE[tone], tone !== "disabled" && "ring-4 ring-primary/20", tone === "kept" && "ring-good/20")}>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute -top-[3px] -left-[3px] z-10 size-[22px] rounded-full border-2",
+            NODE[tone],
+            tone !== "disabled" && "ring-4 ring-primary/20",
+            tone === "kept" && "ring-good/20",
+          )}
+        >
           <span className={cn("absolute", tone === "disabled" ? "inset-[4px] rounded-[1px] bg-crit" : "inset-[3px] rounded-full bg-on-primary")} />
         </span>
       ) : (
-        <span aria-hidden="true" className={cn("absolute top-0.5 left-0 z-10 size-4 rounded-full border-2", where === "past" ? NODE[tone] : "border-state-waiting bg-surface")} />
+        <span
+          aria-hidden="true"
+          className={cn("absolute top-0.5 left-0 z-10 size-4 rounded-full border-2", where === "past" ? NODE[tone] : "border-state-waiting bg-surface")}
+        />
       )}
       <span className={cn("block leading-snug font-medium", where === "future" ? "text-ink-muted" : "text-ink", where === "current" && "font-semibold")}>
         {NAMES[stage]}
@@ -112,8 +123,7 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
       </span>
       {where === "current" && on !== undefined && stage !== "closed" && (
         <span className="mt-0.5 block text-xs">
-          <b className="text-[15px] font-semibold tabular-nums">{count(on)}</b>{" "}
-          {devicesWord(on)} {tone === "frozen" ? "kept on" : "on"}
+          <b className="text-[15px] font-semibold tabular-nums">{count(on)}</b> {devicesWord(on)} {tone === "frozen" ? "kept on" : "on"}
         </span>
       )}
     </li>
@@ -177,14 +187,15 @@ export function ReachBar(props: {
   const current = STAGES.indexOf(reach.stage);
   const { held } = reach;
   return (
-    <section aria-label="Reach" className={cn("grid rounded-lg border border-l-4 border-line bg-surface md:grid-cols-[minmax(0,3fr)_minmax(260px,2fr)]", EDGE[tone])}>
+    <section
+      aria-label="Reach"
+      className={cn("grid rounded-lg border border-l-4 border-line bg-surface md:grid-cols-[minmax(0,3fr)_minmax(260px,2fr)]", EDGE[tone])}
+    >
       <div className="min-w-0 px-4 py-3.5">
         <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 className="text-[15px] font-semibold">
             {reach.title}
-            {flag.state !== "active" && (
-              <span title={utc(flag.state_since)}>, {ago(flag.state_since)}</span>
-            )}
+            {flag.state !== "active" && <span title={utc(flag.state_since)}>, {ago(flag.state_since)}</span>}
           </h2>
           <span className="text-xs text-ink-muted">How far it reaches, from IoF's own states</span>
         </div>

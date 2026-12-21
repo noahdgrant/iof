@@ -21,8 +21,7 @@ function Requirement({ required, project }: { required: boolean | undefined; pro
   if (required === undefined) return null;
   return (
     <>
-      {required && " Every new flag in the project must be created from one of these templates, an import's too."}{" "}
-      Whether one is required is set in the{" "}
+      {required && " Every new flag in the project must be created from one of these templates, an import's too."} Whether one is required is set in the{" "}
       <Link to="/project-settings" search={{ project }}>
         project settings
       </Link>

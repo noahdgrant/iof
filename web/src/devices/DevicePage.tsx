@@ -47,7 +47,8 @@ function Fields({ device }: { device: Device }) {
     <div className="rounded-lg border border-line bg-surface">
       {missing.length > 0 && (
         <p className="border-b border-line px-4 py-2.5 text-warn">
-          No value for {missing.join(", ")}, which must be known. A flag that a group using {missing.length === 1 ? "that field" : "one of those fields"} turns off for some is off here.
+          No value for {missing.join(", ")}, which must be known. A flag that a group using {missing.length === 1 ? "that field" : "one of those fields"} turns
+          off for some is off here.
         </p>
       )}
       {fields.length === 0 ? (
@@ -225,14 +226,13 @@ export function DevicePage() {
       {error && <p role="alert">{error.message}</p>}
       {device.refusal && (
         <p className="rounded-lg border border-crit/35 bg-crit-soft px-4 py-2.5 text-crit">
-          It refused {device.refusal.set === 0 ? "its latest flag set" : `flag set ${device.refusal.set}`}:{" "}
-          {refusalWords(device.refusal)}. It keeps running the flags it has.
+          It refused {device.refusal.set === 0 ? "its latest flag set" : `flag set ${device.refusal.set}`}: {refusalWords(device.refusal)}. It keeps running the
+          flags it has.
         </p>
       )}
       {device.standing_exclusion && (
         <p className="rounded-lg border border-line bg-surface px-4 py-2.5">
-          The standing exclusion <b className="font-semibold">{device.standing_exclusion}</b> holds it, so every flag is off here, whatever
-          else says.{" "}
+          The standing exclusion <b className="font-semibold">{device.standing_exclusion}</b> holds it, so every flag is off here, whatever else says.{" "}
           <Link to="/standards" hash="exclusions" search={{ project }}>
             See the standing exclusions
           </Link>
