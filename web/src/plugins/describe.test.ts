@@ -55,7 +55,13 @@ it("gives only the settings that are filled in", () => {
 });
 
 it("keeps a setting it was given that the plugin no longer describes out of the form", () => {
-  const plugin = { settings: { old: "1", group: "lab" }, settings_schema: [{ name: "group", description: "", kind: "text" }, { name: "freeze", description: "", kind: "boolean" }] };
+  const plugin = {
+    settings: { old: "1", group: "lab" },
+    settings_schema: [
+      { name: "group", description: "", kind: "text" },
+      { name: "freeze", description: "", kind: "boolean" },
+    ],
+  };
   expect(blank(plugin as unknown as Plugin)).toEqual({ group: "lab", freeze: "" });
 });
 

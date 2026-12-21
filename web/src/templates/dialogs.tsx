@@ -28,7 +28,12 @@ const remove = "grid size-8 shrink-0 cursor-pointer place-items-center rounded-m
 function ServeBox({ label, value, onChange, none = true }: { label: string; value: Serve; onChange: (value: Serve) => void; none?: boolean }) {
   return (
     <span className="flex items-center gap-1.5">
-      <select aria-label={label} className={inline} value={value.serve} onChange={(event) => onChange({ ...value, serve: event.target.value as Serve["serve"] })}>
+      <select
+        aria-label={label}
+        className={inline}
+        value={value.serve}
+        onChange={(event) => onChange({ ...value, serve: event.target.value as Serve["serve"] })}
+      >
         {none && <option value="none">No setting</option>}
         <option value="on">On</option>
         <option value="off">Off</option>
@@ -56,7 +61,14 @@ interface GroupRow {
 }
 
 /** One group's setting: the group, typed with those the server finds suggested, and its value. */
-function GroupSetting(props: { row: GroupRow; number: number; reads: boolean; project: string | undefined; onChange: (row: GroupRow) => void; onRemove: () => void }) {
+function GroupSetting(props: {
+  row: GroupRow;
+  number: number;
+  reads: boolean;
+  project: string | undefined;
+  onChange: (row: GroupRow) => void;
+  onRemove: () => void;
+}) {
   const { row, number, reads, project, onChange, onRemove } = props;
   const settled = useSettled(row.group.trim());
   const found = useGroupSearch(project, settled, { enabled: reads });
@@ -218,7 +230,7 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
       className="max-h-[92vh] w-[min(640px,94%)] overflow-y-auto"
       label={template ? "Save" : "Create"}
       ready={filled}
-      refused={twice ? `The group ${twice} has two settings.` : (attached?.wrong.join(" ") || defined.error?.message || declared.error?.message)}
+      refused={twice ? `The group ${twice} has two settings.` : attached?.wrong.join(" ") || defined.error?.message || declared.error?.message}
       replaces={template && last}
       onReload={onReload}
       aside={
@@ -240,12 +252,21 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
       }
     >
       <p className="mb-3 text-ink-muted">
-        A new flag made from it starts with all it gives. The flag then changes as any flag does: changing the template later changes no flag, but a change that only
-        turns flags off can then be applied to the open flags made from it.
+        A new flag made from it starts with all it gives. The flag then changes as any flag does: changing the template later changes no flag, but a change that
+        only turns flags off can then be applied to the open flags made from it.
       </p>
       {!template && (
         <Labelled label="Name">
-          <input data-start required autoComplete="off" spellCheck={false} className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} placeholder="radio-change" />
+          <input
+            data-start
+            required
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(field, "font-mono")}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="radio-change"
+          />
         </Labelled>
       )}
       <Labelled label="Description">
@@ -375,9 +396,7 @@ export function DeleteTemplate({ template, last, project, csrf, onClose }: Conte
       danger
       ready={!last}
       refused={last ? "It is the project's last template, and the project requires every new flag to come from one. Stop requiring it first." : undefined}
-      change={() =>
-        operator(project).DELETE("/v1/flag-templates/{name}", { params: { path: { name: template.name } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).DELETE("/v1/flag-templates/{name}", { params: { path: { name: template.name } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       <p>No new flag can be made from it. The flags made from it keep what it gave them, and still name it.</p>
     </ChangeDialog>
@@ -399,8 +418,8 @@ export function SetRequirement({ required, templates, project, csrf, onClose }: 
     >
       {required ? (
         <p>
-          Every new flag in the project must then be created from one of its templates: here, with <code>iof</code>, through the MCP server and in an import alike.
-          The project's last template can't be deleted while this is on.
+          Every new flag in the project must then be created from one of its templates: here, with <code>iof</code>, through the MCP server and in an import
+          alike. The project's last template can't be deleted while this is on.
         </p>
       ) : (
         <p>New flags can then be created without a template.</p>

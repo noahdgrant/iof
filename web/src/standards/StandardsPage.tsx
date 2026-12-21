@@ -186,7 +186,13 @@ function Exclusions(props: {
               {counted && <TableCell className="tabular-nums">{keepsOpen(exclusion.keeps_open ?? 0)}</TableCell>}
               {manages && (
                 <TableCell className="py-1.5 text-right">
-                  <ChangeButton offer="Remove standing exclusion" of={exclusion.group} variant="warning" aria-label={`Remove ${exclusion.group}`} onClick={() => onRemove(exclusion)}>
+                  <ChangeButton
+                    offer="Remove standing exclusion"
+                    of={exclusion.group}
+                    variant="warning"
+                    aria-label={`Remove ${exclusion.group}`}
+                    onClick={() => onRemove(exclusion)}
+                  >
                     Remove
                   </ChangeButton>
                 </TableCell>
@@ -229,7 +235,9 @@ function Rollout({ project, chosen }: { project: Project; chosen: Chosen | undef
     return (
       <div className="flex flex-col gap-1 border-l-2 border-warn pl-2.5">
         <span>Schedule template {chosen.missing}</span>
-        <span className="text-xs text-warn">Missing: no schedule template has this name now, so a schedule created for its flags is refused until the rollout names one</span>
+        <span className="text-xs text-warn">
+          Missing: no schedule template has this name now, so a schedule created for its flags is refused until the rollout names one
+        </span>
       </div>
     );
   }
@@ -331,7 +339,9 @@ function Askers({ asking }: { asking: Asker[] }) {
                   <span className="block truncate font-semibold" title={asker.name}>
                     {asker.name}
                   </span>
-                  <span className="block text-xs text-ink-muted">{asker.id === undefined ? "Granted to the project as a decision hook" : `ID ${asker.id}`}</span>
+                  <span className="block text-xs text-ink-muted">
+                    {asker.id === undefined ? "Granted to the project as a decision hook" : `ID ${asker.id}`}
+                  </span>
                 </TableCell>
                 <TableCell className="tabular-nums">{timeout(asker.timeout_ms)}</TableCell>
                 <TableCell>{asker.on_no_answer === "deny" ? <Badge kind="crit">Refuse the change</Badge> : <Badge>Allow the change</Badge>}</TableCell>
@@ -516,7 +526,15 @@ function Page({ session, project }: { session: Session; project: Project }) {
         {!templates.data ? (
           <Loading error={templates.error} />
         ) : templates.data.templates.length === 0 ? (
-          <Empty start={may(session, "flag-templates.manage") && <Start to="/flag-templates" project={project}>Create flag template</Start>}>
+          <Empty
+            start={
+              may(session, "flag-templates.manage") && (
+                <Start to="/flag-templates" project={project}>
+                  Create flag template
+                </Start>
+              )
+            }
+          >
             No flag templates. A template gives each new flag made from it the same limits, owners, fields, settings and rollout. Create one in{" "}
             <Link to="/flag-templates" search={{ project }}>
               Flag templates
@@ -556,7 +574,13 @@ function Page({ session, project }: { session: Session; project: Project }) {
         ) : !asking ? (
           <Loading error={hooks.error} />
         ) : asking.length === 0 ? (
-          <Empty start={<Start to="/decision-hooks" project={project}>Register decision hook</Start>}>
+          <Empty
+            start={
+              <Start to="/decision-hooks" project={project}>
+                Register decision hook
+              </Start>
+            }
+          >
             No decision hooks. A change takes effect as soon as someone who may make it does. Register one in{" "}
             <Link to="/decision-hooks" search={{ project }}>
               Decision hooks
@@ -590,7 +614,15 @@ function Page({ session, project }: { session: Session; project: Project }) {
           ) : !listed ? (
             <Loading error={scheduleTemplates.error} />
           ) : listed.length === 0 ? (
-            <Empty start={admin(session) && <Start to="/schedules/templates" project={project}>Create schedule template</Start>}>
+            <Empty
+              start={
+                admin(session) && (
+                  <Start to="/schedules/templates" project={project}>
+                    Create schedule template
+                  </Start>
+                )
+              }
+            >
               No schedule templates. Create one, then choose it in a flag template, so each flag made from that template rolls out the same way.
             </Empty>
           ) : (

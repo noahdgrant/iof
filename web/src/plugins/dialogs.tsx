@@ -27,7 +27,13 @@ export function TurnOn({ plugin, csrf, onClose }: Props) {
   const unsure = unproven(plugin.signed_by);
   const again = plugin.state === "failed";
   return (
-    <ChangeDialog title={`${again ? "Run" : "Turn on"} ${plugin.name}${again ? " again" : ""}`} project={undefined} onClose={onClose} label={again ? "Run again" : "Turn on"} change={setEnabled(plugin, csrf, true)}>
+    <ChangeDialog
+      title={`${again ? "Run" : "Turn on"} ${plugin.name}${again ? " again" : ""}`}
+      project={undefined}
+      onClose={onClose}
+      label={again ? "Run again" : "Turn on"}
+      change={setEnabled(plugin, csrf, true)}
+    >
       <p>
         {grant.projects.length === 0
           ? "It runs, but it is granted no project, so it hears and changes nothing."
@@ -87,8 +93,8 @@ export function UpdatePlugin({ plugin, csrf, onClose }: Props) {
     >
       <p>
         Takes the newest release after version {plugin.version} of{" "}
-        <span className="font-mono text-xs break-all">{plugin.source?.replace(/^github:|@.*$/g, "")}</span>. Its grant, storage and
-        settings stay.{plugin.enabled && " It starts again."}
+        <span className="font-mono text-xs break-all">{plugin.source?.replace(/^github:|@.*$/g, "")}</span>. Its grant, storage and settings stay.
+        {plugin.enabled && " It starts again."}
       </p>
       <p className="mt-2">
         The release must be signed by {plugin.signed_by?.publisher}, the publisher of this version{others.length > 0 && ", unless you choose another"}.
@@ -126,7 +132,9 @@ export function LimitPlugin({ plugin, csrf, onClose }: Props) {
       replaces={given}
       change={() => operator(undefined).PUT("/v1/plugins/{name}/limits", { ...at(plugin, csrf), body: limits! })}
     >
-      <p className="mb-3 text-ink-muted">A call that passes either one stops the plugin. Empty is what the plugin asks for.{plugin.enabled && " Saving starts it again."}</p>
+      <p className="mb-3 text-ink-muted">
+        A call that passes either one stops the plugin. Empty is what the plugin asks for.{plugin.enabled && " Saving starts it again."}
+      </p>
       <LimitBoxes draft={draft} declared={declared} onChange={setDraft} />
     </ChangeDialog>
   );

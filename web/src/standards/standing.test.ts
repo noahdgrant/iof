@@ -36,7 +36,9 @@ describe("what adding a standing exclusion does", () => {
   });
 
   it("says what the flags closed as kept that it reaches are left to", () => {
-    expect(keptNote(preview.closed_as_kept!)).toBe("fast-boot is closed as kept: it keeps them off only while the devices' firmware still has the flag's check.");
+    expect(keptNote(preview.closed_as_kept!)).toBe(
+      "fast-boot is closed as kept: it keeps them off only while the devices' firmware still has the flag's check.",
+    );
     expect(keptNote({ flags: ["a", "b", "c"], note: "firmware that drops the check runs the behaviour" })).toBe(
       "a, b and c are closed as kept: firmware that drops the check runs the behaviour.",
     );
@@ -73,9 +75,7 @@ describe("what removing a standing exclusion does", () => {
   });
 
   it("counts the flags it turns on", () => {
-    expect(previewSummary(preview, "remove")).toBe(
-      "The group holds 14 devices. Removing it turns 1 flag on for some of them at their next check-in.",
-    );
+    expect(previewSummary(preview, "remove")).toBe("The group holds 14 devices. Removing it turns 1 flag on for some of them at their next check-in.");
     expect(previewSummary({ ...preview, flags: [] }, "remove")).toBe("The group holds 14 devices. No flag changes for them now.");
   });
 });

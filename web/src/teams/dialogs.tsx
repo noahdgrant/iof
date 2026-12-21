@@ -42,7 +42,15 @@ export function EditTeam({ team, last, project, csrf, onClose }: Context & { tea
       }
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="firmware" />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          className={field}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="firmware"
+        />
       </Labelled>
       <Labelled label="Provider group, if any" className="mb-1">
         <input autoComplete="off" spellCheck={false} className={field} value={linked} onChange={(event) => setLinked(event.target.value)} />
@@ -83,7 +91,15 @@ function useFound(kind: Kind, project: string | undefined, enabled: boolean) {
 
 const LABELS: Record<Kind, string> = { person: "People", key: "Keys" };
 
-function Members({ kind, picked, typed, session, project, onPick, onType }: {
+function Members({
+  kind,
+  picked,
+  typed,
+  session,
+  project,
+  onPick,
+  onType,
+}: {
   kind: Kind;
   picked: Pickable[];
   typed: string;
@@ -141,9 +157,7 @@ export function SetMembers({ team, last, session, project, csrf, onClose }: Cont
       danger={removed > 0}
       replaces={handed(last)}
       ready={words !== "" && more.people !== undefined && more.keys !== undefined}
-      change={() =>
-        operator(project).PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers: { "X-IoF-CSRF": csrf }, body: { members } })
-      }
+      change={() => operator(project).PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers: { "X-IoF-CSRF": csrf }, body: { members } })}
     >
       <div className="grid gap-x-4 sm:grid-cols-2">
         <Members kind="person" picked={people} typed={typedPeople} session={session} project={project} onPick={setPeople} onType={setTypedPeople} />

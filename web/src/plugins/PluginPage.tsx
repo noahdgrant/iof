@@ -26,7 +26,11 @@ function Section({ title, onEdit, children }: { title: string; onEdit?: () => vo
         <div className="mr-auto">
           <SectionHeading>{title}</SectionHeading>
         </div>
-        {onEdit && <ChangeButton offer={`Edit ${title.toLowerCase()}`} onClick={onEdit}>Edit</ChangeButton>}
+        {onEdit && (
+          <ChangeButton offer={`Edit ${title.toLowerCase()}`} onClick={onEdit}>
+            Edit
+          </ChangeButton>
+        )}
       </div>
       {children}
     </section>
@@ -117,9 +121,7 @@ function Settings({ plugin }: { plugin: Plugin }) {
                 <TableCell className="truncate font-semibold" title={name}>
                   {name}
                 </TableCell>
-                <TableCell className="break-words whitespace-pre-wrap">
-                  {plugin.settings[name] ?? <span className="text-ink-muted">Not set</span>}
-                </TableCell>
+                <TableCell className="break-words whitespace-pre-wrap">{plugin.settings[name] ?? <span className="text-ink-muted">Not set</span>}</TableCell>
                 <TableCell className="text-xs text-ink-muted">{description}</TableCell>
               </tr>
             ))}
@@ -221,13 +223,19 @@ export function PluginPage() {
             </ChangeButton>
           )}
           {plugin.enabled ? (
-            <ChangeButton offer="Turn off" onClick={() => ask("off")}>Turn off</ChangeButton>
+            <ChangeButton offer="Turn off" onClick={() => ask("off")}>
+              Turn off
+            </ChangeButton>
           ) : (
             <ChangeButton offer="Turn on" variant="primary" onClick={() => ask("on")}>
               Turn on
             </ChangeButton>
           )}
-          {released(plugin) && <ChangeButton offer="Upgrade" onClick={() => ask("update")}>Upgrade</ChangeButton>}
+          {released(plugin) && (
+            <ChangeButton offer="Upgrade" onClick={() => ask("update")}>
+              Upgrade
+            </ChangeButton>
+          )}
           <ChangeButton offer="Delete" variant="warning" onClick={() => ask("remove")}>
             Delete
           </ChangeButton>
@@ -235,8 +243,7 @@ export function PluginPage() {
         {plugin.summary && <p className="text-ink-muted">{plugin.summary}</p>}
         {plugin.actions.length > 0 && (
           <p className="text-xs text-ink-muted">
-            Operators run its actions from its own page, under Release in the rail, in each project it is granted,
-            and from a flag's page.
+            Operators run its actions from its own page, under Release in the rail, in each project it is granted, and from a flag's page.
           </p>
         )}
       </header>

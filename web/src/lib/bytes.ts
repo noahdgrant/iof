@@ -32,5 +32,4 @@ export function wholeIn(typed: string): number | undefined {
  * typed. */
 export const wrongSize = (typed: string) =>
   typed.trim() !== "" && bytesIn(typed) === undefined && "Type a size above 0 in KiB, MiB, GiB or bytes, such as 64 MiB.";
-export const wrongTime = (typed: string) =>
-  typed.trim() !== "" && wholeIn(typed) === undefined && "Type the milliseconds alone, as a whole number above 0.";
+export const wrongTime = (typed: string) => typed.trim() !== "" && wholeIn(typed) === undefined && "Type the milliseconds alone, as a whole number above 0.";

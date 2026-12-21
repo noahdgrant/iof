@@ -35,11 +35,17 @@ export function FlagAttachments({ flag, project, session, changes }: { flag: Fla
                   {!each.on && <Badge>Plugin off</Badge>}
                 </div>
                 <p className="text-xs text-ink-muted">
-                  {each.on ? `What the plugin ${each.plugin} keeps with the flag, and checks when it is set.` : `The plugin ${each.plugin} is off, so it keeps this as it is and checks nothing.`}
+                  {each.on
+                    ? `What the plugin ${each.plugin} keeps with the flag, and checks when it is set.`
+                    : `The plugin ${each.plugin} is off, so it keeps this as it is and checks nothing.`}
                 </p>
               </div>
               {changes && each.on && each.schema && (
-                <ChangeButton offer={`${set ? "Edit" : "Attach"} ${each.title}`} aria-label={`${set ? "Edit" : "Attach"} ${each.title}`} onClick={() => setAsked({ offered: each, change: "edit" })}>
+                <ChangeButton
+                  offer={`${set ? "Edit" : "Attach"} ${each.title}`}
+                  aria-label={`${set ? "Edit" : "Attach"} ${each.title}`}
+                  onClick={() => setAsked({ offered: each, change: "edit" })}
+                >
                   {set ? "Edit" : "Attach"}
                 </ChangeButton>
               )}
@@ -100,7 +106,12 @@ function AttachDialog(props: { flag: string; offered: Offered; session: Session;
       }
     >
       <p className="mb-3 text-ink-muted">The plugin {offered.plugin} checks it when it is saved, and may refuse it.</p>
-      <Fields fields={[named]} draft={draft} onChange={(changed) => setDraft(changed as Record<string, Draft>)} where={{ project, session, plugin: offered.plugin }} />
+      <Fields
+        fields={[named]}
+        draft={draft}
+        onChange={(changed) => setDraft(changed as Record<string, Draft>)}
+        where={{ project, session, plugin: offered.plugin }}
+      />
     </ChangeDialog>
   );
 }

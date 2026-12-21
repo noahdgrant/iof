@@ -41,7 +41,17 @@ export function attachmentsOf(held: Held[]): { attachments: Attachment[]; wrong:
   return { attachments, wrong };
 }
 
-export function TemplateAttachments({ held, onChange, project, session }: { held: Held[]; onChange: (held: Held[]) => void; project: string | undefined; session: Session }) {
+export function TemplateAttachments({
+  held,
+  onChange,
+  project,
+  session,
+}: {
+  held: Held[];
+  onChange: (held: Held[]) => void;
+  project: string | undefined;
+  session: Session;
+}) {
   const change = (at: number, changed: Partial<Held>) => onChange(held.map((each, index) => (index === at ? { ...each, ...changed } : each)));
   return (
     <>
@@ -51,7 +61,12 @@ export function TemplateAttachments({ held, onChange, project, session }: { held
         if (named) {
           return (
             <div key={key}>
-              <Fields fields={[named]} draft={{ value: draft }} onChange={(changed) => change(at, { draft: (changed as Record<string, Draft>).value ?? "" })} where={{ project, session, plugin: offered.plugin }} />
+              <Fields
+                fields={[named]}
+                draft={{ value: draft }}
+                onChange={(changed) => change(at, { draft: (changed as Record<string, Draft>).value ?? "" })}
+                where={{ project, session, plugin: offered.plugin }}
+              />
             </div>
           );
         }

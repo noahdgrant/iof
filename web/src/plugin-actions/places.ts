@@ -20,9 +20,7 @@ export interface Place {
 }
 
 /** What the page of `plugin` holds for the person: its actions, or why it holds none. */
-export type Here =
-  | (Place & { is: "here"; actions: PluginAction[] })
-  | { is: "off" | "own-pages" | "nothing"; title: string };
+export type Here = (Place & { is: "here"; actions: PluginAction[] }) | { is: "off" | "own-pages" | "nothing"; title: string };
 
 /** The label of the rail's page of a plugin with pages of its own. */
 const ownLabel = (plugin: string) => {
@@ -55,8 +53,7 @@ export function placeOf(actions: PluginAction[], guides: Guide[], session: Sessi
  * when it is off. A guide that can't be read leaves the plugin named by its name. */
 export function usePlaceReads(project: string | undefined, session: Session | undefined, plugin?: string) {
   const actions = usePluginActions(project, { enabled: session !== undefined && session.level !== null });
-  const named =
-    plugin !== undefined || (session !== undefined && actions.data !== undefined && placesOf(actions.data, [], session).length > 0);
+  const named = plugin !== undefined || (session !== undefined && actions.data !== undefined && placesOf(actions.data, [], session).length > 0);
   const guides = useGuides(project, "", { enabled: named });
   const settled = !named || guides.isSuccess || guides.isError;
   return { actions, guides: guides.data?.guides ?? [], settled };

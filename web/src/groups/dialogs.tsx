@@ -34,7 +34,15 @@ export function CreateGroup({ reads, project, csrf, onClose }: Context & { reads
       goTo={reads ? () => navigate({ to: "/groups/$name", params: { name }, search: { project } }) : undefined}
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="beta-sites" />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          className={field}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="beta-sites"
+        />
       </Labelled>
     </ChangeDialog>
   );
@@ -60,7 +68,13 @@ const REACHES = "Flags set for the group change on these devices at their next c
 const LISTS = ".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values";
 
 /** Device IDs typed one a line, or read from a file with the column of a table picked. */
-function IdsInput(props: { typed: string; onType: (typed: string) => void; sheet: Sheet | undefined; onSheet: (sheet: Sheet | undefined) => void; files: boolean }) {
+function IdsInput(props: {
+  typed: string;
+  onType: (typed: string) => void;
+  sheet: Sheet | undefined;
+  onSheet: (sheet: Sheet | undefined) => void;
+  files: boolean;
+}) {
   const { typed, onType, sheet, onSheet, files } = props;
   const [failed, setFailed] = useState<string>();
   const read = async (file: File) => {
@@ -74,7 +88,14 @@ function IdsInput(props: { typed: string; onType: (typed: string) => void; sheet
   return (
     <>
       <Labelled label="Device IDs, one a line">
-        <textarea data-start rows={6} spellCheck={false} className={cn(field, "block resize-y font-mono")} value={typed} onChange={(event) => onType(event.target.value)} />
+        <textarea
+          data-start
+          rows={6}
+          spellCheck={false}
+          className={cn(field, "block resize-y font-mono")}
+          value={typed}
+          onChange={(event) => onType(event.target.value)}
+        />
       </Labelled>
       {files && !sheet && (
         <FileDrop small accept={LISTS} onPick={(file) => void read(file)}>
@@ -113,7 +134,12 @@ function IdsInput(props: { typed: string; onType: (typed: string) => void; sheet
               </label>
             )}
             <label className="flex items-center gap-2">
-              <input type="checkbox" className="accent-primary" checked={sheet.heading} onChange={(event) => onSheet({ ...sheet, heading: event.target.checked })} />
+              <input
+                type="checkbox"
+                className="accent-primary"
+                checked={sheet.heading}
+                onChange={(event) => onSheet({ ...sheet, heading: event.target.checked })}
+              />
               {sheet.columns > 1 ? "The first row names the columns" : "The first line is a heading"}
               {sheet.names[sheet.column] && <span className="font-mono text-xs text-ink-muted">{sheet.names[sheet.column]}</span>}
             </label>
@@ -146,8 +172,7 @@ function ReadWords({ ids, refused, spaced, members }: { ids: string[]; refused: 
       {spaced.length > 0 && (
         <p className="mt-1 break-words text-warn">
           {spaced.length === 1 ? "This ID has a space" : "These IDs have a space"}, as a line of a table read whole would. Check{" "}
-          {spaced.length === 1 ? "it" : "them"} before adding:{" "}
-          {spaced.map((id) => JSON.stringify(id)).join(", ")}
+          {spaced.length === 1 ? "it" : "them"} before adding: {spaced.map((id) => JSON.stringify(id)).join(", ")}
         </p>
       )}
     </div>
@@ -248,7 +273,9 @@ export function RemoveDevices({ group, chosen, project, csrf, onClose, onDone }:
       {devices.length > 0 && (
         <div aria-live="polite" className="mt-1">
           {group && flags.isSuccess && lost.length === 0 && (
-            <p>No flag has a setting for {group.name}, so leaving it changes no flag on {one ? "it" : "them"}.</p>
+            <p>
+              No flag has a setting for {group.name}, so leaving it changes no flag on {one ? "it" : "them"}.
+            </p>
           )}
           {group && lost.length > 0 && (
             <>
@@ -357,14 +384,20 @@ function ConditionRow(props: {
           </option>
         ))}
       </select>
-      <select aria-label="Test" className={part} value={draft.op} onChange={(event) => {
+      <select
+        aria-label="Test"
+        className={part}
+        value={draft.op}
+        onChange={(event) => {
           const op = event.target.value as Op;
           // One value is picked where a list was: its first stays.
           // One no list can hold goes.
           const value =
             choices[draft.field] && listed(draft.op) !== listed(op)
               ? listed(op)
-                ? listable(draft.value) ? draft.value : ""
+                ? listable(draft.value)
+                  ? draft.value
+                  : ""
                 : (valuesOf(draft)[0] ?? "")
               : draft.value;
           onChange({ ...draft, op, value });
@@ -379,13 +412,13 @@ function ConditionRow(props: {
       {offered ? (
         <ChoiceOf list={list} draft={draft} choices={offered} className={part} onChange={(value) => onChange({ ...draft, value })} />
       ) : (
-      <input
-        aria-label={draft.op === "range" ? "Lowest" : list ? "Values" : "Value"}
-        placeholder={draft.op === "range" ? "1.0.0" : draft.op === "starts_with" ? "1FT, 1FM" : list ? "oslo, bergen" : undefined}
-        className={part}
-        value={draft.value}
-        onChange={(event) => onChange({ ...draft, value: event.target.value })}
-      />
+        <input
+          aria-label={draft.op === "range" ? "Lowest" : list ? "Values" : "Value"}
+          placeholder={draft.op === "range" ? "1.0.0" : draft.op === "starts_with" ? "1FT, 1FM" : list ? "oslo, bergen" : undefined}
+          className={part}
+          value={draft.value}
+          onChange={(event) => onChange({ ...draft, value: event.target.value })}
+        />
       )}
       {draft.op === "range" && (
         <input
@@ -490,11 +523,13 @@ export function DeleteGroup({ group, project, csrf, onClose }: Context & { group
       label="Delete"
       danger
       ready={flags.isSuccess && set.length === 0}
-      refused={set.length > 0 ? `${set.join(", ")} ${set.length === 1 ? "has a setting" : "have settings"} for the group: unset ${set.length === 1 ? "it" : "them"} first.` : undefined}
-      goTo={() => navigate({ to: "/groups", search: { project } })}
-      change={() =>
-        operator(project).DELETE("/v1/groups/{group}", { params: { path: { group: group.name } }, headers: { "X-IoF-CSRF": csrf } })
+      refused={
+        set.length > 0
+          ? `${set.join(", ")} ${set.length === 1 ? "has a setting" : "have settings"} for the group: unset ${set.length === 1 ? "it" : "them"} first.`
+          : undefined
       }
+      goTo={() => navigate({ to: "/groups", search: { project } })}
+      change={() => operator(project).DELETE("/v1/groups/{group}", { params: { path: { group: group.name } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       <p>
         Deletes the group {conditionsOf(group).length > 0 ? "and its conditions" : "and its list of devices"}. Its devices stay.

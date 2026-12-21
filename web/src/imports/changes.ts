@@ -233,7 +233,10 @@ function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen
     const says = settingWords(scope, names, move, off);
     (off ? quiet(flag) : placed(flag, move.way)).say(flag, line, says);
   }
-  for (const [kind, held] of [["stays", stays], ["frozen", staysFrozen]] as const) {
+  for (const [kind, held] of [
+    ["stays", stays],
+    ["frozen", staysFrozen],
+  ] as const) {
     for (const flag of held) rows[kind].say(flag, warnings.find((warning) => warning.flag === flag)!.line);
   }
   for (const { name, says } of rows.created.list()) {
@@ -271,7 +274,10 @@ function groupSection(changes: Change[]): Section {
       created.add(group!);
       rows.say(group!, line, change.made_by ? `New, made by the field ${change.made_by}` : "New");
     } else if (action === "set_group_devices") {
-      for (const [verb, names] of [["Adds", added], ["Removes", removed]] as const) {
+      for (const [verb, names] of [
+        ["Adds", added],
+        ["Removes", removed],
+      ] as const) {
         if (names.length > 0) rows.say(group!, line, { before: `${verb} ${count(names.length)} ${devicesWord(names.length)}: `, names, after: "" });
       }
     } else if (action === "set_group_match") {
@@ -394,7 +400,14 @@ function templateSection(changes: Change[]): Section {
 
 /** What the import changes, what matters most first. A section with nothing in it is left out. */
 export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, held: Held): Section[] {
-  return [...flagSections(changes, warnings, held), groupSection(changes), standingSection(changes), valueSection(changes), fieldSection(changes), templateSection(changes)].filter(({ number }) => number > 0);
+  return [
+    ...flagSections(changes, warnings, held),
+    groupSection(changes),
+    standingSection(changes),
+    valueSection(changes),
+    fieldSection(changes),
+    templateSection(changes),
+  ].filter(({ number }) => number > 0);
 }
 
 /** The sections of flags, in the order a flag's count looks for its row. */
@@ -448,7 +461,9 @@ const throughGroups = (shown: Section[], reach: Reach) => {
 export const takesAway = (shown: Section[], reach?: Reach) =>
   reach
     ? [...reach.values()].some(({ turns_off }) => turns_off > 0)
-    : shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || ((kind === "groups" || kind === "standing") && tone === "warn"));
+    : shown.some(
+        ({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || ((kind === "groups" || kind === "standing") && tone === "warn"),
+      );
 
 /** How many flags the import turns off and on anywhere, and how many of them it names only
  * the groups of. */
@@ -458,7 +473,12 @@ export function reached(shown: Section[], reach: Reach): string {
   const on = effects.filter(({ turns_on }) => turns_on > 0).length;
   if (off + on === 0) return "No flag turns on or off for any device.";
   const flags = (number: number, way: string) => `${count(number)} ${word(number, "flag turns", "flags turn")} ${way}`;
-  const said = off === 0 ? flags(on, "on for devices") : on === 0 ? flags(off, "off on devices") : `${flags(off, "off on devices")} and ${count(on)} ${word(on, "turns", "turn")} on`;
+  const said =
+    off === 0
+      ? flags(on, "on for devices")
+      : on === 0
+        ? flags(off, "off on devices")
+        : `${flags(off, "off on devices")} and ${count(on)} ${word(on, "turns", "turn")} on`;
   const through = throughGroups(shown, reach).length;
   return `${said}${through > 0 ? `, ${count(through)} only through ${word(through, "its", "their")} groups` : ""}.`;
 }

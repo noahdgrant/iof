@@ -85,7 +85,14 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
         <div>
           <Checked label="Storage, such as 64 KiB" wrong={wrongSize(draft.storage)}>
             {(given) => (
-              <input autoComplete="off" placeholder="None" className={field} value={draft.storage} onChange={(event) => set({ storage: event.target.value })} {...given} />
+              <input
+                autoComplete="off"
+                placeholder="None"
+                className={field}
+                value={draft.storage}
+                onChange={(event) => set({ storage: event.target.value })}
+                {...given}
+              />
             )}
           </Checked>
           <div className="mb-3">
@@ -93,7 +100,14 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
           </div>
         </div>
         <Labelled label="Hosts it may call, one a line">
-          <textarea rows={3} spellCheck={false} placeholder="api.example.net" className={cn(field, "block resize-y font-mono")} value={draft.hosts} onChange={(event) => set({ hosts: event.target.value })} />
+          <textarea
+            rows={3}
+            spellCheck={false}
+            placeholder="api.example.net"
+            className={cn(field, "block resize-y font-mono")}
+            value={draft.hosts}
+            onChange={(event) => set({ hosts: event.target.value })}
+          />
         </Labelled>
       </div>
       <Labelled label="Asked before a change that can turn a flag on">
@@ -106,18 +120,36 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
         </select>
       </Labelled>
       <div className="mb-3">
-        <Check label="Its projects' field source, asked for device field values at each check-in" checked={draft.source} onChange={(source) => set({ source })} />
+        <Check
+          label="Its projects' field source, asked for device field values at each check-in"
+          checked={draft.source}
+          onChange={(source) => set({ source })}
+        />
       </div>
       {draft.source && (
         <div className={cn(box, "-mt-1.5 mb-3 grid gap-x-4 sm:grid-cols-2")}>
           <Checked label="Most a check-in waits, in ms" className="mb-0" wrong={wrongAbove0(draft.sourceTimeout)}>
             {(given) => (
-              <input inputMode="numeric" autoComplete="off" className={field} value={draft.sourceTimeout} onChange={(event) => set({ sourceTimeout: event.target.value })} {...given} />
+              <input
+                inputMode="numeric"
+                autoComplete="off"
+                className={field}
+                value={draft.sourceTimeout}
+                onChange={(event) => set({ sourceTimeout: event.target.value })}
+                {...given}
+              />
             )}
           </Checked>
           <Checked label="Most calls at once" className="mb-0" wrong={wrongAbove0(draft.sourceConcurrent)}>
             {(given) => (
-              <input inputMode="numeric" autoComplete="off" className={field} value={draft.sourceConcurrent} onChange={(event) => set({ sourceConcurrent: event.target.value })} {...given} />
+              <input
+                inputMode="numeric"
+                autoComplete="off"
+                className={field}
+                value={draft.sourceConcurrent}
+                onChange={(event) => set({ sourceConcurrent: event.target.value })}
+                {...given}
+              />
             )}
           </Checked>
         </div>

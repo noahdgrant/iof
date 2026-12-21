@@ -42,7 +42,9 @@ let left: { path: string; forget: () => void } | undefined;
 export function toRow(step: 1 | -1): boolean {
   const rows = all("tbody > tr:not([data-below-row])");
   const focused = document.activeElement;
-  const here = rows.findIndex((row) => row.contains(focused) || (row.nextElementSibling?.matches("[data-below-row]") && row.nextElementSibling.contains(focused)));
+  const here = rows.findIndex(
+    (row) => row.contains(focused) || (row.nextElementSibling?.matches("[data-below-row]") && row.nextElementSibling.contains(focused)),
+  );
   const was = left ? rows.findIndex((row) => row.querySelector("a")?.pathname === left?.path) : -1;
   if (rows.length > 0) left?.forget();
   const at = here >= 0 ? here + step : was >= 0 ? was : step === 1 ? 0 : rows.length - 1;

@@ -59,6 +59,8 @@ export function keptOff(turns: "on" | "off", devices: number, kept: KeptOff[]): 
  * counts them: "4 devices in lab-rigs and 2 in returns". */
 export function heldOff(standing: KeptOff[] | undefined): string | undefined {
   if (!standing || standing.length === 0) return undefined;
-  const parts = standing.map(({ group, devices }, at) => (at === 0 ? `${count(devices)} ${devicesWord(devices)} in ${group}` : `${count(devices)} in ${group}`));
+  const parts = standing.map(({ group, devices }, at) =>
+    at === 0 ? `${count(devices)} ${devicesWord(devices)} in ${group}` : `${count(devices)} in ${group}`,
+  );
   return parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }

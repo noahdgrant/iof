@@ -38,10 +38,7 @@ it.each(["off", "0%"])("is on for no devices when its only setting is %s", (valu
   expect(isOn(flag({ all_devices: value }))).toBe(false);
 });
 
-it.each([
-  { disabled: { by: "seed", at: 1 } },
-  { state: "dropped" },
-] as Partial<Flag>[])("is on for no devices, whatever is set, when %o", (rest) => {
+it.each([{ disabled: { by: "seed", at: 1 } }, { state: "dropped" }] as Partial<Flag>[])("is on for no devices, whatever is set, when %o", (rest) => {
   expect(onFor(flag({ all_devices: "on" }, rest))).toBe("No devices");
   expect(isOn(flag({ all_devices: "on" }, rest))).toBe(false);
 });

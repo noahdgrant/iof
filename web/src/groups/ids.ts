@@ -83,7 +83,12 @@ function separatorOf(name: string, text: string): string {
 export function sheetOf(name: string, type: string, given: string): Sheet {
   const text = given.replace(/^\uFEFF/, "");
   const table = /\.(csv|tsv)$/i.test(name) || /csv|tab-separated/.test(type);
-  const rows = table ? rowsOf(text, separatorOf(name, text)) : text.split(/\r?\n|\r/).filter((line) => line.trim() !== "").map((line) => [line]);
+  const rows = table
+    ? rowsOf(text, separatorOf(name, text))
+    : text
+        .split(/\r?\n|\r/)
+        .filter((line) => line.trim() !== "")
+        .map((line) => [line]);
   // Not spread into Math.max, which a fleet's rows would be too many arguments for.
   const columns = rows.reduce((most, row) => Math.max(most, row.length), 1);
   const names = Array.from({ length: columns }, (_, at) => rows[0]?.[at]?.trim() ?? "");

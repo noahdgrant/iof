@@ -19,8 +19,8 @@ export const HARDWARE_NARROWING = "Hardware revisions to narrow them to (none: e
  * IOF-13): a device is sent only the flags its firmware declares. */
 export const FirmwareNote = () => (
   <p className="mb-2 text-xs text-ink-muted">
-    Firmware limits are rarely needed: a device gets a flag only when its firmware declares it. They leave out a version that declares the flag but
-    should not run it, such as one whose code for it has a bug: list the versions it works on, and that one is not among them.
+    Firmware limits are rarely needed: a device gets a flag only when its firmware declares it. They leave out a version that declares the flag but should not
+    run it, such as one whose code for it has a bug: list the versions it works on, and that one is not among them.
   </p>
 );
 
@@ -39,12 +39,7 @@ export function FirmwareRow(props: { draft: Draft; number: number; onChange: (dr
   );
   return (
     <div role="group" aria-label={`Firmware ${number}`} className="mb-2 flex flex-wrap items-center gap-1.5">
-      <select
-        aria-label="Kind"
-        className={inline}
-        value={draft.kind}
-        onChange={(event) => onChange({ ...draft, kind: event.target.value as Draft["kind"] })}
-      >
+      <select aria-label="Kind" className={inline} value={draft.kind} onChange={(event) => onChange({ ...draft, kind: event.target.value as Draft["kind"] })}>
         <option value="exact">Version</option>
         <option value="range">Range</option>
       </select>
@@ -96,7 +91,11 @@ export function HardwareRows(props: { rows: string[]; onRows: (rows: string[]) =
           <RemoveRow label={`Remove hardware revision ${at + 1}`} onRemove={() => onRows(removeRow(rows, at))} />
         </div>
       ))}
-      {twice !== undefined && <p id={reason} className="mb-2 text-xs text-crit">{twice} is given twice.</p>}
+      {twice !== undefined && (
+        <p id={reason} className="mb-2 text-xs text-crit">
+          {twice} is given twice.
+        </p>
+      )}
       <Button onClick={() => onRows(addRow(rows))}>Add hardware revision</Button>
     </div>
   );

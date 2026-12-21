@@ -18,7 +18,14 @@ import { AddDevices, DeleteGroup, SetConditions } from "./dialogs.tsx";
 import { GroupMembers } from "./members.tsx";
 
 /** Saves every device ID of the group, one a line, as a file. */
-const exportIds = (group: Group) => save(new Blob(group.devices.map((id) => `${id}\n`), { type: "text/plain" }), `${group.name}-devices.txt`);
+const exportIds = (group: Group) =>
+  save(
+    new Blob(
+      group.devices.map((id) => `${id}\n`),
+      { type: "text/plain" },
+    ),
+    `${group.name}-devices.txt`,
+  );
 
 /** The devices the group holds by its conditions, or by its list. */
 function Holds({ group }: { group: Group }) {

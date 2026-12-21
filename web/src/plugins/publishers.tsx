@@ -47,7 +47,16 @@ function AddPublisher({ csrf, onClose }: Context) {
       }
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" spellCheck={false} placeholder="acme" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="acme"
+          className={field}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
       </Labelled>
       <Labelled label="Public key, the second line of its minisign.pub">
         <input required autoComplete="off" spellCheck={false} className={cn(field, "font-mono")} value={key} onChange={(event) => setKey(event.target.value)} />
@@ -101,7 +110,9 @@ export function Publishers({ project, csrf }: Omit<Context, "onClose">) {
           <SectionHeading>Trusted publishers</SectionHeading>
           <p className="text-xs text-ink-muted">A plugin from a URL or a release is installed only when one of these signed it.</p>
         </div>
-        <ChangeButton offer="Add publisher" onClick={() => ask({ kind: "add" })}>Add</ChangeButton>
+        <ChangeButton offer="Add publisher" onClick={() => ask({ kind: "add" })}>
+          Add
+        </ChangeButton>
       </div>
       {error && <p role="alert">{error.message}</p>}
       {data && (

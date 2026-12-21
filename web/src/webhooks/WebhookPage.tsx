@@ -97,11 +97,7 @@ export function WebhookPage() {
       <>
         {crumbs}
         <PageHeading title={`Webhook ${id}`} />
-        {failed ? (
-          <p role="alert">{failed}</p>
-        ) : (
-          <p>{session && !manages ? "Only the project's admins can see webhooks." : "Loading…"}</p>
-        )}
+        {failed ? <p role="alert">{failed}</p> : <p>{session && !manages ? "Only the project's admins can see webhooks." : "Loading…"}</p>}
       </>
     );
   }
@@ -112,7 +108,11 @@ export function WebhookPage() {
       <header className="-mt-1 flex flex-wrap items-center gap-2.5">
         <PageHeading title={host(webhook.url)} />
         <span className="mr-auto" />
-        {session.webhooks && <ChangeButton offer="Edit" onClick={() => setAsked("edit")}>Edit</ChangeButton>}
+        {session.webhooks && (
+          <ChangeButton offer="Edit" onClick={() => setAsked("edit")}>
+            Edit
+          </ChangeButton>
+        )}
         <ChangeButton offer="Delete" variant="warning" onClick={() => setAsked("remove")}>
           Delete
         </ChangeButton>

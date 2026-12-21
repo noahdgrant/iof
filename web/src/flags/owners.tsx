@@ -180,7 +180,14 @@ export function AddOwner({ flag, session, project, csrf, onClose }: Context & { 
         </>
       ) : (
         <Labelled label={`ID of the ${kind}`}>
-          <input required inputMode="numeric" autoComplete="off" className={cn(field, "font-mono")} value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <input
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            className={cn(field, "font-mono")}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
         </Labelled>
       )}
     </ChangeDialog>

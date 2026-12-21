@@ -27,8 +27,8 @@ export function SignInPage() {
       {session.isPending && <p>Loading…</p>}
       {off && (
         <p>
-          Sign-in to the web UI is off on this server: its configuration has no <code>[oidc]</code> table. Operator
-          keys still work with the API and <code>iof</code>.
+          Sign-in to the web UI is off on this server: its configuration has no <code>[oidc]</code> table. Operator keys still work with the API and{" "}
+          <code>iof</code>.
         </p>
       )}
       {signedOut && !off && failed && <p role="alert">{failed}</p>}

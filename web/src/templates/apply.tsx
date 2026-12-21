@@ -136,7 +136,11 @@ export function ApplyTemplate(props: Context & { template: string; offer: OffOnl
             )}
           </ul>
           <p aria-live="polite">
-            Changes {flagsWord(changed.size)}. {turnsOff(changes.map(({ effect }) => effect), changed.size)}
+            Changes {flagsWord(changed.size)}.{" "}
+            {turnsOff(
+              changes.map(({ effect }) => effect),
+              changed.size,
+            )}
           </p>
         </>
       )}

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# The web application (web/): it type-checks, lints, unit-tests and builds it with the
-# Node.js web/.node-version pins, which it fetches, so the machine needs none. In CI it also
-# audits the application's packages. The browser tests of it are the ui part.
+# The web application (web/): it type-checks, lints, checks the formatting of, unit-tests
+# and builds it with the Node.js web/.node-version pins, which it fetches, so the machine
+# needs none. In CI it also audits the application's packages. The browser tests of it
+# are the ui part.
 # CI runs it in the Web UI job in .github/workflows/check.yml.
 set -euo pipefail
 # shellcheck source=scripts/checks/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-fetch-node.sh
 scripts/test-web-required.sh
-scripts/build-web.sh typecheck lint test
+scripts/build-web.sh typecheck lint formatted test
 if [ -n "${CI:-}" ]; then
   PATH="$(scripts/fetch-node.sh "${IOF_WEB_TOOLS:-$HOME/.cache/iof-web}"):$PATH"
   (cd web && ../scripts/retry.sh npm audit)

@@ -74,8 +74,8 @@ function RenameProject({ project, csrf, onClose, from }: Context & { from: strin
         <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
       </Labelled>
       <p className="text-ink-muted">
-        Its flags, devices, keys and people's levels go with it. Saved links and scripts that name {from} stop working, and the name is
-        free for a new project. Where the server's configuration names {from}, name the new name there and restart the server first.
+        Its flags, devices, keys and people's levels go with it. Saved links and scripts that name {from} stop working, and the name is free for a new project.
+        Where the server's configuration names {from}, name the new name there and restart the server first.
         {isDefault && " It stays the default project, which a page or call that names no project is of."}
       </p>
     </ChangeDialog>
@@ -208,8 +208,8 @@ export function ProjectSettingsPage() {
             )}
           </div>
           <p className="-mt-1.5 text-ink-muted">
-            A flag field is something the project records about each of its flags, such as the team that owns it or the ticket it answers. Each flag sets it under
-            Flag fields on its page or as it is created, and a template can give it.
+            A flag field is something the project records about each of its flags, such as the team that owns it or the ticket it answers. Each flag sets it
+            under Flag fields on its page or as it is created, and a template can give it.
           </p>
           <FlagFields
             project={project}

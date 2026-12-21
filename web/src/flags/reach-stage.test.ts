@@ -25,7 +25,17 @@ const ALL: May = {
   setDevice: true,
   retry: true,
 };
-const NONE: May = { ...ALL, disable: false, freeze: false, limits: false, setAll: false, setGroup: () => false, addGroup: false, setDevice: false, retry: false };
+const NONE: May = {
+  ...ALL,
+  disable: false,
+  freeze: false,
+  limits: false,
+  setAll: false,
+  setGroup: () => false,
+  addGroup: false,
+  setDevice: false,
+  retry: false,
+};
 
 const everything: Offers = { may: ALL, closes: true, setsAll: true, done: false, schedules: { creates: true } };
 const viewer: Offers = { may: NONE, closes: false, setsAll: false, done: false };
@@ -178,7 +188,10 @@ describe("the steps", () => {
   });
 
   it("says how many devices reverted a flag on for every device", () => {
-    const offered = reachOf(flag({ all_devices: "on" }), { ...everything, counts: counted({ reverted: { devices: 2, reset: 2, failure: 0, lost_contact: 0 } }) });
+    const offered = reachOf(flag({ all_devices: "on" }), {
+      ...everything,
+      counts: counted({ reverted: { devices: 2, reset: 2, failure: 0, lost_contact: 0 } }),
+    });
     expect(offered.why).toBe("2 devices reverted it. Find out why and retry them, then close it.");
     expect(steps(offered)).toEqual({ primary: undefined, more: ["Freeze"] });
   });
@@ -230,9 +243,7 @@ describe("the steps", () => {
   });
 
   it("says when no device runs firmware with a closed flag's check", () => {
-    expect(reachOf(flag({}, { state: "dropped" }), { ...everything, declaring: 0 }).why).toBe(
-      "No device runs firmware with its check any more.",
-    );
+    expect(reachOf(flag({}, { state: "dropped" }), { ...everything, declaring: 0 }).why).toBe("No device runs firmware with its check any more.");
   });
 
   it("marks the steps the header offers too, so that each is told apart by the flag's name", () => {

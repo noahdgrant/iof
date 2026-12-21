@@ -8,8 +8,7 @@ import { count } from "../lib/count.ts";
 import { flagQuery } from "./editing.tsx";
 import { healthWords } from "./health.ts";
 
-const readStatus = (name: string, project: string | undefined) =>
-  answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
+const readStatus = (name: string, project: string | undefined) => answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
 
 /** A flag's state across its devices, and `of`, the flag as it was before they were counted.
  * Counts that started after a change of its rules are the ones that say what it did. */
@@ -74,17 +73,7 @@ export const Knob = ({ on }: { on: boolean }) => (
 export function Toggle(props: { on: boolean; label: string; offer: string; of: string; disabled?: boolean; onClick: () => void }) {
   const { on, label, offer, of, disabled, onClick } = props;
   return (
-    <ChangeButton
-      plain
-      offer={offer}
-      of={of}
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={SWITCH}
-    >
+    <ChangeButton plain offer={offer} of={of} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick} className={SWITCH}>
       <Knob on={on} />
     </ChangeButton>
   );

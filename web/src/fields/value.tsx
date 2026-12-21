@@ -11,9 +11,7 @@ export function FieldValue(props: {
 }) {
   const { value, choices, onChange } = props;
   if (!choices) {
-    return (
-      <input data-start={props["data-start"]} className={field} autoComplete="off" value={value} onChange={(event) => onChange(event.target.value)} />
-    );
+    return <input data-start={props["data-start"]} className={field} autoComplete="off" value={value} onChange={(event) => onChange(event.target.value)} />;
   }
   // A value the list read here lacks, as when it changed since, stays offered, so opening the
   // form changes none.

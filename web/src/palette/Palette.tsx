@@ -109,7 +109,8 @@ export function Palette({ session, places, onClose }: { session: Session; places
   // With nothing typed they are the page's own few, all of which a person may want to see.
   const changes = typed === "" ? matching : matching.slice(0, CHANGES);
   const pages = pagesFor(session, built, places).filter(({ label }) => holds(typed, label));
-  const projects = session.projects.length < 2 ? [] : session.projects.filter((name) => name !== session.project && typed !== "" && holds(typed, `project ${name}`));
+  const projects =
+    session.projects.length < 2 ? [] : session.projects.filter((name) => name !== session.project && typed !== "" && holds(typed, `project ${name}`));
 
   /** The palette is gone, and the focus back where it was, before what was chosen happens. */
   const close = () => flushSync(onClose);
@@ -128,7 +129,14 @@ export function Palette({ session, places, onClose }: { session: Session; places
   const cut = typed !== "" && matching.length > changes.length;
   return (
     <Dialog title="Command palette" light onClose={onClose} className="mt-[12vh] w-[min(600px,94%)] overflow-hidden p-0">
-      <Command label="Find a flag, device, group or page, or a change to make" value={chosen} onValueChange={setChosen} shouldFilter={false} vimBindings={false} loop>
+      <Command
+        label="Find a flag, device, group or page, or a change to make"
+        value={chosen}
+        onValueChange={setChosen}
+        shouldFilter={false}
+        vimBindings={false}
+        loop
+      >
         <Command.Input
           data-start
           value={given}
@@ -200,7 +208,11 @@ export function Palette({ session, places, onClose }: { session: Session; places
       )}
       <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-1.5 text-xs text-ink-muted">
         <p role="status" className="mr-auto">
-          {waiting ? "Searching…" : shown === 0 ? "Nothing matches." : typed !== "" && `${count(shown)} ${shown === 1 ? "result" : "results"}${cut ? ", with more changes: type more to find them" : ""}`}
+          {waiting
+            ? "Searching…"
+            : shown === 0
+              ? "Nothing matches."
+              : typed !== "" && `${count(shown)} ${shown === 1 ? "result" : "results"}${cut ? ", with more changes: type more to find them" : ""}`}
         </p>
         <span>
           <Kbd>↑</Kbd> <Kbd>↓</Kbd> Move

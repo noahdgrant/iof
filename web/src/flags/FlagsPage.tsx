@@ -151,7 +151,9 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
                 offer={original.frozen ? "Unfreeze" : "Freeze"}
                 of={original.name}
                 aria-label={`${original.frozen ? "Unfreeze" : "Freeze"} ${original.name}`}
-                title={original.frozen ? "Unfreeze: its settings decide who gets it again" : "Freeze: keep it on the devices that have it, give it to no new one"}
+                title={
+                  original.frozen ? "Unfreeze: its settings decide who gets it again" : "Freeze: keep it on the devices that have it, give it to no new one"
+                }
                 onClick={() => freeze(original)}
                 className={cn(
                   "grid size-6 cursor-pointer place-items-center rounded-md hover:bg-surface-muted hover:text-primary",
@@ -202,11 +204,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
       id: "health",
       header: "Device health",
       cell: ({ row: { original } }) =>
-        readsDevices ? (
-          <Health data={counted?.get(original.name)?.counts} failed={uncounted} />
-        ) : (
-          <span className="text-xs text-ink-muted">—</span>
-        ),
+        readsDevices ? <Health data={counted?.get(original.name)?.counts} failed={uncounted} /> : <span className="text-xs text-ink-muted">—</span>,
     }),
     column.accessor("owners", {
       header: "Owner",
@@ -234,8 +232,11 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
       id: "changed",
       header: "Changed",
       // Left out for a person who may not read the change log.
-      cell: ({ row: { original: { last_change: last } } }) =>
-        last ? <Ago at={last.at} /> : <span className="text-xs text-ink-muted">—</span>,
+      cell: ({
+        row: {
+          original: { last_change: last },
+        },
+      }) => (last ? <Ago at={last.at} /> : <span className="text-xs text-ink-muted">—</span>),
     }),
   ]);
 }
@@ -338,12 +339,7 @@ export function FlagsPage() {
             </option>
           ))}
         </select>
-        <select
-          aria-label="Owner"
-          className={inline}
-          value={search.owner ?? ""}
-          onChange={(event) => ask({ owner: event.target.value || undefined })}
-        >
+        <select aria-label="Owner" className={inline} value={search.owner ?? ""} onChange={(event) => ask({ owner: event.target.value || undefined })}>
           <option value="">Any owner</option>
           {teams.data?.teams.map((team) => (
             <option key={team.id} value={`team:${team.id}`}>
@@ -374,16 +370,16 @@ export function FlagsPage() {
           columns={[
             ...(picking ? [pickColumn(picking, page.data.rows)] : []),
             ...columns({
-            project: search.project,
-            readsDevices,
-            counted: counts.data,
-            uncounted: counts.isError,
-            // A member changes only the flags they own.
-            may: (change, flag) => mayOnFlag(session.data, NEEDS[change], flag),
-            flip: (flag, change) => setConfirming({ flag, change }),
-            rollOut: setRolling,
-            freeze: setFreezing,
-            filterByOwner: (owner) => ask({ owner }),
+              project: search.project,
+              readsDevices,
+              counted: counts.data,
+              uncounted: counts.isError,
+              // A member changes only the flags they own.
+              may: (change, flag) => mayOnFlag(session.data, NEEDS[change], flag),
+              flip: (flag, change) => setConfirming({ flag, change }),
+              rollOut: setRolling,
+              freeze: setFreezing,
+              filterByOwner: (owner) => ask({ owner }),
             }),
           ]}
           rowKey={(flag) => flag.name}
@@ -400,12 +396,8 @@ export function FlagsPage() {
           noun={(total) => `${activeOnly ? "active " : ""}${total === 1 ? "flag" : "flags"}`}
         />
       )}
-      {confirming && session.data && (
-        <Confirm {...confirming} project={search.project} csrf={session.data.csrf} onClose={() => setConfirming(undefined)} />
-      )}
-      {rolling && session.data && (
-        <Rollout flag={rolling} project={search.project} csrf={session.data.csrf} onClose={() => setRolling(undefined)} />
-      )}
+      {confirming && session.data && <Confirm {...confirming} project={search.project} csrf={session.data.csrf} onClose={() => setConfirming(undefined)} />}
+      {rolling && session.data && <Rollout flag={rolling} project={search.project} csrf={session.data.csrf} onClose={() => setRolling(undefined)} />}
       {freezing && session.data && (
         <FreezeOrEnd flag={freezing} readsDevices={readsDevices} project={search.project} csrf={session.data.csrf} onClose={() => setFreezing(undefined)} />
       )}
@@ -421,9 +413,7 @@ export function FlagsPage() {
           }}
         />
       )}
-      {creating && session.data && (
-        <CreateFlag project={search.project} csrf={session.data.csrf} onClose={() => setCreating(false)} />
-      )}
+      {creating && session.data && <CreateFlag project={search.project} csrf={session.data.csrf} onClose={() => setCreating(false)} />}
     </>
   );
 }

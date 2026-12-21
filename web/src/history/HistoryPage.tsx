@@ -71,9 +71,7 @@ const columns = ({ project, open, toggle, filterBy }: Cells) =>
           >
             {original.by}
           </button>
-          {original.by_kind !== "person" && original.by_kind !== original.by && (
-            <span className="text-xs text-ink-muted">{original.by_kind}</span>
-          )}
+          {original.by_kind !== "person" && original.by_kind !== original.by && <span className="text-xs text-ink-muted">{original.by_kind}</span>}
         </div>
       ),
     }),
@@ -128,16 +126,14 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
   const flags = useQuery({
     queryKey: ["flags", project, "suggest", flagTyped],
     refetchInterval: false,
-    queryFn: async () =>
-      (await answered(operator(project).GET("/v1/flags", { params: { query: { q: flagTyped || undefined, limit: SUGGESTED } } }))).flags,
+    queryFn: async () => (await answered(operator(project).GET("/v1/flags", { params: { query: { q: flagTyped || undefined, limit: SUGGESTED } } }))).flags,
   });
   const [nameTyped, setNameTyped] = useState(search.by ?? "");
   const people = useQuery({
     queryKey: ["people", project, "suggest", nameTyped],
     enabled: readsPeople,
     refetchInterval: false,
-    queryFn: async () =>
-      (await answered(operator(project).GET("/v1/people", { params: { query: { q: nameTyped || undefined, limit: SUGGESTED } } }))).people,
+    queryFn: async () => (await answered(operator(project).GET("/v1/people", { params: { query: { q: nameTyped || undefined, limit: SUGGESTED } } }))).people,
   });
   // A key and a plugin make changes too, so those seen here are suggested with the people.
   const names = [...new Set([...(page.data?.rows ?? []).map(({ by }) => by), ...(people.data ?? []).map(({ name }) => name)])].sort();
@@ -153,14 +149,7 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
           onType={setFlagTyped}
           onPick={(flag) => ask({ flag })}
         />
-        <FilterBox
-          label="Who"
-          placeholder="Anyone"
-          value={search.by}
-          suggestions={names}
-          onType={setNameTyped}
-          onPick={(by) => ask({ by })}
-        />
+        <FilterBox label="Who" placeholder="Anyone" value={search.by} suggestions={names} onType={setNameTyped} onPick={(by) => ask({ by })} />
         <select
           aria-label="Action"
           className={inline}
@@ -208,12 +197,7 @@ export function HistoryPage() {
   return (
     <>
       <PageHeader title="History" />
-      {session &&
-        (may(session, "change-log.read") ? (
-          <Log readsPeople={may(session, "people.manage")} />
-        ) : (
-          <p>You can't see the project's history.</p>
-        ))}
+      {session && (may(session, "change-log.read") ? <Log readsPeople={may(session, "people.manage")} /> : <p>You can't see the project's history.</p>)}
     </>
   );
 }
