@@ -1,16 +1,23 @@
-//! The lookup plugin (IOF-339, IOF-341, IOF-342, IOF-344, IOF-352): a project's field source
-//! that asks an HTTP service the consumer runs about each device, shipped with `iof-server`.
-//! See "The lookup plugin" in `design/lookup.md`, and `docs/lookup.md` for setting it up.
+//! The lookup plugin (IOF-339 to IOF-342, IOF-344 to IOF-347, IOF-352): a project's field
+//! source that asks an HTTP service the consumer runs about each device, shipped with
+//! `iof-server`, with the actions `changed` and `try`. See "The lookup plugin" in
+//! `design/lookup.md`, and `docs/lookup.md` for setting it up.
 //!
 //! The server makes a new instance for each call, so what the plugin remembers of a device,
 //! what its last answered request said and when a request last got no answer, is in the
 //! device's key of its project's storage. Calls for different devices run side by side, so
 //! each writes only its own device's key, and a request that gets no answer also the
 //! project's `last-failure`, which only the status reads, where the last call to write wins.
+//!
+//! A caller's mark that a device changed is in keys that only `changed` writes: the device's
+//! `changed/<device>` and the project's `changed-all`, each a new random ID at each mark. A
+//! request keeps the marks it saw before it was sent, and the device is due while they differ
+//! from those now, so a mark made while a request is out still stands after it.
 
 use hmac::{Hmac, KeyInit, Mac};
 use iof_plugin::{
-    Description, Plugin, Question, Setting, SettingKind, StatusLine, Supplied, host, line, setting,
+    Access, Action, Description, Plugin, Question, Request, Schema, Setting, SettingKind,
+    StatusLine, Supplied, host, line, setting,
 };
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -25,6 +32,9 @@ const MOST_BODY: usize = 64 * 1024;
 
 /// The project key that holds the last request that got no answer, for the status.
 const LAST_FAILURE: &str = "last-failure";
+
+/// The project key of the last mark that every device changed.
+const CHANGED_ALL: &str = "changed-all";
 
 /// The settings, as a system admin gave them.
 struct Setup {
@@ -104,6 +114,19 @@ struct Kept {
     /// The URL that request went to: a request to another is not held back by it.
     #[serde(default)]
     failed_url: Option<String>,
+    /// The marks that request saw: a mark made since is not held back by it.
+    #[serde(default)]
+    failed_marks: Marks,
+}
+
+/// The marks that a device changed, as a request saw them before it was sent: each the ID
+/// of the last mark, or `None` when there was none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Marks {
+    #[serde(default)]
+    device: Option<String>,
+    #[serde(default)]
+    all: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +142,9 @@ struct Asked {
     fields: Vec<String>,
     firmware_version: Option<String>,
     hardware_revision: Option<String>,
+    /// The marks it saw.
+    #[serde(default)]
+    marks: Marks,
 }
 
 fn device_key(device: &str) -> String {
@@ -139,6 +165,25 @@ fn kept(question: &Question) -> Kept {
     }
 }
 
+fn changed_key(device: &str) -> String {
+    format!("changed/{device}")
+}
+
+/// The marks of the device now. One that can't be read is as if there were none.
+fn marks(question: &Question) -> Marks {
+    let read = |key: &str| match host::storage_get(Some(&question.project), key) {
+        Ok(held) => held.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) => {
+            host::log(&format!("lookup: cannot read its storage: {error:?}"));
+            None
+        }
+    };
+    Marks {
+        device: read(&changed_key(&question.device)),
+        all: read(CHANGED_ALL),
+    }
+}
+
 fn keep(question: &Question, kept: &Kept) {
     let bytes = serde_json::to_vec(kept).unwrap_or_default();
     if let Err(error) = host::storage_set(
@@ -154,16 +199,17 @@ fn keep(question: &Question, kept: &Kept) {
     }
 }
 
-/// Whether the device is to be asked about now (IOF-339): the server has no answer of the
-/// plugin's for it, or dropped the last, the answer is older than `refresh_seconds`, a field
-/// is named that the last request did not, or its versions or the service's URL differ from
-/// the last request's; unless a request to the same URL got no answer less than
-/// `retry_seconds` ago.
-fn due(question: &Question, kept: &Kept, setup: &Setup, now: i64) -> bool {
+/// Whether the device is to be asked about now (IOF-339, IOF-340): the server has no answer
+/// of the plugin's for it, or dropped the last, the answer is older than `refresh_seconds`, a
+/// field is named that the last request did not, its versions or the service's URL differ
+/// from the last request's, or a caller marked it changed since; unless a request to the same
+/// URL got no answer less than `retry_seconds` ago and no caller has marked it since.
+fn due(question: &Question, kept: &Kept, marks: &Marks, setup: &Setup, now: i64) -> bool {
     if kept
         .failed_at
         .is_some_and(|failed| now.saturating_sub(failed) < setup.retry_ms)
         && kept.failed_url.as_deref() == Some(&setup.url)
+        && kept.failed_marks == *marks
     {
         return false;
     }
@@ -180,6 +226,7 @@ fn due(question: &Question, kept: &Kept, setup: &Setup, now: i64) -> bool {
         || asked.firmware_version != question.firmware_version
         || asked.hardware_revision != question.hardware_revision
         || asked.url != setup.url
+        || asked.marks != *marks
 }
 
 /// The pairs of a JSON object in the order given, its names repeated as given.
@@ -210,20 +257,30 @@ struct Answer {
     fields: Pairs,
 }
 
-/// The values a 200 answer's body gives for the question's fields, or why it is no answer.
-/// A name the question does not ask about is left out, as the server would.
-fn values(question: &Question, body: &[u8]) -> Result<Vec<(String, String)>, String> {
+/// What IoF takes from an answer.
+struct Taken {
+    /// The values of the question's fields.
+    values: Vec<(String, String)>,
+    /// The names the answer gives that are none of them, which the server ignores.
+    ignored: Vec<String>,
+}
+
+/// What IoF takes from a 200 answer's body, or why it is no answer. A name the question does
+/// not ask about is left out, as the server would.
+fn values(question: &Question, body: &[u8]) -> Result<Taken, String> {
     if body.len() > MOST_BODY {
         return Err(format!("its body is over {MOST_BODY} bytes"));
     }
     let answer: Answer = serde_json::from_slice(body)
         .map_err(|error| format!("its body is not {{\"fields\": {{...}}}}: {error}"))?;
     let mut taken: Vec<(String, String)> = Vec::new();
+    let mut ignored: Vec<String> = Vec::new();
     for (name, value) in answer.fields.0 {
-        if taken.iter().any(|(given, _)| *given == name) {
+        if taken.iter().any(|(given, _)| *given == name) || ignored.contains(&name) {
             return Err(format!("it gives {name:?} more than once"));
         }
         if !question.fields.contains(&name) {
+            ignored.push(name);
             continue;
         }
         match value {
@@ -237,12 +294,30 @@ fn values(question: &Question, body: &[u8]) -> Result<Vec<(String, String)>, Str
             }
         }
     }
-    Ok(taken)
+    Ok(Taken {
+        values: taken,
+        ignored,
+    })
 }
 
-/// Asks the service about the device, once, and returns the values it gave or why it gave
-/// no answer.
-fn ask(question: &Question, setup: &Setup, now: i64) -> Result<Vec<(String, String)>, String> {
+/// Asks the service about the device, once, and returns what IoF takes or why it gave no
+/// answer.
+fn ask(question: &Question, setup: &Setup, now: i64) -> Result<Taken, String> {
+    answered(question, &send(question, setup, now)?)
+}
+
+/// What IoF takes from the service's response, or why it is no answer.
+fn answered(question: &Question, response: &host::HttpResponse) -> Result<Taken, String> {
+    match response.status {
+        200 => values(question, &response.body),
+        404 => Err("the service does not know it (404)".to_owned()),
+        status => Err(format!("the service answered {status}")),
+    }
+}
+
+/// Sends the service one request about the device, and returns its response, or why there
+/// was none.
+fn send(question: &Question, setup: &Setup, now: i64) -> Result<host::HttpResponse, String> {
     let mut body = json!({"project": question.project, "device_id": question.device});
     if let Some(firmware) = &question.firmware_version {
         body["firmware_version"] = json!(firmware);
@@ -251,12 +326,10 @@ fn ask(question: &Question, setup: &Setup, now: i64) -> Result<Vec<(String, Stri
         body["hardware_revision"] = json!(hardware);
     }
     let body = body.to_string();
-    let mut random = [0u8; 16];
-    getrandom::fill(&mut random).map_err(|error| format!("no random ID: {error}"))?;
-    let id = format!("lkp_{}", hex::encode(random));
+    let id = format!("lkp_{}", random_id()?);
     let timestamp = (now / 1000).to_string();
     let signature = sign(&setup.key, &id, &timestamp, &body);
-    let response = host::fetch(&host::HttpRequest {
+    host::fetch(&host::HttpRequest {
         method: "POST".to_owned(),
         url: setup.url.clone(),
         headers: vec![
@@ -270,12 +343,7 @@ fn ask(question: &Question, setup: &Setup, now: i64) -> Result<Vec<(String, Stri
     })
     .map_err(|error| match error {
         host::Error::NotGranted(why) | host::Error::Failed(why) => why,
-    })?;
-    match response.status {
-        200 => values(question, &response.body),
-        404 => Err("the service does not know it (404)".to_owned()),
-        status => Err(format!("the service answered {status}")),
-    }
+    })
 }
 
 /// The Standard Webhooks signature, `v1,<base64 HMAC-SHA256>` of `<id>.<timestamp>.<body>`.
@@ -292,6 +360,139 @@ fn origin(url: &str) -> &str {
         .find(['/', '?', '#'])
         .map_or(url.len(), |at| host + at);
     &url[..end]
+}
+
+/// A new random ID, of one mark or one request.
+fn random_id() -> Result<String, String> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|error| format!("no random ID: {error}"))?;
+    Ok(hex::encode(random))
+}
+
+/// `changed` (IOF-340): marks the devices named, each one IoF knows, or every device, so
+/// each is asked about at its next check-in, and answers what it marked.
+fn changed(request: &Request) -> Result<Value, String> {
+    let all = request.body["all"].as_bool().unwrap_or(false);
+    let mut devices: Vec<&str> = Vec::new();
+    for id in request.body["devices"].as_array().into_iter().flatten() {
+        let id = id
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("each of \"devices\" is a device's ID, which is not empty")?;
+        if !devices.contains(&id) {
+            devices.push(id);
+        }
+    }
+    match (all, devices.is_empty()) {
+        (true, false) => return Err("give \"devices\" or \"all\", not both".to_owned()),
+        (false, true) => {
+            return Err("give the \"devices\" that changed, or \"all\": true".to_owned());
+        }
+        _ => {}
+    }
+    // Only a device IoF knows is marked, so the marks are bounded by the project's devices,
+    // in a storage every project the plugin is granted shares. All are checked before any is
+    // marked.
+    for device in &devices {
+        read(
+            &request.project,
+            &format!("/v1/devices/{}", segment(device)),
+        )?;
+    }
+    let mark = random_id()?;
+    let project = Some(request.project.as_str());
+    let written = if all {
+        host::storage_set(project, CHANGED_ALL, mark.as_bytes())
+    } else {
+        devices.iter().try_for_each(|device| {
+            host::storage_set(project, &changed_key(device), mark.as_bytes())
+        })
+    };
+    // Those marked before a failure stay marked, and marking them again is harmless.
+    written.map_err(|error| format!("cannot keep the mark: {error:?}"))?;
+    Ok(json!({"all": all, "devices": devices}))
+}
+
+/// What the operator API answers a GET of `path` in `project`, or why it refused.
+fn read(project: &str, path: &str) -> Result<Value, String> {
+    let response = host::call(project, "GET", path, None)
+        .map_err(|error| format!("cannot read {path}: {error:?}"))?;
+    let body: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    match response.status {
+        200 => Ok(body),
+        status => Err(body["error"]
+            .as_str()
+            .map_or_else(|| format!("IoF answered {status} to {path}"), str::to_owned)),
+    }
+}
+
+/// `id` as one segment of a path.
+fn segment(id: &str) -> String {
+    id.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// `try` (IOF-346): asks the service about one device as a check-in would, whatever is kept
+/// of it, and answers the status and what IoF would take and ignore, storing nothing.
+fn tried(request: &Request) -> Result<Value, String> {
+    let setup = setup().map_err(|why| format!("it is not set up, so it asks nothing: {why}"))?;
+    let device = request.body["device"]
+        .as_str()
+        .filter(|device| !device.is_empty())
+        .ok_or("\"device\" is a device's ID, which is not empty")?;
+    let project = request.project.as_str();
+    let shown = read(project, &format!("/v1/devices/{}", segment(device)))?;
+    let listed = read(project, "/v1/fields")?;
+    let fields: Vec<String> = listed["plugin"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|name| name.as_str().map(str::to_owned))
+        .collect();
+    if fields.is_empty() {
+        return Err(
+            "the project has no field a plugin sets, so the plugin asks about no device".to_owned(),
+        );
+    }
+    let version = |name: &str| shown[name].as_str().map(str::to_owned);
+    let question = Question {
+        project: project.to_owned(),
+        device: device.to_owned(),
+        firmware_version: version("firmware_version"),
+        hardware_revision: version("hardware_revision"),
+        fields,
+        supplied_at: None,
+    };
+    let now = i64::try_from(host::now().map_err(|error| format!("no clock: {error:?}"))?)
+        .unwrap_or(i64::MAX);
+    let mut answer = json!({"device": device});
+    let response = match send(&question, &setup, now) {
+        Ok(response) => response,
+        Err(why) => {
+            answer["no_answer"] = json!(why);
+            return Ok(answer);
+        }
+    };
+    answer["status"] = json!(response.status);
+    match answered(&question, &response) {
+        Ok(taken) => {
+            let takes: serde_json::Map<String, Value> = taken
+                .values
+                .into_iter()
+                .map(|(name, value)| (name, json!(value)))
+                .collect();
+            answer["takes"] = Value::Object(takes);
+            answer["ignored"] = json!(taken.ignored);
+        }
+        Err(why) => answer["no_answer"] = json!(why),
+    }
+    Ok(answer)
 }
 
 struct Lookup;
@@ -335,7 +536,55 @@ impl Plugin for Lookup {
                     SettingKind::Boolean,
                 ),
             ],
-            actions: Vec::new(),
+            actions: vec![
+                Action::new(
+                    "changed",
+                    "Marks devices whose records changed, or every device, so each is asked \
+                     about at its next check-in",
+                    // What the service says decides which devices a group holds.
+                    Access::ManagingGroups,
+                    Schema::object()
+                        .property(
+                            "devices",
+                            Schema::array(Schema::text())
+                                .title("Devices")
+                                .description("The IDs of the devices that changed"),
+                        )
+                        .property(
+                            "all",
+                            Schema::boolean()
+                                .title("All")
+                                .description("Every device of the project changed"),
+                        ),
+                )
+                .answers(
+                    Schema::object()
+                        .required("all", Schema::boolean().title("All"))
+                        .required("devices", Schema::array(Schema::text()).title("Devices")),
+                ),
+                // It stores nothing, but its request to the service is a POST, which an
+                // action that changes nothing may not send.
+                Action::new(
+                    "try",
+                    "Asks the service about one device now, and says what IoF would take and \
+                     ignore, keeping nothing",
+                    Access::ManagingGroups,
+                    Schema::object().required(
+                        "device",
+                        Schema::text()
+                            .title("Device")
+                            .description("The device's ID"),
+                    ),
+                )
+                .answers(
+                    Schema::object()
+                        .required("device", Schema::text().title("Device"))
+                        .property("status", Schema::integer().title("Status"))
+                        .property("takes", Schema::any().title("Takes"))
+                        .property("ignored", Schema::array(Schema::text()).title("Ignored"))
+                        .property("no_answer", Schema::text().title("No answer")),
+                ),
+            ],
             guide: None,
             attachments: Vec::new(),
         }
@@ -350,11 +599,13 @@ impl Plugin for Lookup {
         let now = i64::try_from(host::now().map_err(|error| format!("no clock: {error:?}"))?)
             .unwrap_or(i64::MAX);
         let mut kept = kept(&question);
-        if !due(&question, &kept, &setup, now) {
+        // Read before the request, so a mark made while it is out is newer than these.
+        let marks = marks(&question);
+        if !due(&question, &kept, &marks, &setup, now) {
             return Ok(Supplied::Unchanged);
         }
         match ask(&question, &setup, now) {
-            Ok(values) => {
+            Ok(taken) => {
                 kept.asked = Some(Asked {
                     at: now,
                     supplied_before: question.supplied_at,
@@ -362,11 +613,13 @@ impl Plugin for Lookup {
                     fields: question.fields.clone(),
                     firmware_version: question.firmware_version.clone(),
                     hardware_revision: question.hardware_revision.clone(),
+                    marks,
                 });
                 kept.failed_at = None;
                 kept.failed_url = None;
+                kept.failed_marks = Marks::default();
                 keep(&question, &kept);
-                Ok(Supplied::Values(values))
+                Ok(Supplied::Values(taken.values))
             }
             Err(why) => {
                 host::log(&format!(
@@ -375,6 +628,7 @@ impl Plugin for Lookup {
                 ));
                 kept.failed_at = Some(now);
                 kept.failed_url = Some(setup.url.clone());
+                kept.failed_marks = marks;
                 keep(&question, &kept);
                 let failure = json!({"at": now, "device": question.device, "why": why});
                 let _ = host::storage_set(
@@ -385,6 +639,15 @@ impl Plugin for Lookup {
                 Ok(Supplied::Unchanged)
             }
         }
+    }
+
+    fn act(request: Request) -> Result<String, String> {
+        let answer = match request.action.as_str() {
+            "changed" => changed(&request)?,
+            "try" => tried(&request)?,
+            other => return Err(format!("there is no action \"{other}\"")),
+        };
+        Ok(answer.to_string())
     }
 
     fn status() -> Vec<StatusLine> {

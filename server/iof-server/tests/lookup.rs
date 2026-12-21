@@ -384,6 +384,13 @@ async fn each_kind_of_no_answer_keeps_the_values_and_waits_retry_seconds() {
             ),
         ),
         (
+            "a name that is no field, twice",
+            ResponseTemplate::new(200).set_body_raw(
+                r#"{"fields":{"channel":"x","site":"a","site":"b"}}"#,
+                "application/json",
+            ),
+        ),
+        (
             "over 64 KiB",
             fields(json!({"channel": "x", "other": "y".repeat(64 * 1024)})),
         ),
@@ -876,4 +883,552 @@ async fn sample_answers(secret: &str) {
         .await
         .unwrap();
     assert_eq!(forged.status().as_u16(), 401);
+}
+
+// The actions (IOF-340, IOF-345, IOF-346, IOF-347).
+
+/// Calls the plugin's `action` with `token` in `project`.
+async fn act(
+    install: &Install,
+    token: &str,
+    project: &str,
+    action: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let path = format!("/v1/plugins/lookup/actions/{action}");
+    install
+        .call(token, project, Method::POST, &path, Some(body))
+        .await
+}
+
+/// Calls `action` as the system admin, who is a project admin, and expects it done.
+async fn done(install: &Install, action: &str, body: Value) -> Value {
+    let (status, answer) = act(install, &install.root, "default", action, body).await;
+    assert_eq!(status, StatusCode::OK, "{action}: {answer}");
+    answer
+}
+
+/// A service whose answer each test sets.
+async fn answering(answer: ResponseTemplate) -> MockServer {
+    let server = MockServer::start().await;
+    set_answer(&server, answer).await;
+    server
+}
+
+async fn set_answer(server: &MockServer, answer: ResponseTemplate) {
+    server.reset().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(answer)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_device_said_to_have_changed_is_asked_about_and_its_set_follows_the_new_answer() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    assert!(lists_on(&check_in(&install, "d1").await));
+    check_in(&install, "d2").await;
+    // The record changes, and until IoF is told, the old answer stands.
+    set_answer(&service, fields(json!({"channel": "stable"}))).await;
+    check_in(&install, "d1").await;
+    assert_eq!(asked(&service).await.len(), 0);
+
+    let answer = done(&install, "changed", json!({"devices": ["d1", "d1"]})).await;
+
+    assert_eq!(answer, json!({"all": false, "devices": ["d1"]}));
+    let answer = check_in(&install, "d1").await;
+    assert!(!lists_on(&answer), "{answer}");
+    assert_eq!(values(&install, "d1").await, json!({"channel": "stable"}));
+    assert_eq!(asked(&service).await.len(), 1);
+    // Once, and only the device named.
+    check_in(&install, "d1").await;
+    check_in(&install, "d2").await;
+    assert_eq!(asked(&service).await.len(), 1);
+    assert_eq!(values(&install, "d2").await, json!({"channel": "beta"}));
+}
+
+#[tokio::test]
+async fn all_changed_asks_about_every_device_once() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    for device in ["d1", "d2"] {
+        check_in(&install, device).await;
+    }
+    set_answer(&service, fields(json!({"channel": "stable"}))).await;
+
+    let answer = done(&install, "changed", json!({"all": true})).await;
+
+    assert_eq!(answer, json!({"all": true, "devices": []}));
+    for device in ["d1", "d2", "d1", "d2"] {
+        check_in(&install, device).await;
+    }
+    assert_eq!(asked(&service).await.len(), 2);
+    for device in ["d1", "d2"] {
+        assert_eq!(values(&install, device).await, json!({"channel": "stable"}));
+    }
+    // A device new since is asked about as any new device is, and only once.
+    check_in(&install, "d3").await;
+    check_in(&install, "d3").await;
+    assert_eq!(asked(&service).await.len(), 3);
+}
+
+#[tokio::test]
+async fn a_device_said_to_have_changed_is_asked_about_within_retry_seconds_of_no_answer() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = fleet().await;
+    let mut given = settings(&format!("{}/devices", service.uri()));
+    given["refresh_seconds"] = json!("0");
+    lookup(&install, &service.address().to_string(), given).await;
+    check_in(&install, "d1").await;
+    set_answer(&service, ResponseTemplate::new(500)).await;
+    check_in(&install, "d1").await;
+    check_in(&install, "d1").await;
+    assert_eq!(asked(&service).await.len(), 1);
+    set_answer(&service, fields(json!({"channel": "stable"}))).await;
+
+    done(&install, "changed", json!({"devices": ["d1"]})).await;
+    check_in(&install, "d1").await;
+
+    assert_eq!(asked(&service).await.len(), 1);
+    assert_eq!(values(&install, "d1").await, json!({"channel": "stable"}));
+    // And a mark of every device does it too.
+    set_answer(&service, ResponseTemplate::new(500)).await;
+    check_in(&install, "d1").await;
+    check_in(&install, "d1").await;
+    assert_eq!(asked(&service).await.len(), 1);
+    done(&install, "changed", json!({"all": true})).await;
+    check_in(&install, "d1").await;
+    assert_eq!(asked(&service).await.len(), 2);
+}
+
+/// A service that holds each request until it is let go, then answers `{"fields":
+/// {"channel": <channel>}}` with the channel set then, and counts the requests.
+struct Gate {
+    address: std::net::SocketAddr,
+    came: Arc<tokio::sync::Notify>,
+    go: Arc<tokio::sync::Semaphore>,
+    channel: Arc<std::sync::Mutex<String>>,
+    count: Arc<AtomicUsize>,
+}
+
+impl Gate {
+    async fn start() -> Gate {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gate = Gate {
+            address: listener.local_addr().unwrap(),
+            came: Arc::new(tokio::sync::Notify::new()),
+            go: Arc::new(tokio::sync::Semaphore::new(0)),
+            channel: Arc::new(std::sync::Mutex::new("beta".to_owned())),
+            count: Arc::new(AtomicUsize::new(0)),
+        };
+        let (came, go, channel, count) = (
+            gate.came.clone(),
+            gate.go.clone(),
+            gate.channel.clone(),
+            gate.count.clone(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let (came, go, channel, count) =
+                    (came.clone(), go.clone(), channel.clone(), count.clone());
+                tokio::spawn(async move {
+                    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                    let mut read = Vec::new();
+                    let mut buffer = [0u8; 4096];
+                    // The headers and the body, whose length they give.
+                    loop {
+                        let text = String::from_utf8_lossy(&read).to_lowercase();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let length = text
+                                .lines()
+                                .find_map(|line| line.strip_prefix("content-length: "))
+                                .map_or(0, |length| length.trim().parse().unwrap());
+                            if read.len() >= end + 4 + length {
+                                break;
+                            }
+                        }
+                        match socket.read(&mut buffer).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read_now) => read.extend_from_slice(&buffer[..read_now]),
+                        }
+                    }
+                    count.fetch_add(1, Ordering::SeqCst);
+                    came.notify_waiters();
+                    go.acquire().await.unwrap().forget();
+                    let channel = channel.lock().unwrap().clone();
+                    let body = json!({"fields": {"channel": channel}}).to_string();
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        });
+        gate
+    }
+
+    fn answer(&self, channel: &str) {
+        *self.channel.lock().unwrap() = channel.to_owned();
+    }
+
+    fn count(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+
+    /// Waits until the service has had `count` requests.
+    async fn arrived(&self, count: usize) {
+        loop {
+            let came = self.came.notified();
+            if self.count() >= count {
+                return;
+            }
+            came.await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_mark_made_while_a_request_is_out_still_stands_after_it() {
+    let gate = Gate::start().await;
+    let install = fleet().await;
+    let address = gate.address.to_string();
+    lookup(
+        &install,
+        &address,
+        settings(&format!("http://{address}/devices")),
+    )
+    .await;
+
+    // The record changes while the first request is out, and the answer is the old one.
+    let (answer, ()) = tokio::join!(check_in(&install, "d1"), async {
+        gate.arrived(1).await;
+        done(&install, "changed", json!({"devices": ["d1"]})).await;
+        gate.go.add_permits(1);
+    });
+
+    assert!(lists_on(&answer), "{answer}");
+    assert_eq!(values(&install, "d1").await, json!({"channel": "beta"}));
+    gate.answer("stable");
+    gate.go.add_permits(1);
+    let answer = check_in(&install, "d1").await;
+    assert!(!lists_on(&answer), "{answer}");
+    assert_eq!(values(&install, "d1").await, json!({"channel": "stable"}));
+    assert_eq!(gate.count(), 2);
+    // That answer came after the mark, so the device is not asked about again.
+    check_in(&install, "d1").await;
+    assert_eq!(gate.count(), 2);
+    // Nor is a mark of every device made while a request is out lost.
+    done(&install, "changed", json!({"devices": ["d1"]})).await;
+    gate.answer("beta");
+    tokio::join!(check_in(&install, "d1"), async {
+        gate.arrived(3).await;
+        done(&install, "changed", json!({"all": true})).await;
+        gate.go.add_permits(1);
+    });
+    gate.go.add_permits(1);
+    check_in(&install, "d1").await;
+    assert_eq!(gate.count(), 4);
+}
+
+#[tokio::test]
+async fn changed_names_devices_or_all_and_not_both() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    let cases = [
+        (
+            json!({}),
+            "give the \"devices\" that changed, or \"all\": true",
+        ),
+        (
+            json!({"devices": []}),
+            "give the \"devices\" that changed, or \"all\": true",
+        ),
+        (
+            json!({"all": false}),
+            "give the \"devices\" that changed, or \"all\": true",
+        ),
+        (
+            json!({"devices": ["d1"], "all": true}),
+            "give \"devices\" or \"all\", not both",
+        ),
+        (
+            json!({"devices": [""]}),
+            "each of \"devices\" is a device's ID, which is not empty",
+        ),
+    ];
+    for (body, why) in cases {
+        let (status, answer) = act(&install, &install.root, "default", "changed", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"], why);
+    }
+    // The server holds a body to the input before the plugin sees it.
+    let (status, _) = act(
+        &install,
+        &install.root,
+        "default",
+        "changed",
+        json!({"devices": "d1"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn changed_refuses_a_device_iof_does_not_know() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    check_in(&install, "d1").await;
+    let before = stored(&install).await;
+
+    let (status, answer) = act(
+        &install,
+        &install.root,
+        "default",
+        "changed",
+        json!({"devices": ["d1", "SN 1/2"]}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"], "no device has the ID \"SN 1/2\"");
+    // Nothing is marked, not even the device IoF knows.
+    assert_eq!(stored(&install).await, before);
+    // Nor one removed since it checked in.
+    let path = "/connector/v1/devices/d9/check-ins";
+    let body = json!({"report": report("d9", "1.0.0", "A")});
+    let (status, _) = install
+        .call(
+            &install.connector,
+            "default",
+            Method::POST,
+            path,
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    install.ok(Method::DELETE, "/v1/devices/d9", None).await;
+    let (status, answer) = act(
+        &install,
+        &install.root,
+        "default",
+        "changed",
+        json!({"devices": ["d9"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"], "no device has the ID \"d9\"");
+}
+
+/// Every key of the plugin's storage, with its value.
+async fn stored(install: &Install) -> Vec<(String, Vec<u8>)> {
+    sqlx::query_as("SELECT key, value FROM plugin_storage ORDER BY key")
+        .fetch_all(&install.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn try_says_what_iof_would_take_and_ignore_and_keeps_nothing() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    check_in_with(&install, "d1", "1.2.0", "B").await;
+    let before = stored(&install).await;
+    set_answer(
+        &service,
+        fields(json!({"channel": "stable", "tier": "vip", "site": "oslo"})),
+    )
+    .await;
+
+    let answer = done(&install, "try", json!({"device": "d1"})).await;
+
+    assert_eq!(
+        answer,
+        json!({"device": "d1", "status": 200, "takes": {"channel": "stable"},
+               "ignored": ["site", "tier"]})
+    );
+    let asked = asked(&service).await;
+    assert_eq!(asked.len(), 1);
+    let body: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    assert_eq!(
+        body,
+        json!({"project": "default", "device_id": "d1", "firmware_version": "1.2.0",
+               "hardware_revision": "B"})
+    );
+    assert!(signed(&asked[0], SECRET.as_bytes()));
+    assert_eq!(stored(&install).await, before);
+    assert_eq!(values(&install, "d1").await, json!({"channel": "beta"}));
+    // Nor does it make the device due: the check-in after asks nothing.
+    check_in_with(&install, "d1", "1.2.0", "B").await;
+    assert_eq!(values(&install, "d1").await, json!({"channel": "beta"}));
+    assert_eq!(service.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn try_says_why_an_answer_is_none_and_keeps_nothing() {
+    let (refusing, _) = hang_up().await;
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = fleet().await;
+    install
+        .install("lookup", &component("lookup"), 32 << 20, 10_000)
+        .await;
+    let mut granted = grant(&service.address().to_string());
+    granted["hosts"] = json!([service.address().to_string(), refusing.to_string()]);
+    install.grant("lookup", granted).await;
+    let url = format!("{}/devices", service.uri());
+    install.settings("lookup", settings(&url)).await;
+    install.enable("lookup", true).await;
+    install.plugins.run_due().await;
+    check_in(&install, "d1").await;
+    let before = stored(&install).await;
+    for (answer, expected) in [
+        (
+            ResponseTemplate::new(404),
+            json!({"device": "d1", "status": 404,
+                   "no_answer": "the service does not know it (404)"}),
+        ),
+        (
+            ResponseTemplate::new(200).set_body_raw(
+                r#"{"fields":{"channel":"x","site":"a","site":"b"}}"#,
+                "application/json",
+            ),
+            json!({"device": "d1", "status": 200,
+                   "no_answer": "it gives \"site\" more than once"}),
+        ),
+        (
+            fields(json!({"channel": 7})),
+            json!({"device": "d1", "status": 200,
+                   "no_answer": "the value of \"channel\" is not text with no control characters"}),
+        ),
+    ] {
+        set_answer(&service, answer).await;
+        assert_eq!(
+            done(&install, "try", json!({"device": "d1"})).await,
+            expected
+        );
+        assert_eq!(stored(&install).await, before);
+    }
+    // No connection: no status.
+    let mut given = settings(&format!("http://{refusing}/devices"));
+    given["timeout_ms"] = json!("2000");
+    install.settings("lookup", given).await;
+    install.plugins.run_due().await;
+    let before_url = stored(&install).await;
+    let answer = done(&install, "try", json!({"device": "d1"})).await;
+    assert_eq!(answer["device"], "d1");
+    assert!(answer.get("status").is_none(), "{answer}");
+    assert!(answer["no_answer"].is_string(), "{answer}");
+    assert_eq!(stored(&install).await, before_url);
+    assert_eq!(values(&install, "d1").await, json!({"channel": "beta"}));
+}
+
+#[tokio::test]
+async fn try_is_refused_a_device_iof_does_not_know_and_while_it_is_not_set_up() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    let refused = |body: Value| async {
+        let (status, answer) = act(&install, &install.root, "default", "try", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        answer["error"].as_str().unwrap().to_owned()
+    };
+
+    assert_eq!(
+        refused(json!({"device": "SN 1/2"})).await,
+        "no device has the ID \"SN 1/2\""
+    );
+    assert_eq!(
+        refused(json!({"device": ""})).await,
+        "\"device\" is a device's ID, which is not empty"
+    );
+    let mut given = settings(&format!("{}/devices", service.uri()));
+    given.as_object_mut().unwrap().remove("secret");
+    install.settings("lookup", given).await;
+    install.plugins.run_due().await;
+    check_in(&install, "d1").await;
+    assert_eq!(
+        refused(json!({"device": "d1"})).await,
+        "it is not set up, so it asks nothing: secret is not set"
+    );
+    assert_eq!(asked(&service).await.len(), 0);
+}
+
+#[tokio::test]
+async fn try_is_refused_in_a_project_with_no_field_a_plugin_sets() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = Install::new().await;
+    let url = format!("{}/devices", service.uri());
+    lookup(&install, &service.address().to_string(), settings(&url)).await;
+    check_in(&install, "d1").await;
+
+    let (status, answer) = act(
+        &install,
+        &install.root,
+        "default",
+        "try",
+        json!({"device": "d1"}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the project has no field a plugin sets, so the plugin asks about no device"
+    );
+}
+
+#[tokio::test]
+async fn each_action_needs_managing_groups_in_a_project_it_is_granted() {
+    let service = answering(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    check_in(&install, "d1").await;
+    let key = |name: &'static str, level: &'static str| {
+        let install = &install;
+        async move {
+            let body = json!({"name": name, "kind": "operator", "level": level});
+            let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+            made["key"].as_str().unwrap().to_owned()
+        }
+    };
+    let viewer = key("eve", "viewer").await;
+    let member = key("bea", "member").await;
+    let admin = key("oli", "project_admin").await;
+    let bodies = [
+        ("changed", json!({"devices": ["d1"]})),
+        ("try", json!({"device": "d1"})),
+    ];
+    for (action, body) in bodies {
+        // Neither a viewer nor a member manages groups.
+        for (token, name, level) in [(&viewer, "eve", "a viewer"), (&member, "bea", "a member")] {
+            let (status, answer) = act(&install, token, "default", action, body.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
+            assert_eq!(
+                answer["error"],
+                format!(
+                    "this needs the permission groups.manage, and the key \"{name}\" is {level}"
+                ),
+                "{action}"
+            );
+        }
+        // A connector's key has no level (IOF-301).
+        let (status, _) = act(
+            &install,
+            &install.connector,
+            "default",
+            action,
+            body.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{action}");
+        // A project the plugin is not granted has no such action.
+        let (status, answer) = act(&install, &install.root, "lab", action, body.clone()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{action}: {answer}");
+        // A project admin may.
+        let (status, answer) = act(&install, &admin, "default", action, body).await;
+        assert_eq!(status, StatusCode::OK, "{action}: {answer}");
+    }
+    // Only the project admin's try asked the service, besides the check-in.
+    assert_eq!(asked(&service).await.len(), 2);
 }
