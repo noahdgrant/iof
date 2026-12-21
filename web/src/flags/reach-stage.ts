@@ -108,10 +108,7 @@ export function stageOf(flag: Flag): Stage {
 function named({ settings }: Flag): string | undefined {
   const groups = Object.values(settings.groups).filter(reaches).length;
   const devices = Object.values(settings.devices).filter(reaches).length;
-  const parts = [
-    groups > 0 && `${groups} ${groups === 1 ? "group" : "groups"}`,
-    devices > 0 && `${devices} ${devicesWord(devices)}`,
-  ].filter(Boolean);
+  const parts = [groups > 0 && `${groups} ${groups === 1 ? "group" : "groups"}`, devices > 0 && `${devices} ${devicesWord(devices)}`].filter(Boolean);
   return parts.length ? parts.join(" and ") : undefined;
 }
 
@@ -119,10 +116,7 @@ function named({ settings }: Flag): string | undefined {
 function excepted({ settings }: Flag): string | undefined {
   const groups = Object.values(settings.groups).filter((value) => !reaches(value)).length;
   const devices = Object.values(settings.devices).filter((value) => !reaches(value)).length;
-  const parts = [
-    groups > 0 && `${groups} ${groups === 1 ? "group" : "groups"}`,
-    devices > 0 && `${devices} ${devicesWord(devices)}`,
-  ].filter(Boolean);
+  const parts = [groups > 0 && `${groups} ${groups === 1 ? "group" : "groups"}`, devices > 0 && `${devices} ${devicesWord(devices)}`].filter(Boolean);
   return parts.length ? parts.join(" and ") : undefined;
 }
 
@@ -204,11 +198,12 @@ export function reachOf(flag: Flag, offers: Offers): Reach {
     why = "Start small: a group whose devices someone watches.";
     order = ["add-group", "add-device", "create-schedule"];
   } else if (stage === "groups") {
-    why = live?.state === "running"
-      ? "The schedule raises it. A change by hand pauses the schedule."
-      : allowed["create-schedule"]
-      ? "Widen it in steps: a schedule raises its share while devices confirm it."
-      : "Widen it: a share of every device, then more.";
+    why =
+      live?.state === "running"
+        ? "The schedule raises it. A change by hand pauses the schedule."
+        : allowed["create-schedule"]
+          ? "Widen it in steps: a schedule raises its share while devices confirm it."
+          : "Widen it: a share of every device, then more.";
     order = ["create-schedule", "add-group", "rollout", "pause-schedule", "resume-schedule"];
   } else if (stage === "percent") {
     why =

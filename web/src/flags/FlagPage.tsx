@@ -109,9 +109,7 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
     queryKey: ["history", project, flag.name],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      answered(
-        operator(project).GET("/v1/change-log", { params: { query: { flag: flag.name, sort: "-id", limit: 20, cursor: pageParam } } }),
-      ),
+      answered(operator(project).GET("/v1/change-log", { params: { query: { flag: flag.name, sort: "-id", limit: 20, cursor: pageParam } } })),
     getNextPageParam: (page) => page.next_cursor,
   });
   const entries = pages.data?.pages.flatMap((page) => page.entries) ?? [];
@@ -119,7 +117,11 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
     <>
       <div className="rounded-lg border border-line bg-surface">
         {pages.isPending && <p className="px-4 py-2.5">Loading…</p>}
-        {pages.isError && <p role="alert" className="px-4 py-2.5">{pages.error.message}</p>}
+        {pages.isError && (
+          <p role="alert" className="px-4 py-2.5">
+            {pages.error.message}
+          </p>
+        )}
         {pages.data && entries.length === 0 && <p className="px-4 py-2.5">No changes yet.</p>}
         <ol aria-label="History">
           {entries.map((entry) => (
@@ -216,8 +218,7 @@ export function FlagPage() {
           {done ? (
             <Badge kind="good">Rolled out</Badge>
           ) : (
-            word !== "Frozen" &&
-            (lifecycle === "active" || word === "Disabled") && <Badge kind={TAGS[word]}>{word}</Badge>
+            word !== "Frozen" && (lifecycle === "active" || word === "Disabled") && <Badge kind={TAGS[word]}>{word}</Badge>
           )}
           {flag.frozen && <FrozenBadge />}
           <span className="mr-auto" />
@@ -238,10 +239,7 @@ export function FlagPage() {
             </ChangeButton>
           )}
           {may.freeze && (
-            <ChangeButton
-              offer={flag.frozen ? "Unfreeze" : "Freeze"}
-              onClick={() => setAsked({ kind: "freeze", change: flag.frozen ? "unfreeze" : "freeze" })}
-            >
+            <ChangeButton offer={flag.frozen ? "Unfreeze" : "Freeze"} onClick={() => setAsked({ kind: "freeze", change: flag.frozen ? "unfreeze" : "freeze" })}>
               {flag.frozen ? "Unfreeze" : "Freeze"}
             </ChangeButton>
           )}
@@ -275,9 +273,7 @@ export function FlagPage() {
         onStep={take}
       />
 
-      {lifecycle !== "active" && (
-        <ClosedBanner flag={flag} outcome={lifecycle} counts={counts} project={project} readsDevices={readsDevices} />
-      )}
+      {lifecycle !== "active" && <ClosedBanner flag={flag} outcome={lifecycle} counts={counts} project={project} readsDevices={readsDevices} />}
 
       {/* What was last read stays, and so does a change under way, when reading it again fails. */}
       {read.isError && <p role="alert">{read.error.message}</p>}
@@ -292,14 +288,7 @@ export function FlagPage() {
             : "The flag is closed, so its settings are not used. They are kept, and come back if it is reopened."}
         </p>
       </div>
-      <Rules
-        flag={flag}
-        project={project}
-        counts={counts}
-        may={may}
-        readsDevices={readsDevices}
-        ask={setAsked}
-      />
+      <Rules flag={flag} project={project} counts={counts} may={may} readsDevices={readsDevices} ask={setAsked} />
 
       <div className="grid items-start gap-x-4 gap-y-3 lg:grid-cols-2">
         <Owners
@@ -313,7 +302,8 @@ export function FlagPage() {
           project={project}
           // The server tells the project's fields to anyone with a level.
           readsFields={session.data.level !== null}
-          onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined} />
+          onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined}
+        />
       </div>
 
       <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create")} />
@@ -336,15 +326,8 @@ export function FlagPage() {
 
       {ends("flags.delete") && (
         <section aria-label="Delete" className="mt-8 flex flex-wrap items-center gap-3 border-t border-line pt-3">
-          <p className="mr-auto text-xs text-ink-muted">
-            Made this flag by mistake? To finish with a flag, close it instead of deleting it.
-          </p>
-          <ChangeButton
-            plain
-            offer="Delete"
-            onClick={() => setDeleting(true)}
-            className="cursor-pointer text-xs text-ink-muted underline hover:text-crit"
-          >
+          <p className="mr-auto text-xs text-ink-muted">Made this flag by mistake? To finish with a flag, close it instead of deleting it.</p>
+          <ChangeButton plain offer="Delete" onClick={() => setDeleting(true)} className="cursor-pointer text-xs text-ink-muted underline hover:text-crit">
             Delete
           </ChangeButton>
         </section>
@@ -374,9 +357,7 @@ export function FlagPage() {
         ) : (
           <Unfreeze {...context} flag={flag} readsDevices={readsDevices} />
         ))}
-      {asked?.kind === "set" && (
-        <SettingChange {...context} flag={flag.name} target={asked.target} value={asked.value} waits={flag.frozen !== null} />
-      )}
+      {asked?.kind === "set" && <SettingChange {...context} flag={flag.name} target={asked.target} value={asked.value} waits={flag.frozen !== null} />}
       {asked?.kind === "rollout" && <Rollout {...context} flag={flag} group={asked.group} />}
       {asked?.kind === "retry" && <Retry {...context} flag={flag.name} device={asked.device} asks={asked.asks} frozen={flag.frozen !== null} />}
       {asked?.kind === "add" && (
@@ -394,33 +375,13 @@ export function FlagPage() {
       {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
       {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (
-        <CloseFlag
-          {...context}
-          flag={flag}
-          readsDevices={readsDevices}
-          mayKeep={setsAll}
-          chosen={chosen}
-          onClose={() => setMoving(undefined)}
-        />
+        <CloseFlag {...context} flag={flag} readsDevices={readsDevices} mayKeep={setsAll} chosen={chosen} onClose={() => setMoving(undefined)} />
       )}
       {scheduling === "create" && (
-        <CreateSchedule
-          {...context}
-          flag={flag.name}
-          everywhere={may.setAll}
-          reads={readsDevices}
-          onClose={() => setScheduling(undefined)}
-        />
+        <CreateSchedule {...context} flag={flag.name} everywhere={may.setAll} reads={readsDevices} onClose={() => setScheduling(undefined)} />
       )}
       {typeof scheduling === "object" && <MoveSchedule {...context} {...scheduling} onClose={() => setScheduling(undefined)} />}
-      {moving === "reopen" && (
-        <Reopen
-          {...context}
-          flag={flag}
-          readsDevices={readsDevices}
-          onClose={() => setMoving(undefined)}
-        />
-      )}
+      {moving === "reopen" && <Reopen {...context} flag={flag} readsDevices={readsDevices} onClose={() => setMoving(undefined)} />}
     </>
   );
 }

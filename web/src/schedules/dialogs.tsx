@@ -75,7 +75,9 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
       danger={move === "stop"}
       change={() => MOVES[move](project, csrf, { flag, ...(group === null ? {} : { group }) })}
     >
-      <p className="mb-1 font-medium">For {targetOf(group)}, at {placeOf(schedule)}</p>
+      <p className="mb-1 font-medium">
+        For {targetOf(group)}, at {placeOf(schedule)}
+      </p>
       <p>{says(schedule)}</p>
     </ChangeDialog>
   );
@@ -87,7 +89,8 @@ const BLANK: Draft = { percent: "", wait: "", unit: "hours" };
 export const scheduleTemplatesQuery = (project: string | undefined, csrf: string, reads: boolean) => ({
   queryKey: ["schedule-templates", project],
   enabled: reads,
-  queryFn: () => answered(act<{ schedule_templates: ScheduleTemplate[]; missing?: { name: string; chosen_in: string[] }[] }>(project, csrf, "schedule-template-list", {})),
+  queryFn: () =>
+    answered(act<{ schedule_templates: ScheduleTemplate[]; missing?: { name: string; chosen_in: string[] }[] }>(project, csrf, "schedule-template-list", {})),
 });
 
 function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: (() => void) | undefined }) {
@@ -175,10 +178,25 @@ export function PlanFields({ typed, onChange }: { typed: Typed; onChange: (typed
       </fieldset>
       <div className="flex flex-wrap gap-x-5">
         <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
-          <input type="number" required min={0} max={100} className={field} value={share} onChange={(event) => onChange({ ...typed, share: event.target.value })} />
+          <input
+            type="number"
+            required
+            min={0}
+            max={100}
+            className={field}
+            value={share}
+            onChange={(event) => onChange({ ...typed, share: event.target.value })}
+          />
         </Labelled>
         <Labelled label="Pause when more devices than this revert" className="flex-1 basis-40">
-          <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => onChange({ ...typed, limit: event.target.value })} />
+          <input
+            type="number"
+            min={0}
+            placeholder="No limit"
+            className={field}
+            value={limit}
+            onChange={(event) => onChange({ ...typed, limit: event.target.value })}
+          />
         </Labelled>
       </div>
     </>
@@ -267,11 +285,7 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
   const bar = held && barred(held);
   const first = scheduleTemplate ? scheduleTemplate.steps[0] : stepOf(drafts[0]!);
-  const reach = useReach(
-    flag,
-    held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined,
-    props,
-  );
+  const reach = useReach(flag, held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined, props);
   const now = held && shareNow(held, group);
   const lowers = !bar && first !== undefined && now !== undefined && first.percent < now;
 
@@ -284,9 +298,16 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
       label="Create"
       danger={lowers}
       ready={
-        held !== undefined && pickHeard && reach.isSuccess && (scheduleTemplate !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
+        held !== undefined &&
+        pickHeard &&
+        reach.isSuccess &&
+        (scheduleTemplate !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
       }
-      refused={(settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ?? suggested.error?.message ?? scheduleTemplates.error?.message}
+      refused={
+        (settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ??
+        suggested.error?.message ??
+        scheduleTemplates.error?.message
+      }
       change={() => {
         const target = { flag, ...(group ? { group } : {}) };
         const body: Create = scheduleTemplate
@@ -296,7 +317,15 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
       }}
     >
       <Labelled label="Flag">
-        <Combobox data-start required spellCheck={false} className={field} value={typed} choices={found.data?.map(({ name }) => name) ?? []} onChange={setTyped} />
+        <Combobox
+          data-start
+          required
+          spellCheck={false}
+          className={field}
+          value={typed}
+          choices={found.data?.map(({ name }) => name) ?? []}
+          onChange={setTyped}
+        />
       </Labelled>
       <Labelled label="For">
         <Combobox
@@ -345,7 +374,8 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
         {lowers && <p className="text-warn">This lowers the share from {now}%, so devices that have the flag on lose it.</p>}
       </div>
       <p className="mt-2 text-xs text-ink-muted">
-        {(scheduleTemplate ? scheduleTemplate.steps.length : drafts.length) > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
+        {(scheduleTemplate ? scheduleTemplate.steps.length : drafts.length) > 1 &&
+          `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
         {reverts !== undefined && pausesOn(reverts)}
       </p>
     </ChangeDialog>
@@ -360,7 +390,11 @@ export function SaveScheduleTemplate(props: Context & { scheduleTemplate?: Sched
   const [typed, setTyped] = useState("");
   const [plan, setPlan] = useState<Typed>(() =>
     scheduleTemplate
-      ? { drafts: scheduleTemplate.steps.map(draftOf), share: String(scheduleTemplate.confirmed_percent), limit: scheduleTemplate.revert_limit === null ? "" : String(scheduleTemplate.revert_limit) }
+      ? {
+          drafts: scheduleTemplate.steps.map(draftOf),
+          share: String(scheduleTemplate.confirmed_percent),
+          limit: scheduleTemplate.revert_limit === null ? "" : String(scheduleTemplate.revert_limit),
+        }
       : EMPTY,
   );
   const name = scheduleTemplate?.name ?? typed.trim();

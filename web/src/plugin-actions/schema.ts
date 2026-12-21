@@ -144,7 +144,13 @@ const WHOLE = /^-?\d+$/;
 
 /** Whether anything is typed, ticked or added in a draft. */
 const filled = (draft: Draft): boolean =>
-  typeof draft === "string" ? draft.trim() !== "" : typeof draft === "boolean" ? draft : Array.isArray(draft) ? draft.length > 0 : Object.values(draft).some(filled);
+  typeof draft === "string"
+    ? draft.trim() !== ""
+    : typeof draft === "boolean"
+      ? draft
+      : Array.isArray(draft)
+        ? draft.length > 0
+        : Object.values(draft).some(filled);
 
 function valueOf(named: Pick<Named, "label" | "required" | "defaulted" | "field">, draft: Draft | undefined): Taken {
   const { label, required, defaulted, field } = named;
@@ -208,8 +214,7 @@ export type View =
   | { kind: "list"; items: string[] }
   | { kind: "json"; text: string };
 
-const scalar = (value: unknown): value is string | number | boolean | null =>
-  value === null || ["string", "number", "boolean"].includes(typeof value);
+const scalar = (value: unknown): value is string | number | boolean | null => value === null || ["string", "number", "boolean"].includes(typeof value);
 
 function words(value: string | number | boolean | null): string {
   if (value === null) return "None";

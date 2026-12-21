@@ -101,8 +101,7 @@ const listed = (parts: Phrase[]): Phrase => parts.flatMap((part, at) => (at === 
 const LEVELS: Record<string, string> = { viewer: "a viewer", member: "a member", project_admin: "a project admin" };
 
 /** What a key or a person was given: `made ... <level>`, or no level. */
-const access = (who: Phrase, { level }: Detail): Phrase =>
-  level ? say`made ${who} ${LEVELS[level] ?? level}` : say`gave ${who} no level`;
+const access = (who: Phrase, { level }: Detail): Phrase => (level ? say`made ${who} ${LEVELS[level] ?? level}` : say`gave ${who} no level`);
 
 function fields(of: Phrase, { fields = {} }: Detail): Phrase {
   const values = Object.entries(fields).map(([name, value]) => `${name} = ${value}`);
@@ -124,7 +123,10 @@ function fieldChanges(before: Definition, after: Definition): string[] {
       Boolean(after.makes_groups) && (!before.makes_groups || before.max_groups !== max),
       `set it to make a group of each value, ${max === undefined ? "with no limit" : `up to ${count(max)}`}`,
     ],
-    [JSON.stringify(before.choices ?? []) !== JSON.stringify(choices ?? []), choices?.length ? `set its allowed values to ${choices.join(", ")}` : "let it take any value"],
+    [
+      JSON.stringify(before.choices ?? []) !== JSON.stringify(choices ?? []),
+      choices?.length ? `set its allowed values to ${choices.join(", ")}` : "let it take any value",
+    ],
   ];
   return changes.filter(([changed]) => changed).map(([, words]) => words);
 }
@@ -180,9 +182,7 @@ export const ACTIONS: Record<Action, Words> = {
     return say`set ${flagOf(given)} to ${value} of ${target(given)}`;
   }),
   set_limits: flags("Limits changed", (given) =>
-    given.firmware?.length || given.hardware?.length
-      ? say`changed the limits of ${flagOf(given)}`
-      : say`removed the limits of ${flagOf(given)}`,
+    given.firmware?.length || given.hardware?.length ? say`changed the limits of ${flagOf(given)}` : say`removed the limits of ${flagOf(given)}`,
   ),
   disable_flag: flags("Flag disabled", (given) => say`disabled ${flagOf(given)}`),
   enable_flag: flags("Flag enabled", (given) =>
@@ -198,9 +198,7 @@ export const ACTIONS: Record<Action, Words> = {
   retry: flags("Flag retried", (given) => {
     const { device: on, retried = 0 } = given;
     if (retried === 0) {
-      return on
-        ? say`asked to retry ${flagOf(given)} on ${device(on)}, which needed no retry`
-        : say`asked to retry ${flagOf(given)}, and no device needed it`;
+      return on ? say`asked to retry ${flagOf(given)} on ${device(on)}, which needed no retry` : say`asked to retry ${flagOf(given)}, and no device needed it`;
     }
     return say`retried ${flagOf(given)} on ${on ? device(on) : `${count(retried)} ${devicesWord(retried)}`}`;
   }),
@@ -213,13 +211,16 @@ export const ACTIONS: Record<Action, Words> = {
     return BEFORE[from] ? say`marked ${flagOf(given)} active` : say`reopened ${flagOf(given)}`;
   }),
   add_owner: flags("Owner added", (given) => say`made the ${given.kind ?? ""} ${named(given)} an owner of ${flagOf({ flag: given.flag })}`),
-  remove_owner: flags(
-    "Owner removed",
-    (given) => say`removed the ${given.kind ?? ""} ${named(given)} from the owners of ${flagOf({ flag: given.flag })}`,
-  ),
+  remove_owner: flags("Owner removed", (given) => say`removed the ${given.kind ?? ""} ${named(given)} from the owners of ${flagOf({ flag: given.flag })}`),
   set_flag_fields: flags("Flag's fields set", (given) => fields([flagOf(given)], given)),
-  set_flag_attachment: flags("Flag's attachment set", (given) => say`set the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} of ${flagOf(given)}`),
-  remove_flag_attachment: flags("Flag's attachment removed", (given) => say`detached the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} from ${flagOf(given)}`),
+  set_flag_attachment: flags(
+    "Flag's attachment set",
+    (given) => say`set the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} of ${flagOf(given)}`,
+  ),
+  remove_flag_attachment: flags(
+    "Flag's attachment removed",
+    (given) => say`detached the attachment ${other(given.attachment ?? "")} of the plugin ${other(given.plugin ?? "")} from ${flagOf(given)}`,
+  ),
   import: flags("File imported", ({ flags: [name] = [], changes }) => {
     if (changes === undefined) return say`imported a file`;
     // The log of one flag holds only what the file changed of that flag.
@@ -245,10 +246,7 @@ export const ACTIONS: Record<Action, Words> = {
     const why = reasons(given);
     return say`was denied a change to ${flagOf(given)} by ${hooksOf(given)}${why ? `: ${why}` : ""}`;
   }),
-  hook_unanswered: flags(
-    "Change made without an answer",
-    (given) => say`changed ${flagOf(given)} with no answer from ${hooksOf(given)}`,
-  ),
+  hook_unanswered: flags("Change made without an answer", (given) => say`changed ${flagOf(given)} with no answer from ${hooksOf(given)}`),
 
   create_group: fleet("Group created", ({ name = "" }) => say`created the group ${group(name)}`),
   set_group_devices: fleet("Group's devices set", ({ group: name, devices }) => {
@@ -292,9 +290,7 @@ export const ACTIONS: Record<Action, Words> = {
   request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),
   set_device_fields: fleet("Device's fields set", (given) => fields(say`the device ${device(given.device ?? "")}`, given)),
   create_field: fleet("Field created", ({ on = "", name = "", choices }) =>
-    choices?.length
-      ? say`created the ${on} field ${other(name)}, which takes ${choices.join(", ")}`
-      : say`created the ${on} field ${other(name)}`,
+    choices?.length ? say`created the ${on} field ${other(name)}, which takes ${choices.join(", ")}` : say`created the ${on} field ${other(name)}`,
   ),
   edit_field: fleet("Field edited", ({ on = "", name = "", before, after }) => {
     const changed = before && after ? fieldChanges(before, after) : [];
@@ -334,16 +330,15 @@ export const ACTIONS: Record<Action, Words> = {
     ({ plugin = "", on_no_answer: rule }) =>
       say`set the plugin ${other(plugin)} as a decision hook${rule ? ` that ${rule === "deny" ? "denies" : "allows"} a change it does not answer` : ""}`,
   ),
-  remove_plugin_hook: links(
-    "Plugin no longer a decision hook",
-    ({ plugin = "" }) => say`stopped the plugin ${other(plugin)} being a decision hook`,
-  ),
+  remove_plugin_hook: links("Plugin no longer a decision hook", ({ plugin = "" }) => say`stopped the plugin ${other(plugin)} being a decision hook`),
   plugin_action: links("Schedule or plugin action", (given) => {
     const { plugin = "", action = "" } = given;
     const ours = plugin === "rollout-schedules";
     // An action with no flag is about every flag, as an edit of a schedule template is.
     if (!given.flag)
-      return ours && SCHEDULE_TEMPLATE[action] ? say`${SCHEDULE_TEMPLATE[action]} a rollout schedule template` : say`used ${other(action)} of the plugin ${other(plugin)}`;
+      return ours && SCHEDULE_TEMPLATE[action]
+        ? say`${SCHEDULE_TEMPLATE[action]} a rollout schedule template`
+        : say`used ${other(action)} of the plugin ${other(plugin)}`;
     const done = ours ? SCHEDULE[action] : undefined;
     return done
       ? say`${done} the rollout schedule of ${flagOf(given)} for ${target(given)}`
@@ -352,9 +347,7 @@ export const ACTIONS: Record<Action, Words> = {
 
   create_project: install((given) => say`created the project ${named(given)}`),
   rename_project: install(({ from = "", to = "" }) => say`renamed the project ${other(from)} to ${other(to)}`),
-  set_system_admin: install((given) =>
-    given.system_admin ? say`made ${named(given)} a system admin` : say`stopped ${named(given)} being a system admin`,
-  ),
+  set_system_admin: install((given) => (given.system_admin ? say`made ${named(given)} a system admin` : say`stopped ${named(given)} being a system admin`)),
   install_plugin: install((given) => say`installed the plugin ${named(given)}`),
   upgrade_plugin: install((given) => say`upgraded the plugin ${named(given)}`),
   delete_plugin: install((given) => say`deleted the plugin ${named(given)}`),

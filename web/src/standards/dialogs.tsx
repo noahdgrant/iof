@@ -41,11 +41,7 @@ function Outcome({ preview, change, reads }: { preview: StandingPreview | undefi
   return (
     <>
       <p className="mb-1.5">{previewSummary(preview, change)}</p>
-      {preview.closed_as_kept && (
-        <p className="mb-1.5 rounded-md border border-warn/35 px-3 py-2 text-warn">
-          {keptNote(preview.closed_as_kept)}
-        </p>
-      )}
+      {preview.closed_as_kept && <p className="mb-1.5 rounded-md border border-warn/35 px-3 py-2 text-warn">{keptNote(preview.closed_as_kept)}</p>}
       {flags.length > 0 && (
         <ul aria-label="What it does to each flag" className="max-h-56 overflow-y-auto text-xs">
           {flags.map(({ flag, says, kept }) => (
@@ -92,8 +88,8 @@ export function AddExclusion(props: Context & { taken: string[]; readsDevices: b
       }
     >
       <p className="mb-3 text-ink-muted">
-        Every flag of the project is then off for each device the group holds, whatever its settings, a freeze or a closing as kept say,
-        and so is every flag made later.
+        Every flag of the project is then off for each device the group holds, whatever its settings, a freeze or a closing as kept say, and so is every flag
+        made later.
       </p>
       <Labelled label="Group">
         <Combobox data-start required spellCheck={false} className={field} value={typed} choices={choices} onChange={setTyped} />
@@ -123,13 +119,11 @@ export function RemoveExclusion(props: Context & { exclusion: StandingExclusion;
       danger
       ready={!readsDevices || preview.isSuccess}
       refused={preview.error?.message}
-      change={() =>
-        operator(project).DELETE("/v1/standing-exclusions/{group}", { params: { path: { group } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).DELETE("/v1/standing-exclusions/{group}", { params: { path: { group } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       <p className="mb-2 text-ink-muted">
-        Its devices then get each flag as its settings say. Each flag it turns on for some device is put to the project's decision
-        hooks first, and one denial refuses it.
+        Its devices then get each flag as its settings say. Each flag it turns on for some device is put to the project's decision hooks first, and one denial
+        refuses it.
       </p>
       <div className="min-h-5" aria-live="polite">
         <Outcome preview={preview.data} change="remove" reads={readsDevices} />

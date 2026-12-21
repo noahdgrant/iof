@@ -45,8 +45,7 @@ const CHANGED_BENEATH =
 const CHANGED_COUNTING = "The project changed while its devices were counted. This is what the file would change now.";
 const LOST = "No answer came back, so the import may have been made, or still be under way. This is what the file would still change.";
 /** The import that got no answer can be what changed the project. */
-const CHANGED_AFTER_LOST =
-  "The project changed after this was shown, perhaps by the import that got no answer. This is what the file would still change.";
+const CHANGED_AFTER_LOST = "The project changed after this was shown, perhaps by the import that got no answer. This is what the file would still change.";
 
 /** A server may close the connection on a body it won't take before the browser has its answer. */
 const TOO_LARGE = "The server closes the connection on a file larger than its max_body_bytes: split a large file, or raise that.";
@@ -58,8 +57,10 @@ const unanswered = (status: number, error: unknown) => status >= 500 && typeof (
 /** Why a file was refused. What the server's own limits refuse comes with no words of the API. */
 function why(status: number, error: unknown): Refused {
   const said = (typeof error === "object" ? error : undefined) as { error?: string; line?: number } | undefined;
-  if (said?.error === undefined && status === 413) return { message: "The file is larger than the server takes, which its max_body_bytes sets. Split the file, or raise it." };
-  if (said?.error === undefined && status === 408) return { message: "The server ran out of time, which its request_timeout_seconds sets. Split the file, or raise it." };
+  if (said?.error === undefined && status === 413)
+    return { message: "The file is larger than the server takes, which its max_body_bytes sets. Split the file, or raise it." };
+  if (said?.error === undefined && status === 408)
+    return { message: "The server ran out of time, which its request_timeout_seconds sets. Split the file, or raise it." };
   return { message: refusal(status, error).message, line: said?.line };
 }
 
@@ -203,7 +204,13 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
   );
   const named = step.at === "comparing" ? step.name : "file" in step ? step.file.name : undefined;
   return (
-    <Dialog held={making} title={named === undefined ? "Import" : `Import ${named}`} project={project} onClose={onClose} className={shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}>
+    <Dialog
+      held={making}
+      title={named === undefined ? "Import" : `Import ${named}`}
+      project={project}
+      onClose={onClose}
+      className={shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}
+    >
       {step.at === "pick" && (
         <>
           <Picker failed={step.failed} onPick={(file) => void pick(file)} />
@@ -251,7 +258,14 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
         </>
       )}
       {step.at === "shown" && (
-        <Shown key={step.preview.digest + (step.notice ?? "")} preview={step.preview} notice={step.notice} shown={shown} counts={counts} readsDevices={readsDevices} />
+        <Shown
+          key={step.preview.digest + (step.notice ?? "")}
+          preview={step.preview}
+          notice={step.notice}
+          shown={shown}
+          counts={counts}
+          readsDevices={readsDevices}
+        />
       )}
       {step.at === "shown" && (
         <>
@@ -278,9 +292,7 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
       )}
       {step.at === "done" && (
         <>
-          <Said>
-            Imported. History has the {step.changes === 1 ? "change" : `${count(step.changes)} changes`} in one entry.
-          </Said>
+          <Said>Imported. History has the {step.changes === 1 ? "change" : `${count(step.changes)} changes`} in one entry.</Said>
           <Foot>
             <Button variant="primary" onClick={onClose}>
               Close
@@ -307,11 +319,14 @@ function Counted({ counts: { reach, failed, again }, shown, readsDevices }: { co
               : "Counting devices…"}
       </p>
       {failed && (
-        <Button className="min-h-7 px-2.5 py-0.5 text-xs" onClick={() => {
+        <Button
+          className="min-h-7 px-2.5 py-0.5 text-xs"
+          onClick={() => {
             // The button goes, and the focus it had would go with it.
             said.current?.focus();
             again();
-          }}>
+          }}
+        >
           Count again
         </Button>
       )}
@@ -328,15 +343,21 @@ function Shown(props: { preview: Imported; shown: Section[]; notice?: string; co
   return (
     <>
       {notice && <Said className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-warn">{notice}</Said>}
-      {nothing ? <Opening taken={!notice}>The project is already as the file says, so there is nothing to import.</Opening> : <Opening taken={!notice}>The file makes {changes}, all together or none:</Opening>}
+      {nothing ? (
+        <Opening taken={!notice}>The project is already as the file says, so there is nothing to import.</Opening>
+      ) : (
+        <Opening taken={!notice}>The file makes {changes}, all together or none:</Opening>
+      )}
       {shown.length > 0 && (
         <ul aria-label="In short" className="mt-2 flex flex-wrap gap-1.5">
           {/* Not the last, which comes with the counts: it could take a line and move the list. */}
-          {shown.filter(({ kind }) => kind !== "through").map(({ kind, tone, brief }) => (
-            <li key={kind}>
-              <Badge kind={tone}>{brief}</Badge>
-            </li>
-          ))}
+          {shown
+            .filter(({ kind }) => kind !== "through")
+            .map(({ kind, tone, brief }) => (
+              <li key={kind}>
+                <Badge kind={tone}>{brief}</Badge>
+              </li>
+            ))}
         </ul>
       )}
       {!nothing && <Counted counts={counts} shown={shown} readsDevices={readsDevices} />}

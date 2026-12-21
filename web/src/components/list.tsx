@@ -183,11 +183,7 @@ export function ListTable<Row extends object>(props: {
                   return (
                     <TableHead key={header.id} scope="col" aria-sort={order || undefined}>
                       {sort ? (
-                        <button
-                          type="button"
-                          className="min-h-6 cursor-pointer font-medium"
-                          onClick={() => list.sortBy(sortedBy(search.sort, sort, unsorted))}
-                        >
+                        <button type="button" className="min-h-6 cursor-pointer font-medium" onClick={() => list.sortBy(sortedBy(search.sort, sort, unsorted))}>
                           {draw(header.column.columnDef.header, header.getContext())}
                           {order && <span aria-hidden="true">{order === "ascending" ? " ↑" : " ↓"}</span>}
                         </button>

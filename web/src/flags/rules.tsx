@@ -104,7 +104,16 @@ function Setting(props: {
         <span className={cn("mr-auto min-w-24 break-all", unused && "text-ink-muted")}>{name}</span>
         {about && <span className="text-xs text-ink-muted">{about}</span>}
         <span className="text-xs text-ink-muted">serve</span>
-        {!unused && <Toggle on={on} label={`${words} on`} offer={on ? "Turn off for" : "Turn on for"} of={words} disabled={!may} onClick={() => onFlip(on ? "off" : "on")} />}
+        {!unused && (
+          <Toggle
+            on={on}
+            label={`${words} on`}
+            offer={on ? "Turn off for" : "Turn on for"}
+            of={words}
+            disabled={!may}
+            onClick={() => onFlip(on ? "off" : "on")}
+          />
+        )}
         <b className={cn("w-9 font-semibold", unused && "font-normal text-ink-muted")}>{value}</b>
         {may && (
           <span className="flex gap-1">
@@ -259,8 +268,12 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
                 <td className="py-1.5 pr-3 text-xs">{WHY[held.revert_reason ?? "not_given"]}</td>
                 {/* In the order of the breakdown above, so that a row reads as its columns do. A narrow
                     window has the breakdown alone. */}
-                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.firmware_version !== null && "font-mono")}>{device.firmware_version ?? "None reported"}</td>
-                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.hardware_revision !== null && "font-mono")}>{device.hardware_revision ?? "None reported"}</td>
+                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.firmware_version !== null && "font-mono")}>
+                  {device.firmware_version ?? "None reported"}
+                </td>
+                <td className={cn("hidden py-1.5 pr-3 text-xs sm:table-cell", device.hardware_revision !== null && "font-mono")}>
+                  {device.hardware_revision ?? "None reported"}
+                </td>
                 <td className="py-1.5 pr-3 text-right text-xs text-ink-muted" title={utc(device.last_check_in)}>
                   checked in {ago(device.last_check_in)}
                 </td>
@@ -343,12 +356,7 @@ export function Rules(props: {
         )}
       </Step>
 
-      <Step
-        number={number()}
-        title="Closed as dropped"
-        muted={!dropped}
-        aside={dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />}
-      />
+      <Step number={number()} title="Closed as dropped" muted={!dropped} aside={dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />} />
 
       <Step
         number={number()}
@@ -356,13 +364,10 @@ export function Rules(props: {
         muted={!disabled || dropped}
         aside={disabled && !dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />}
       >
-        {!disabled && !dropped && (
-          <Note>Disabling turns the flag off on every device, whatever the rules below say, until someone enables it.</Note>
-        )}
+        {!disabled && !dropped && <Note>Disabling turns the flag off on every device, whatever the rules below say, until someone enables it.</Note>}
         {disabled && (
           <Note>
-            Disabled by {disabled.by}, <span title={utc(disabled.at)}>{ago(disabled.at)}</span>. The rules below are not reached until the
-            flag is enabled.
+            Disabled by {disabled.by}, <span title={utc(disabled.at)}>{ago(disabled.at)}</span>. The rules below are not reached until the flag is enabled.
           </Note>
         )}
       </Step>
@@ -461,8 +466,8 @@ export function Rules(props: {
           <>
             <p className="mt-1">{keptWords(disabled ? undefined : counts?.on_for)}</p>
             <Note>
-              Frozen by {frozen.by}, <span title={utc(frozen.at)}>{ago(frozen.at)}</span>. The rules below are not used until the flag is
-              unfrozen, and changing them does nothing until then.
+              Frozen by {frozen.by}, <span title={utc(frozen.at)}>{ago(frozen.at)}</span>. The rules below are not used until the flag is unfrozen, and changing
+              them does nothing until then.
             </Note>
           </>
         ) : (

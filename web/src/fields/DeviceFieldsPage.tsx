@@ -96,16 +96,12 @@ export function DeviceFieldsPage() {
           </ChangeButton>
         )}
       </PageHeader>
-      <p className="text-ink-muted">
-        Labels for your devices, such as the site each is at. Groups can be defined by them.
-      </p>
+      <p className="text-ink-muted">Labels for your devices, such as the site each is at. Groups can be defined by them.</p>
       {error && <p role="alert">{error.message}</p>}
       {isPending && <p>Loading…</p>}
       {fields &&
         (fields.length === 0 ? (
-          <p className="rounded-lg border border-line bg-surface px-3 py-4">
-            No device fields yet.
-          </p>
+          <p className="rounded-lg border border-line bg-surface px-3 py-4">No device fields yet.</p>
         ) : (
           <FieldTable
             fields={fields}

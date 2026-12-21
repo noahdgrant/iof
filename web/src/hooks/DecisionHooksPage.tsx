@@ -67,9 +67,7 @@ export function DecisionHooksPage() {
           </ChangeButton>
         )}
       </PageHeader>
-      <p className="-mt-1.5 text-ink-muted">
-        Each is asked before a change that can turn a flag on, and can refuse it. Turning a flag off is never held back.
-      </p>
+      <p className="-mt-1.5 text-ink-muted">Each is asked before a change that can turn a flag on, and can refuse it. Turning a flag off is never held back.</p>
       {!manages && <p>Only the project's admins can see decision hooks.</p>}
       {error && <p role="alert">{error.message}</p>}
       {manages && !data && !error && <p>Loading…</p>}
@@ -107,7 +105,9 @@ export function DecisionHooksPage() {
         </div>
       )}
       {asked?.kind === "register" && <SetDecisionHook {...context} onSecret={onSecret} />}
-      {asked?.kind === "edit" && <SetDecisionHook {...context} hook={asked.hook} last={data?.hooks.find(({ id }) => id === asked.hook.id)} onSecret={onSecret} />}
+      {asked?.kind === "edit" && (
+        <SetDecisionHook {...context} hook={asked.hook} last={data?.hooks.find(({ id }) => id === asked.hook.id)} onSecret={onSecret} />
+      )}
       {asked?.kind === "remove" && <RemoveDecisionHook {...context} hook={asked.hook} />}
       {asked?.kind === "secret" && <ShownOnce label="Signing secret of the new decision hook" value={asked.secret} onClose={context.onClose} />}
     </>

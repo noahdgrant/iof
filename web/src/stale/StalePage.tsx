@@ -105,9 +105,7 @@ function FlagRow({ flag, search }: { flag: StaleFlag; search: StaleSearch }) {
           {flag.name}
         </Link>
       </TableCell>
-      <TableCell>
-        {state === "active" ? "Active" : <Badge kind={state === "kept" ? "good" : "neutral"}>{CLOSED[state]}</Badge>}
-      </TableCell>
+      <TableCell>{state === "active" ? "Active" : <Badge kind={state === "kept" ? "good" : "neutral"}>{CLOSED[state]}</Badge>}</TableCell>
       <TableCell title={`since ${utc(flag.state_since)}`} className="tabular-nums">
         {count(flag.age_days)} {flag.age_days === 1 ? "day" : "days"}
       </TableCell>

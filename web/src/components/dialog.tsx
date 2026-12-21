@@ -69,7 +69,9 @@ export function Dialog(props: {
       }}
       className={cn("m-auto w-[min(460px,90%)] rounded-[10px] bg-surface p-[22px] text-ink shadow-2xl", className)}
     >
-      <h2 hidden={light} className="mb-2 text-[17px] font-semibold break-words">{title}</h2>
+      <h2 hidden={light} className="mb-2 text-[17px] font-semibold break-words">
+        {title}
+      </h2>
       {project !== undefined && <p className="mb-2 text-xs text-ink-muted">In the project {project}</p>}
       {children}
     </dialog>
@@ -186,7 +188,24 @@ export function ChangeDialog<Data = unknown>(props: {
   aside?: ReactNode;
   children: ReactNode;
 }) {
-  const { title, project, onClose, className, label, danger = false, ready: filled = true, refused, change, onDone = onClose, onSecret, replaces, onReload, goTo, aside, children } = props;
+  const {
+    title,
+    project,
+    onClose,
+    className,
+    label,
+    danger = false,
+    ready: filled = true,
+    refused,
+    change,
+    onDone = onClose,
+    onSecret,
+    replaces,
+    onReload,
+    goTo,
+    aside,
+    children,
+  } = props;
   const making = useMake<Data>(onDone, { goTo, onSecret });
   const [started] = useState(() => JSON.stringify(replaces));
   // Its own change is read again too, before the dialog closes.
@@ -205,8 +224,7 @@ export function ChangeDialog<Data = unknown>(props: {
         {overtaken && (
           <div role="status" className="mt-2 flex flex-wrap items-center gap-2.5 text-warn">
             <p className="mr-auto">
-              This has changed since you opened it. Saving can undo that change.{" "}
-              {onReload ? "Reload to start from it." : "Cancel to see it first."}
+              This has changed since you opened it. Saving can undo that change. {onReload ? "Reload to start from it." : "Cancel to see it first."}
             </p>
             {onReload && <Button onClick={onReload}>Reload</Button>}
           </div>

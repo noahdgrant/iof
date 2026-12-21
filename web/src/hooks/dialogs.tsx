@@ -64,7 +64,15 @@ export function SetDecisionHook(props: Context & { hook?: DecisionHook; last?: D
       </Labelled>
       <Checked label="How long a change waits for its answer, in ms" wrong={wrongTime(timeout)}>
         {(given) => (
-          <input required inputMode="numeric" autoComplete="off" className={field} value={timeout} onChange={(event) => setTimeout(event.target.value)} {...given} />
+          <input
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            className={field}
+            value={timeout}
+            onChange={(event) => setTimeout(event.target.value)}
+            {...given}
+          />
         )}
       </Checked>
       <Labelled label="With no answer">
@@ -95,9 +103,7 @@ export function RemoveDecisionHook({ hook, project, csrf, onClose }: Context & {
       onClose={onClose}
       label="Delete"
       danger
-      change={() =>
-        operator(project).DELETE("/v1/decision-hooks/{id}", { params: { path: { id: hook.id } }, headers: { "X-IoF-CSRF": csrf } })
-      }
+      change={() => operator(project).DELETE("/v1/decision-hooks/{id}", { params: { path: { id: hook.id } }, headers: { "X-IoF-CSRF": csrf } })}
     >
       <p className="font-mono text-xs break-all">{hook.url}</p>
       <p className="mt-2">It is no longer asked, and can no longer refuse a change. Its secret is deleted.</p>

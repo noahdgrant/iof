@@ -16,10 +16,9 @@ type Narrowed = components["schemas"]["Narrowed"];
 
 /** A flag's limits in words, or that it has none. */
 export function limitsWords({ firmware = [], hardware = [] }: Limits): string {
-  const parts = [
-    firmware.length > 0 && `firmware ${firmware.map(limitWords).join(", ")}`,
-    hardware.length > 0 && `hardware ${hardware.join(", ")}`,
-  ].filter(Boolean);
+  const parts = [firmware.length > 0 && `firmware ${firmware.map(limitWords).join(", ")}`, hardware.length > 0 && `hardware ${hardware.join(", ")}`].filter(
+    Boolean,
+  );
   return parts.length > 0 ? parts.join("; ") : "no limits";
 }
 
@@ -92,17 +91,10 @@ export function NarrowLimits(props: Context & { names: string[]; onDone: () => v
       }
     >
       <p className="mb-3 text-ink-muted">
-        Each flag keeps its own limits and is also held to these: it runs only on firmware and hardware both allow, and is off on
-        every other device. No flag is let run anywhere new, and flags created later are not changed.
+        Each flag keeps its own limits and is also held to these: it runs only on firmware and hardware both allow, and is off on every other device. No flag is
+        let run anywhere new, and flags created later are not changed.
       </p>
-      <LimitsFields
-        legend="Limits to narrow them by"
-        narrowing
-        drafts={drafts}
-        hardware={hardware}
-        onDrafts={setDrafts}
-        onHardware={setHardware}
-      />
+      <LimitsFields legend="Limits to narrow them by" narrowing drafts={drafts} hardware={hardware} onDrafts={setDrafts} onHardware={setHardware} />
       <div className="mt-2 min-h-5" aria-live="polite">
         {rests && narrowing.data && <Outcome narrowed={narrowing.data} />}
       </div>

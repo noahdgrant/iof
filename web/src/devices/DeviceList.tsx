@@ -43,7 +43,9 @@ const columns = (project: string | undefined, ask: (changes: Partial<DevicesSear
     column.accessor("id", {
       header: "Device",
       cell: ({ row: { original } }) => {
-        const fields = Object.entries(original.fields ?? {}).map(([name, value]) => `${name}=${value}`).join(" · ");
+        const fields = Object.entries(original.fields ?? {})
+          .map(([name, value]) => `${name}=${value}`)
+          .join(" · ");
         return (
           <div className="min-w-0">
             <Link
@@ -84,15 +86,11 @@ const columns = (project: string | undefined, ask: (changes: Partial<DevicesSear
     }),
     column.accessor("firmware_version", {
       header: "Firmware",
-      cell: ({ row: { original } }) => (
-        <Version value={original.firmware_version} words="firmware" onPick={(firmware) => ask({ firmware })} />
-      ),
+      cell: ({ row: { original } }) => <Version value={original.firmware_version} words="firmware" onPick={(firmware) => ask({ firmware })} />,
     }),
     column.accessor("hardware_revision", {
       header: "Hardware",
-      cell: ({ row: { original } }) => (
-        <Version value={original.hardware_revision} words="hardware" onPick={(hardware) => ask({ hardware })} />
-      ),
+      cell: ({ row: { original } }) => <Version value={original.hardware_revision} words="hardware" onPick={(hardware) => ask({ hardware })} />,
     }),
     column.accessor("last_check_in", {
       header: "Last check-in",
@@ -197,9 +195,7 @@ export function DeviceList({ group }: { group?: string }) {
   return (
     <>
       <ListFilters list={list} find="Find devices">
-        {search.flag !== undefined && (
-          <FlagChip flag={search.flag} state={search.state} onClear={() => ask({ flag: undefined, state: undefined })} />
-        )}
+        {search.flag !== undefined && <FlagChip flag={search.flag} state={search.state} onClear={() => ask({ flag: undefined, state: undefined })} />}
         <select
           aria-label="Health"
           className={inline}

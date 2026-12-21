@@ -47,6 +47,13 @@ export function offeredOf(declared: Declared[], given: Given[]): Offered[] {
   });
   const rest = given
     .filter((one) => !declared.some((each) => same(one, each)))
-    .map((one): Offered => ({ plugin: one.plugin, name: one.name, title: one.title ?? `${one.name} of ${one.plugin}`, schema: undefined, on: false, value: one.value }));
+    .map((one): Offered => ({
+      plugin: one.plugin,
+      name: one.name,
+      title: one.title ?? `${one.name} of ${one.plugin}`,
+      schema: undefined,
+      on: false,
+      value: one.value,
+    }));
   return [...listed, ...rest];
 }

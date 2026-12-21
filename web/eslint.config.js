@@ -25,10 +25,7 @@ export default tseslint.config(
       "no-restricted-properties": ["error", ...HTML_PROPERTIES],
       // Prism gives a guide's code as tokens, shown as text, in one module; its other
       // functions give it as HTML.
-      "no-restricted-imports": [
-        "error",
-        { patterns: [{ group: ["prismjs", "prismjs/*"], message: `Use docs/highlight.ts. ${NEVER_HTML}` }] },
-      ],
+      "no-restricted-imports": ["error", { patterns: [{ group: ["prismjs", "prismjs/*"], message: `Use docs/highlight.ts. ${NEVER_HTML}` }] }],
       "no-restricted-syntax": [
         "error",
         { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: NEVER_HTML },

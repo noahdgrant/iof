@@ -70,7 +70,11 @@ export const draftOf = ({ field, op, value, values, min, max }: Condition): Draf
 });
 
 /** The values of a list as its form holds them. */
-export const valuesOf = ({ value }: Pick<Draft, "value">): string[] => value.split(",").map((each) => each.trim()).filter(Boolean);
+export const valuesOf = ({ value }: Pick<Draft, "value">): string[] =>
+  value
+    .split(",")
+    .map((each) => each.trim())
+    .filter(Boolean);
 
 /** The condition a form holds, or nothing while a part of it is missing. */
 export function conditionOf({ field, op, value, max }: Draft): Condition | undefined {

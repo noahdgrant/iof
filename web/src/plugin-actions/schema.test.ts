@@ -118,7 +118,10 @@ describe("the body a form sends", () => {
         quiet: true,
         level: "2",
         tags: ["a", "b"],
-        steps: [{ percent: "10", wait_seconds: "60" }, { percent: "100", wait_seconds: "" }],
+        steps: [
+          { percent: "10", wait_seconds: "60" },
+          { percent: "100", wait_seconds: "" },
+        ],
         extra: '{"any": [1]}',
         window: { from: "1", to: "" },
       }),
@@ -145,7 +148,16 @@ describe("the body a form sends", () => {
   it("says what is missing or not of its kind", () => {
     const { wrong } = bodyOf(
       fields,
-      draft({ count: "", share: "half", tags: [""], steps: [{ percent: "1.5", wait_seconds: "" }, { percent: "", wait_seconds: "" }], extra: "{" }),
+      draft({
+        count: "",
+        share: "half",
+        tags: [""],
+        steps: [
+          { percent: "1.5", wait_seconds: "" },
+          { percent: "", wait_seconds: "" },
+        ],
+        extra: "{",
+      }),
       "new-ui",
     );
     expect(wrong).toEqual([
@@ -191,7 +203,12 @@ describe("a result", () => {
       type: "array",
       items: { type: "object", properties: { percent: { type: "integer", title: "Percent" }, wait: { type: "integer", title: "Wait" } } },
     };
-    expect(viewOf(schema, [{ percent: 10, wait: 60 }, { percent: 100, tags: ["a", "b"], more: { a: 1 } }])).toEqual({
+    expect(
+      viewOf(schema, [
+        { percent: 10, wait: 60 },
+        { percent: 100, tags: ["a", "b"], more: { a: 1 } },
+      ]),
+    ).toEqual({
       kind: "table",
       columns: ["Percent", "Wait", "tags", "more"],
       rows: [

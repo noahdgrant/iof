@@ -115,7 +115,15 @@ export function CreateKey({ project, csrf, onClose, onMade }: Asked & { onMade: 
       onSecret={onMade}
     >
       <Labelled label="Name">
-        <input data-start required autoComplete="off" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="nightly-build" />
+        <input
+          data-start
+          required
+          autoComplete="off"
+          className={field}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="nightly-build"
+        />
       </Labelled>
       <Labelled label="Kind" className="mb-1">
         <select className={field} value={kind} onChange={(event) => setKind(event.target.value as Kind)}>

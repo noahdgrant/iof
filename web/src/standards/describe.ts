@@ -42,7 +42,10 @@ export const NEVER_ASKED = [
 const plural = (number: number, one: string, many = `${one}s`) => `${count(number)} ${number === 1 ? one : many}`;
 
 /** The hooks a project's admins see, and the plugins granted as one, as one list. */
-export function askers(hooks: { id: number; url: string; timeout_ms: number; on_no_answer: Rule }[], plugins: { plugin: string; timeout_ms: number; on_no_answer: Rule }[]): Asker[] {
+export function askers(
+  hooks: { id: number; url: string; timeout_ms: number; on_no_answer: Rule }[],
+  plugins: { plugin: string; timeout_ms: number; on_no_answer: Rule }[],
+): Asker[] {
   return [
     ...hooks.map(({ id, url, timeout_ms, on_no_answer }) => ({ name: url, id, timeout_ms, on_no_answer })),
     ...plugins.map(({ plugin, timeout_ms, on_no_answer }) => ({ name: `The decision hook of the plugin "${plugin}"`, timeout_ms, on_no_answer })),
@@ -68,8 +71,11 @@ export function exclusionsLead(exclusions: number, held: number | undefined): st
 /** What the part says with no exclusion: with no group, to create one first in Groups, which
  * is a link between `before` and `after`; with no `after`, there is no link. */
 export function exclusionsEmpty(groups: number | undefined): { before: string; after?: string } {
-  if (groups === 0) return { before: "No standing exclusions, and no groups yet. Create a group in", after: "of the devices no flag may ever reach, then add it here." };
-  return { before: "No standing exclusions. Every flag reaches every device its settings take in. Add a group here to keep every flag off for its devices for good." };
+  if (groups === 0)
+    return { before: "No standing exclusions, and no groups yet. Create a group in", after: "of the devices no flag may ever reach, then add it here." };
+  return {
+    before: "No standing exclusions. Every flag reaches every device its settings take in. Add a group here to keep every flag off for its devices for good.",
+  };
 }
 
 /** How many of the project's open flags an exclusion keeps from closing as kept. */
@@ -122,11 +128,7 @@ export function summary({ exclusions, required, templates, asking, scheduleTempl
   if (!any) return undefined;
   const groups = exclusions?.groups ?? [];
   const never =
-    groups.length === 0
-      ? "No group"
-      : exclusions?.held === undefined
-        ? groups.join(", ")
-        : `${plural(exclusions.held, "device")} in ${groups.join(", ")}`;
+    groups.length === 0 ? "No group" : exclusions?.held === undefined ? groups.join(", ") : `${plural(exclusions.held, "device")} in ${groups.join(", ")}`;
   const start = required ? "A template, always" : (templates ?? 0) > 0 ? "A template, if chosen" : "Nothing: no templates";
   const approved = asking === undefined ? "Not shown to you" : asking === 0 ? "No one: changes take effect at once" : plural(asking, "decision hook");
   const strip: [string, string][] = [

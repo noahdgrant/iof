@@ -46,10 +46,21 @@ function ScheduleTemplateTable({ scheduleTemplates, ask }: { scheduleTemplates: 
               <TableCell className="text-xs">{rule(scheduleTemplate)}</TableCell>
               {ask && (
                 <TableCell className="space-x-2 py-1.5 text-right whitespace-nowrap">
-                  <ChangeButton offer="Edit schedule template" of={scheduleTemplate.name} aria-label={`Edit ${scheduleTemplate.name}`} onClick={() => ask({ edit: scheduleTemplate })}>
+                  <ChangeButton
+                    offer="Edit schedule template"
+                    of={scheduleTemplate.name}
+                    aria-label={`Edit ${scheduleTemplate.name}`}
+                    onClick={() => ask({ edit: scheduleTemplate })}
+                  >
                     Edit
                   </ChangeButton>
-                  <ChangeButton offer="Delete schedule template" of={scheduleTemplate.name} variant="warning" aria-label={`Delete ${scheduleTemplate.name}`} onClick={() => ask({ remove: scheduleTemplate })}>
+                  <ChangeButton
+                    offer="Delete schedule template"
+                    of={scheduleTemplate.name}
+                    variant="warning"
+                    aria-label={`Delete ${scheduleTemplate.name}`}
+                    onClick={() => ask({ remove: scheduleTemplate })}
+                  >
                     Delete
                   </ChangeButton>
                 </TableCell>
@@ -94,13 +105,17 @@ export function ScheduleTemplatesPage() {
           </ChangeButton>
         )}
       </header>
-      <p className="text-ink-muted">A schedule template is the steps, share and revert limit a new schedule can copy. A schedule copies them when it is created.</p>
+      <p className="text-ink-muted">
+        A schedule template is the steps, share and revert limit a new schedule can copy. A schedule copies them when it is created.
+      </p>
       {!on && <p>Rollout schedules are not on in this project. A system admin turns on their plugin.</p>}
       {on && !reads && <p>You can't see schedule templates.</p>}
       {read.isError && <p role="alert">{read.error.message}</p>}
       {on && reads && read.isPending && <p>Loading…</p>}
       {scheduleTemplates?.length === 0 && <p className="rounded-lg border border-line bg-surface px-3 py-4">No schedule templates yet.</p>}
-      {scheduleTemplates && scheduleTemplates.length > 0 && <ScheduleTemplateTable scheduleTemplates={scheduleTemplates} ask={manages ? setAsked : undefined} />}
+      {scheduleTemplates && scheduleTemplates.length > 0 && (
+        <ScheduleTemplateTable scheduleTemplates={scheduleTemplates} ask={manages ? setAsked : undefined} />
+      )}
       {asked === "create" && <SaveScheduleTemplate {...context} />}
       {typeof asked === "object" && "edit" in asked && <SaveScheduleTemplate {...context} scheduleTemplate={asked.edit} />}
       {typeof asked === "object" && "remove" in asked && <RemoveScheduleTemplate {...context} scheduleTemplate={asked.remove} />}

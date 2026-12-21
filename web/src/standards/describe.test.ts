@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScheduleTemplate } from "../schedules/schedule.ts";
-import { withoutRollout, approvalLead, ASKED, askers, exclusionsEmpty, exclusionsLead, keepsOpen, labelled, NEVER_ASKED, rolloutOf, summary, timeout } from "./describe.ts";
+import {
+  withoutRollout,
+  approvalLead,
+  ASKED,
+  askers,
+  exclusionsEmpty,
+  exclusionsLead,
+  keepsOpen,
+  labelled,
+  NEVER_ASKED,
+  rolloutOf,
+  summary,
+  timeout,
+} from "./describe.ts";
 
 describe("the approval part", () => {
   const hooks = [{ id: 3, url: "https://review.example/iof", timeout_ms: 5000, on_no_answer: "deny" as const }];
@@ -61,7 +74,13 @@ describe("the standing exclusions part", () => {
 
 describe("the flag templates part", () => {
   const step = (percent: number, wait_seconds = 0) => ({ percent, wait_seconds });
-  const cautious: ScheduleTemplate = { name: "cautious", steps: [step(1, 86400), step(100)], confirmed_percent: 95, revert_limit: 20, chosen_in: ["sensing", "radio"] };
+  const cautious: ScheduleTemplate = {
+    name: "cautious",
+    steps: [step(1, 86400), step(100)],
+    confirmed_percent: 95,
+    revert_limit: 20,
+    chosen_in: ["sensing", "radio"],
+  };
   const standard: ScheduleTemplate = { name: "standard", steps: [step(100)], confirmed_percent: 90, revert_limit: null, chosen_in: [] };
 
   it("gives each template the schedule template the plugin says chooses it", () => {
@@ -109,13 +128,17 @@ describe("the summary strip", () => {
   });
 
   it("says each part in a few words", () => {
-    expect(summary({ exclusions: { groups: ["regulated-sites", "loaner-units"], held: 1250 }, required: true, templates: 3, asking: 2, scheduleTemplates: 3 })).toEqual([
+    expect(
+      summary({ exclusions: { groups: ["regulated-sites", "loaner-units"], held: 1250 }, required: true, templates: 3, asking: 2, scheduleTemplates: 3 }),
+    ).toEqual([
       ["Never on", "1,250 devices in regulated-sites, loaner-units"],
       ["New flags start from", "A template, always"],
       ["Approved by", "2 decision hooks"],
       ["Rolled out by", "3 schedule templates"],
     ]);
-    expect(summary({ exclusions: { groups: ["lab"], held: undefined }, required: false, templates: 1, asking: undefined, scheduleTemplates: undefined })).toEqual([
+    expect(
+      summary({ exclusions: { groups: ["lab"], held: undefined }, required: false, templates: 1, asking: undefined, scheduleTemplates: undefined }),
+    ).toEqual([
       ["Never on", "lab"],
       ["New flags start from", "A template, if chosen"],
       ["Approved by", "Not shown to you"],

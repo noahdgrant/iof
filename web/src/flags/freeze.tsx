@@ -50,9 +50,7 @@ function Confirmation(
         {effect ? (
           <ul className="border-b border-line">{facts({ keeps, on: effect.turns_on, off: effect.turns_off })}</ul>
         ) : (
-          !preview.error && (
-            <p className="text-ink-muted">{readsDevices ? "Counting devices…" : "You can't see devices, so there are no numbers to show."}</p>
-          )
+          !preview.error && <p className="text-ink-muted">{readsDevices ? "Counting devices…" : "You can't see devices, so there are no numbers to show."}</p>
         )}
       </div>
       {after}

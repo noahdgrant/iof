@@ -51,7 +51,17 @@ it("holds a setting as the form shows it, and gives none while a share is not wh
 });
 
 it("counts the devices a new flag turns on, or says who may know", () => {
-  const effect = (turns_on: number) => ({ turns_on, turns_off: 0, reverted: 0, on_trial: 0, not_yet_reported: 0, declaring: 0, versions: [], kept_off_now: [], kept_off_after: [] });
+  const effect = (turns_on: number) => ({
+    turns_on,
+    turns_off: 0,
+    reverted: 0,
+    on_trial: 0,
+    not_yet_reported: 0,
+    declaring: 0,
+    versions: [],
+    kept_off_now: [],
+    kept_off_after: [],
+  });
   expect(creates(effect(0))).toBe("Turns it on for none of the devices that have declared it so far.");
   expect(creates(effect(1))).toBe("Turns it on for 1 device that has declared it so far, at its next check-in.");
   expect(creates(effect(1200))).toBe("Turns it on for 1,200 devices that have declared it so far, at their next check-in.");

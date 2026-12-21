@@ -17,7 +17,11 @@ export function PageHeading({ title }: { title: string }) {
     shown = true;
   }, [title]);
   // It also takes the focus where a change removed what had it (components/dialog.tsx).
-  return <h1 ref={heading} tabIndex={-1} className="min-w-0 break-words">{title}</h1>;
+  return (
+    <h1 ref={heading} tabIndex={-1} className="min-w-0 break-words">
+      {title}
+    </h1>
+  );
 }
 
 /** The top of a list's page: its heading, with what the page does at the other side. */
@@ -33,9 +37,7 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
 }
 
 /** The heading of a part of a page. */
-export const SectionHeading = ({ children }: { children: ReactNode }) => (
-  <h2 className="mt-2.5 text-[15px] font-semibold">{children}</h2>
-);
+export const SectionHeading = ({ children }: { children: ReactNode }) => <h2 className="mt-2.5 text-[15px] font-semibold">{children}</h2>;
 
 /** The way back from the page of one thing to the list it is in. */
 export function Breadcrumb({ to, list, name, project }: { to: string; list: string; name: string; project: string | undefined }) {
