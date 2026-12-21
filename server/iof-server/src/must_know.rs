@@ -135,6 +135,36 @@ impl Marked {
         self.fields.extend(fields);
     }
 
+    /// Marks the project's field `field`, or with `must` false takes its mark off, with the
+    /// groups that use it as they are.
+    pub(crate) async fn change(
+        &mut self,
+        connection: &mut AnyConnection,
+        project: &str,
+        field: &str,
+        must: bool,
+    ) -> Result<(), sqlx::Error> {
+        self.fields.remove(field);
+        for uses in self.groups.values_mut() {
+            uses.retain(|used| used != field);
+        }
+        if !must {
+            return Ok(());
+        }
+        let using: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT group_name FROM group_conditions WHERE project = $1 AND name = $2",
+        )
+        .bind(project)
+        .bind(field)
+        .fetch_all(connection)
+        .await?;
+        self.fields.insert(field.to_owned());
+        for group in using {
+            self.groups.entry(group).or_default().push(field.to_owned());
+        }
+        Ok(())
+    }
+
     /// Takes `conditions` as those of `group`.
     pub(crate) fn regroup(&mut self, group: &str, conditions: &[Condition]) {
         let uses = conditions.iter().map(|condition| &condition.field);

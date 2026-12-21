@@ -13,7 +13,7 @@ import { field, Labelled } from "../components/form.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { Choices } from "../fields/choices.tsx";
-import { CreateField, DeleteField, SetChoices } from "../fields/dialogs.tsx";
+import { CreateField, DeleteField, EditField } from "../fields/dialogs.tsx";
 import { definitions, type Field } from "../fields/fields.ts";
 import { admin, may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -222,7 +222,7 @@ export function ProjectSettingsPage() {
       {asked?.kind === "rename" && <RenameProject {...context} from={asked.from} />}
       {asked?.kind === "requirement" && <SetRequirement {...context} required={asked.required} templates={templates.data?.templates.length ?? 0} />}
       {asked?.kind === "create-field" && <CreateField on="flag" {...context} />}
-      {asked?.kind === "edit-field" && <SetChoices field={asked.field} {...context} />}
+      {asked?.kind === "edit-field" && <EditField field={asked.field} {...context} />}
       {asked?.kind === "delete-field" && <DeleteField field={asked.field} {...context} />}
     </>
   );

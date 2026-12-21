@@ -66,12 +66,14 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
 | Remove a [standing exclusion](server.md#standing-exclusions) | For each flag it turns on for some device, all in one round as an import's changes are, with `group` and `turns_on`, the devices it turns on; one denial refuses it, and a removal that turns nothing on asks nothing (IOF-400) | `standing_exclusion.removed`, a question that is no webhook event |
 | Let a device out of a [standing exclusion](server.md#standing-exclusions)'s group, through its listed devices, its match or a device's operator-set values | For each flag it turns on for some device it lets out, all in one round, with `groups`, the `change` that lets them out and `turns_on`; one denial refuses it, and an import asks about the settings it brings to turn a flag on, as for any change of who its groups hold (IOF-400) | `standing_exclusion.left`, a question that is no webhook event |
+| Edit a [field that must be known](fields.md#a-field-that-must-be-known) so that it need not be | For each flag it turns on for some device with no value, all in one round, with `field` and `turns_on`; one denial refuses the edit, and one that turns nothing on asks nothing (IOF-407) | `field.may_be_unknown`, a question that is no webhook event |
 | Add a standing exclusion | Never (IOF-224, IOF-400): it only turns devices off | |
 | Set `off`, set `0%` other than in place of a group's `off`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | [Narrow the limits of many flags](server.md#narrowing-limits) | Never (IOF-224, IOF-372): it only narrows, so it can only move devices toward off | |
 | [Give many flags one setting](server.md#setting-many-flags) | For each flag, when setting it alone would be asked, all in one round as an import's changes are; one denial refuses the whole change (IOF-390) | `flag.setting_set` |
 | Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
 | Create a flag that is off everywhere | Never | |
+| Any other edit of a field, marking it as one that must be known among them | Never (IOF-224): it turns no flag on, or changes only who groups hold | |
 | Keys, people, levels, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
 `on` counts as 100%. A percentage takes in the same devices at every target, so shares can be compared. What a target's devices get without its setting is:

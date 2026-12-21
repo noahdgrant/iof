@@ -473,8 +473,9 @@ async fn changed_since(
 }
 
 /// The type and data of the question a hook is asked about a change: its event's, or for
-/// the removal of a standing exclusion or a change that lets devices out of its group, which
-/// are no events, a type of their own (IOF-400).
+/// the removal of a standing exclusion, a change that lets devices out of its group, or a
+/// field that need no longer be known, which are no events, a type of their own (IOF-400,
+/// IOF-407).
 fn asked_as(action: &str, detail: &Value, by: &str, by_kind: &str) -> (&'static str, Value) {
     if action == super::standing::REMOVED {
         let mut data = detail.clone();
@@ -487,6 +488,12 @@ fn asked_as(action: &str, detail: &Value, by: &str, by_kind: &str) -> (&'static 
         data["by"] = json!(by);
         data["by_kind"] = json!(by_kind);
         return (super::standing::LEFT_QUESTION, data);
+    }
+    if action == super::fields::RELEASED {
+        let mut data = detail.clone();
+        data["by"] = json!(by);
+        data["by_kind"] = json!(by_kind);
+        return (super::fields::RELEASED_QUESTION, data);
     }
     webhooks::of_change(action, detail, by, by_kind)
         .expect("every other change that is asked about is an event")

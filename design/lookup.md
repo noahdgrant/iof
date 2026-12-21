@@ -62,7 +62,7 @@ Today someone must copy these facts into IoF with a job of their own that calls 
 
 ### Where a value comes from
 
-A device field has one source, chosen when it is defined and not changed later.
+A device field has one source at a time, chosen when it is defined, which an [edit](fields.md#edit-a-field) can change: each device then keeps its value until the new source gives one.
 
 | Source | Set by | In `POST /v1/fields` |
 |---|---|---|

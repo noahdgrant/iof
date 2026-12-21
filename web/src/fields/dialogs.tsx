@@ -1,42 +1,30 @@
+import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { operator } from "../api/client.ts";
-import { ChangeDialog, type Context } from "../components/dialog.tsx";
+import { answered, operator } from "../api/client.ts";
+import { ChangeDialog, type Context, PREVIEW } from "../components/dialog.tsx";
 import { Checked, Choice, field as box, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
-import { type Field, withChoice } from "./fields.ts";
+import { count, devicesWord } from "../lib/count.ts";
+import { creation, type Draft, draftOf, edited, type Field, type Making, NEW, SETS, supplied, withChoice, wrongMax } from "./fields.ts";
 
-/** Whether a field makes groups, and how many, as a form holds them. */
-interface Making {
-  makes: "none" | "each";
-  /** The most it may make, as typed; empty for no limit. */
-  max: string;
-}
-
-/** Why the typed limit can't be one, or false. */
-const wrongMax = (max: string): string | false => max.trim() !== "" && !/^[1-9][0-9]*$/.test(max.trim()) && "Give a whole number from 1, or leave it empty for no limit";
-
-/** The members of a request that say whether a field makes groups. */
-const making = ({ makes, max }: Making) => ({
-  makes_groups: makes === "each",
-  ...(makes === "each" && max.trim() !== "" ? { max_groups: Number(max.trim()) } : {}),
-});
+const Help = ({ children }: { children: ReactNode }) => <p className="mt-1 text-xs text-ink-muted">{children}</p>;
 
 /** The choice of whether a field makes groups, and its limit. */
 function MakingGroups({ name, given, onChange }: { name: string; given: Making; onChange: (making: Making) => void }) {
-  const wrong = wrongMax(given.max);
   return (
     <>
       <Choice
-        label="Groups"
+        label="Groups from its values"
         value={given.makes}
         onPick={(makes) => onChange({ ...given, makes })}
-        options={{ none: "Makes none", each: `Makes one for each value, such as ${name || "site"}=oslo, as devices check in` }}
+        options={{ none: "None", each: "One for each value" }}
+        note={given.makes === "each" && `IoF makes a group, such as ${name || "site"}=oslo, when a device first checks in with the value.`}
       />
       {given.makes === "each" && (
-        <Checked label="Most groups it makes" wrong={wrong}>
+        <Checked label="Most groups (optional)" wrong={wrongMax(given.max)}>
           {(invalid) => (
             <input
               {...invalid}
@@ -56,7 +44,7 @@ function MakingGroups({ name, given, onChange }: { name: string; given: Making; 
 
 /** The values a field may take, each an entry of its own that can be removed, and a box that
  * adds one; none for any text. */
-function ChoiceList({ choices, onChange, example, note }: { choices: string[]; onChange: (choices: string[]) => void; example: string; note?: string }) {
+function AllowedValues({ choices, onChange, example }: { choices: string[]; onChange: (choices: string[]) => void; example: string }) {
   const [typed, setTyped] = useState("");
   const added = withChoice(choices, typed);
   const add = () => {
@@ -65,9 +53,9 @@ function ChoiceList({ choices, onChange, example, note }: { choices: string[]; o
   };
   return (
     <fieldset className="mb-3">
-      <legend className="mb-1 text-xs text-ink-muted">Choices. With none, any text is taken</legend>
+      <legend className="mb-1 text-xs text-ink-muted">Allowed values (optional)</legend>
       {choices.length > 0 && (
-        <ul aria-label="Choices" className="mb-2">
+        <ul aria-label="Allowed values" className="mb-2">
           {choices.map((choice) => (
             <li key={choice} className="flex min-h-8 items-center gap-2">
               <code className="mr-auto rounded bg-surface-muted px-1.5 font-mono text-xs">{choice}</code>
@@ -86,7 +74,7 @@ function ChoiceList({ choices, onChange, example, note }: { choices: string[]; o
       )}
       <div className="flex flex-wrap gap-1.5">
         <input
-          aria-label="Choice to add"
+          aria-label="Value to add"
           autoComplete="off"
           spellCheck={false}
           placeholder={example}
@@ -99,160 +87,194 @@ function ChoiceList({ choices, onChange, example, note }: { choices: string[]; o
             add();
           }}
         />
-        <Button disabled={added === choices} onClick={add}>
-          Add choice
+        <Button aria-label="Add value" disabled={added === choices} onClick={add}>
+          Add
         </Button>
       </div>
-      {note && <p className="mt-1.5 text-xs text-ink-muted">{note}</p>}
+      <Help>{choices.length ? "Operators pick one of these, in this order. IoF refuses anything else." : "With none listed, any text is allowed."}</Help>
     </fieldset>
   );
 }
 
+const TYPE_NOTES: Record<Draft["type"], string> = {
+  text: "Groups can match it, such as site = oslo.",
+  version: "Groups can also compare it, such as modem at or above 2.1.0.",
+};
+
+const SOURCE_NOTES: Record<Draft["source"], string> = {
+  operators: "People set it on each device's page, or import it.",
+  device: "The device's firmware reports it.",
+  connector: "Your gateway or device server sends it at each check-in.",
+  plugin: "The project's field source plugin looks it up at each check-in.",
+};
+
+/** What a device with no value gets, by an example that makes sense whatever the field is called. */
+function noValue(known: Draft["known"]): string {
+  const example = "Say a flag is on for all devices and off for the group tier=vip. A device with no tier gets it";
+  if (known === "optional") return `${example} on: it is not in the group.`;
+  if (known === "required") return `${example} off, in case it is a vip.`;
+  return `${example} on if the value is optional, and off, to be safe, if it is required.`;
+}
+
+/** What a new name means for whoever gives the values, or nothing where the name stays. */
+function renamed(field: Field, draft: Draft): string | undefined {
+  const name = draft.name.trim();
+  if (name === "" || name === field.name) return undefined;
+  const follows = field.on === "flag" ? "Flags and flag templates keep their values under the new name." : "Devices keep their values, and groups follow the new name.";
+  const sender = { operators: undefined, device: "The firmware", connector: "The connector", plugin: "The plugin" }[draft.source];
+  return sender ? `${follows} ${sender} must send ${name} instead of ${field.name}, or devices lose the value.` : follows;
+}
+
+/** The parts of a field, for the dialogs that create and edit one. */
+function Parts({ on, field, draft, onChange, children }: { on: Field["on"]; field?: Field; draft: Draft; onChange: (draft: Draft) => void; children?: ReactNode }) {
+  const { type, source, known, groups, choices } = draft;
+  const name = draft.name.trim();
+  const device = on === "device";
+  const set = (parts: Partial<Draft>) => onChange({ ...draft, ...parts });
+  const before = field && draftOf(field);
+  const asBefore = supplied(before?.source ?? "operators");
+  const pickSource = (picked: Draft["source"]) =>
+    // One the connector or a plugin comes to set has no default: either answer is wrong for some fields.
+    set({ source: picked, known: supplied(picked) === supplied(source) ? known : supplied(picked) && !asBefore ? undefined : (before?.known ?? "optional") });
+  const moved = before && source !== before.source;
+  const rename = field && renamed(field, draft);
+  return (
+    <>
+      <div className="mb-3">
+        <Labelled label="Name" className="mb-0">
+          <input
+            data-start
+            required
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(box, "font-mono")}
+            value={draft.name}
+            onChange={(event) => set({ name: event.target.value })}
+            placeholder={device ? "site" : "ticket"}
+          />
+        </Labelled>
+        {rename && <Help>{rename}</Help>}
+      </div>
+      {device && (
+        <>
+          <Choice label="Type" value={type} onPick={(picked) => set({ type: picked })} options={{ text: "Text", version: "Version" }} note={TYPE_NOTES[type]} />
+          <Choice
+            label="Who sets the value"
+            value={source}
+            onPick={pickSource}
+            options={SETS}
+            note={
+              <>
+                {SOURCE_NOTES[source]}
+                {moved && ` Devices keep the values they have until ${source === "operators" ? "someone changes them" : `${SETS[source].toLowerCase()} gives new ones`}.`}
+              </>
+            }
+          />
+          <Choice
+            label="If a device has no value"
+            value={known}
+            onPick={(picked) => set({ known: picked })}
+            options={{ optional: "Optional: it is in none of the field's groups", required: "Required: it is also kept off, to be safe" }}
+            note={noValue(known)}
+          />
+          {children}
+          {supplied(source) && <MakingGroups name={name} given={groups} onChange={(making) => set({ groups: making })} />}
+          {before?.groups.makes === "each" && !(supplied(source) && groups.makes === "each") && (
+            <p className="mb-3 text-warn">The field stops making groups. Those it made stay, as ordinary groups.</p>
+          )}
+        </>
+      )}
+      {source === "operators" ? (
+        <AllowedValues choices={choices} onChange={(listed) => set({ choices: listed })} example={device ? "oslo" : "pending"} />
+      ) : (
+        choices.length > 0 && <p className="mb-3 text-warn">The list of allowed values is removed: only a field operators set has one.</p>
+      )}
+    </>
+  );
+}
+
+/** Whether the draft can be sent as it stands. */
+const whole = ({ name, source, known, groups }: Draft) => name.trim() !== "" && known !== undefined && !(supplied(source) && groups.makes === "each" && wrongMax(groups.max));
+
 /** Creates a field of devices, from Fleet's Device fields, or of flags, from Project settings
  * (design/ui.md). */
 export function CreateField({ on, project, csrf, onClose }: Context & { on: Field["on"] }) {
-  const [typed, setTyped] = useState("");
-  const [holds, setHolds] = useState<"text" | "version">("text");
-  const [setBy, setSetBy] = useState<"operators" | "device" | "connector" | "plugin">("operators");
-  // A field the connector or a plugin sets has no default: either answer is wrong for some fields.
-  const [known, setKnown] = useState<"optional" | "required" | undefined>("optional");
-  const [groups, setGroups] = useState<Making>({ makes: "none", max: "" });
-  const [listed, setListed] = useState<string[]>([]);
-  const name = typed.trim();
-  const device = on === "device";
-  const connector = device && setBy === "connector";
-  const plugin = device && setBy === "plugin";
-  const given = connector || plugin;
-  // IoF does not choose the values a device reports, the connector sends or a plugin supplies.
-  const choosing = !device || setBy === "operators";
-  const choices = choosing ? listed : [];
-  const pickSetBy = (picked: typeof setBy) => {
-    setSetBy(picked);
-    setKnown(picked === "connector" || picked === "plugin" ? undefined : (known ?? "optional"));
-  };
+  const [draft, setDraft] = useState(NEW);
   return (
     <ChangeDialog
-      title={device ? "Create device field" : "Create flag field"}
+      title={on === "device" ? "Create device field" : "Create flag field"}
       project={project}
       onClose={onClose}
       label="Create"
-      ready={name !== "" && (!given || (known !== undefined && !wrongMax(groups.max)))}
-      change={() =>
-        operator(project).POST("/v1/fields", {
-          headers: { "X-IoF-CSRF": csrf },
-          body: {
-            on,
-            name,
-            version: device && holds === "version",
-            reported: device && setBy === "device",
-            connector,
-            plugin,
-            must_be_known: device && known === "required",
-            ...(given ? making(groups) : {}),
-            ...(choices.length ? { choices } : {}),
-          },
-        })
-      }
+      ready={whole(draft)}
+      change={() => operator(project).POST("/v1/fields", { headers: { "X-IoF-CSRF": csrf }, body: creation(on, draft) })}
     >
-      <Labelled label="Name">
-        <input
-          data-start
-          required
-          autoComplete="off"
-          spellCheck={false}
-          className={cn(box, "font-mono")}
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          placeholder={device ? "site" : "ticket"}
-        />
-      </Labelled>
-      {device && (
-        <>
-          <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
-          <Choice label="Set by" value={setBy} onPick={pickSetBy} options={{ operators: "Operators", device: "The device", connector: "The connector, at each check-in", plugin: "The project's field source, a plugin, at each check-in" }} />
-          <Choice label="A device with no value" value={known} onPick={setKnown} options={{ optional: "Is left out of the field's groups", required: "Also gets off what those groups turn off: the field must be known" }} />
-          {given && <MakingGroups name={name} given={groups} onChange={setGroups} />}
-        </>
-      )}
-      {choosing ? (
-        <ChoiceList
-          choices={listed}
-          onChange={setListed}
-          example={device ? "oslo" : "pending"}
-          note={device ? "An operator then picks one of them, and IoF refuses any other value." : "Each flag's details, and each template's, then offer them as a list."}
-        />
-      ) : (
-        <p className="mb-3 text-ink-muted">{setBy === "device" ? "A field the device reports" : setBy === "connector" ? "A field the connector sets" : "A field a plugin sets"} takes no choices: IoF does not choose its values.</p>
-      )}
+      <Parts on={on} draft={draft} onChange={setDraft} />
     </ChangeDialog>
   );
 }
 
-/** Marks a field the connector or a plugin sets as one that makes groups, with a limit or none, or
- * takes the mark off (design/fields.md, "Groups a field makes"). */
-export function MakeGroups({ field, project, csrf, onClose }: Context & { field: Field }) {
-  const { name } = field;
-  const [groups, setGroups] = useState<Making>({ makes: field.makesGroups ? "each" : "none", max: field.maxGroups?.toString() ?? "" });
-  return (
-    <ChangeDialog
-      title={`Edit ${name}`}
-      project={project}
-      onClose={onClose}
-      label="Save"
-      ready={!wrongMax(groups.max)}
-      change={() =>
-        operator(project).PUT("/v1/fields/{on}/{name}/makes-groups", {
-          params: { path: { on: "device", name } },
-          headers: { "X-IoF-CSRF": csrf },
-          body: making(groups),
-        })
-      }
-    >
-      <MakingGroups name={name} given={groups} onChange={setGroups} />
-      <p className="text-ink-muted">
-        {groups.makes === "each"
-          ? "A group is made at the check-in that brings a value with no group. One a group IoF did not make already has the name of, or one past the limit, makes none."
-          : field.makesGroups
-            ? "The groups the field made stay, as ordinary groups whose conditions can change."
-            : "IoF makes no group from the field's values."}
-      </p>
-    </ChangeDialog>
-  );
-}
-
-/** Gives a field whose values operators set the values it may take, changes them, or takes
- * them off (design/fields.md, "Choices"). The server refuses a list that leaves out a value
- * set already, naming each. */
-export function SetChoices({ field, project, csrf, onClose }: Context & { field: Field }) {
+/** Edits any part of a field (design/fields.md, "Edit a field"). Where it changes whether a
+ * device needs a value, the devices and flags that change with it are counted first. */
+export function EditField({ field, project, csrf, onClose }: Context & { field: Field }) {
   const { on, name } = field;
-  const [choices, setChoices] = useState<string[]>(field.choices ?? []);
-  const before = field.choices ?? [];
-  const changes = choices.length !== before.length || choices.some((choice, at) => choice !== before[at]);
-  return (
-    <ChangeDialog
-      title={`Edit ${name}`}
-      project={project}
-      onClose={onClose}
-      label="Save"
-      ready={changes}
-      change={() =>
-        operator(project).PUT("/v1/fields/{on}/{name}/choices", {
+  const [draft, setDraft] = useState(() => draftOf(field));
+  const edit = edited(field, draft);
+  const required = draft.known === "required";
+  const requires = draft.known !== undefined && required !== field.mustBeKnown;
+  const { data: counted, error } = useQuery({
+    gcTime: 0,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    queryKey: [PREVIEW, project, "field", name, required],
+    enabled: requires,
+    queryFn: () =>
+      answered(
+        operator(project).POST("/v1/fields/{on}/{name}/preview", {
           params: { path: { on, name } },
           headers: { "X-IoF-CSRF": csrf },
-          body: { choices },
-        })
-      }
+          body: { must_be_known: required },
+        }),
+      ),
+  });
+  return (
+    <ChangeDialog
+      title={`Edit ${name}`}
+      project={project}
+      onClose={onClose}
+      label="Save"
+      ready={edit !== undefined && whole(draft) && (!requires || counted !== undefined)}
+      refused={requires ? error?.message : undefined}
+      change={() => operator(project).PATCH("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf }, body: edit ?? {} })}
     >
-      <ChoiceList
-        choices={choices}
-        onChange={setChoices}
-        example={on === "device" ? "oslo" : "pending"}
-        note={
-          choices.length
-            ? `A value of the field is one of these, in this order. Each ${on} that has another value must be changed first.`
-            : "The field takes any text."
-        }
-      />
+      <Parts on={on} field={field} draft={draft} onChange={setDraft}>
+        {requires && !error && (
+          <div role="status" className="mb-3 rounded-md border border-line bg-surface-muted px-3 py-2">
+            {counted === undefined ? (
+              <p>Counting devices…</p>
+            ) : counted.flags.length === 0 ? (
+              <p>Saving turns no flag on or off on any device now.</p>
+            ) : (
+              <>
+                <p>
+                  Saving changes flags on {count(counted.devices)} {devicesWord(counted.devices)} with no value:
+                </p>
+                <ul className="mt-1 list-disc pl-5">
+                  {counted.flags.map(({ flag, effect }) => {
+                    const turned = required ? effect.turns_off : effect.turns_on;
+                    return (
+                      <li key={flag}>
+                        <span className="font-mono">{flag}</span> turns {required ? "off" : "on"} for {count(turned)} {devicesWord(turned)}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!required && <p className="mt-1 text-xs text-ink-muted">The project's decision hooks, if any, are asked about each flag first.</p>}
+              </>
+            )}
+          </div>
+        )}
+      </Parts>
     </ChangeDialog>
   );
 }

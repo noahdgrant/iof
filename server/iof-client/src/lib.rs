@@ -651,11 +651,63 @@ pub struct Field {
     pub choices: Option<Vec<String>>,
 }
 
+/// The parts of a field to change, for [`Client::edit_field`]. What is `None` stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct FieldEdit {
+    /// The field's new name, which its values, groups' conditions and flag templates follow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether the device field holds a version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<bool>,
+    /// `Some(true)` for one of these three makes it who sets the device field's values, and
+    /// `Some(false)` for the one that does leaves them to operators. A field the connector or
+    /// a plugin comes to set needs `must_be_known`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connector: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub must_be_known: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub makes_groups: Option<bool>,
+    /// `Some(None)` for no limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_groups: Option<Option<u64>>,
+    /// The values it may take, in the order they are offered; empty for any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+}
+
+/// What an edit of a field does to devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldPreview {
+    /// The devices that have checked in and have no value for the device field.
+    pub devices_without_value: u64,
+    /// How many devices it turns some flag on or off for, each counted once.
+    pub devices: u64,
+    /// Each flag it turns on or off for some device, by name.
+    pub flags: Vec<FieldFlag>,
+}
+
+/// What an edit of a field does to one flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldFlag {
+    pub flag: String,
+    pub effect: FlagEffect,
+}
+
 /// Where a device's value of a field came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldSource {
-    /// `operator`, `device`, `connector` or `plugin`.
+    /// Who sets the field: `operator`, `device`, `connector` or `plugin`.
     pub source: String,
+    /// Who gave this value, as in `source`, when the field had another source then and the
+    /// one it has now has given none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_by: Option<String>,
     /// Unix milliseconds. None for a value set before IoF kept the time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<i64>,
@@ -2048,7 +2100,7 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 
 impl Call {
     /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
-    /// change to a flag, of a flag from a template, of narrowing or setting many flags, of a
+    /// change to a flag, of a flag from a template, of an edit of a field, of narrowing or setting many flags, of a
     /// change to the standing exclusions or of an import, and the count of its devices, is a
     /// POST for the body it takes, and changes nothing.
     fn of(method: &Method, path: &[&str]) -> Self {
@@ -2061,6 +2113,7 @@ impl Call {
                     _,
                     "preview",
                 ]
+                | ["fields", _, _, "preview"]
                 | ["import", "preview"]
                 | ["flag-limits", "narrowing", "preview"]
                 | ["flag-settings", "preview"],
@@ -2598,20 +2651,6 @@ impl Client {
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 
-    /// Gives a field the values it may take, in the order they are offered, or takes the list
-    /// off with none, as a project's admin. A list that leaves out a value a device, a flag or
-    /// a flag template has is refused, naming each.
-    pub async fn set_field_choices(
-        &self,
-        on: FieldTarget,
-        name: &str,
-        choices: &[String],
-    ) -> Result<(), Error> {
-        let body = json!({"choices": choices});
-        let path = ["fields", on.as_str(), name, "choices"];
-        self.done(Method::PUT, &path, Some(body)).await
-    }
-
     /// Defines a device field that holds a version, so conditions may compare it, as a
     /// project's admin.
     pub async fn create_version_field(&self, name: &str) -> Result<Field, Error> {
@@ -2694,24 +2733,29 @@ impl Client {
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 
-    /// Marks a device field the connector or a plugin sets as one that makes a group of each of its
-    /// values, at most `max_groups` of them, as a project's admin. Groups are made at
-    /// check-ins.
-    pub async fn make_groups_from(&self, name: &str, max_groups: Option<u64>) -> Result<(), Error> {
-        let mut body = json!({"makes_groups": true});
-        if let Some(max) = max_groups {
-            body["max_groups"] = json!(max);
-        }
-        let path = ["fields", FieldTarget::Device.as_str(), name, "makes-groups"];
-        self.done(Method::PUT, &path, Some(body)).await
+    /// Edits any part of a field, as a project's admin. What `edit` leaves out stays as it
+    /// is, and so does every value. An edit after which a field need no longer be known can
+    /// turn flags on, which is put to the decision hooks; [`Client::preview_field`] counts it.
+    pub async fn edit_field(
+        &self,
+        on: FieldTarget,
+        name: &str,
+        edit: &FieldEdit,
+    ) -> Result<(), Error> {
+        let path = ["fields", on.as_str(), name];
+        self.done(Method::PATCH, &path, Some(json!(edit))).await
     }
 
-    /// Takes the mark off a device field that makes groups, as a project's admin. Its
-    /// groups stay, as ordinary groups defined by fields.
-    pub async fn stop_making_groups_from(&self, name: &str) -> Result<(), Error> {
-        let body = json!({"makes_groups": false});
-        let path = ["fields", FieldTarget::Device.as_str(), name, "makes-groups"];
-        self.done(Method::PUT, &path, Some(body)).await
+    /// What [`Client::edit_field`] would do to devices, without doing it. It is refused as the
+    /// edit would be, but for a decision hook's denial.
+    pub async fn preview_field(
+        &self,
+        on: FieldTarget,
+        name: &str,
+        edit: &FieldEdit,
+    ) -> Result<FieldPreview, Error> {
+        let path = ["fields", on.as_str(), name, "preview"];
+        self.answer(Method::POST, &path, Some(json!(edit))).await
     }
 
     /// Removes a custom field and its values, as a project's admin.

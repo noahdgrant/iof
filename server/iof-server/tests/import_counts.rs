@@ -566,7 +566,7 @@ async fn the_counts_of_a_file_with_a_value_outside_the_choices_are_refused_at_it
     let install = with_a_site().await;
     let list = json!({"choices": ["oslo", "bergen"]});
     install
-        .ok(Method::PUT, "/v1/fields/device/site/choices", Some(list))
+        .ok(Method::PATCH, "/v1/fields/device/site", Some(list))
         .await;
     // The file is sent on one line.
     let file = json!({"version": 1, "devices": [{"id": "d2", "fields": {"site": "Oslo"}}]});

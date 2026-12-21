@@ -2369,8 +2369,8 @@ impl Fleet {
     ) -> (StatusCode, Value) {
         self.call_as(
             token,
-            Method::PUT,
-            &format!("/v1/fields/{on}/{name}/choices"),
+            Method::PATCH,
+            &format!("/v1/fields/{on}/{name}"),
             Some(json!({"choices": choices})),
         )
         .await
@@ -2642,12 +2642,16 @@ async fn giving_changing_and_taking_off_choices_is_logged() {
             ),
             ("create_field", &json!({"on": "flag", "name": "state"})),
             (
-                "set_field_choices",
-                &json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+                "edit_field",
+                &json!({"on": "flag", "name": "state",
+                        "before": {"on": "flag", "name": "state"},
+                        "after": {"on": "flag", "name": "state", "choices": ["open", "done"]}})
             ),
             (
-                "set_field_choices",
-                &json!({"on": "flag", "name": "state", "choices": []})
+                "edit_field",
+                &json!({"on": "flag", "name": "state",
+                        "before": {"on": "flag", "name": "state", "choices": ["open", "done"]},
+                        "after": {"on": "flag", "name": "state"}})
             ),
         ]
     );

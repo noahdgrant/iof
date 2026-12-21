@@ -78,7 +78,7 @@ The file carries the project's templates, so that it imports into a new project 
 
 A field's definition in the file carries `choices` ([fields design](fields.md#choices)), and an export writes them.
 
-- **The list.** A field that exists may be given a list or another one, as `set_field_choices`, and a file that leaves `choices` out takes none off, as with the group mark.
+- **The list.** A field that exists may be given a list or another one, which the import names `set_field_choices`, and a file that leaves `choices` out takes none off, as with the group mark.
 - **The values.** A device's, a flag's or a flag template's value in the file is held to the list the file gives the field, or else to the project's, and one outside it is refused at its line.
 - **Values the file leaves.** A list the file gives is refused at its line while a value the file does not replace lies outside it, a device's, a flag's or a template's, naming each (IOF-402). A file that gives the list and changes those values together is taken.
 
@@ -87,7 +87,7 @@ A field's definition in the file carries `choices` ([fields design](fields.md#ch
 A field's definition in the file carries `makes_groups` and `max_groups`, and a group `made_by`, the field that made it ([fields design](fields.md#groups-a-field-makes)).
 
 - **The mark.** A field that exists is defined the same way but for the mark, which the file can add or change, as `set_field_groups`, and never takes off. Its groups are made at the check-ins that follow, not by the import.
-- **A made group.** A new group with `made_by` is named `field=value` and matches that value alone, and the field makes groups in the project or the file. It is made as one the field made, whatever the field's limit, since an export of a project whose limit was lowered holds more. A group that exists keeps whoever made it, so `made_by` that differs is refused, and the file can't change the condition of one a field made or list devices in it, as its routes can't.
+- **A made group.** A new group with `made_by` matches one value of that field alone, and is commonly named `field=value`, or by the field's earlier name once the field was [renamed](fields.md#edit-a-field), and the field makes groups in the project or the file. It is made as one the field made, whatever the field's limit, since an export of a project whose limit was lowered holds more. A group that exists keeps whoever made it, so `made_by` that differs is refused, and the file can't change the condition of one a field made or list devices in it, as its routes can't.
 
 Devices are never created: they appear by checking in (IOF-12). A file may hold values for a device that has not, as a group may list one and a setting name one, so a fleet can be described before it is switched on. Values devices report are theirs to give (IOF-261), so the export leaves them out and an import refuses them.
 

@@ -584,8 +584,9 @@ async fn apply_fields(
              SELECT project, $2, name, $4, $5 FROM field_definitions
              WHERE project = $1 AND target = 'device' AND name = $3 AND reported = 1
              ON CONFLICT (project, device_id, name) DO UPDATE SET
-                 value = excluded.value, set_at = excluded.set_at
-             WHERE device_fields.value IS DISTINCT FROM excluded.value",
+                 value = excluded.value, set_at = excluded.set_at, given_by = NULL
+             WHERE device_fields.value IS DISTINCT FROM excluded.value
+                 OR device_fields.given_by IS NOT NULL",
         )
         .bind(project)
         .bind(device_id)

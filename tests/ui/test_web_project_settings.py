@@ -102,7 +102,7 @@ def flag_field(app, name):
     return fields.locator("tbody tr").filter(has=app.page.get_by_role("cell", name=name, exact=True))
 
 
-@pytest.mark.changes("POST /v1/fields", "PUT /v1/fields/{on}/{name}/choices", "DELETE /v1/fields/{on}/{name}")
+@pytest.mark.changes("POST /v1/fields", "PATCH /v1/fields/{on}/{name}", "DELETE /v1/fields/{on}/{name}")
 def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
     sign_in(app)
@@ -121,8 +121,8 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     app.button("Create flag field").click()
     dialog.get_by_label("Name").fill("ticket_state")
     for choice in ["pending", "approved"]:
-        dialog.get_by_label("Choice to add").fill(choice)
-        dialog.get_by_role("button", name="Add choice").click()
+        dialog.get_by_label("Value to add").fill(choice)
+        dialog.get_by_role("button", name="Add value").click()
     app.check("create-flag-field")
     app.confirm("Create")
     assert detail(app, "create_field") == {"on": "flag", "name": "ticket_state", "choices": ["pending", "approved"]}
@@ -137,19 +137,20 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
     app.button("Edit ticket_state").click()
     expect(dialog.get_by_role("heading", name="Edit ticket_state")).to_be_visible()
     dialog.get_by_role("button", name="Remove pending").click()
-    dialog.get_by_label("Choice to add").fill("rejected")
-    dialog.get_by_role("button", name="Add choice").click()
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/flag/ticket_state/choices", 409)
+    dialog.get_by_label("Value to add").fill("rejected")
+    dialog.get_by_role("button", name="Add value").click()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/flag/ticket_state", 409)
     dialog.get_by_role("button", name="Save").click()
     expect(dialog.get_by_role("alert")).to_contain_text('"pending"')
     app.check("flag-field-choices-refused")
     dialog.get_by_role("button", name="Cancel").click()
 
     app.button("Edit ticket_state").click()
-    dialog.get_by_label("Choice to add").fill("rejected")
-    dialog.get_by_role("button", name="Add choice").click()
+    dialog.get_by_label("Value to add").fill("rejected")
+    dialog.get_by_role("button", name="Add value").click()
     app.confirm("Save")
-    assert detail(app, "set_field_choices") == {"on": "flag", "name": "ticket_state", "choices": ["pending", "approved", "rejected"]}
+    logged = detail(app, "edit_field")
+    assert (logged["on"], logged["name"], logged["after"]["choices"]) == ("flag", "ticket_state", ["pending", "approved", "rejected"])
     expect(flag_field(app, "ticket_state").locator("code")).to_have_text(["pending", "approved", "rejected"])
 
     app.button("Delete ticket").click()

@@ -13,17 +13,17 @@ use sqlx::AnyPool;
 use iof_client::{
     ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook, DeclaringVersion,
     Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field, FieldChoices,
-    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, FlagsSet,
-    Group, GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange,
-    ImportCounts, ImportReach, ImportSummary, Imported, Kept, KeptOff, Key, KeyKind, KeyQuery,
-    Keys, Level, Limits, ListedLimits, ListedTemplateSettings, ManySetting, Member, MemberChanges,
-    NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer, Owner, Page, Party, PartyKind, People,
-    Person, PluginFieldSource, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal,
-    Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Rollout, Rollouts, Scope, SetFlag,
-    Setting, Settings, SkippedFlag, StaleCriteria, StaleFlag, StandingChange, StandingExclusion,
-    StandingExclusions, StandingPreview, Team, TeamLink, Teams, TemplateParts, TemplateRequirement,
-    TemplateSettings, Templates, Webhook,
+    FieldDefinitions, FieldEdit, FieldPreview, FieldTarget, FirmwareLimit, Flag, FlagChange,
+    FlagDetail, FlagEffect, FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus,
+    FlagTemplate, Flags, FlagsSet, Group, GroupDetail, GroupDevices, GroupLimit, GroupMember,
+    Groups, Health, ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept,
+    KeptOff, Key, KeyKind, KeyQuery, Keys, Level, Limits, ListedLimits, ListedTemplateSettings,
+    ManySetting, Member, MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer,
+    Owner, Page, Party, PartyKind, People, Person, PluginFieldSource, PluginGrant, PluginHook,
+    Preview, Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts,
+    RevertsOf, Rollout, Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria,
+    StaleFlag, StandingChange, StandingExclusion, StandingExclusions, StandingPreview, Team,
+    TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -2579,6 +2579,78 @@ async fn fields_are_defined_set_matched_and_removed() {
     );
 }
 
+/// An edit that gives a field these choices.
+fn choosing(choices: &[String]) -> FieldEdit {
+    FieldEdit {
+        choices: Some(choices.to_vec()),
+        ..FieldEdit::default()
+    }
+}
+
+/// IOF-407: every part of a field is edited, and what the edit does is counted first.
+#[tokio::test]
+async fn a_field_is_previewed_and_edited_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+    server.device("pump-3").await;
+    let tier = client.create_field(FieldTarget::Device, "tier").await;
+    let vip = BTreeMap::from([("tier".to_owned(), "vip".to_owned())]);
+    client.set_device_fields("pump-3", &vip).await.unwrap();
+
+    let edit = FieldEdit {
+        name: Some("plan".to_owned()),
+        version: Some(true),
+        connector: Some(true),
+        must_be_known: Some(true),
+        makes_groups: Some(true),
+        max_groups: Some(Some(4)),
+        ..FieldEdit::default()
+    };
+    let counted = client.preview_field(FieldTarget::Device, "tier", &edit);
+    assert_eq!(
+        counted.await,
+        Ok(FieldPreview {
+            devices_without_value: 0,
+            devices: 0,
+            flags: Vec::new(),
+        })
+    );
+    assert_eq!(client.fields().await.unwrap().device, ["tier"]);
+    let edited = client.edit_field(FieldTarget::Device, "tier", &edit);
+    assert_eq!(edited.await, Ok(()));
+    let after = Field {
+        name: "plan".to_owned(),
+        version: true,
+        connector: true,
+        must_be_known: Some(true),
+        makes_groups: true,
+        max_groups: Some(4),
+        ..tier.clone().unwrap()
+    };
+    assert_eq!(
+        server.last().await,
+        log(
+            "edit_field",
+            json!({"on": "device", "name": "tier", "before": tier.unwrap(), "after": after})
+        )
+    );
+    let sources = client.device("pump-3").await.unwrap().field_sources;
+    assert_eq!(sources["plan"].source, "connector");
+    assert_eq!(sources["plan"].given_by.as_deref(), Some("operator"));
+
+    // No limit is told from a limit left as it is.
+    let unlimited = FieldEdit {
+        max_groups: Some(None),
+        ..FieldEdit::default()
+    };
+    let edited = client.edit_field(FieldTarget::Device, "plan", &unlimited);
+    assert_eq!(edited.await, Ok(()));
+    assert_eq!(
+        client.fields().await.unwrap().makes_groups["plan"],
+        GroupLimit { max_groups: None }
+    );
+}
+
 /// IOF-401: a field's choices are given at its definition and later, listed, and refuse a
 /// value outside them, and a list over values outside it is refused naming them.
 #[tokio::test]
@@ -2600,7 +2672,7 @@ async fn a_fields_choices_are_given_listed_changed_and_taken_off_through_the_cli
     let states = ["open".to_owned(), "done".to_owned()];
     assert_eq!(
         client
-            .set_field_choices(FieldTarget::Flag, "state", &states)
+            .edit_field(FieldTarget::Flag, "state", &choosing(&states))
             .await,
         Ok(())
     );
@@ -2614,8 +2686,10 @@ async fn a_fields_choices_are_given_listed_changed_and_taken_off_through_the_cli
     assert_eq!(
         server.last().await,
         log(
-            "set_field_choices",
-            json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+            "edit_field",
+            json!({"on": "flag", "name": "state",
+                   "before": {"on": "flag", "name": "state"},
+                   "after": {"on": "flag", "name": "state", "choices": ["open", "done"]}})
         )
     );
 
@@ -2631,7 +2705,7 @@ async fn a_fields_choices_are_given_listed_changed_and_taken_off_through_the_cli
     client.set_device_fields("pump-3", &vip).await.unwrap();
     assert_eq!(
         client
-            .set_field_choices(FieldTarget::Device, "tier", &["standard".to_owned()])
+            .edit_field(FieldTarget::Device, "tier", &choosing(&tiers[..1]))
             .await,
         Err(Error::Conflict(
             "the device field \"tier\" has values outside these choices: \"vip\"; change them \
@@ -2641,7 +2715,7 @@ async fn a_fields_choices_are_given_listed_changed_and_taken_off_through_the_cli
     );
     assert_eq!(
         client
-            .set_field_choices(FieldTarget::Device, "tier", &[])
+            .edit_field(FieldTarget::Device, "tier", &choosing(&[]))
             .await,
         Ok(())
     );
@@ -3044,7 +3118,14 @@ async fn a_field_that_makes_groups_is_marked_listed_and_its_groups_removed_throu
         .create_connector_field("tier", false, false)
         .await
         .unwrap();
-    client.make_groups_from("tier", None).await.unwrap();
+    let making = |makes_groups| FieldEdit {
+        makes_groups: Some(makes_groups),
+        ..FieldEdit::default()
+    };
+    client
+        .edit_field(FieldTarget::Device, "tier", &making(true))
+        .await
+        .unwrap();
     assert_eq!(
         client.fields().await.unwrap().makes_groups,
         BTreeMap::from([
@@ -3057,7 +3138,10 @@ async fn a_field_that_makes_groups_is_marked_listed_and_its_groups_removed_throu
             ("tier".to_owned(), GroupLimit { max_groups: None }),
         ])
     );
-    client.stop_making_groups_from("tier").await.unwrap();
+    client
+        .edit_field(FieldTarget::Device, "tier", &making(false))
+        .await
+        .unwrap();
     assert_eq!(client.fields().await.unwrap().makes_groups.len(), 1);
 
     sqlx::query(

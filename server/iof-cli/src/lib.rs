@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Level, Limits, ManySetting,
-    NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook, Reported, Scope,
-    Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts, TemplateSettings,
-    publisher_fingerprint,
+    Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldEdit, FieldTarget, Fields,
+    FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Level, Limits,
+    ManySetting, NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook,
+    Reported, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
+    TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -559,6 +559,92 @@ impl From<FieldOn> for FieldTarget {
     }
 }
 
+/// What `iof field edit` changes.
+#[derive(clap::Args)]
+pub struct FieldEditing {
+    on: FieldOn,
+    name: String,
+    /// The field's new name. Its values, the groups' conditions and the flag templates follow
+    /// it; the firmware, connector or plugin that sends the values must use it too
+    #[arg(long = "name", value_name = "NEW_NAME")]
+    to: Option<String>,
+    /// The device field holds a version, which conditions may compare
+    #[arg(long)]
+    as_version: bool,
+    /// The device field holds any text. Refused while a group compares versions of it
+    #[arg(long, conflicts_with = "as_version")]
+    as_text: bool,
+    /// Operators set the device field
+    #[arg(long, group = "source")]
+    operators: bool,
+    /// Devices report the device field, and no operator sets it
+    #[arg(long, group = "source")]
+    reported: bool,
+    /// The connector sets the device field with a device's check-in, and no operator does.
+    /// Give --must-be-known or --may-be-unknown with it
+    #[arg(long, group = "source")]
+    connector: bool,
+    /// The project's field source, a plugin, sets the device field at a device's check-in, and
+    /// no operator does. Give --must-be-known or --may-be-unknown with it
+    #[arg(long, group = "source")]
+    plugin: bool,
+    /// A device with no value for the device field gets off a flag that a group using it sets
+    /// off, or to a percentage under 100%
+    #[arg(long)]
+    must_be_known: bool,
+    /// A device with no value for the device field is in no group that uses it, and nothing
+    /// more
+    #[arg(long, conflicts_with = "must_be_known")]
+    may_be_unknown: bool,
+    /// The device field, one the connector or a plugin sets, makes a group of each of its
+    /// values at check-ins
+    #[arg(long)]
+    makes_groups: bool,
+    /// The device field makes no more groups. Those it made stay, as ordinary groups
+    #[arg(long, conflicts_with = "makes_groups")]
+    makes_no_groups: bool,
+    /// How many groups the field may make
+    #[arg(long, conflicts_with = "makes_no_groups", value_parser = clap::value_parser!(u64).range(1..))]
+    max_groups: Option<u64>,
+    /// The field may make any number of groups
+    #[arg(long, conflicts_with_all = ["max_groups", "makes_no_groups"])]
+    no_max_groups: bool,
+    /// A value the field may take, given once for each, in place of those it lists. Refused
+    /// while a device, a flag or a flag template has another value, naming each
+    #[arg(long = "choice", value_name = "VALUE")]
+    choices: Vec<String>,
+    /// The field takes any value: its list of choices is taken off
+    #[arg(long, conflicts_with = "choices")]
+    any_value: bool,
+    /// Say how many devices the edit turns each flag on and off for, without making it
+    #[arg(long)]
+    dry_run: bool,
+    /// Confirm what the edit turns on and off
+    #[arg(long)]
+    yes: bool,
+}
+
+impl FieldEditing {
+    fn edit(&self) -> FieldEdit {
+        let either = |yes: bool, no: bool| (yes || no).then_some(yes);
+        let sourced = self.operators || self.reported || self.connector || self.plugin;
+        FieldEdit {
+            name: self.to.clone(),
+            version: either(self.as_version, self.as_text),
+            reported: sourced.then_some(self.reported),
+            connector: sourced.then_some(self.connector),
+            plugin: sourced.then_some(self.plugin),
+            must_be_known: either(self.must_be_known, self.may_be_unknown),
+            makes_groups: either(self.makes_groups, self.makes_no_groups),
+            max_groups: match self.max_groups {
+                Some(max) => Some(Some(max)),
+                None => self.no_max_groups.then_some(None),
+            },
+            choices: (self.any_value || !self.choices.is_empty()).then(|| self.choices.clone()),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 pub enum FieldVerb {
     /// List the fields defined for devices and for flags
@@ -606,35 +692,13 @@ pub enum FieldVerb {
         #[arg(long = "choice", value_name = "VALUE", conflicts_with_all = ["reported", "set_by"])]
         choices: Vec<String>,
     },
-    /// Give a field the values it may take, in the order they are offered, as a project's
-    /// admin, or take the list off with none and --yes. A list that leaves out a value a
-    /// device, a flag or a flag template has is refused, naming each
+    /// Edit any part of a field, as a project's admin. What no flag names stays as it is, and
+    /// so does every value. A field that must be known, or need no longer be, can turn flags
+    /// off or on: that is told first, and made with --yes
     #[command(
-        after_help = "Example:\n  iof field choices device tier standard vip\n  iof field choices flag state --yes"
+        after_help = "Example:\n  iof field edit device tier --name plan\n  iof field edit device tier --choice standard --choice vip\n  iof field edit device modem --as-version\n  iof field edit device tier --connector --must-be-known --any-value --dry-run\n  iof field edit device site --makes-groups --max-groups 50"
     )]
-    Choices {
-        on: FieldOn,
-        name: String,
-        choices: Vec<String>,
-        /// Confirm taking the list off
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Mark a device field the connector or a plugin sets as one that makes a group of each of its
-    /// values at check-ins, as a project's admin, or take the mark off with --stop, which
-    /// leaves its groups as ordinary groups defined by fields
-    #[command(
-        after_help = "Example:\n  iof field make-groups site --max-groups 50\n  iof field make-groups site --stop"
-    )]
-    MakeGroups {
-        name: String,
-        /// How many groups the field may make; with none, no limit
-        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
-        max_groups: Option<u64>,
-        /// Make no more groups
-        #[arg(long, conflicts_with = "max_groups")]
-        stop: bool,
-    },
+    Edit(FieldEditing),
     /// Delete a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field delete device site --yes")]
     Delete {
@@ -2836,31 +2900,20 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 )),
                 (_, false) => printed(client.create_field((*on).into(), name).await?),
             },
-            FieldVerb::Choices {
-                on,
-                name,
-                choices,
-                yes,
-            } => {
-                confirmed(
-                    *yes || !choices.is_empty(),
-                    format!("lets the field \"{name}\" take any value"),
-                )?;
-                client
-                    .set_field_choices((*on).into(), name, choices)
-                    .await?;
-                Ok(None)
-            }
-            FieldVerb::MakeGroups {
-                name,
-                max_groups,
-                stop,
-            } => {
-                if *stop {
-                    client.stop_making_groups_from(name).await?;
-                } else {
-                    client.make_groups_from(name, *max_groups).await?;
+            FieldVerb::Edit(editing) => {
+                let (on, name, edit) = (editing.on.into(), &editing.name, editing.edit());
+                if edit == FieldEdit::default() {
+                    return Err(Error::CannotRun(
+                        "say what to change of the field: see iof field edit --help".to_owned(),
+                    ));
                 }
+                if editing.dry_run {
+                    return printed(client.preview_field(on, name, &edit).await?);
+                }
+                if edit.must_be_known.is_some() {
+                    moves::field(client, on, name, &edit, editing.yes).await?;
+                }
+                client.edit_field(on, name, &edit).await?;
                 Ok(None)
             }
             FieldVerb::Delete { on, name, yes } => {

@@ -16,6 +16,9 @@ import { useProject } from "../lib/project.ts";
 import { decided, health, pending, refusalWords, reported, type Device, type DeviceFlag } from "./describe.ts";
 import { RemoveDevice, RequestReport, SetDeviceFields } from "./dialogs.tsx";
 
+/** Who gave a field's value, in words. */
+const GAVE = { operator: "An operator", device: "The device", connector: "The connector", plugin: "A plugin" };
+
 function DeviceFacts({ device }: { device: Device }) {
   return (
     <Facts label="Device">
@@ -68,7 +71,7 @@ function Fields({ device }: { device: Device }) {
                   </TableCell>
                   <TableCell className="break-words">{value}</TableCell>
                   <TableCell>
-                    {source?.source === "device" ? "The device" : source?.source === "connector" ? "The connector" : source?.source === "plugin" ? "A plugin" : "An operator"} {source?.at !== undefined && <Ago at={source.at} />}
+                    {GAVE[source?.given_by ?? source?.source ?? "operator"]} {source?.at !== undefined && <Ago at={source.at} />}
                   </TableCell>
                 </tr>
               );

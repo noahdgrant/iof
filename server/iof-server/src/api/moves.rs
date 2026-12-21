@@ -324,6 +324,9 @@ pub(super) struct Regrouped {
     pub values: HashMap<String, Values>,
     /// The fields it defines as ones that must be known.
     pub must_be_known: Vec<String>,
+    /// A defined field that it makes one that must be known, or with false one that need not
+    /// be, with the groups that use it as they are (IOF-407).
+    pub must_know: Option<(String, bool)>,
     /// The project's standing exclusions as it leaves them, or `None` where it leaves them
     /// as they are (IOF-400).
     pub standing: Option<BTreeSet<String>>,
@@ -370,6 +373,8 @@ pub(super) struct Moves {
     sides: Vec<(Option<Side>, Option<Side>)>,
     regrouped: Regrouped,
     effects: Vec<Effect>,
+    /// How many devices it turns some flag on or off for.
+    moved: u64,
     /// How many devices keep each of `flags`, of those frozen before or after the change.
     keeps: Vec<u64>,
     /// The last device counted.
@@ -411,6 +416,7 @@ impl Moves {
                 .collect(),
             regrouped,
             effects: vec![Effect::default(); flags.len()],
+            moved: 0,
             keeps: vec![0; flags.len()],
             after: String::new(),
             reached: None,
@@ -448,6 +454,11 @@ impl Moves {
     pub(super) fn reached(self) -> impl Iterator<Item = (String, BTreeMap<Target, String>)> {
         let reached = self.reached.unwrap_or_default();
         self.flags.into_iter().zip(reached)
+    }
+
+    /// How many devices the change turns some flag on or off for, each once.
+    pub(super) fn moved(&self) -> u64 {
+        self.moved
     }
 
     /// What the change does to each flag, and how many devices keep it.
@@ -501,6 +512,11 @@ impl Moves {
         let marked = Marked::read(connection, part.project).await?;
         let mut later_marked = marked.clone();
         later_marked.mark(self.regrouped.must_be_known.iter().cloned());
+        if let Some((field, must)) = &self.regrouped.must_know {
+            later_marked
+                .change(connection, part.project, field, *must)
+                .await?;
+        }
         for (name, group) in &self.regrouped.groups {
             later_marked.regroup(name, &group.conditions);
         }
@@ -605,6 +621,7 @@ impl Moves {
             let given = self.regrouped.values.get(id);
             let known = |field: &String| has.is_some_and(|has| has.contains_key(field));
             let given = |field: &String| given.is_some_and(|given| given.contains_key(field));
+            let mut moved = false;
             for (flag, (before, after)) in self.sides.iter().enumerate() {
                 let reported = reported[flag];
                 let declares = alike.declared.contains(&flag);
@@ -674,6 +691,7 @@ impl Moves {
                     let why = kept_off(after, gate_after, &later, missed_after, &held_after);
                     count(&mut effect.kept_off_after, why);
                 }
+                moved |= is != was;
                 effect.turns_on += u64::from(is && !was);
                 effect.turns_off += u64::from(was && !is);
                 match reported.map(|flag| flag.state) {
@@ -683,6 +701,7 @@ impl Moves {
                     Some(FlagState::Off) | None => effect.not_yet_reported += u64::from(was),
                 }
             }
+            self.moved += u64::from(moved);
         }
         for ((version, ..), alike) in alike {
             for flag in alike.declared {

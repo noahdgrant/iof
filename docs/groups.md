@@ -40,7 +40,7 @@ Create the group as above, and on its page press **Set conditions** in place of 
 
 Press **Add condition** for another, and with more than one choose whether a device meets **all of these** or **any of these**. Press **Save**.
 
-Text is compared exactly, case included. The version tests are only for Firmware and for a field marked as a version when it was defined, and compare number by number, so `1.10` comes after `1.9`. A device with no value for a field meets no condition on it, "is not" and "is none of" included, so "every site but Oslo" takes in no device with no site. With no condition the group holds no devices.
+Text is compared exactly, case included. The version tests are only for Firmware and for a field whose type is Version, and compare number by number, so `1.10` comes after `1.9`. A device with no value for a field meets no condition on it, "is not" and "is none of" included, so "every site but Oslo" takes in no device with no site. With no condition the group holds no devices.
 
 ## Groups made from fields
 

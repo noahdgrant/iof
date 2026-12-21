@@ -283,8 +283,8 @@ async fn only_a_marked_field_the_connector_sets_makes_groups() {
         ("device", "site", json!({"makes_groups": true})),
         ("device", "channel", json!({"makes_groups": true})),
     ] {
-        let path = format!("/v1/fields/{on}/{name}/makes-groups");
-        let (status, answer) = fleet.call(Method::PUT, &path, Some(body)).await;
+        let path = format!("/v1/fields/{on}/{name}");
+        let (status, answer) = fleet.call(Method::PATCH, &path, Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {answer}");
     }
     for body in [
@@ -309,10 +309,10 @@ async fn a_field_marked_later_makes_groups_and_taking_the_mark_off_leaves_them_o
     fleet.checks_in("d1", Some(json!({"tier": "vip"}))).await;
     assert!(fleet.names().await.is_empty());
 
-    let path = "/v1/fields/device/tier/makes-groups";
+    let path = "/v1/fields/device/tier";
     fleet
         .done(
-            Method::PUT,
+            Method::PATCH,
             path,
             json!({"makes_groups": true, "max_groups": 5}),
         )
@@ -324,7 +324,7 @@ async fn a_field_marked_later_makes_groups_and_taking_the_mark_off_leaves_them_o
     assert_eq!(fleet.groups().await["tier=vip"]["made_by"], "tier");
 
     fleet
-        .done(Method::PUT, path, json!({"makes_groups": false}))
+        .done(Method::PATCH, path, json!({"makes_groups": false}))
         .await;
     let listed = fleet.read("/v1/fields").await;
     assert!(listed.get("makes_groups").is_none(), "{listed}");
@@ -342,15 +342,50 @@ async fn a_field_marked_later_makes_groups_and_taking_the_mark_off_leaves_them_o
     fleet.checks_in("d2", Some(json!({"tier": "basic"}))).await;
     assert!(!fleet.names().await.contains(&"tier=basic".to_owned()));
 
-    let logged = fleet.logged("set_field_groups").await;
+    let logged = fleet.logged("edit_field").await;
     assert_eq!(
-        logged[1]["detail"],
-        json!({"name": "tier", "makes_groups": false})
+        logged[1]["detail"]["after"],
+        json!({"on": "device", "name": "tier", "connector": true, "must_be_known": false})
     );
     assert_eq!(
-        logged[0]["detail"],
-        json!({"name": "tier", "makes_groups": true, "max_groups": 5})
+        logged[0]["detail"]["after"],
+        json!({"on": "device", "name": "tier", "connector": true, "must_be_known": false,
+               "makes_groups": true, "max_groups": 5})
     );
+}
+
+/// The groups a field made keep their names, by which settings and plugins know them, and a
+/// value with a group makes no second one (IOF-407).
+#[tokio::test]
+async fn a_renamed_fields_groups_keep_their_names_and_settings_and_an_export_carries_them() {
+    let fleet = Fleet::new().await;
+    fleet.define_making("tier", Some(2)).await;
+    fleet.checks_in("d1", Some(json!({"tier": "gold"}))).await;
+    fleet.set("groups/tier=gold", "on").await;
+    let renamed = json!({"name": "plan"});
+    fleet
+        .done(Method::PATCH, "/v1/fields/device/tier", renamed)
+        .await;
+
+    fleet.checks_in("d2", Some(json!({"plan": "gold"}))).await;
+    assert_eq!(fleet.resolves("d2").await, "on");
+    fleet.checks_in("d3", Some(json!({"plan": "basic"}))).await;
+    // Both count toward the limit, so a third value makes none.
+    fleet.checks_in("d4", Some(json!({"plan": "vip"}))).await;
+    let groups = fleet.groups().await;
+    assert_eq!(fleet.names().await, ["plan=basic", "tier=gold"]);
+    assert_eq!(groups["tier=gold"]["made_by"], "plan");
+    assert_eq!(groups["tier=gold"]["match"], json!({"plan": "gold"}));
+    assert_eq!(groups["tier=gold"]["devices"], json!(["d1", "d2"]));
+
+    let other = Fleet::new().await;
+    let file = fleet.read("/v1/export").await;
+    other.done(Method::POST, "/v1/import", file).await;
+    other.checks_in("d2", Some(json!({"plan": "gold"}))).await;
+    let groups = other.groups().await;
+    assert_eq!(groups.len(), 2, "{groups:?}");
+    assert_eq!(groups["tier=gold"]["made_by"], "plan");
+    assert_eq!(other.resolves("d2").await, "on");
 }
 
 #[tokio::test]
