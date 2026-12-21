@@ -47,7 +47,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ## Constraints
 
-- The server holds one database connection, which check-ins take turns on. Nothing holds it while a plugin's code runs.
+- Check-ins and changes take one database connection in turn. Nothing holds it while a plugin's code runs, and what a call only reads runs [beside it](server.md#reads-beside-check-ins).
 - IoF sets no default where a wrong one is unsafe: a hook's rule is required, and IoF sets no maximum. A wrong limit is not unsafe: too low stops the plugin, which makes no change, and too high is bounded by the maximum the install sets.
 
 ## Design

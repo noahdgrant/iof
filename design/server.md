@@ -370,7 +370,7 @@ SQLite tables, created by forward-only migrations:
 | `standing_exclusions` | The groups that are [standing exclusions](#standing-exclusions), with the note of why, who added each and when |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
-| `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags, when the field source last answered values for it and when the call whose answer was last kept began |
+| `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags, when the field source last answered values for it and when the call whose answer was last written began |
 | `device_flags` | Latest reported state per device and flag, waiting for restart, whether its condition confirmed it, reason, revert number |
 | `retries` | Revert numbers being retried |
 | `device_sets` | Last set built per device: number, content hash (of the payload numbered 0, full-report request included), bytes, key ID, refusal reason |
@@ -394,13 +394,15 @@ Only each device's latest reported state is kept, with no report history. Removi
 
 The backup is copied beside the database, with what a `-wal` file beside the backup holds, checked, and renamed over it, so the database is either the old file or the whole backup.
 
-A check-in applies its report and decides its set in one transaction, or, when it asks a field source, applies its report in one and stores the answer and decides its set in the next, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number and no [freeze](freezing.md#freezing-a-large-fleet) began or took effect since it was decided. A set refused for a freeze is decided again. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
+A check-in applies its report and decides its set in one transaction, or, when it asks a field source, applies its report in one and stores the answer, if there is [anything to write](lookup.md#from-a-plugin), and decides its set in the next, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number and no [freeze](freezing.md#freezing-a-large-fleet) began or took effect since it was decided. A set refused for a freeze is decided again. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
 
 SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one. A read beside check-ins first empties a log that has grown long, so reads that follow each other do not let it grow without end.
 
 #### Reads beside check-ins
 
 Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags, and of [an import](import.md#the-counts), give way to the others after each slice of the fleet.
+
+What a plugin's call only reads takes no turn either, so it does not wait behind check-ins' commits: the plugin's row, the check that it is still on and granted, and its storage. These reads are of a row or two, and run on up to four connections of their own for each copy, which can only read, so none waits for a count of the fleet ([decision and measurement](lookup/decisions/2026-12-21-unchanged-answers-and-plugin-reads.md)). A host function that changes something checks and writes in its turn.
 
 ## Alternatives considered
 
