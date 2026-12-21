@@ -232,6 +232,27 @@ def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded)
     assert "choices" not in edits(app)[2]
 
 
+@pytest.mark.changes("PATCH /v1/fields/{on}/{name}")
+def test_an_edit_from_a_field_someone_else_has_changed_is_warned_of_and_refused(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier"})
+    sign_in(app)
+    dialog = app.dialog()
+    app.button("Edit tier").click()
+    add_choices(dialog, "standard", "vip")
+
+    # Someone else gives it choices while the dialog is open, and the page reads them.
+    seeded.api("PATCH", "/v1/fields/device/tier", {"choices": ["gold"]})
+    with app.page.expect_response(lambda answer: answer.url.endswith("/api/v1/fields")):
+        app.page.evaluate("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
+    expect(dialog.get_by_role("status")).to_contain_text("This has changed since you opened it.")
+
+    # Saving anyway puts back nothing of theirs.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/tier", 409)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("changed since it was read")
+    assert seeded.api("GET", "/v1/fields")["choices"]["device"]["tier"] == ["gold"]
+
+
 @pytest.mark.changes("POST /v1/fields")
 def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app, seeded):
     sign_in(app)

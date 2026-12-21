@@ -30,6 +30,10 @@ The definition's name is in its values, groups' conditions, flag templates and t
 
 **Nothing outside IoF is renamed.** Firmware, a connector or a plugin that gives the old name is ignored as for any unknown name, so the device loses the value at its next report or check-in. Keeping the old name as an alias would hide that, and would keep the name from being used again. The web UI says who must send the new name.
 
+## An edit made from a stale read
+
+An edit may carry `was`, the parts of the field as the caller read them, and is refused with 409 if any has changed since; a `was` no field could have is refused with 400, since reading again would not mend it. The web UI sends every part it read, so its dialog writes over no one else's change: with no `was`, an edit made from a dialog opened before someone else's would put back what they changed. A version number on each definition was the other way; `was` needs no new column, and a caller that reads only some parts can guard just those.
+
 ## The version mark
 
 Taking it off is refused while a group compares versions of the field, naming the groups: their conditions would hold no device. Putting it on is never refused, since a value that is no version meets no comparison.

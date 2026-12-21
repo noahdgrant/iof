@@ -626,6 +626,51 @@ async fn an_edit_made_from_what_has_since_changed_is_refused() {
         .await;
 }
 
+/// What the web UI reads of each kind of field, unchanged, lets its edit through.
+#[tokio::test]
+async fn an_edit_from_an_unchanged_read_of_any_kind_of_field_is_made() {
+    let fleet = Fleet::new().await;
+    let kinds = [
+        json!({"on": "device", "name": "zone", "connector": true, "must_be_known": false}),
+        json!({"on": "device", "name": "site", "connector": true, "must_be_known": true,
+               "makes_groups": true, "max_groups": 25}),
+        json!({"on": "device", "name": "area", "connector": true, "must_be_known": false,
+               "makes_groups": true}),
+        json!({"on": "device", "name": "build", "reported": true, "version": true}),
+        json!({"on": "device", "name": "plan", "choices": ["gold", "basic"]}),
+        json!({"on": "flag", "name": "ticket"}),
+    ];
+    for kind in kinds {
+        fleet.done(Method::POST, "/v1/fields", kind.clone()).await;
+        let given = |part: &str| kind.get(part).cloned();
+        let read = json!({
+            "version": given("version").unwrap_or(json!(false)),
+            "reported": given("reported").unwrap_or(json!(false)),
+            "connector": given("connector").unwrap_or(json!(false)),
+            "plugin": false,
+            "must_be_known": given("must_be_known").unwrap_or(json!(false)),
+            "makes_groups": given("makes_groups").unwrap_or(json!(false)),
+            "max_groups": given("max_groups").unwrap_or(Value::Null),
+            "choices": given("choices").unwrap_or(json!([])),
+        });
+        let path = format!(
+            "/v1/fields/{}/{}",
+            kind["on"].as_str().unwrap(),
+            kind["name"].as_str().unwrap()
+        );
+        fleet.edit(&path, json!({"was": read})).await;
+    }
+    // A read no field could have is refused as such, not as one to read again.
+    for malformed in [
+        json!({"max_groups": 0}),
+        json!({"choices": ["a", "a"]}),
+        json!({"connector": true, "plugin": true}),
+    ] {
+        let edit = json!({"was": malformed});
+        fleet.not_edited(StatusCode::BAD_REQUEST, TIER, edit).await;
+    }
+}
+
 #[tokio::test]
 async fn an_edit_that_changes_nothing_is_not_logged_and_an_unknown_part_is_refused() {
     let fleet = Fleet::new().await;

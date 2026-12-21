@@ -517,7 +517,7 @@ impl Plan {
             state: &view.state,
             held: &view.held,
             contradicted: BTreeSet::new(),
-            made: BTreeMap::new(),
+            made: made_groups(&view.state),
             refusals,
             plan: Self {
                 sees_devices: roles::has(caller, Permission::DevicesRead),
@@ -1119,14 +1119,31 @@ impl Change {
 /// Compares a file with a project's state. The changes come in the order they are made:
 /// what is defined before what uses it, a flag's reopening before its other changes, and its
 /// closing after them, since a closed flag takes no setting.
+/// The groups a field made in `state`, by the field and the value its condition names.
+fn made_groups(state: &State) -> BTreeMap<(String, String), String> {
+    let made = state.groups.iter().filter_map(|(name, group)| {
+        let field = group.made_by.as_ref()?;
+        match group.conditions.as_slice() {
+            [
+                Condition {
+                    field: named,
+                    test: Test::Equals(value),
+                },
+            ] if named == field => Some(((field.clone(), value.clone()), name.clone())),
+            _ => None,
+        }
+    });
+    made.collect()
+}
+
 struct Planner<'a> {
     file: &'a File,
     state: &'a State,
     held: &'a BTreeMap<String, (String, u64)>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
-    /// The new groups the file says a field made, by the field and its value, so that no two
-    /// are made for one value.
+    /// The groups a field made, the project's and then the file's, by the field and its value,
+    /// so that no two are made for one value.
     made: BTreeMap<(String, String), String>,
     refusals: Vec<Refusal>,
     plan: Plan,
@@ -1380,18 +1397,9 @@ impl<'a> Planner<'a> {
             self.refuse(*line, message);
             return false;
         };
-        // A check-in finds the group a value makes by its condition, so one value makes one.
-        let condition = [Condition {
-            field: field.clone(),
-            test: Test::Equals(value.clone()),
-        }];
-        let stored = self.state.groups.iter().find(|(_, stored)| {
-            stored.made_by.as_ref() == Some(field) && stored.conditions == condition
-        });
-        let other = stored
-            .map(|(other, _)| other.clone())
-            .or_else(|| self.made.get(&(field.clone(), value.clone())).cloned());
-        if let Some(other) = other {
+        // A check-in finds the group a value makes by its name or its condition, so one value
+        // makes one.
+        if let Some(other) = self.made.get(&(field.clone(), value.clone())).cloned() {
             let message = format!(
                 "the field \"{field}\" made the group \"{other}\" of the value \"{value}\", so it \
                  made no group \"{name}\" of it too"

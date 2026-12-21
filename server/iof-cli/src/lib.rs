@@ -649,6 +649,7 @@ impl FieldEditing {
                 None => self.no_max_groups.then_some(None),
             },
             choices: (self.any_value || !self.choices.is_empty()).then(|| self.choices.clone()),
+            was: None,
         }
     }
 }

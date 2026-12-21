@@ -679,6 +679,10 @@ pub struct FieldEdit {
     /// The values it may take, in the order they are offered; empty for any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choices: Option<Vec<String>>,
+    /// The parts as they were read, in the same terms: the edit is refused, as a conflict, if
+    /// any has changed since, so it writes over no one else's change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was: Option<Box<FieldEdit>>,
 }
 
 /// What an edit of a field does to devices.

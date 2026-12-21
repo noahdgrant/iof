@@ -108,6 +108,55 @@ impl FieldEdit {
     }
 }
 
+impl FieldEdit {
+    /// Why no field could be as `self`, read as `was`, says it was, if none could, so a caller
+    /// is not told to read again what reading can't mend.
+    fn malformed(&self) -> Option<String> {
+        if self.was.is_some() {
+            return Some("it holds no \"was\"".to_owned());
+        }
+        let sources = [self.reported, self.connector, self.plugin];
+        if sources
+            .iter()
+            .filter(|source| **source == Some(true))
+            .count()
+            > 1
+        {
+            return Some("a field has one source".to_owned());
+        }
+        if self.max_groups.flatten().is_some_and(|max| max < 1) {
+            return Some("max_groups is 1 or more, or null for no cap".to_owned());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let choices = self.choices.iter().flatten();
+        choices
+            .filter(|choice| !crate::conditions::is_value(choice) || !seen.insert(*choice))
+            .map(|choice| {
+                format!(
+                    "the choice \"{choice}\" is empty, has control characters or is given twice"
+                )
+            })
+            .next()
+    }
+
+    /// Whether any part `self`, read as `was`, gives is not as `field` has it.
+    fn differs(&self, field: &NewField) -> bool {
+        let choices = field.choices.clone().unwrap_or_default();
+        let parts = [
+            self.name.as_ref().map(|name| *name != field.name),
+            self.version.map(|version| version != field.version),
+            self.reported.map(|reported| reported != field.reported),
+            self.connector.map(|connector| connector != field.connector),
+            self.plugin.map(|plugin| plugin != field.plugin),
+            self.must_be_known.map(|must| must != field.must_be_known()),
+            self.makes_groups.map(|makes| makes != field.makes_groups),
+            self.max_groups.map(|max| max != field.max_groups),
+            self.choices.as_ref().map(|given| *given != choices),
+        ];
+        parts.into_iter().flatten().any(|differs| differs)
+    }
+}
+
 fn source_of(field: &NewField) -> &'static str {
     source(field.reported, field.connector, field.plugin)
 }
@@ -122,10 +171,12 @@ async fn edited(
 ) -> Result<(NewField, NewField), Error> {
     let before = read(transaction, project, target, name).await?;
     if let Some(was) = edit.was.take() {
-        if was.was.is_some() {
-            return Err(Error::BadRequest("\"was\" holds no \"was\"".to_owned()));
+        if let Some(refused) = was.malformed() {
+            return Err(Error::BadRequest(format!(
+                "\"was\" is no field's: {refused}"
+            )));
         }
-        if was.applied(&before).ok().as_ref() != Some(&before) {
+        if was.differs(&before) {
             return Err(Error::Conflict(format!(
                 "the {} field \"{name}\" has changed since it was read: read it again",
                 target.as_str()
