@@ -517,6 +517,7 @@ impl Plan {
             state: &view.state,
             held: &view.held,
             contradicted: BTreeSet::new(),
+            made: made_groups(&view.state),
             refusals,
             plan: Self {
                 sees_devices: roles::has(caller, Permission::DevicesRead),
@@ -1115,6 +1116,37 @@ impl Change {
     }
 }
 
+/// The groups a field made in `state`, by the field and the value its condition names.
+fn made_groups(state: &State) -> BTreeMap<(String, String), String> {
+    let made = state.groups.iter().filter_map(|(name, group)| {
+        let field = group.made_by.as_ref()?;
+        match group.conditions.as_slice() {
+            [
+                Condition {
+                    field: named,
+                    test: Test::Equals(value),
+                },
+            ] if named == field => Some(((field.clone(), value.clone()), name.clone())),
+            _ => None,
+        }
+    });
+    // Of two a project already holds for one value, the one a check-in takes first, named
+    // `field=value`, is the one named, and otherwise the first by name.
+    let mut by_value: BTreeMap<(String, String), String> = BTreeMap::new();
+    for ((field, value), name) in made {
+        let named = name == format!("{field}={value}");
+        by_value
+            .entry((field, value))
+            .and_modify(|kept| {
+                if named {
+                    kept.clone_from(&name);
+                }
+            })
+            .or_insert(name);
+    }
+    by_value
+}
+
 /// Compares a file with a project's state. The changes come in the order they are made:
 /// what is defined before what uses it, a flag's reopening before its other changes, and its
 /// closing after them, since a closed flag takes no setting.
@@ -1124,6 +1156,9 @@ struct Planner<'a> {
     held: &'a BTreeMap<String, (String, u64)>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
+    /// The groups a field made, the project's and then the file's, by the field and its value,
+    /// so that no two are made for one value.
+    made: BTreeMap<(String, String), String>,
     refusals: Vec<Refusal>,
     plan: Plan,
 }
@@ -1362,20 +1397,44 @@ impl<'a> Planner<'a> {
                 let condition = &conditions[0].value;
                 match &condition.test {
                     // Its name may be of the field's name before a rename (IOF-407).
-                    Test::Equals(_) => (condition.field == *field).then_some(()),
+                    Test::Equals(value) => (condition.field == *field).then_some(value),
                     _ => None,
                 }
             }
             _ => None,
         };
-        if one.is_none() {
+        let Some(value) = one else {
             let message = format!(
                 "a group the field \"{field}\" makes has one condition, that the field equals a \
                  value"
             );
             self.refuse(*line, message);
             return false;
+        };
+        // A check-in takes the group named `field=value` as that value's, so the name says no
+        // other value.
+        if let Some(named) = name.strip_prefix(&format!("{field}="))
+            && named != value
+        {
+            let message = format!(
+                "a check-in takes the group \"{name}\" as the one the field \"{field}\" made of \
+                 the value \"{named}\", so its condition is that the field equals \"{named}\""
+            );
+            self.refuse(*line, message);
+            return false;
         }
+        // A check-in finds the group a value makes by its name or its condition, so one value
+        // makes one.
+        if let Some(other) = self.made.get(&(field.clone(), value.clone())).cloned() {
+            let message = format!(
+                "the field \"{field}\" made the group \"{other}\" of the value \"{value}\", so it \
+                 made no group \"{name}\" of it too"
+            );
+            self.refuse(*line, message);
+            return false;
+        }
+        self.made
+            .insert((field.clone(), value.clone()), name.to_owned());
         true
     }
 

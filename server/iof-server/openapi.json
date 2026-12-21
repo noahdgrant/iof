@@ -5900,7 +5900,7 @@
       "patch": {
         "operationId": "editField",
         "summary": "Edit any part of a field, as a project's admin",
-        "description": "What is left out stays as it is. Every value a device or a flag has stays, so no device leaves a group. A new name is followed by the values, the groups' conditions, the flag templates and what is made from the field; the groups it made keep their names. The firmware, connector or plugin that sends the values must send the new name. Choices and makes_groups that the field's new source does not take are refused until the same edit takes them off, with [] and false. A field that need no longer be known can turn flags on for devices with no value, which is put to the decision hooks as a field.may_be_unknown question for each flag it turns on for some device; previewField counts them. Logged as edit_field with the definition before and after; an edit that changes nothing is not.",
+        "description": "What is left out stays as it is, and with was the edit is refused if what the caller read has changed. Every value a device or a flag has stays, so no device leaves a group. A new name is followed by the values, the groups' conditions, the flag templates and what is made from the field; the groups it made keep their names. The firmware, connector or plugin that sends the values must send the new name. Choices and makes_groups that the field's new source does not take are refused until the same edit takes them off, with [] and false. A field that need no longer be known can turn flags on for devices with no value, which is put to the decision hooks as a field.may_be_unknown question for each flag it turns on for some device; previewField counts them. Logged as edit_field with the definition before and after; an edit that changes nothing is not.",
         "parameters": [
           {
             "name": "on",
@@ -5939,7 +5939,7 @@
             "description": "Done"
           },
           "400": {
-            "description": "The body or a path parameter is malformed, or the field as edited can't be: it has choices or makes groups that its source does not take, a second source, or a connector's or plugin's field that does not say whether it must be known",
+            "description": "The body or a path parameter is malformed, or the field as edited can't be: it has choices or makes groups that its source does not take, a second source, or a connector's or plugin's field that does not say whether it must be known; or a \"was\" holding what no field could, such as two sources or a repeated choice",
             "content": {
               "application/json": {
                 "schema": {
@@ -5979,7 +5979,7 @@
             }
           },
           "409": {
-            "description": "The new name is taken, a group compares versions of a field that would hold text, or a value of the field is outside its choices, each named in the error; or the field changed while the decision hooks were deciding",
+            "description": "The new name is taken, a group compares versions of a field that would hold text, or a value of the field is outside its choices, each named in the error; or the field changed since the caller read it, as was gives it, or while the decision hooks were deciding",
             "content": {
               "application/json": {
                 "schema": {
@@ -12180,11 +12180,11 @@
           },
           "connector": {
             "type": "boolean",
-            "description": "True has the connector set the device field's values, in place of the source it has, and must_be_known must then be given; false, for a field the connector sets, leaves them to operators"
+            "description": "True has the connector set the device field's values, in place of the source it has; must_be_known must then be given when the field moves to the connector from operators or a device report. False, for a field the connector sets, leaves them to operators"
           },
           "plugin": {
             "type": "boolean",
-            "description": "True has the project's field source, a plugin, set the device field's values, in place of the source it has, and must_be_known must then be given; false, for a field a plugin sets, leaves them to operators"
+            "description": "True has the project's field source, a plugin, set the device field's values, in place of the source it has; must_be_known must then be given when the field moves to a plugin from operators or a device report. False, for a field a plugin sets, leaves them to operators"
           },
           "must_be_known": {
             "type": "boolean",
@@ -12210,6 +12210,14 @@
             },
             "uniqueItems": true,
             "description": "The values the field may take, in the order they are offered; empty for any value. Only for a field whose values operators set, and refused while a value a device, a flag or a flag template has is outside it"
+          },
+          "was": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FieldEdit"
+              }
+            ],
+            "description": "The parts of the field as the caller read them, in the same terms and with no was of its own: the edit is refused with 409 if any of them has changed since, so it writes over no one else's change"
           }
         },
         "additionalProperties": false

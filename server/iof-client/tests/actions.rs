@@ -2656,6 +2656,21 @@ async fn a_field_is_previewed_and_edited_through_the_client() {
         client.fields().await.unwrap().makes_groups["plan"],
         GroupLimit { max_groups: None }
     );
+
+    // An edit made from a read that is not the field as it is now is refused.
+    let stale = FieldEdit {
+        max_groups: Some(Some(3)),
+        was: Some(Box::new(FieldEdit {
+            max_groups: Some(Some(25)),
+            ..FieldEdit::default()
+        })),
+        ..FieldEdit::default()
+    };
+    let edited = client.edit_field(FieldTarget::Device, "plan", &stale).await;
+    assert!(
+        matches!(&edited, Err(Error::Conflict(why)) if why.contains("changed since")),
+        "{edited:?}"
+    );
 }
 
 /// IOF-401: a field's choices are given at its definition and later, listed, and refuse a

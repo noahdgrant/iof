@@ -8,7 +8,8 @@ import { Checked, Choice, field as box, inline, Labelled } from "../components/f
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
-import { creation, type Draft, draftOf, edited, type Field, type Making, NEW, SETS, supplied, withChoice, wrongMax } from "./fields.ts";
+import { useFields } from "../lib/reads.ts";
+import { creation, definitions, type Draft, draftOf, edited, type Field, type Making, NEW, readOf, SETS, supplied, withChoice, wrongMax } from "./fields.ts";
 
 const Help = ({ children }: { children: ReactNode }) => <p className="mt-1 text-xs text-ink-muted">{children}</p>;
 
@@ -237,6 +238,10 @@ export function EditField({ field, project, csrf, onClose }: Context & { field: 
   const { on, name } = field;
   const [draft, setDraft] = useState(() => draftOf(field));
   const edit = edited(field, draft);
+  // Someone else's change to the field while the dialog is open is said before saving, which the
+  // server would refuse.
+  const { data: defined } = useFields(project);
+  const now = defined && (definitions(defined, on).find((found) => found.name === name) ?? null);
   const required = draft.known === "required";
   const requires = draft.known !== undefined && required !== field.mustBeKnown;
   const { data: counted, error } = useQuery({
@@ -262,7 +267,14 @@ export function EditField({ field, project, csrf, onClose }: Context & { field: 
       label="Save"
       ready={edit !== undefined && whole(draft) && (!requires || counted !== undefined)}
       refused={requires ? error?.message : undefined}
-      change={() => operator(project).PATCH("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf }, body: edit ?? {} })}
+      replaces={now === undefined ? readOf(field) : now && readOf(now)}
+      change={() =>
+        operator(project).PATCH("/v1/fields/{on}/{name}", {
+          params: { path: { on, name } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { ...edit, was: readOf(field) },
+        })
+      }
     >
       <Parts on={on} field={field} draft={draft} onChange={setDraft}>
         {requires && !error && (

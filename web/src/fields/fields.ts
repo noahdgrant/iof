@@ -143,6 +143,19 @@ export const creation = (on: Field["on"], draft: Draft): components["schemas"]["
   return { on, ...rest, ...(makes ? { makes_groups: true } : {}), ...(max !== null ? { max_groups: max } : {}), ...(choices.length ? { choices } : {}) };
 };
 
+/** The field as it was read, in the terms of an edit's `was`, so an edit made from it is
+ * refused once someone else has changed it. */
+export const readOf = (field: Field): components["schemas"]["FieldEdit"] => ({
+  version: field.version,
+  reported: field.reported,
+  connector: field.connector,
+  plugin: field.plugin,
+  must_be_known: field.mustBeKnown,
+  makes_groups: field.makesGroups,
+  max_groups: field.maxGroups ?? null,
+  choices: field.choices ?? [],
+});
+
 /** What the draft changes of the field, or nothing when it changes none. */
 export const edited = (field: Field, draft: Draft): components["schemas"]["FieldEdit"] | undefined => {
   const [before, after] = [parts(draftOf(field)), parts(draft)];
