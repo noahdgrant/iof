@@ -32,7 +32,7 @@ The definition's name is in its values, groups' conditions, flag templates and t
 
 ## An edit made from a stale read
 
-An edit may carry `was`, the parts of the field as the caller read them, and is refused with 409 if any has changed since; a `was` holding what no field could, such as two sources or a repeated choice, is refused with 400, since reading again would not mend it. The web UI sends every part it read, so its dialog writes over no one else's change: with no `was`, an edit made from a dialog opened before someone else's would put back what they changed. A version number on each definition was the other way; `was` needs no new column, and a caller that reads only some parts can guard just those.
+An edit may carry `was`, the parts of the field as the caller read them, and is refused with 409 if any has changed since; a `was` holding what no field could, such as two sources or a repeated choice, is refused with 400, since reading again would not mend it. The web UI sends every part it read, so its dialog writes over no one else's change: with no `was`, an edit made from a dialog opened before someone else's would put back what they changed. A version number on each definition was the other way; `was` needs no new column, and a caller that reads only some parts can guard just those. `was` can't tell a field from a new one of the same name and the same parts, made after the first was renamed while the caller's read was open; the edit is then made to the new field, which is as the caller read it, and every check still applies. Telling them apart would put when each field was made in every list of fields, for a case that does no harm.
 
 ## The version mark
 
