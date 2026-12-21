@@ -251,7 +251,7 @@ def test_a_flags_limits_fields_and_owners_are_set(app, seeded):
     app.make("Save", says="No device changes at its next check-in.")
     app.made("set_limits", {"flag": "new-ui", "firmware": [], "hardware": ["rev-b"]})
 
-    app.ask("details", "Edit details")
+    app.ask("flag fields", "Edit flag fields")
     app.tab_to(app.dialog().get_by_label("ticket"))
     app.type("FW-212")
     app.make("Save")
@@ -289,7 +289,7 @@ def test_a_flag_is_closed_reopened_and_deleted(app, seeded):
 
     # No palette choice is left of what a dropped flag does not take.
     app.find("")
-    expect(app.choices("On this page")).to_have_text(["Reopen", "Edit limits", "Add owner", "Edit details", "Delete"])
+    expect(app.choices("On this page")).to_have_text(["Reopen", "Edit limits", "Add owner", "Edit flag fields", "Delete"])
     app.press("Escape")
 
     app.server.api("POST", "/v1/flags", {"name": "oops"})
@@ -484,7 +484,7 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
     expect(app.choices("On this page")).to_have_text(
         ["Close", "Freeze", "Disable", "Edit limits", "Add device", "Add group"]
         + ["Edit the share of all devices"]
-        + ["Turn on for all devices", "Turn off for all devices", "Add owner", "Edit details", "Delete"]
+        + ["Turn on for all devices", "Turn off for all devices", "Add owner", "Edit flag fields", "Delete"]
     )
     # As in the rail, schedules are left out where their plugin is not on.
     expect(app.choices("Pages").first).to_have_text("Flags")

@@ -201,10 +201,16 @@ async fn a_flag_is_created_with_limits_that_narrow_its_template_s() {
         ],
         hardware: vec!["B".to_owned()],
     };
+    server
+        .client
+        .create_field(FieldTarget::Flag, "ticket")
+        .await
+        .unwrap();
     let new = NewFlag {
         description: Some("A darker screen"),
         template: None,
         limits: &limits,
+        fields: &Fields::from([("ticket".to_owned(), "UI-12".to_owned())]),
     };
     let flag = server
         .client
@@ -219,6 +225,7 @@ async fn a_flag_is_created_with_limits_that_narrow_its_template_s() {
             hardware: vec!["B".to_owned()],
         }
     );
+    assert_eq!(flag.fields["ticket"], "UI-12");
 
     let parts = TemplateParts {
         limits: Limits {

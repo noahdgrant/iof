@@ -198,7 +198,8 @@ pub enum FlagVerb {
     #[command(
         after_help = "Example:\n  iof flag create dark-mode --description \"A darker screen\"\n  \
                       iof flag create dark-mode --template radio\n  \
-                      iof flag create dark-mode --firmware-range 2.1.0.. --hardware B"
+                      iof flag create dark-mode --firmware-range 2.1.0.. --hardware B\n  \
+                      iof flag create dark-mode --field ticket=UI-12"
     )]
     Create {
         name: String,
@@ -220,6 +221,10 @@ pub enum FlagVerb {
         /// A hardware revision the flag may run on
         #[arg(long = "hardware", value_name = "REVISION")]
         hardware: Vec<String>,
+        /// The flag's value of a custom field. With --template, it takes the place of the
+        /// template's value of that field
+        #[arg(long = "field", value_name = "NAME=VALUE", value_parser = field)]
+        fields: Vec<(String, String)>,
     },
     /// Delete a flag made by mistake, with its settings, limits and retries. To finish with
     /// a flag, close it: that keeps its record
@@ -2305,9 +2310,11 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 firmware,
                 firmware_range,
                 hardware,
+                fields,
             } => {
                 let limits = limits(firmware, firmware_range, hardware)?;
-                if template.is_none() && limits == Limits::default() {
+                let fields = values(fields)?;
+                if template.is_none() && limits == Limits::default() && fields.is_empty() {
                     let description = description.as_deref().unwrap_or_default();
                     return printed(client.create_flag(name, description).await?);
                 }
@@ -2315,6 +2322,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     description: description.as_deref(),
                     template: template.as_deref(),
                     limits: &limits,
+                    fields: &fields,
                 };
                 printed(client.create_flag_with(name, &new).await?)
             }

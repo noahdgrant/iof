@@ -706,7 +706,8 @@ pub(super) struct Creating {
 
 /// Creates `flag`, with what the template `from` gives when there is one, in one transaction,
 /// and answers the flag as it then is. `description` takes the place of the template's, and
-/// `given` limits narrow the template's (IOF-368 to IOF-370).
+/// `given` limits narrow the template's (IOF-368 to IOF-370). Each of `values` takes the place
+/// of the template's value of that field, and `None` leaves the flag without one (IOF-225).
 pub(super) async fn create_flag(
     api: &Api,
     caller: &Caller,
@@ -714,15 +715,16 @@ pub(super) async fn create_flag(
     description: Option<String>,
     from: Option<&str>,
     given: Option<&Limits>,
+    values: &BTreeMap<String, Option<String>>,
 ) -> Answer {
     let flags = [Creating {
         name: flag.to_owned(),
         description,
     }];
-    let mut created = create_flags(api, caller, &flags, from, given).await?;
+    let mut created = create_flags(api, caller, &flags, from, given, values).await?;
     let created = created.pop().unwrap_or_default();
     // A flag given anything beyond a name and description is answered as listed.
-    let created = if from.is_some() || given.is_some() {
+    let created = if from.is_some() || given.is_some() || !values.is_empty() {
         created
     } else {
         json!({"name": created["name"], "description": created["description"],
@@ -740,6 +742,7 @@ pub(super) async fn create_flags(
     flags: &[Creating],
     from: Option<&str>,
     given: Option<&Limits>,
+    values: &BTreeMap<String, Option<String>>,
 ) -> Result<Vec<Value>, Error> {
     const NEEDS: Needs<'static> = Needs {
         permissions: &[Permission::FlagsCreate],
@@ -784,6 +787,17 @@ pub(super) async fn create_flags(
 
     let now = (api.clock)();
     let project = caller.project.clone();
+    let mut fields = template.fields.clone();
+    for (name, value) in values {
+        match value {
+            Some(value) => fields.insert(name.clone(), value.clone()),
+            None => {
+                fields::defined(&mut transaction, &project, Target::Flag, name).await?;
+                fields.remove(name)
+            }
+        };
+    }
+    fields::fitting(&mut transaction, &project, Target::Flag, &fields).await?;
     let mut created = Vec::with_capacity(flags.len());
     for Creating {
         name: flag,
@@ -809,7 +823,7 @@ pub(super) async fn create_flags(
                 .await
                 .map_err(super::ownership::team_error)?;
         }
-        fields::write_flag_values(&mut transaction, &project, flag, &template.fields).await?;
+        fields::write_flag_values(&mut transaction, &project, flag, &fields).await?;
         // A copy, whether or not each plugin is on: creating a flag never waits on one.
         attachments::write(&mut transaction, &project, flag, &template.attachments).await?;
         for (scope, group, value) in template.settings.targets() {
@@ -826,6 +840,9 @@ pub(super) async fn create_flags(
         };
         if from.is_some() || given.is_some() {
             detail["limits"] = json!(limits);
+        }
+        if from.is_some() || !values.is_empty() {
+            detail["fields"] = json!(fields);
         }
         detail["name"] = json!(flag);
         detail["description"] = json!(description);

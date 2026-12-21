@@ -85,7 +85,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
       </a>
       <div className="flex min-h-screen flex-col md:flex-row">
         {/* Above the page in a narrow window, so that the page need not scroll sideways. */}
-        <div className="rail flex shrink-0 flex-col gap-2 bg-nav px-2.5 py-3 text-nav-ink md:w-44">
+        <div className="rail beside flex shrink-0 flex-col gap-2 bg-nav px-2.5 py-3 text-nav-ink md:w-44">
           <Link to="/flags" search={{ project }} className="px-1.5">
             {/* The logo for a dark background: the rail is dark in both themes. */}
             <img src={logoDark} alt="IoF" width={75} height={34} />
@@ -157,7 +157,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
             <SettingsMenu csrf={data.csrf} onShortcuts={() => setOpen("shortcuts")} />
           </div>
         </div>
-        <main id="content" className="flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
+        <main id="content" className="page flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
           {children}
         </main>
       </div>
@@ -179,7 +179,7 @@ function SignedOut({ children }: { children: ReactNode }) {
           Sign in
         </a>
       </header>
-      <main id="content" className="flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
+      <main id="content" className="page flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
         {children}
       </main>
     </div>

@@ -324,15 +324,15 @@ function TemplateForm(props: Editing & { from?: Template; onReload?: () => void 
         <AddOwner session={session} project={project} taken={owners} onAdd={(owner) => setOwners([...owners, owner])} />
       </fieldset>
 
-      {names && <TemplateDetails project={project} names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
+      {names && <TemplateFields project={project} names={names} values={values} choices={choicesOn(defined.data, "flag")} onChange={setValues} />}
       {held && held.length > 0 && <TemplateAttachments held={held} onChange={setHeld} project={project} session={session} />}
     </ChangeDialog>
   );
 }
 
-/** The details a template gives the flags made from it: a list of a field's choices when it
+/** The flag fields a template gives the flags made from it: a list of a field's choices when it
  * has them, and a box of text when it takes any. */
-export function TemplateDetails(props: {
+export function TemplateFields(props: {
   project: string | undefined;
   names: string[];
   values: Record<string, string>;
@@ -342,7 +342,7 @@ export function TemplateDetails(props: {
   const { project, names, values, choices, onChange } = props;
   return (
     <fieldset>
-      <legend className="mb-1 font-semibold">Details</legend>
+      <legend className="mb-1 font-semibold">Flag fields</legend>
       {names.length === 0 ? (
         <p className="text-ink-muted">
           The project has no flag fields. They are defined in{" "}

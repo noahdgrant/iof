@@ -25,12 +25,13 @@ async function readPage(search: GroupsSearch) {
   return { rows: read.groups, total: read.total ?? read.groups.length, next: read.next_cursor };
 }
 
-/** What a group holds in one line: its conditions, or the devices it lists. */
-function holds(group: Group): string {
+/** The conditions that decide a group's devices, in one line, or the devices of one that lists them. */
+function conditionsLine(group: Group): string {
   const conditions = conditionsOf(group);
   if (conditions.length > 0) return conditions.map(conditionWords).join(group.any ? " or " : " and ");
+  if (group.devices.length === 0) return "None: no devices yet";
   const more = group.devices.length > NAMED ? ", …" : "";
-  return group.devices.slice(0, NAMED).join(", ") + more || "No devices yet";
+  return `None: lists ${group.devices.slice(0, NAMED).join(", ")}${more}`;
 }
 
 const column = createColumnHelper<Features, Group>();
@@ -56,10 +57,10 @@ const columns = (project: string | undefined) =>
       cell: ({ row: { original } }) => <span className="tabular-nums">{count(original.devices.length)}</span>,
     }),
     column.display({
-      id: "holds",
-      header: "Holds",
+      id: "conditions",
+      header: "Conditions",
       cell: ({ row: { original } }) => {
-        const line = holds(original);
+        const line = conditionsLine(original);
         return (
           <span className="block truncate text-xs text-ink-muted" title={line}>
             {line}
@@ -94,7 +95,7 @@ function GroupList() {
           stale={page.isPlaceholderData}
           columns={columns(search.project)}
           rowKey={(group) => group.name}
-          widths={{ devices: "92px", holds: "50%", created_at: "12%" }}
+          widths={{ devices: "92px", conditions: "50%", created_at: "12%" }}
           sorts={{ name: "name", created_at: "created_at" }}
           unsorted="name"
           className="min-w-[40rem]"

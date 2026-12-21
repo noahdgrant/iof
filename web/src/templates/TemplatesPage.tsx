@@ -21,9 +21,7 @@ function Requirement({ required, project }: { required: boolean | undefined; pro
   if (required === undefined) return null;
   return (
     <>
-      {required
-        ? " Every new flag in the project must be created from one of these templates, an import's too."
-        : " New flags can be created with or without a template."}{" "}
+      {required && " Every new flag in the project must be created from one of these templates, an import's too."}{" "}
       Whether one is required is set in the{" "}
       <Link to="/project-settings" search={{ project }}>
         project settings
@@ -70,8 +68,7 @@ export function TemplatesPage() {
         )}
       </PageHeader>
       <p className="text-ink-muted">
-        A template is what a new flag starts with. Creating a flag from one needs only the permission to create a flag, so a template is trusted as far as
-        what it sets.
+        A template is what a new flag starts with: its limits, owners, flag fields and settings.
         <Requirement required={required} project={project} />
       </p>
       {(error ?? requirement.error) && <p role="alert">{(error ?? requirement.error)?.message}</p>}
@@ -79,7 +76,7 @@ export function TemplatesPage() {
       {templates && (
         <div className="rounded-lg border border-line bg-surface">
           {templates.length === 0 ? (
-            <p className="px-3 py-4">No templates yet. A template gives each new flag made from it the same limits, owners, details and settings.</p>
+            <p className="px-3 py-4">No templates yet. A template gives each new flag made from it the same limits, owners, flag fields and settings.</p>
           ) : (
             <Table aria-label="Flag templates" className="min-w-[40rem] [&_tr:last-child>td]:border-b-0">
               <colgroup>

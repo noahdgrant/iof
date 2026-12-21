@@ -48,7 +48,7 @@ A template can name only what the project has: its groups, flag fields and owner
 
 ### Creating a flag from one
 
-`POST /v1/flags` takes `name`, `template`, to take the place of the template's, `description`, and `limits`. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values, settings and attachments. The attachments are copied as the template has them, with no check, so creating a flag never fails because a plugin is off. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
+`POST /v1/flags` takes `name`, `template`, to take the place of the template's, `description`, `limits`, and `fields`, each value of which takes the place of the template's of that field, `null` leaving the flag with none. In one transaction it writes the flag, records the template's name on it, and writes the limits, owners, field values, settings and attachments. The attachments are copied as the template has them, with no check, so creating a flag never fails because a plugin is off. The caller becomes an owner beside the template's. It answers the flag as `GET /v1/flags/{name}` has it.
 
 The `limits` given [narrow](server.md#narrowing-limits) the template's: the flag may run only where both allow, so a creator can tighten what a template gives and never widen it (IOF-369). Limits that would leave the flag no firmware version or no hardware revision are refused with 409, naming the flag and which is empty, before any hook is asked (IOF-370). The request has no other way to change what the template gives: the flag changes as usual once it exists.
 
@@ -118,7 +118,7 @@ The new-flag form offers the project's templates, and only them while the projec
 
 ### `iof`, `iof-client` and MCP
 
-`iof template list`, `show`, `create`, `edit` and `delete`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag create <name> --template <template>`. `iof flag create` takes `--firmware`, `--firmware-range` and `--hardware` as `iof flag limit` does, and `iof-client`'s `create_flag_with` the same limits (IOF-373). `edit` replaces the whole template but its attachments, which it keeps, so with no part given it asks for `--yes`, as `delete` does. `iof template attach <template> <plugin> <attachment>` takes the attachment's properties as options, and `detach` removes one. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
+`iof template list`, `show`, `create`, `edit` and `delete`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag create <name> --template <template>`. `iof flag create` takes `--firmware`, `--firmware-range` and `--hardware` as `iof flag limit` does and `--field NAME=VALUE` for each flag field, and `iof-client`'s `create_flag_with` the same (IOF-373, IOF-225). `edit` replaces the whole template but its attachments, which it keeps, so with no part given it asks for `--yes`, as `delete` does. `iof template attach <template> <plugin> <attachment>` takes the attachment's properties as options, and `detach` removes one. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
 
 ## Security
 

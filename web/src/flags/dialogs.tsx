@@ -11,7 +11,9 @@ import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { devicesWord } from "../lib/count.ts";
-import { useDeviceSearch, useGroupSearch, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
+import { choicesOn } from "../fields/fields.ts";
+import { FieldValue } from "../fields/value.tsx";
+import { useDeviceSearch, useFields, useGroupSearch, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import { creates as createsWords, gives, turnsOn } from "../templates/template.ts";
 import type { Flag } from "./describe.ts";
@@ -317,6 +319,15 @@ export function CreateFlag(props: Context) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [hardware, setHardware] = useState<string[]>([]);
   const limits = limitsOf(drafts, hardware);
+  const defined = useFields(project);
+  // Only what the person set: another template's values show through the rest.
+  const [set, setSet] = useState<Record<string, string>>({});
+  const given = chosen?.fields ?? {};
+  const fields = Object.fromEntries(
+    Object.entries(set)
+      .filter(([each, value]) => value !== (given[each] ?? ""))
+      .map(([each, value]) => [each, value || null]),
+  );
   const flag = name.trim();
   // The name and limits as they rest, so a preview is not read for each key typed.
   const typed = JSON.stringify([flag, limits]);
@@ -346,6 +357,7 @@ export function CreateFlag(props: Context) {
             // Left empty, a template's own description is the flag's.
             ...(chosen && description.trim() === "" ? {} : { description: description.trim() }),
             ...(limits && limited(limits) ? { limits } : {}),
+            ...(Object.keys(fields).length > 0 ? { fields } : {}),
           },
         })
       }
@@ -405,6 +417,20 @@ export function CreateFlag(props: Context) {
         onDrafts={setDrafts}
         onHardware={setHardware}
       />
+      {defined.data && defined.data.flag.length > 0 && (
+        <fieldset className="mt-3">
+          <legend className="mb-1 font-semibold">Flag fields</legend>
+          {defined.data.flag.map((each) => (
+            <Labelled key={each} label={each}>
+              <FieldValue
+                value={set[each] ?? given[each] ?? ""}
+                choices={choicesOn(defined.data, "flag")[each]}
+                onChange={(value) => setSet({ ...set, [each]: value })}
+              />
+            </Labelled>
+          ))}
+        </fieldset>
+      )}
       <ReachLine>
         {chosen && creates.data && rests && (
           <>

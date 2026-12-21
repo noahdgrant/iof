@@ -32,7 +32,7 @@ def test_the_list_is_searched_sorted_and_paged(app, sited):
     sited.api("PUT", "/v1/groups/north/match", {"conditions": ["site=oslo", "modem>=2.0.0"], "any": True})
     sign_in(app)
     expect(app.names()).to_have_text(["lab", "north"])
-    expect(app.row("lab")).to_contain_text("1sensor-1")
+    expect(app.row("lab")).to_contain_text("1None: lists sensor-1")
     expect(app.row("north")).to_contain_text("2site is oslo or modem is at least 2.0.0")
     expect(app.shown()).to_have_text("2 of 2 groups")
     expect(app.page.get_by_role("main")).to_contain_text("Sets of devices, chosen by hand or matched by their fields")
@@ -257,6 +257,44 @@ def test_a_group_is_defined_by_each_condition(app, sited):
     expect(dialog).to_contain_text("the group holds no devices")
     app.confirm("Save")
     expect(holds).to_contain_text("It lists no devices and has no conditions.")
+
+
+@pytest.mark.changes("PUT /v1/groups/{group}/match")
+def test_a_condition_on_a_field_with_choices_picks_from_them(app, sited):
+    sited.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["gold", "silver", "basic"]})
+    sited.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo", "tier": "gold"}})
+    sign_in(app)
+    open_group(app, "north")
+    holds, dialog = app.page.get_by_role("region", name="Holds"), app.dialog()
+    row = dialog.get_by_role("group", name="Condition 1")
+    app.button("Set conditions").click()
+    # A field that takes any text has a box, and one with choices a list of them.
+    row.get_by_label("Field").select_option("site")
+    row.get_by_label("Value").fill("oslo")
+    row.get_by_label("Field").select_option("tier")
+    expect(row.get_by_label("Value")).to_have_value("")
+    expect(row.get_by_label("Value").get_by_role("option")).to_have_text(["Choose a value", "gold", "silver", "basic"])
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    row.get_by_label("Value").select_option("gold")
+    app.check("condition-choice")
+    app.confirm("Save")
+    expect(holds).to_contain_text("Every device whose tier is gold")
+    expect(app.names()).to_have_text(["sensor-1"])
+
+    # Several, for a test against a list, starting with the one picked.
+    app.button("Set conditions").click()
+    expect(row.get_by_label("Value")).to_have_value("gold")
+    row.get_by_label("Test").select_option("in")
+    expect(row.get_by_label("gold")).to_be_checked()
+    row.get_by_label("basic").check()
+    app.check("condition-choices")
+    app.confirm("Save")
+    expect(holds).to_contain_text("Every device whose tier is one of gold, basic")
+
+    # A prefix is typed.
+    app.button("Set conditions").click()
+    row.get_by_label("Test").select_option("starts_with")
+    expect(row.get_by_label("Values")).to_have_attribute("placeholder", "1FT, 1FM")
 
 
 def test_no_groups_and_a_viewer(app, server):

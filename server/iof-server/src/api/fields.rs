@@ -811,7 +811,7 @@ async fn outside(
 }
 
 /// Refuses a name with no definition for `target`.
-async fn defined(
+pub(super) async fn defined(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
     target: Target,

@@ -10569,6 +10569,16 @@
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "The flag's firmware and hardware limits from the start, written in the transaction that creates it. With a template they narrow the template's limits: the flag may run only where both allow, a free-form version stays only where both name it, and a result with no firmware version or no hardware revision is refused with 409"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The flag's custom field values from the start, by field. With a template, each takes the place of the template's value of that field, `null` leaves the flag with none, and the template's others stay"
           }
         },
         "additionalProperties": false
