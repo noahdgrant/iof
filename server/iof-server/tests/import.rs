@@ -439,7 +439,7 @@ async fn a_field_that_must_be_known_is_exported_and_imported_as_one() {
     let exported: Value = serde_json::from_str(&exported).unwrap();
     assert_eq!(exported["fields"], file["fields"]);
     let other = r#""fields": [{"on": "device", "name": "tier"}]"#;
-    let reason = "the device field \"tier\" is defined already, and its marks never change";
+    let reason = "the device field \"tier\" is defined already with another type, source or must_be_known, which an import does not change: edit the field first";
     install.refuses(&self::file(&[other]), 2, reason).await;
 }
 
@@ -679,7 +679,7 @@ async fn each_error_is_refused_at_its_line() {
         ),
         (
             r#""fields": [{"on": "device", "name": "site", "version": true}]"#,
-            "the device field \"site\" is defined already, and its marks never change",
+            "the device field \"site\" is defined already with another type, source or must_be_known, which an import does not change: edit the field first",
         ),
         (
             r#""devices": [{"id": "d", "fields": {"battery": "low"}}]"#,
@@ -788,7 +788,7 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     install.refuses(&twice, 4, reason).await;
     let defined = r#""fields": [{"on": "device", "name": "modem", "version": true}]"#;
     install.import(&file(&[defined])).await;
-    let reason = "the device field \"modem\" is defined already, and its marks never change";
+    let reason = "the device field \"modem\" is defined already with another type, source or must_be_known, which an import does not change: edit the field first";
     let other = file(&[uses[1], &format!("\"fields\": [{modem}]")]);
     install.refuses(&other, 3, reason).await;
 
@@ -2041,10 +2041,10 @@ async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
     let unmarked = r#""groups": [{"name": "site=a", "match": {"site": "a"}, "made_by": "site"}]"#;
     let reason = "the device field \"site\" makes no groups, so it made no group \"site=a\"";
     install.refuses(&file(&[fields, unmarked]), 6, reason).await;
-    let named =
-        r#""groups": [{"name": "north", "match": {"region": "north"}, "made_by": "region"}]"#;
-    let reason = "a group the field \"region\" makes is named \"region=value\" and matches \
-                  that value";
+    // Its name may be of the field's name before a rename, but its condition is the field's.
+    let named = r#""groups": [{"name": "north", "conditions": ["region in north,south"], "made_by": "region"}]"#;
+    let reason = "a group the field \"region\" makes has one condition, that the field equals \
+                  a value";
     install.refuses(&file(&[fields, named]), 6, reason).await;
     let marked = r#""fields": [{"on": "device", "name": "site", "makes_groups": true}]"#;
     let reason = "only a field the connector or a plugin sets makes groups";

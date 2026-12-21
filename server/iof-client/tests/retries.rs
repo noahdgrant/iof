@@ -211,6 +211,7 @@ async fn request_retries_after_a_502_exactly_the_routes_the_document_says_only_r
     assert_eq!(
         reading_posts,
         [
+            "post /v1/fields/{on}/{name}/preview",
             "post /v1/flag-limits/narrowing/preview",
             "post /v1/flag-settings/preview",
             "post /v1/flag-templates/{name}/preview",

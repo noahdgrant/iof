@@ -29,40 +29,40 @@ def test_device_fields_are_made_and_deleted(app, seeded):
 
     create("site")
     app.confirm("Create")
-    expect(row(app, "site")).to_contain_text("siteOperatorsNoneAny textNo")
+    expect(row(app, "site")).to_contain_text("siteTextOperatorsNoAny textNo")
     assert app.logged("create_field") == ("Ada Admin", {"on": "device", "name": "site"})
 
-    create("modem", "A version", "The device")
+    create("modem", "Version", "The device")
     app.check("create")
     app.confirm("Create")
-    expect(row(app, "modem")).to_contain_text("modemThe deviceVersionNone: devices report its valuesNo")
+    expect(row(app, "modem")).to_contain_text("modemVersionThe deviceNoAny textNo")
     assert app.logged("create_field")[1] == {"on": "device", "name": "modem", "version": True, "reported": True}
 
-    create("tier", "Also gets off what those groups turn off: the field must be known")
+    create("tier", "Required")
+    expect(dialog).to_contain_text("A device with no tier gets it off, in case it is a vip.")
     app.confirm("Create")
-    expect(row(app, "tier")).to_contain_text("tierOperatorsMust be known")
+    expect(row(app, "tier")).to_contain_text("tierTextOperatorsYesAny text")
     assert app.logged("create_field")[1] == {"on": "device", "name": "tier", "must_be_known": True}
 
-    create("region", "The connector, at each check-in")
+    create("region", "The connector")
     # Either answer is wrong for some fields, so none is picked for one the connector sets.
-    expect(dialog.get_by_label("Is left out of the field's groups")).not_to_be_checked()
+    expect(dialog.get_by_label("Optional")).not_to_be_checked()
     expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
-    dialog.get_by_label("Is left out of the field's groups").check()
+    dialog.get_by_label("Optional").check()
     app.confirm("Create")
-    expect(row(app, "region")).to_contain_text("regionThe connectorNone")
+    expect(row(app, "region")).to_contain_text("regionTextThe connectorNoAny text")
     assert app.logged("create_field")[1] == {"on": "device", "name": "region", "connector": True, "must_be_known": False}
 
-    create("plan", "The project's field source, a plugin, at each check-in")
+    create("plan", "A plugin")
     expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
-    dialog.get_by_label("Also gets off what those groups turn off").check()
+    dialog.get_by_label("Required").check()
     app.confirm("Create")
-    expect(row(app, "plan")).to_contain_text("planA pluginMust be known")
+    expect(row(app, "plan")).to_contain_text("planTextA pluginYesAny text")
     assert app.logged("create_field")[1] == {"on": "device", "name": "plan", "plugin": True, "must_be_known": True}
 
-    # A device-reported field is only deleted; one the connector sets is edited for its groups.
-    expect(app.button("Edit modem")).to_have_count(0)
-    expect(app.button("Delete modem")).to_have_count(1)
-    expect(app.button("Edit region")).to_have_count(1)
+    # Every field is edited, whoever sets its values.
+    for name in ["site", "modem", "region", "plan"]:
+        expect(app.button(f"Edit {name}")).to_have_count(1)
     # The page holds the fields of devices alone: a flag's are defined in Project settings.
     seeded.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
     app.page.reload()
@@ -118,39 +118,41 @@ def test_only_a_project_admin_is_offered_changes(app, seeded):
     expect(app.button("Create")).to_be_visible()
 
 
-@pytest.mark.changes("POST /v1/fields", "PUT /v1/fields/{on}/{name}/makes-groups")
+@pytest.mark.changes("POST /v1/fields", "PATCH /v1/fields/{on}/{name}")
 def test_a_field_the_connector_sets_is_made_to_make_groups(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "region", "connector": True, "must_be_known": False})
     sign_in(app)
     dialog = app.dialog()
-    expect(row(app, "region")).to_contain_text("regionThe connectorNoneNone: the connector sets its valuesNo")
+    expect(row(app, "region")).to_contain_text("regionTextThe connectorNoAny textNo")
 
     app.button("Edit region").click()
     expect(dialog.get_by_role("heading", name="Edit region")).to_be_visible()
-    dialog.get_by_label("Makes one for each value, such as region=oslo, as devices check in").check()
-    dialog.get_by_label("Most groups it makes").fill("0")
+    dialog.get_by_label("One for each value").check()
+    expect(dialog).to_contain_text("IoF makes a group, such as region=oslo, when a device first checks in with the value.")
+    dialog.get_by_label("Most groups (optional)").fill("0")
     expect(dialog).to_contain_text("Give a whole number from 1")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
-    dialog.get_by_label("Most groups it makes").fill("25")
+    dialog.get_by_label("Most groups (optional)").fill("25")
     app.check("make-groups")
     app.confirm("Save")
     expect(row(app, "region")).to_contain_text("One for each value, up to 25")
-    assert app.logged("set_field_groups") == ("Ada Admin", {"name": "region", "makes_groups": True, "max_groups": 25})
+    plain = {"on": "device", "name": "region", "connector": True, "must_be_known": False}
+    assert edits(app) == ("region", plain, {**plain, "makes_groups": True, "max_groups": 25})
 
     app.button("Edit region").click()
-    dialog.get_by_label("Makes none").check()
-    expect(dialog).to_contain_text("The groups the field made stay")
+    dialog.get_by_label("None", exact=True).check()
+    expect(dialog).to_contain_text("The field stops making groups. Those it made stay, as ordinary groups.")
     app.confirm("Save")
-    expect(row(app, "region")).to_contain_text("The connectorNoneNone: the connector sets its valuesNo")
-    assert app.logged("set_field_groups")[1] == {"name": "region", "makes_groups": False}
+    expect(row(app, "region")).to_contain_text("The connectorNoAny textNo")
+    assert edits(app)[2] == plain
 
     # Only a field the connector sets makes groups.
     app.button("Create").click()
     dialog.get_by_label("Name").fill("site")
-    expect(dialog.get_by_label("Makes none")).to_have_count(0)
-    dialog.get_by_label("The connector, at each check-in").check()
-    dialog.get_by_label("Is left out of the field's groups").check()
-    dialog.get_by_label("Makes one for each value, such as site=oslo, as devices check in").check()
+    expect(dialog.get_by_label("One for each value")).to_have_count(0)
+    dialog.get_by_label("The connector").check()
+    dialog.get_by_label("Optional").check()
+    dialog.get_by_label("One for each value").check()
     app.confirm("Create")
     expect(row(app, "site")).to_contain_text("One for each value")
     assert app.logged("create_field")[1] == {
@@ -162,18 +164,25 @@ def test_a_field_the_connector_sets_is_made_to_make_groups(app, seeded):
     }
 
 
+def edits(app):
+    """The field last edited, and its definition before and after."""
+    by, detail = app.logged("edit_field")
+    assert by == "Ada Admin"
+    return detail["name"], detail["before"], detail["after"]
+
+
 def add_choices(dialog, *choices):
     """Adds each of `choices` to the open dialog's list, one at a time."""
     for choice in choices:
-        dialog.get_by_label("Choice to add").fill(choice)
-        dialog.get_by_role("button", name="Add choice").click()
+        dialog.get_by_label("Value to add").fill(choice)
+        dialog.get_by_role("button", name="Add value").click()
 
 
 def listed_choices(dialog):
-    return dialog.get_by_role("list", name="Choices").get_by_role("listitem")
+    return dialog.get_by_role("list", name="Allowed values").get_by_role("listitem")
 
 
-@pytest.mark.changes("PUT /v1/fields/{on}/{name}/choices")
+@pytest.mark.changes("PATCH /v1/fields/{on}/{name}")
 def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier"})
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "channel", "reported": True})
@@ -182,21 +191,22 @@ def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded)
     dialog = app.dialog()
     expect(row(app, "tier")).to_contain_text("Any text")
     # IoF does not choose what a device reports.
-    expect(row(app, "channel")).to_contain_text("None: devices report its values")
-    expect(app.button("Edit channel")).to_have_count(0)
+    app.button("Edit channel").click()
+    expect(dialog.get_by_label("Value to add")).to_have_count(0)
+    dialog.get_by_role("button", name="Cancel").click()
 
     # Each choice is an entry of its own, added once, and one can be taken out again.
     app.button("Edit tier").click()
     add_choices(dialog, "standard", "vip", "basic")
-    dialog.get_by_label("Choice to add").fill("vip")
-    expect(dialog.get_by_role("button", name="Add choice")).to_be_disabled()
-    dialog.get_by_label("Choice to add").fill("")
+    dialog.get_by_label("Value to add").fill("vip")
+    expect(dialog.get_by_role("button", name="Add value")).to_be_disabled()
+    dialog.get_by_label("Value to add").fill("")
     dialog.get_by_role("button", name="Remove basic").click()
     expect(listed_choices(dialog)).to_have_text(["standard", "vip"])
     app.check("choices")
 
     # A list that leaves out a value a device has is refused, naming it.
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/tier/choices", 409)
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/tier", 409)
     dialog.get_by_role("button", name="Save").click()
     expect(dialog.get_by_role("alert")).to_contain_text('"gold"')
     app.check("choices-refused")
@@ -207,18 +217,19 @@ def test_a_field_is_given_choices_changed_and_left_to_take_any_text(app, seeded)
     add_choices(dialog, "standard", "vip")
     app.confirm("Save")
     expect(row(app, "tier").locator("code")).to_have_text(["standard", "vip"])
-    assert app.logged("set_field_choices") == ("Ada Admin", {"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    assert edits(app)[2]["choices"] == ["standard", "vip"]
     app.check("fields-with-choices")
 
     app.button("Edit tier").click()
     expect(listed_choices(dialog)).to_have_text(["standard", "vip"])
     dialog.get_by_role("button", name="Remove standard").click()
     dialog.get_by_role("button", name="Remove vip").click()
-    expect(dialog).to_contain_text("The field takes any text.")
+    expect(dialog).to_contain_text("With none listed, any text is allowed.")
     app.check("choices-off")
     app.confirm("Save")
     expect(row(app, "tier")).to_contain_text("Any text")
-    assert app.logged("set_field_choices")[1] == {"on": "device", "name": "tier", "choices": []}
+    assert edits(app)[1]["choices"] == ["standard", "vip"]
+    assert "choices" not in edits(app)[2]
 
 
 @pytest.mark.changes("POST /v1/fields")
@@ -229,8 +240,8 @@ def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app,
     expect(dialog.get_by_role("heading", name="Create device field")).to_be_visible()
     dialog.get_by_label("Name").fill("zone")
     # Enter adds the typed choice too.
-    dialog.get_by_label("Choice to add").fill("north")
-    dialog.get_by_label("Choice to add").press("Enter")
+    dialog.get_by_label("Value to add").fill("north")
+    dialog.get_by_label("Value to add").press("Enter")
     add_choices(dialog, "south")
     expect(listed_choices(dialog)).to_have_text(["north", "south"])
     app.check("create-with-choices")
@@ -242,6 +253,91 @@ def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app,
     app.button("Create").click()
     dialog.get_by_label("Name").fill("channel")
     dialog.get_by_label("The device").check()
-    expect(dialog.get_by_label("Choice to add")).to_have_count(0)
-    expect(dialog).to_contain_text("A field the device reports takes no choices")
+    expect(dialog.get_by_label("Value to add")).to_have_count(0)
     dialog.get_by_role("button", name="Cancel").click()
+
+
+@pytest.mark.changes("PATCH /v1/fields/{on}/{name}")
+def test_a_field_is_renamed_and_given_another_type_and_source(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["gold", "vip"]})
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"tier": "gold"}})
+    seeded.api("POST", "/v1/groups", {"name": "best"})
+    seeded.api("PUT", "/v1/groups/best/match", {"match": {"tier": "gold"}})
+    sign_in(app)
+    dialog = app.dialog()
+
+    # A name another field has is refused.
+    app.button("Edit tier").click()
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_label("Name").fill("site")
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/tier", 409)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("site")
+
+    dialog.get_by_label("Name").fill("plan")
+    expect(dialog).to_contain_text("Devices keep their values, and conditions use the new name.")
+    dialog.get_by_label("Version").check()
+    dialog.get_by_label("The connector").check()
+    expect(dialog).to_contain_text("Devices keep the values they have until the connector gives new ones.")
+    expect(dialog).to_contain_text("The connector must send plan instead of tier, or devices lose the value.")
+    expect(dialog).to_contain_text("The list of allowed values is removed")
+    # Either answer is wrong for some fields, so none is picked for one the connector comes to set.
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_label("Optional").check()
+    app.check("edit-every-part")
+    app.confirm("Save")
+    expect(row(app, "plan")).to_contain_text("planVersionThe connectorNoAny textNo")
+    expect(row(app, "tier")).to_have_count(0)
+    name, before, after = edits(app)
+    assert (name, before["choices"], after["name"], after["connector"], after["version"]) == ("tier", ["gold", "vip"], "plan", True, True)
+
+    device = seeded.api("GET", "/v1/devices/sensor-1")
+    assert device["fields"] == {"plan": "gold"}
+    assert device["field_sources"]["plan"]["given_by"] == "operator"
+    app.page.goto(f"{app.server.url}/devices/sensor-1")
+    expect(app.page.get_by_role("main")).to_contain_text("An operator")
+    app.check("a-value-from-the-source-before")
+
+    # The version mark stays while a group compares versions of the field.
+    seeded.api("POST", "/v1/groups", {"name": "newer"})
+    seeded.api("PUT", "/v1/groups/newer/match", {"conditions": ["plan>=2.0.0"]})
+    app.page.goto(f"{app.server.url}/device-fields")
+    app.button("Edit plan").click()
+    dialog.get_by_label("Text", exact=True).check()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/plan", 409)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("newer")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    app.page.goto(f"{app.server.url}/history")
+    expect(app.page.get_by_role("main")).to_contain_text("plan")
+    app.check("history")
+
+
+@pytest.mark.changes("PATCH /v1/fields/{on}/{name}", "POST /v1/fields/{on}/{name}/preview")
+def test_the_devices_a_required_field_changes_are_counted_before_it_is_saved(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier"})
+    seeded.api("POST", "/v1/groups", {"name": "vips"})
+    seeded.api("PUT", "/v1/groups/vips/match", {"match": {"tier": "vip"}})
+    seeded.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "on"})
+    seeded.api("PUT", "/v1/flags/new-ui/settings/groups/vips", {"value": "off"})
+    sign_in(app)
+    dialog = app.dialog()
+
+    app.button("Edit tier").click()
+    dialog.get_by_label("Required").check()
+    counted = dialog.get_by_role("status")
+    expect(counted).to_contain_text("with no value:")
+    expect(counted).to_contain_text("new-ui turns off for")
+    app.check("required-counted")
+    app.confirm("Save")
+    expect(row(app, "tier")).to_contain_text("tierTextOperatorsYes")
+
+    app.button("Edit tier").click()
+    dialog.get_by_label("Optional").check()
+    expect(counted).to_contain_text("new-ui turns on for")
+    expect(counted).to_contain_text("The project's decision hooks, if any, are asked about each flag first.")
+    app.check("optional-counted")
+    app.confirm("Save")
+    expect(row(app, "tier")).to_contain_text("tierTextOperatorsNo")

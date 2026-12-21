@@ -20,6 +20,8 @@ export interface Thing {
 /** What an entry says, to follow the name of who made the change. */
 export type Phrase = (string | Thing)[];
 
+type Definition = components["schemas"]["Field"];
+
 /** The parts of a detail the words use. Each action gives its own, and an entry an earlier
  * version wrote may lack some. */
 interface Detail {
@@ -51,10 +53,11 @@ interface Detail {
   provider_group?: string | null;
   members?: unknown[];
   on?: string;
+  /** An edited field's definition as it was and as it is. */
+  before?: Definition;
+  after?: Definition;
   values_removed?: number;
   field?: string;
-  makes_groups?: boolean;
-  max_groups?: number;
   /** The values a field may take; none for any. */
   choices?: string[];
   url?: string;
@@ -104,6 +107,26 @@ const access = (who: Phrase, { level }: Detail): Phrase =>
 function fields(of: Phrase, { fields = {} }: Detail): Phrase {
   const values = Object.entries(fields).map(([name, value]) => `${name} = ${value}`);
   return values.length ? say`set the fields of ${of} to ${values.join(", ")}` : say`cleared the fields of ${of}`;
+}
+
+const setBy = ({ reported, connector, plugin }: Definition) => (reported ? "the device" : connector ? "the connector" : plugin ? "a plugin" : "operators");
+
+/** What an edit changed of a field, each in words. */
+function fieldChanges(before: Definition, after: Definition): string[] {
+  const { max_groups: max, choices } = after;
+  const changes: [boolean, string][] = [
+    [before.name !== after.name, `renamed it ${after.name}`],
+    [!before.version !== !after.version, `changed its type from ${before.version ? "version to text" : "text to version"}`],
+    [setBy(before) !== setBy(after), `changed who sets it from ${setBy(before)} to ${setBy(after)}`],
+    [!before.must_be_known !== !after.must_be_known, after.must_be_known ? "made a value required" : "made a value optional"],
+    [Boolean(before.makes_groups) && !after.makes_groups, "stopped it making groups"],
+    [
+      Boolean(after.makes_groups) && (!before.makes_groups || before.max_groups !== max),
+      `set it to make a group of each value, ${max === undefined ? "with no limit" : `up to ${count(max)}`}`,
+    ],
+    [JSON.stringify(before.choices ?? []) !== JSON.stringify(choices ?? []), choices?.length ? `set its allowed values to ${choices.join(", ")}` : "let it take any value"],
+  ];
+  return changes.filter(([changed]) => changed).map(([, words]) => words);
 }
 
 /** The decision hooks of an entry: by the plugin's name, or by where the hook is. */
@@ -273,18 +296,10 @@ export const ACTIONS: Record<Action, Words> = {
       ? say`created the ${on} field ${other(name)}, which takes ${choices.join(", ")}`
       : say`created the ${on} field ${other(name)}`,
   ),
-  set_field_choices: fleet("Field's choices set", ({ on = "", name = "", choices }) =>
-    choices?.length
-      ? say`set the ${on} field ${other(name)} to take only ${choices.join(", ")}`
-      : say`let the ${on} field ${other(name)} take any value`,
-  ),
-  set_field_groups: fleet("Field's groups set", ({ name = "", makes_groups: makes, max_groups: max }) =>
-    !makes
-      ? say`stopped the field ${other(name)} making groups`
-      : max === undefined
-        ? say`set the field ${other(name)} to make a group of each value`
-        : say`set the field ${other(name)} to make a group of each value, up to ${count(max)}`,
-  ),
+  edit_field: fleet("Field edited", ({ on = "", name = "", before, after }) => {
+    const changed = before && after ? fieldChanges(before, after) : [];
+    return changed.length ? say`edited the ${on} field ${other(name)}: ${changed.join("; ")}` : say`edited the ${on} field ${other(name)}`;
+  }),
   delete_field: fleet("Field removed", ({ on = "", name = "", values_removed: values = 0 }) =>
     values
       ? say`removed the ${on} field ${other(name)} and its value on ${count(values)} ${on}${values === 1 ? "" : "s"}`

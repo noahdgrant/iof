@@ -159,7 +159,7 @@ A route first fixes the project of the call and the caller's level in it, as the
 | `GET /v1/flags/{name}/status`, `GET /v1/stale-flags` | viewer | `devices.read` |
 | `GET /v1/groups`, `GET /v1/groups/{group}/devices`, `GET /v1/devices`, `/v1/devices/{id}` | viewer | `devices.read` |
 | `GET /v1/fields` | any level | — |
-| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PUT /v1/fields/{on}/{name}/makes-groups`, `PUT /v1/fields/{on}/{name}/choices` | project admin (IOF-237) | — |
+| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PATCH /v1/fields/{on}/{name}`, `POST /v1/fields/{on}/{name}/preview` | project admin (IOF-237) | — |
 | `GET /v1/change-log` | viewer | `change-log.read` |
 | `POST /v1/flags`, `POST /v1/flag-batches` | member | `flags.create` |
 | `GET /v1/flag-templates`, `/v1/flag-templates/{name}`, `GET /v1/flag-template-requirement` | any level | — |

@@ -50,8 +50,10 @@ export function Choice<Value extends string>(props: {
   value: Value | undefined;
   options: Record<Value, string>;
   onPick: (value: Value) => void;
+  /** What the pick means, under the options. */
+  note?: ReactNode;
 }) {
-  const { label, value, options, onPick } = props;
+  const { label, value, options, onPick, note } = props;
   const name = useId();
   return (
     <fieldset className="mb-3 flex flex-wrap items-center gap-x-4">
@@ -62,6 +64,7 @@ export function Choice<Value extends string>(props: {
           {words}
         </label>
       ))}
+      {note && <p className="w-full text-xs text-ink-muted">{note}</p>}
     </fieldset>
   );
 }

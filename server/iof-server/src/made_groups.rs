@@ -34,7 +34,7 @@ enum Outcome {
     There,
     /// The value can't be a group's name.
     NoName,
-    /// A group IoF did not make has the name.
+    /// A group the field did not make has the name.
     Taken,
     /// The field has made as many groups as it may.
     Capped(i64),
@@ -46,7 +46,7 @@ impl Outcome {
         Some(match self {
             Outcome::Made | Outcome::There => return None,
             Outcome::NoName => "it has a space at an end, so it can't be a group's name".to_owned(),
-            Outcome::Taken => "a group IoF did not make has its name".to_owned(),
+            Outcome::Taken => "a group the field did not make has its name".to_owned(),
             Outcome::Capped(max) => format!("the field has made the {max} groups it may make"),
         })
     }
@@ -60,8 +60,8 @@ fn group_name(field: &str, value: &str) -> Option<String> {
 
 /// Makes the group of each value `device_id` holds of a field that makes groups, when there
 /// is none, in the check-in's transaction, and records each in the change log as made
-/// through `through`. A value that can't be a group's name, one whose name a group IoF did
-/// not make has, and one of a field that has made as many groups as it may make none, and
+/// through `through`. A value that can't be a group's name, one whose name a group the field
+/// did not make has, and one of a field that has made as many groups as it may make none, and
 /// the reason goes to stderr: refusing the check-in would make the connector drop its
 /// report.
 pub(crate) async fn make(
@@ -113,8 +113,8 @@ pub(crate) async fn make(
     Ok(())
 }
 
-/// Makes `group`, defined by `field` equal to `value`, unless a group has its name or
-/// `field` has made `max` groups.
+/// Makes `group`, defined by `field` equal to `value`, unless `field` made one for the value
+/// already, a group has its name or `field` has made `max` groups.
 async fn make_one(
     connection: &mut AnyConnection,
     project: &str,
@@ -132,8 +132,26 @@ async fn make_one(
             .await?;
     match found {
         Some(Some(made_by)) if made_by == field => return Ok(Outcome::There),
-        Some(_) => return Ok(Outcome::Taken),
-        None => {}
+        _ => {}
+    }
+    // A group made before the field was renamed keeps its name (IOF-407).
+    let operands = json!([value]).to_string();
+    let renamed: Option<String> = sqlx::query_scalar(
+        "SELECT g.name FROM groups g
+         JOIN group_conditions c ON c.project = g.project AND c.group_name = g.name
+         WHERE g.project = $1 AND g.made_by = $2 AND c.name = $2 AND c.op = 'equals'
+             AND c.operands = $3 LIMIT 1",
+    )
+    .bind(project)
+    .bind(field)
+    .bind(&operands)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if renamed.is_some() {
+        return Ok(Outcome::There);
+    }
+    if found.is_some() {
+        return Ok(Outcome::Taken);
     }
     if let Some(max) = max {
         let made: i64 =
@@ -167,7 +185,7 @@ async fn make_one(
     .bind(project)
     .bind(group)
     .bind(field)
-    .bind(json!([value]).to_string())
+    .bind(operands)
     .execute(&mut *connection)
     .await?;
     Ok(Outcome::Made)

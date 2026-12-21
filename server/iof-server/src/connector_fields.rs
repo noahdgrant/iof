@@ -105,7 +105,8 @@ pub(crate) async fn replace(
          WHERE project = $1 AND device_id = $2
            AND name NOT IN (SELECT json_extract(value, '$.name') FROM json_each($3))
            AND name IN (SELECT name FROM field_definitions
-                        WHERE project = $1 AND target = 'device' AND {column} = 1)",
+                        WHERE project = $1 AND target = 'device' AND {column} = 1)
+           AND given_by IS NULL",
     )))
     .bind(project)
     .bind(device_id)
@@ -118,8 +119,9 @@ pub(crate) async fn replace(
          SELECT $1, $2, json_extract(value, '$.name'), json_extract(value, '$.value'), $4
          FROM json_each($3) WHERE true
          ON CONFLICT (project, device_id, name) DO UPDATE SET
-             value = excluded.value, set_at = excluded.set_at
-         WHERE device_fields.value IS DISTINCT FROM excluded.value",
+             value = excluded.value, set_at = excluded.set_at, given_by = NULL
+         WHERE device_fields.value IS DISTINCT FROM excluded.value
+             OR device_fields.given_by IS NOT NULL",
     )
     .bind(project)
     .bind(device_id)

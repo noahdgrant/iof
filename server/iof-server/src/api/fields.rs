@@ -10,7 +10,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -25,16 +25,19 @@ use crate::database::Bit;
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 
+mod edit;
+
+pub(super) use edit::{RELEASED, RELEASED_QUESTION};
+
 /// The routes of fields and of the groups they define.
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/fields", get(list_fields).post(create_field))
         .route(
             "/v1/fields/{on}/{name}",
-            axum::routing::delete(delete_field),
+            axum::routing::patch(edit::edit_field).delete(delete_field),
         )
-        .route("/v1/fields/{on}/{name}/makes-groups", put(set_makes_groups))
-        .route("/v1/fields/{on}/{name}/choices", put(set_field_choices))
+        .route("/v1/fields/{on}/{name}/preview", post(edit::preview))
         .route("/v1/devices/{id}/fields", put(set_device_fields))
         .route("/v1/flags/{name}/fields", put(set_flag_fields))
         .route("/v1/groups/{group}/match", put(set_group_match))
@@ -119,14 +122,18 @@ pub(super) async fn of_device(
     Ok(rows.into_iter().collect())
 }
 
-/// Where each value of one device's came from, and when (IOF-261, IOF-349).
+/// Who sets each field that one device has a value for, and when the value was given
+/// (IOF-261, IOF-349), with `given_by` for one another source gave before the field's
+/// source was changed.
 pub(super) async fn sources_of_device(
     connection: &mut AnyConnection,
     project: &str,
     device: &str,
 ) -> Result<serde_json::Map<String, Value>, sqlx::Error> {
-    let rows: Vec<(String, Bit, Bit, Bit, Option<i64>)> = sqlx::query_as(
-        "SELECT f.name, d.reported, d.connector, d.plugin, f.set_at FROM device_fields f
+    type Row = (String, Bit, Bit, Bit, Option<i64>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT f.name, d.reported, d.connector, d.plugin, f.set_at, f.given_by
+         FROM device_fields f
          JOIN field_definitions d
              ON d.project = f.project AND d.target = f.target AND d.name = f.name
          WHERE f.project = $1 AND f.device_id = $2",
@@ -137,20 +144,30 @@ pub(super) async fn sources_of_device(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(name, Bit(reported), Bit(connector), Bit(plugin), at)| {
-            let source = match (reported, connector, plugin) {
-                (true, _, _) => "device",
-                (_, true, _) => "connector",
-                (_, _, true) => "plugin",
-                _ => "operator",
-            };
-            let mut from = json!({"source": source});
-            if let Some(at) = at {
-                from["at"] = json!(at);
-            }
-            (name, from)
-        })
+        .map(
+            |(name, Bit(reported), Bit(connector), Bit(plugin), at, given_by)| {
+                let mut from = json!({"source": source(reported, connector, plugin)});
+                if let Some(at) = at {
+                    from["at"] = json!(at);
+                }
+                // The field had another source when it was given (IOF-407).
+                if let Some(given_by) = given_by {
+                    from["given_by"] = json!(given_by);
+                }
+                (name, from)
+            },
+        )
         .collect())
+}
+
+/// Who sets the values of a field with these marks, as the API names it.
+fn source(reported: bool, connector: bool, plugin: bool) -> &'static str {
+    match (reported, connector, plugin) {
+        (true, _, _) => "device",
+        (_, true, _) => "connector",
+        (_, _, true) => "plugin",
+        _ => "operator",
+    }
 }
 
 /// Refuses a caller that does not manage field definitions: they are for the project's
@@ -256,7 +273,7 @@ pub(super) async fn choices(
 
 /// A definition's stored choices. A list that does not read would let any value in, so it
 /// fails the read.
-pub(super) fn stored_choices(stored: &str) -> Result<Vec<String>, Error> {
+fn stored_choices(stored: &str) -> Result<Vec<String>, Error> {
     serde_json::from_str(stored).map_err(|_| {
         Error::Internal(format!(
             "a field's choices are not a list of text: {stored}"
@@ -429,7 +446,7 @@ impl NewField {
     }
 
     /// The definition read from the database's marks, with no group mark.
-    pub(super) fn stored(
+    fn stored(
         on: Target,
         name: String,
         version: bool,
@@ -453,21 +470,70 @@ impl NewField {
     }
 
     /// The definition with these choices, or none.
-    pub(super) fn choosing(mut self, choices: Option<Vec<String>>) -> Self {
+    fn choosing(mut self, choices: Option<Vec<String>>) -> Self {
         self.choices = choices.filter(|choices| !choices.is_empty());
         self
     }
 
     /// The definition with a group mark, or none when `makes_groups` is false.
-    pub(super) fn marked(mut self, makes_groups: bool, max_groups: Option<i64>) -> Self {
+    fn marked(mut self, makes_groups: bool, max_groups: Option<i64>) -> Self {
         self.makes_groups = makes_groups;
         self.max_groups = max_groups.filter(|_| makes_groups);
         self
     }
 
-    /// The definition without its group mark and its choices: the marks that never change.
+    /// The definition without its group mark and its choices: what an import never changes.
     pub(super) fn unmarked(&self) -> Self {
         self.clone().marked(false, None).choosing(None)
+    }
+
+    /// Every definition of a project.
+    pub(super) async fn all(
+        connection: &mut AnyConnection,
+        project: &str,
+    ) -> Result<Vec<Self>, Error> {
+        type Defined = (
+            String,
+            String,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Bit,
+            Option<i64>,
+            Option<String>,
+        );
+        let defined: Vec<Defined> = sqlx::query_as(
+            "SELECT target, name, version, reported, connector, plugin, must_be_known, \
+                    makes_groups, max_groups, choices \
+             FROM field_definitions WHERE project = $1",
+        )
+        .bind(project)
+        .fetch_all(connection)
+        .await?;
+        defined
+            .into_iter()
+            .map(|row| {
+                let (target, name, Bit(version), Bit(reported), Bit(connector), Bit(plugin), ..) =
+                    row;
+                let (.., Bit(must_be_known), Bit(makes_groups), max_groups, choices) = row;
+                Ok(Self::stored(
+                    match target.as_str() {
+                        "flag" => Target::Flag,
+                        _ => Target::Device,
+                    },
+                    name,
+                    version,
+                    reported,
+                    connector,
+                    plugin,
+                    must_be_known,
+                )
+                .marked(makes_groups, max_groups)
+                .choosing(choices.as_deref().map(stored_choices).transpose()?))
+            })
+            .collect()
     }
 
     /// Defines the field.
@@ -585,17 +651,6 @@ impl GroupMark {
     }
 }
 
-/// Adds `mark` to `shown`, a field or the change log's entry of one.
-fn with_mark(mut shown: Value, mark: Option<GroupMark>) -> Value {
-    if let Some(mark) = mark {
-        shown["makes_groups"] = json!(true);
-        if let Some(max) = mark.max {
-            shown["max_groups"] = json!(max);
-        }
-    }
-    shown
-}
-
 async fn create_field(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -612,131 +667,6 @@ async fn create_field(
         .await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(created)).into_response())
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewGroupMark {
-    makes_groups: bool,
-    #[serde(default)]
-    max_groups: Option<i64>,
-}
-
-/// Marks a field as one that makes groups, with a cap or none, or takes the mark off, as a
-/// project's admin (IOF-363, IOF-365, IOF-366). Groups are made at check-ins, not here.
-/// Taking the mark off leaves the field's groups as ordinary groups defined by fields. A
-/// lower cap removes no group.
-async fn set_makes_groups(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    path: Result<Path<(Target, String)>, PathRejection>,
-    Body(new): Body<NewGroupMark>,
-) -> Answer {
-    let Path((target, name)) = path?;
-    defines(&caller)?;
-    let mut transaction = api.begin().await?;
-    defined(&mut transaction, &caller.project, target, &name).await?;
-    let (Bit(version), Bit(reported), Bit(connector), Bit(plugin), Bit(must_be_known)) =
-        sqlx::query_as(
-            "SELECT version, reported, connector, plugin, must_be_known FROM field_definitions \
-         WHERE project = $1 AND target = $2 AND name = $3",
-        )
-        .bind(&caller.project)
-        .bind(target.as_str())
-        .bind(&name)
-        .fetch_one(&mut *transaction)
-        .await?;
-    let field = NewField::stored(
-        target,
-        name.clone(),
-        version,
-        reported,
-        connector,
-        plugin,
-        must_be_known,
-    );
-    let mark =
-        GroupMark::asked(&field, new.makes_groups, new.max_groups).map_err(Error::BadRequest)?;
-    GroupMark::write(mark, &mut transaction, &caller.project, &name).await?;
-    let detail = with_mark(json!({"name": name, "makes_groups": false}), mark);
-    api.log(&mut transaction, &caller, "set_field_groups", detail)
-        .await?;
-    transaction.commit().await?;
-    no_content()
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NewChoices {
-    choices: Vec<String>,
-}
-
-/// Gives a field the list of values it may take, changes it, or takes it off with an empty
-/// list, as a project's admin (IOF-401). A list that leaves out a value a device, a flag or a
-/// flag template has is refused, naming each such value, so none leaves a group unasked.
-async fn set_field_choices(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    path: Result<Path<(Target, String)>, PathRejection>,
-    Body(new): Body<NewChoices>,
-) -> Answer {
-    let Path((target, name)) = path?;
-    defines(&caller)?;
-    let mut transaction = api.begin().await?;
-    defined(&mut transaction, &caller.project, target, &name).await?;
-    let (Bit(reported), Bit(connector), Bit(plugin), stored): (Bit, Bit, Bit, Option<String>) =
-        sqlx::query_as(
-            "SELECT reported, connector, plugin, choices FROM field_definitions \
-         WHERE project = $1 AND target = $2 AND name = $3",
-        )
-        .bind(&caller.project)
-        .bind(target.as_str())
-        .bind(&name)
-        .fetch_one(&mut *transaction)
-        .await?;
-    let field = NewField::stored(
-        target,
-        name.clone(),
-        false,
-        reported,
-        connector,
-        plugin,
-        false,
-    );
-    if let Some(refused) = refused_choices(&field, &new.choices) {
-        return Err(Error::BadRequest(refused));
-    }
-    // The list the field has already changes nothing, and is not logged.
-    let before = stored.as_deref().map(stored_choices).transpose()?;
-    if before.unwrap_or_default() == new.choices {
-        return no_content();
-    }
-    if !new.choices.is_empty() {
-        let outside = outside(
-            &mut transaction,
-            &caller.project,
-            target,
-            &name,
-            &new.choices,
-        )
-        .await?;
-        if !outside.is_empty() {
-            return Err(Error::Conflict(values_outside(target, &name, &outside)));
-        }
-    }
-    write_choices(
-        &mut transaction,
-        &caller.project,
-        target,
-        &name,
-        &new.choices,
-    )
-    .await?;
-    let detail = json!({"on": target.as_str(), "name": name, "choices": new.choices});
-    api.log(&mut transaction, &caller, "set_field_choices", detail)
-        .await?;
-    transaction.commit().await?;
-    no_content()
 }
 
 /// Stores `choices` as the field's, already checked; an empty list takes them off.
@@ -998,8 +928,9 @@ pub(super) async fn write_device_values(
              json_extract(value, '$.value'), $2
          FROM json_each($3) WHERE true
          ON CONFLICT (project, device_id, name) DO UPDATE SET
-             value = excluded.value, set_at = excluded.set_at
-         WHERE device_fields.value IS DISTINCT FROM excluded.value",
+             value = excluded.value, set_at = excluded.set_at, given_by = NULL
+         WHERE device_fields.value IS DISTINCT FROM excluded.value
+             OR device_fields.given_by IS NOT NULL",
     )
     .bind(project)
     .bind(now)

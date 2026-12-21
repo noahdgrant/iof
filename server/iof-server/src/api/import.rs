@@ -1205,8 +1205,8 @@ impl<'a> Planner<'a> {
                 }
                 Some(defined) if defined.unmarked() != field.unmarked() => {
                     let message = format!(
-                        "the {} field \"{}\" is defined already, and its marks never \
-                         change",
+                        "the {} field \"{}\" is defined already with another type, source or \
+                         must_be_known, which an import does not change: edit the field first",
                         field.on.as_str(),
                         field.name
                     );
@@ -1361,9 +1361,8 @@ impl<'a> Planner<'a> {
             Some(Holds::Match { conditions, any }) if conditions.len() == 1 && !any => {
                 let condition = &conditions[0].value;
                 match &condition.test {
-                    Test::Equals(value) => (condition.field == *field
-                        && name == format!("{field}={value}"))
-                    .then_some(()),
+                    // Its name may be of the field's name before a rename (IOF-407).
+                    Test::Equals(_) => (condition.field == *field).then_some(()),
                     _ => None,
                 }
             }
@@ -1371,7 +1370,7 @@ impl<'a> Planner<'a> {
         };
         if one.is_none() {
             let message = format!(
-                "a group the field \"{field}\" makes is named \"{field}=value\" and matches that \
+                "a group the field \"{field}\" makes has one condition, that the field equals a \
                  value"
             );
             self.refuse(*line, message);

@@ -3868,13 +3868,16 @@ fn a_field_is_marked_as_one_that_makes_groups_and_a_group_is_deleted() {
         "--connector",
         "--may-be-unknown",
     ]);
-    assert_eq!(server.ok(&["field", "make-groups", "tier"]), Value::Null);
+    assert_eq!(
+        server.ok(&["field", "edit", "device", "tier", "--makes-groups"]),
+        Value::Null
+    );
     assert_eq!(
         server.ok(&["field", "list"])["makes_groups"],
         json!({"site": {"max_groups": 20}, "tier": {}})
     );
     assert_eq!(
-        server.ok(&["field", "make-groups", "tier", "--stop"]),
+        server.ok(&["field", "edit", "device", "tier", "--makes-no-groups"]),
         Value::Null
     );
     assert_eq!(
@@ -4578,7 +4581,77 @@ fn standing_exclusion_add_by_a_member_is_refused_with_exit_1() {
     );
 }
 
-/// IOF-401: `--choice` gives a field its choices, `iof field choices` changes them or takes
+/// IOF-407: `iof field edit` changes any part of a field, and tells what it turns on or off
+/// before it does it.
+#[test]
+fn a_field_is_edited_and_what_that_does_to_flags_is_confirmed() {
+    let server = Server::start();
+    server.ok(&["flag", "create", "dark-mode"]);
+    server.declares("d1", "1.0.0", &["dark-mode"]);
+    server.ok(&["field", "create", "device", "tier"]);
+    server.ok(&["group", "create", "vips"]);
+    server.ok(&["group", "match", "vips", "tier=vip"]);
+    server.ok(&["flag", "set", "dark-mode", "on"]);
+    server.ok(&["flag", "set", "dark-mode", "off", "--group", "vips"]);
+
+    let marking = [
+        "field",
+        "edit",
+        "device",
+        "tier",
+        "--connector",
+        "--must-be-known",
+    ];
+    let dry: Vec<&str> = marking.into_iter().chain(["--dry-run"]).collect();
+    let counted = server.ok(&dry);
+    assert_eq!(counted["devices"], 1);
+    assert_eq!(counted["flags"][0]["effect"]["turns_off"], 1);
+    let output = server.iof(&marking);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this edits the field \"tier\", which changes 1 device\n  flag \"dark-mode\": turns \
+         it off for 1 device; then kept off by: no value for a field that must be known (1); on \
+         and not yet reported: 1 device; declared by 1 device, on firmware 1.0.0 (1)\nrun it again with --yes to do it\n"
+    );
+    let told = server.warned(&marking);
+    assert!(told.contains("turns it off for 1 device"), "{told}");
+    server.ok(&[
+        "field",
+        "edit",
+        "device",
+        "tier",
+        "--name",
+        "plan",
+        "--as-version",
+        "--makes-groups",
+        "--max-groups",
+        "4",
+    ]);
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["plan"], "flag": [], "versions": ["plan"], "connector": ["plan"],
+               "must_be_known": ["plan"], "makes_groups": {"plan": {"max_groups": 4}}})
+    );
+    server.ok(&["field", "edit", "device", "plan", "--no-max-groups"]);
+    let told = server.warned(&[
+        "field",
+        "edit",
+        "device",
+        "plan",
+        "--operators",
+        "--as-text",
+        "--may-be-unknown",
+        "--makes-no-groups",
+    ]);
+    assert!(told.contains("turns it on for 1 device"), "{told}");
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["plan"], "flag": []})
+    );
+}
+
+/// IOF-401: `--choice` gives a field its choices, `iof field edit` changes them or takes
 /// them off, `iof field list` shows them, and a refused value or list says the server's why.
 #[test]
 fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why() {
@@ -4593,14 +4666,18 @@ fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why()
     );
     server.ok(&["field", "create", "flag", "state"]);
     assert_eq!(
-        server.ok(&["field", "choices", "flag", "state", "open", "done"]),
+        server.ok(&[
+            "field", "edit", "flag", "state", "--choice", "open", "--choice", "done",
+        ]),
         Value::Null
     );
     assert_eq!(
         server.last(),
         (
-            "set_field_choices".to_owned(),
-            json!({"on": "flag", "name": "state", "choices": ["open", "done"]})
+            "edit_field".to_owned(),
+            json!({"on": "flag", "name": "state",
+                   "before": {"on": "flag", "name": "state"},
+                   "after": {"on": "flag", "name": "state", "choices": ["open", "done"]}})
         )
     );
     assert_eq!(
@@ -4619,14 +4696,14 @@ fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why()
             1,
         ),
         (
-            &["field", "choices", "device", "tier", "standard"][..],
+            &["field", "edit", "device", "tier", "--choice", "standard"][..],
             "iof: the server refused the request (409): the device field \"tier\" has values \
              outside these choices: \"vip\"; change them first\n",
             1,
         ),
         (
-            &["field", "choices", "device", "tier"][..],
-            "iof: this lets the field \"tier\" take any value; run it again with --yes to do it\n",
+            &["field", "edit", "device", "tier"][..],
+            "iof: say what to change of the field: see iof field edit --help\n",
             2,
         ),
     ] {
@@ -4650,7 +4727,7 @@ fn field_choices_are_given_listed_changed_and_taken_off_and_a_refusal_says_why()
         stderr(&output)
     );
 
-    server.ok(&["field", "choices", "device", "tier", "--yes"]);
+    server.ok(&["field", "edit", "device", "tier", "--any-value"]);
     server.ok(&["device", "fields", "pump-3", "tier=gold"]);
     assert_eq!(
         server.ok(&["field", "list"])["choices"],

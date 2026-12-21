@@ -88,16 +88,11 @@ it("says which group was made a standing exclusion or taken off them, and why", 
   );
 });
 
-it("says which field made a group, and which marked a field to make them", () => {
+it("says which field made a group", () => {
   expect(words("make_group", { group: "site=oslo", field: "site", value: "oslo", device: "d1" })).toBe(
     "made the group site=oslo from the field site when the device d1 checked in",
   );
   expect(words("delete_group", { group: "site=oslo" })).toBe("deleted the group site=oslo");
-  expect(words("set_field_groups", { name: "site", makes_groups: true, max_groups: 20 })).toBe(
-    "set the field site to make a group of each value, up to 20",
-  );
-  expect(words("set_field_groups", { name: "site", makes_groups: true })).toBe("set the field site to make a group of each value");
-  expect(words("set_field_groups", { name: "site", makes_groups: false })).toBe("stopped the field site making groups");
 });
 
 it("says who was given what access, by name", () => {
@@ -187,8 +182,22 @@ it("says which values a field takes, or that it takes any", () => {
     "created the device field tier, which takes standard, vip",
   );
   expect(words("create_field", { on: "flag", name: "state" })).toBe("created the flag field state");
-  expect(words("set_field_choices", { on: "flag", name: "state", choices: ["open", "done"] })).toBe(
-    "set the flag field state to take only open, done",
+});
+
+it("says each part an edit changed of a field, from what to what", () => {
+  const field = { on: "device", name: "tier" };
+  const edit = (before: object, after: object) => words("edit_field", { ...field, before: { ...field, ...before }, after: { ...field, ...after } });
+  expect(edit({}, { name: "plan" })).toBe("edited the device field tier: renamed it plan");
+  expect(edit({}, { version: true })).toBe("edited the device field tier: changed its type from text to version");
+  expect(edit({ choices: ["vip"] }, { connector: true, must_be_known: true })).toBe(
+    "edited the device field tier: changed who sets it from operators to the connector; made a value required; let it take any value",
   );
-  expect(words("set_field_choices", { on: "flag", name: "state", choices: [] })).toBe("let the flag field state take any value");
+  expect(edit({ must_be_known: true }, {})).toBe("edited the device field tier: made a value optional");
+  const site = { connector: true, must_be_known: false };
+  expect(edit(site, { ...site, makes_groups: true, max_groups: 20 })).toBe("edited the device field tier: set it to make a group of each value, up to 20");
+  expect(edit({ ...site, makes_groups: true, max_groups: 20 }, { ...site, makes_groups: true })).toBe(
+    "edited the device field tier: set it to make a group of each value, with no limit",
+  );
+  expect(edit({ ...site, makes_groups: true }, site)).toBe("edited the device field tier: stopped it making groups");
+  expect(edit({}, { choices: ["open", "done"] })).toBe("edited the device field tier: set its allowed values to open, done");
 });

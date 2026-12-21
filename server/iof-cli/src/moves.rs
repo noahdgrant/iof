@@ -1,9 +1,10 @@
-//! What closing, reopening, unfreezing or deleting a flag, or adding or removing a standing
-//! exclusion, does to devices, told before it is done (IOF-266, IOF-400).
+//! What closing, reopening, unfreezing or deleting a flag, adding or removing a standing
+//! exclusion, or editing a field, does to devices, told before it is done (IOF-266, IOF-400,
+//! IOF-407).
 
 use iof_client::{
-    Client, FlagChange, FlagDetail, FlagEffect, FlagState, KeptOff, Preview, StandingChange,
-    StandingPreview,
+    Client, FieldEdit, FieldTarget, FlagChange, FlagDetail, FlagEffect, FlagState, KeptOff,
+    Preview, StandingChange, StandingPreview,
 };
 
 use crate::Error;
@@ -31,6 +32,33 @@ pub(crate) async fn standing(
 ) -> Result<(), Error> {
     let preview = client.preview_standing_exclusion(group, change).await?;
     told_once(standing_told(change, &preview).join("\n  "), yes)
+}
+
+/// Tells what an edit of a field does to each flag, where it does any, as a warning once it is
+/// confirmed with `--yes`, and otherwise as why it is not made.
+pub(crate) async fn field(
+    client: &Client,
+    on: FieldTarget,
+    name: &str,
+    edit: &FieldEdit,
+    yes: bool,
+) -> Result<(), Error> {
+    let preview = client.preview_field(on, name, edit).await?;
+    if preview.flags.is_empty() {
+        return Ok(());
+    }
+    let changed = devices(preview.devices);
+    let mut lines = vec![format!(
+        "edits the field \"{name}\", which changes {changed}"
+    )];
+    for of in &preview.flags {
+        let counted = counted(&of.effect).join("; ");
+        lines.push(format!("flag \"{}\": {counted}", of.flag));
+    }
+    if preview.flags.iter().any(|of| of.effect.turns_on > 0) {
+        lines.push("each flag it turns on is put to the decision hooks".to_owned());
+    }
+    told_once(lines.join("\n  "), yes)
 }
 
 /// The warning of a confirmed change, or why one without `--yes` is not made.

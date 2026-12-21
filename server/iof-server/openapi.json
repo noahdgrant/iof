@@ -5897,6 +5897,109 @@
       }
     },
     "/v1/fields/{on}/{name}": {
+      "patch": {
+        "operationId": "editField",
+        "summary": "Edit any part of a field, as a project's admin",
+        "description": "What is left out stays as it is. Every value a device or a flag has stays, so no device leaves a group. A new name is followed by the values, the groups' conditions, the flag templates and what is made from the field; the groups it made keep their names. The firmware, connector or plugin that sends the values must send the new name. Choices and makes_groups that the field's new source does not take are refused until the same edit takes them off, with [] and false. A field that need no longer be known can turn flags on for devices with no value, which is put to the decision hooks as a field.may_be_unknown question for each flag it turns on for some device; previewField counts them. Logged as edit_field with the definition before and after; an edit that changes nothing is not.",
+        "parameters": [
+          {
+            "name": "on",
+            "in": "path",
+            "required": true,
+            "description": "What carries the field",
+            "schema": {
+              "$ref": "#/components/schemas/FieldTarget"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the field as edited can't be: it has choices or makes groups that its source does not take, a second source, or a connector's or plugin's field that does not say whether it must be known",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such field is defined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's level does not allow this, it is a connector key, or a decision hook denied the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The new name is taken, a group compares versions of a field that would hold text, or a value of the field is outside its choices, each named in the error; or the field changed while the decision hooks were deciding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A decision hook could not be asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteField",
         "summary": "Delete a field and its values, as a project's admin",
@@ -8094,11 +8197,12 @@
         }
       }
     },
-    "/v1/fields/{on}/{name}/makes-groups": {
-      "put": {
-        "operationId": "setFieldMakesGroups",
-        "summary": "Mark a field the connector sets as one that makes a group of each of its values, with a limit or none, or take the mark off, as a project's admin",
-        "description": "Groups are made at check-ins, not by this call. Taking the mark off leaves the field's groups as ordinary groups defined by fields. A lower limit removes no group.",
+    "/v1/fields/{on}/{name}/preview": {
+      "post": {
+        "operationId": "previewField",
+        "x-iof-read-only": true,
+        "summary": "What an edit of a field does to devices, without making it",
+        "description": "Refuses what the edit would but for a hook's denial, changes and logs nothing, and asks no hook.",
         "parameters": [
           {
             "name": "on",
@@ -8127,132 +8231,24 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "makes_groups"
-                ],
-                "properties": {
-                  "makes_groups": {
-                    "type": "boolean",
-                    "description": "Whether the field makes groups"
-                  },
-                  "max_groups": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": "How many groups the field may make; left out for no limit. Only with makes_groups"
-                  }
-                },
-                "additionalProperties": false
+                "$ref": "#/components/schemas/FieldEdit"
               }
             }
           }
         },
         "responses": {
-          "204": {
-            "description": "Done"
+          "200": {
+            "description": "What it does",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldPreview"
+                }
+              }
+            }
           },
           "400": {
-            "description": "The body or a path parameter is malformed, or the field is not one the connector sets",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such field is defined",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The key is missing, unknown or revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/fields/{on}/{name}/choices": {
-      "put": {
-        "operationId": "setFieldChoices",
-        "summary": "Give a field the list of values it may take, change it, or take it off with an empty list, as a project's admin",
-        "description": "A device's or a flag's value, and a flag template's, outside the list is then refused. Giving a list that leaves out a value a device, a flag or a flag template has is refused, naming each such value, so no device leaves a group unasked. A field devices report, the connector sets or a plugin sets takes no choices.",
-        "parameters": [
-          {
-            "name": "on",
-            "in": "path",
-            "required": true,
-            "description": "What carries the field",
-            "schema": {
-              "$ref": "#/components/schemas/FieldTarget"
-            }
-          },
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "description": "The field's name",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/Project"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "choices"
-                ],
-                "properties": {
-                  "choices": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "uniqueItems": true,
-                    "description": "The values, in the order they are offered; empty to take the list off"
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Done"
-          },
-          "400": {
-            "description": "The body or a path parameter is malformed, a choice is empty, repeated or holds a control character, or the field is one devices report, the connector sets or a plugin sets",
+            "description": "The body or a path parameter is malformed, or the field as edited can't be: it has choices or makes groups that its source does not take, a second source, or a connector's or plugin's field that does not say whether it must be known",
             "content": {
               "application/json": {
                 "schema": {
@@ -8292,7 +8288,7 @@
             }
           },
           "409": {
-            "description": "A value of the field is outside the list; the error names each",
+            "description": "What the edit is refused for with 409",
             "content": {
               "application/json": {
                 "schema": {
@@ -11341,8 +11337,7 @@
               "delete_decision_hook",
               "create_field",
               "delete_field",
-              "set_field_groups",
-              "set_field_choices",
+              "edit_field",
               "set_device_fields",
               "set_flag_fields",
               "set_flag_attachment",
@@ -11935,11 +11930,21 @@
               "device",
               "connector",
               "plugin"
-            ]
+            ],
+            "description": "Who sets the field's values"
           },
           "at": {
             "type": "integer",
             "description": "When the value was set, in Unix milliseconds; left out for one set before IoF kept it"
+          },
+          "given_by": {
+            "enum": [
+              "operator",
+              "device",
+              "connector",
+              "plugin"
+            ],
+            "description": "Who gave this value, when that is not the field's source: the field was given another source since, which has not given a value yet. Left out otherwise"
           }
         },
         "additionalProperties": false
@@ -12157,6 +12162,99 @@
             "description": "The values the field may take; left out for any value"
           }
         }
+      },
+      "FieldEdit": {
+        "type": "object",
+        "description": "The parts of a field to change; what is left out stays as it is",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/FieldName"
+          },
+          "version": {
+            "type": "boolean",
+            "description": "Whether the device field holds a version, which conditions may compare. False is refused while a group compares it"
+          },
+          "reported": {
+            "type": "boolean",
+            "description": "True has devices report the device field's values, in place of the source it has; false, for a field devices report, leaves them to operators"
+          },
+          "connector": {
+            "type": "boolean",
+            "description": "True has the connector set the device field's values, in place of the source it has, and must_be_known must then be given; false, for a field the connector sets, leaves them to operators"
+          },
+          "plugin": {
+            "type": "boolean",
+            "description": "True has the project's field source, a plugin, set the device field's values, in place of the source it has, and must_be_known must then be given; false, for a field a plugin sets, leaves them to operators"
+          },
+          "must_be_known": {
+            "type": "boolean",
+            "description": "Whether a device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%"
+          },
+          "makes_groups": {
+            "type": "boolean",
+            "description": "Whether the field makes the group field=value of each value a check-in brings. Only for a field the connector or a plugin sets. False leaves the groups it made as ordinary groups defined by fields"
+          },
+          "max_groups": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "How many groups the field may make; null for no limit. A lower limit removes no group"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "The values the field may take, in the order they are offered; empty for any value. Only for a field whose values operators set, and refused while a value a device, a flag or a flag template has is outside it"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldPreview": {
+        "type": "object",
+        "description": "What an edit of a field does to devices. Only whether it must be known changes what a device gets, since every value stays",
+        "required": [
+          "devices_without_value",
+          "devices",
+          "flags"
+        ],
+        "properties": {
+          "devices_without_value": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The devices that have checked in and have no value for the device field; 0 for a flag field"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many devices it turns some flag on or off for, each counted once"
+          },
+          "flags": {
+            "type": "array",
+            "description": "Each flag it turns on or off for some device, by name",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "effect"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/FlagEffect"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "EventType": {
         "enum": [

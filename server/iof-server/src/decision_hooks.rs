@@ -396,6 +396,8 @@ pub(crate) enum Change {
     /// it, which turns the flag on for some of them (IOF-400). Adding one only turns devices
     /// off, so it is never proposed.
     RemoveStandingExclusion,
+    /// A field need no longer be known, which turns the flag on for some device (IOF-407).
+    ReleaseField,
 }
 
 impl Change {
@@ -420,7 +422,8 @@ impl Change {
             | Change::Retry
             | Change::Move
             | Change::Regrouped
-            | Change::RemoveStandingExclusion => true,
+            | Change::RemoveStandingExclusion
+            | Change::ReleaseField => true,
         }
     }
 }

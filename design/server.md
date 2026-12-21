@@ -225,8 +225,8 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `DELETE /v1/groups/{group}` | Remove a group nothing names | IOF-367 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's level in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
-| `PUT /v1/fields/{on}/{name}/makes-groups` | Mark a field as one that [makes groups](fields.md#groups-a-field-makes), or take the mark off | IOF-363, IOF-365 |
-| `PUT /v1/fields/{on}/{name}/choices` | Give a field its [choices](fields.md#choices), change them, or take them off | IOF-401, IOF-402 |
+| `PATCH /v1/fields/{on}/{name}` | [Edit](fields.md#edit-a-field) any part of a field's definition, its [choices](fields.md#choices) and the [groups it makes](fields.md#groups-a-field-makes) among them | IOF-407, IOF-363, IOF-365, IOF-401, IOF-402 |
+| `POST /v1/fields/{on}/{name}/preview` | How many devices, and which flags, such an edit would change | IOF-407 |
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` | Replace a device's or a flag's values | IOF-225, IOF-238 |
 | `PUT /v1/groups/{group}/match` | Define a group by fields | IOF-226 |
 | `POST /v1/import`, `POST /v1/import/preview` | Make the project match a [file](import.md), whole or not at all, or say what that would change | IOF-276, IOF-277 |

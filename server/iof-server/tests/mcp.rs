@@ -740,7 +740,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run(
-        "setFieldMakesGroups",
+        "editField",
         json!({"on": "device", "name": "region", "body": {"makes_groups": false}}),
     )
     .await;
@@ -750,8 +750,14 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run(
-        "setFieldChoices",
-        json!({"on": "device", "name": "tier", "body": {"choices": ["standard", "vip"]}}),
+        "previewField",
+        json!({"on": "device", "name": "tier", "body": {"must_be_known": true}}),
+    )
+    .await;
+    run(
+        "editField",
+        json!({"on": "device", "name": "tier",
+               "body": {"name": "plan", "choices": ["standard", "vip"]}}),
     )
     .await;
     run("createGroup", json!({"body": {"name": "spare"}})).await;
@@ -1461,7 +1467,7 @@ async fn a_tool_sets_a_fields_choices_and_a_value_outside_them_is_refused() {
     )
     .await;
     let choices = json!({"on": "flag", "name": "state", "body": {"choices": ["open", "done"]}});
-    done(&client, "setFieldChoices", choices).await;
+    done(&client, "editField", choices).await;
     assert_eq!(
         done(&client, "listFields", json!({})).await["choices"],
         json!({"flag": {"state": ["open", "done"]}})

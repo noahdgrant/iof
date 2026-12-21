@@ -1612,7 +1612,7 @@ async fn a_template_value_outside_its_fields_choices_is_refused_and_a_list_over_
 
     let body = json!({"choices": ["UI-1", "UI-2"]});
     let got = install
-        .send(Method::PUT, "/v1/fields/flag/ticket/choices", Some(body))
+        .send(Method::PATCH, "/v1/fields/flag/ticket", Some(body))
         .await;
     assert_eq!(
         got,
@@ -1625,7 +1625,7 @@ async fn a_template_value_outside_its_fields_choices_is_refused_and_a_list_over_
 
     let body = json!({"choices": ["UI-1", "UI-12"]});
     install
-        .ok(Method::PUT, "/v1/fields/flag/ticket/choices", Some(body))
+        .ok(Method::PATCH, "/v1/fields/flag/ticket", Some(body))
         .await;
     let sentence =
         "\"UI-3\" is not one of the choices of the field \"ticket\": \"UI-1\", \"UI-12\"";
