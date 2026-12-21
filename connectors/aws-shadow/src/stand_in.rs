@@ -1,5 +1,5 @@
 //! A stand-in for the AWS IoT Device Shadow service on an MQTT broker, for tests only
-//! (design/aws-shadow/decisions/2026-12-20-stand-in-on-mosquitto.md). It keeps each
+//! (design/aws-shadow.md). It keeps each
 //! shadow in memory, merges each update, and answers on the shadow's topics as AWS
 //! documents: `update/accepted`, then `update/delta` while desired and reported differ,
 //! or `update/rejected`. Where the documentation leaves it open, it publishes the most: a

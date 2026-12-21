@@ -46,7 +46,7 @@ The device ID is the thing name, so the firmware gives the agent the thing name 
 
 The connector logs and drops a check-in it cannot pass on, and goes on with the others: one whose value is not a base64 string, one from a thing name that cannot be a device ID (`.` or `..`), one whose document is larger than `--max-document-bytes`, and those the MQTT connector's README lists for a device the connector has stopped calling IoF for.
 
-The shadow service's acceptance is the delivery of the report: the device's transport counts the report delivered when `update/accepted` carries its token, and keeps it when `update/rejected` does ([decision](../../design/aws-shadow/decisions/2026-12-20-delivery-on-accepted.md)). The service may publish the delta again after each report, since the set and the report always differ; the transport takes a set once.
+The shadow service's acceptance is the delivery of the report: the device's transport counts the report delivered when `update/accepted` carries its token, and keeps it when `update/rejected` does ([design](../../design/aws-shadow.md#the-device-the-mqtt-transports-shadow-mode)). The service may publish the delta again after each report, since the set and the report always differ; the transport takes a set once.
 
 The transport takes every message on the shadow's delta, accepted and rejected topics, so give IoF a shadow of its own: a named one, or a classic one your application leaves alone.
 
@@ -86,7 +86,7 @@ It leaves the shadows it wrote in the account.
 
 ## The stand-in
 
-`iof-aws-shadow-stand-in --broker HOST:PORT` plays the shadow service for every thing's shadows on an MQTT broker such as Mosquitto, for tests only. It keeps each shadow in memory, merges each update, and publishes `update/accepted`, then `update/delta` while the desired and reported states differ, or `update/rejected` for a document that is not an update. Where AWS's documentation leaves it open, it publishes the most: a delta after every accepted update whose states differ ([decision](../../design/aws-shadow/decisions/2026-12-20-stand-in-on-mosquitto.md)). `--max-document-bytes N` makes it reject a larger update with 413, as AWS rejects one over its quota.
+`iof-aws-shadow-stand-in --broker HOST:PORT` plays the shadow service for every thing's shadows on an MQTT broker such as Mosquitto, for tests only. It keeps each shadow in memory, merges each update, and publishes `update/accepted`, then `update/delta` while the desired and reported states differ, or `update/rejected` for a document that is not an update. Where AWS's documentation leaves it open, it publishes the most: a delta after every accepted update whose states differ ([design](../../design/aws-shadow.md#open-questions)). `--max-document-bytes N` makes it reject a larger update with 413, as AWS rejects one over its quota.
 
 ## Build and test
 

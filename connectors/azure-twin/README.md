@@ -47,14 +47,14 @@ The device ID is the twin's device ID, so the firmware gives the agent its IoT H
 
 | Where | Who writes | Value |
 |---|---|---|
-| Reported patch, on `$iothub/twin/PATCH/properties/reported/?$rid=<rid>` | The device | `{"iof":{"report":"<report>","token":"<rid>"}}`: its report in base64, or `""` for a check-in with nothing to report, and the patch's `$rid`, so that every check-in changes the twin and raises a change event ([decision](../../design/azure-twin/decisions/2026-12-20-document-shape.md)) |
+| Reported patch, on `$iothub/twin/PATCH/properties/reported/?$rid=<rid>` | The device | `{"iof":{"report":"<report>","token":"<rid>"}}`: its report in base64, or `""` for a check-in with nothing to report, and the patch's `$rid`, so that every check-in changes the twin and raises a change event ([design](../../design/azure-twin.md#the-document)) |
 | Twin change event | IoT Hub | `{"version":n,"properties":{"reported":{"iof":{"report":"<report>","token":"<rid>"},...}}}`. The connector takes a check-in from each one with a string at `properties.reported.iof.report` |
 | `PATCH /twins/{id}` | The connector | `{"properties":{"desired":{"iof":"<flag set>"}}}`: a flag set in base64, exactly as IoF signed it, or `""` when IoF refused the report |
 | Desired patch, on `$iothub/twin/PATCH/properties/desired/?$version=<n>` | IoT Hub | The set, at `iof`, which the device's transport takes |
 
 The connector skips an event that is not a twin change or is a module twin's, and one without a report, such as its own write. It logs and drops a check-in it cannot pass on, and goes on with the others: one without `deviceId`, one whose value is not `{"report":"<base64>",...}`, one from a device ID that cannot be one (`.` or `..`), and those the MQTT connector's README lists for a device the connector has stopped calling IoF for.
 
-IoT Hub's answer is the delivery of the report: the device's transport counts the report delivered on a 2xx answer carrying its `$rid`, and keeps it on any other ([decision](../../design/azure-twin/decisions/2026-12-20-delivery-on-the-answer.md)). A desired patch written while the device is away is not sent when it returns, so the transport asks for its full twin at each connection and takes the set from it. It takes a set once.
+IoT Hub's answer is the delivery of the report: the device's transport counts the report delivered on a 2xx answer carrying its `$rid`, and keeps it on any other ([design](../../design/azure-twin.md#the-device-the-mqtt-transports-twin-mode)). A desired patch written while the device is away is not sent when it returns, so the transport asks for its full twin at each connection and takes the set from it. It takes a set once.
 
 The transport takes every twin answer and desired patch on its connection, so the twin's topics are IoF's on it: your application keeps its own state in reported properties it never needs answered, or in a module twin on a connection of its own.
 
@@ -99,7 +99,7 @@ The policy needs ServiceConnect for the twins and DeviceConnect for the simulate
 
 ## The stand-in
 
-`iof-azure-twin-stand-in --listen HOST:PORT` plays IoT Hub for tests only. It takes REST calls signed with the key of the connection string in `IOTHUB_CONNECTION_STRING`, answering 401 to any other, keeps each twin in memory, merges each patch, and records a twin change event for each. It serves the twin REST API, `PATCH /twins/{id}?api-version=2021-04-12`, and the change feed, `GET /changes?from=N`, a long poll that `--stand-in-feed` reads. With `--broker HOST:PORT --device-id ID` it also plays IoT Hub's twin topics for that one device on an MQTT broker such as Mosquitto: it answers a reported patch with `res/204` and a GET with `res/200` and the twin, or `res/400` for a patch that is not a JSON object, and sends each desired patch. It prints `subscribed` once its subscriptions stand. The topics name no device, so one stand-in plays one device ([decision](../../design/azure-twin/decisions/2026-12-20-stand-ins.md)).
+`iof-azure-twin-stand-in --listen HOST:PORT` plays IoT Hub for tests only. It takes REST calls signed with the key of the connection string in `IOTHUB_CONNECTION_STRING`, answering 401 to any other, keeps each twin in memory, merges each patch, and records a twin change event for each. It serves the twin REST API, `PATCH /twins/{id}?api-version=2021-04-12`, and the change feed, `GET /changes?from=N`, a long poll that `--stand-in-feed` reads. With `--broker HOST:PORT --device-id ID` it also plays IoT Hub's twin topics for that one device on an MQTT broker such as Mosquitto: it answers a reported patch with `res/204` and a GET with `res/200` and the twin, or `res/400` for a patch that is not a JSON object, and sends each desired patch. It prints `subscribed` once its subscriptions stand. The topics name no device, so one stand-in plays one device.
 
 ## Build and test
 

@@ -1,5 +1,5 @@
 //! A stand-in for Azure IoT Hub, for tests only
-//! (design/azure-twin/decisions/2026-12-20-stand-ins.md). It keeps each device's twin in
+//! (design/azure-twin.md). It keeps each device's twin in
 //! memory and plays the three sides the connector and a device see:
 //!
 //! - the twin REST API, `PATCH /twins/{id}`, which checks the hub's shared access signature;

@@ -11,7 +11,7 @@
 | Code | [`connectors/azure-twin`](../connectors/azure-twin), [`agent/ports/zephyr/include/iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), [`agent/ports/zephyr/src/mqtt.c`](../agent/ports/zephyr/src/mqtt.c), [`agent/ports/zephyr/src/document.c`](../agent/ports/zephyr/src/document.c) |
 | Related | [MQTT design](mqtt.md), [AWS IoT Device Shadow design](aws-shadow.md), [protocol design](protocol.md), [Azure IoT Hub device twin connector](../connectors/azure-twin/README.md) |
 
-Decided by Noah Grant on 2026-12-04, split from the AWS IoT Device Shadow connector on 2026-12-20. Its own decisions are in [`azure-twin/decisions/`](azure-twin/decisions).
+Decided by Noah Grant on 2026-12-04, split from the AWS IoT Device Shadow connector on 2026-12-20.
 
 ## Summary
 
@@ -73,24 +73,26 @@ The firmware developer and the operator choose one key, such as `iof`:
 | `properties.desired.<key>` | The connector, as the REST body `{"properties":{"desired":{"<key>":"<set>"}}}` | A flag set in base64, exactly as IoF signed it, or `""` when IoF refused the report |
 | `<key>` of a desired patch, and `desired.<key>` of the full twin | IoT Hub | The desired value, which the device takes |
 
-The device ID is the twin's device ID. The [decision on the shape](azure-twin/decisions/2026-12-20-document-shape.md) says why.
+The device ID is the twin's device ID.
+
+The token is there because the connector sees a check-in only as a twin change event, and Microsoft's documentation does not say that a patch which changes no value raises one. Without it, every check-in with nothing to report, and every report sent again, would be the same patch as the last, and might never reach IoF. The stand-in raises no event for such a patch, so the tests hold the design to that reading. The design also takes a change event to carry the patch as the device wrote it, with the report beside the token; only a run against a real hub can confirm that.
 
 ### The connector
 
-`connectors/azure-twin` is its own Cargo workspace and reuses the MQTT connector's library through a path dependency, for the check-in calls and their rules ([decision](azure-twin/decisions/2026-12-20-a-crate-on-the-mqtt-connector.md)). It has two seams, each a trait with a stand-in:
+`connectors/azure-twin` is its own Cargo workspace and reuses the MQTT connector's library through a path dependency, for the check-in calls and their rules, as the shadow connector does. It has two seams, each a trait with a stand-in:
 
-- **`ChangeFeed`** gives each twin change event and is told when one is handled. The real one reads every partition of the endpoint with `azure_messaging_eventhubs`, in a consumer group the operator names, and records the last event handled in each partition in a checkpoint file the operator names, so a restart reads on from there. Without a checkpoint it starts at the newest event ([decision](azure-twin/decisions/2026-12-20-change-feed-from-event-hubs.md)).
-- **`TwinApi`** writes a desired patch. The real one calls `PATCH https://<host>/twins/{id}?api-version=2021-04-12`, signed with a shared access signature from the hub's connection string ([decision](azure-twin/decisions/2026-12-20-the-signature-is-copied.md)).
+- **`ChangeFeed`** gives each twin change event and is told when one is handled. The real one reads every partition of the endpoint with `azure_messaging_eventhubs`, in a consumer group the operator names, and records the last event handled in each partition in a checkpoint file the operator names, so a restart reads on from there. Without a checkpoint it starts at the newest event, since the oldest would replay the endpoint's whole retention as check-ins. One connector reads the feed, so a file does, and Event Hubs' blob checkpoint store, which needs a storage account, is not used.
+- **`TwinApi`** writes a desired patch. The real one calls `PATCH https://<host>/twins/{id}?api-version=2021-04-12`, signed with a shared access signature from the hub's connection string.
 
 An event that is not a twin change, or is a module twin's, is skipped. One without `deviceId` is logged and skipped. An event whose body has a string at `properties.reported.<key>.report` is a check-in from that device; one without is not, such as the connector's own desired write and the application's other properties. IoF's answer is written once per answer, in order. A write IoT Hub refuses with a 4xx is logged and not tried again; a 429, a 5xx or no answer is tried again with waits doubling from `--retry-ms` to `--retry-max-ms`, five times in all, then logged. Either way the device keeps the set it holds, and IoF offers the new one at the next check-in.
 
 ### Size
 
-The operator sets `--max-desired-bytes` to what the hub takes for one desired patch, within its limits on a string value and on the desired properties, or to less. A set whose patch is over it is not written, and is logged with the device, the patch's size and the limit. IoF sets no maximum of its own, and the option has no default ([decision](azure-twin/decisions/2026-12-20-operator-sets-the-size-limit.md)).
+The operator sets `--max-desired-bytes` to what the hub takes for one desired patch, within its limits on a string value and on the desired properties, or to less. A set whose patch is over it is not written, and is logged with the device, the patch's size and the limit. IoF sets no maximum of its own, and the option has no default, since IoT Hub's limits may change.
 
 ### The device: the MQTT transport's twin mode
 
-`struct iof_mqtt_config` gains `twin`, a pointer that is null in the plain and shadow modes ([decision](azure-twin/decisions/2026-12-20-twin-mode-beside-shadow-mode.md)):
+`struct iof_mqtt_config` gains `twin`, a pointer that is null in the plain and shadow modes:
 
 ```c
 struct iof_mqtt_twin {
@@ -98,12 +100,12 @@ struct iof_mqtt_twin {
 };
 ```
 
-In twin mode the topics are IoT Hub's, so `check_in_topic` and `flag_set_topic` must be null ([decision](azure-twin/decisions/2026-12-20-topics-are-iot-hubs.md)). The key is required, and may not hold `"`, `\`, `.`, `$`, a space or a control character; there is no default (IOF-138). `iof_mqtt_init` gives `-EINVAL` for a configuration with both a shadow and a twin, and `-ENOTSUP` for a twin in a build without `CONFIG_IOF_MQTT_TWIN`. `CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE`, which has no default, bounds a document the mode sends or takes, the full twin included, twice in RAM; a build with both modes sizes the shared buffers to the larger.
+In twin mode the topics are IoT Hub's, so `check_in_topic` and `flag_set_topic` must be null: they are the same for every device, so a topic the developer could set would only be a way to get it wrong. The key is required, and may not hold `"`, `\`, `.`, `$`, a space or a control character; there is no default (IOF-138). `iof_mqtt_init` gives `-EINVAL` for a configuration with both a shadow and a twin, and `-ENOTSUP` for a twin in a build without `CONFIG_IOF_MQTT_TWIN`. `CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE`, which has no default, bounds a document the mode sends or takes, the full twin included, twice in RAM; a build with both modes sizes the shared buffers to the larger.
 
 - **Subscription**: one SUBSCRIBE of `$iothub/twin/PATCH/properties/desired/#` and `$iothub/twin/res/#`, under the transport's message ID. Twin topics match by their start, as their query part varies; the plain and shadow modes keep exact matching.
 - **The full twin**: on each connection where the subscription stands, a granted SUBACK or a kept session's CONNACK, the transport asks for the full twin at QoS 0, since a desired patch written while the device was away is not sent again. A 200 answer carrying that request's `$rid` gives `desired.<key>`, taken as a patch's is.
 - **Check-in**: the transport writes `{"<key>":{"report":"<report>","token":"<rid>"}}` and publishes it to the reported topic with a new `$rid` each time, which the token repeats. While it waits, another check-in is busy, as in the other modes. A report whose patch does not fit gives `IOF_ERR_TOO_SMALL` and stays pending.
-- **Delivery**: a 2xx answer carrying the check-in's `$rid` delivers the report and is server contact. A 4xx, 429 or 5xx carrying it leaves the report pending, and so does a PUBACK refused on MQTT 5. The PUBACK alone delivers nothing ([decision](azure-twin/decisions/2026-12-20-delivery-on-the-answer.md)). An answer whose body is larger than the buffer still counts, as its status and `$rid` are in the topic.
+- **Delivery**: a 2xx answer carrying the check-in's `$rid` delivers the report and is server contact. A 4xx, 429 or 5xx carrying it leaves the report pending, and so does a PUBACK refused on MQTT 5. The PUBACK alone delivers nothing. An answer whose body is larger than the buffer still counts, as its status and `$rid` are in the topic.
 - **Flag sets**: the transport reads `<key>` from each desired patch, decodes it into `CONFIG_IOF_RECEIVE_BUFFER_SIZE` and hands it to the core on the system work queue. It drops a patch without the key, one whose value is `""`, and one carrying the set the core last took, as the shadow mode does. An answer topic that is not `res/<three digits>/?…$rid=…` is dropped.
 
 The envelope is `src/document.c`'s, which both modes share. The core does not change.
@@ -113,8 +115,9 @@ The envelope is `src/document.c`'s, which both modes share. The core does not ch
 - **IoT Hub's own SDKs on the device.** They need a second MQTT layer or glue to the application's Zephyr client, and add code for a document of one key.
 - **Polling the twins from the connector.** A query per device per interval costs the hub's query quota and delays each report by the interval; the change events come at once and cost one route.
 - **Device-to-cloud messages for the report.** A report would bypass the twin, so the fleet would keep two channels, and IoT Hub would not hold the last report for the device or the operator to see.
-- **Sharing the signature code with `iof convert azure-twin`.** The connectors share no code with `server/`, and `iof-cli` is published on its own ([decision](azure-twin/decisions/2026-12-20-the-signature-is-copied.md)).
+- **Sharing the signature code with `iof convert azure-twin`.** The connectors share no code with `server/`, and `iof-cli` is published on its own, so sharing would pull the CLI into the connector or add a published package for forty lines. `src/hub.rs` is a copy instead. Both copies' tests check the same two signatures, which pin the signing for those inputs only, so a change to one copy's signing belongs in both.
 - **Delivery on the PUBACK.** IoT Hub acknowledges a publish whose patch it may still refuse, for its size or its keys, and the connector would never see the report.
+- **One document mode set by topic patterns, for shadows and twins.** IoT Hub's answers carry their status and `$rid` in the topic, which no pattern of the shadow mode's kind expresses.
 
 ## Failure modes and risks
 
@@ -145,7 +148,7 @@ IoT Hub authenticates each device with its own key or certificate, and a device 
 - `connectors/azure-twin/tests/programs.rs`: with Docker, both programs and a device on Mosquitto.
 - `agent/ports/zephyr/tests/mqtt`: twin mode against the fake broker on `native_sim`, on MQTT 3.1.1 and 5, and a build with both modes.
 - `scripts/test-end-to-end-azure-twin.sh`: the device on `native_sim` in twin mode, Mosquitto, the stand-in, the connector and `iof-server`: a flag change reaches the device and its report returns, on MQTT 3.1.1 and 5.
-- `connectors/azure-twin/scripts/try-against-azure.sh`: a person runs the conformance suite against a test hub of their own, one check at a time. Never in CI ([decision](azure-twin/decisions/2026-12-20-stand-ins.md)).
+- `connectors/azure-twin/scripts/try-against-azure.sh`: a person runs the conformance suite against a test hub of their own, one check at a time (`--one-at-a-time`), since the checks share device IDs and IoT Hub takes one connection for each device. Never in CI.
 
 ## Rollout and back-out
 
