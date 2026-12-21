@@ -105,7 +105,8 @@ pub(crate) async fn replace(
          WHERE project = $1 AND device_id = $2
            AND name NOT IN (SELECT json_extract(value, '$.name') FROM json_each($3))
            AND name IN (SELECT name FROM field_definitions
-                        WHERE project = $1 AND target = 'device' AND {column} = 1)",
+                        WHERE project = $1 AND target = 'device' AND {column} = 1)
+           AND given_by IS NULL",
     )))
     .bind(project)
     .bind(device_id)

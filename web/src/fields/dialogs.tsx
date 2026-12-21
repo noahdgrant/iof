@@ -120,7 +120,7 @@ function noValue(known: Draft["known"]): string {
 function renamed(field: Field, draft: Draft): string | undefined {
   const name = draft.name.trim();
   if (name === "" || name === field.name) return undefined;
-  const follows = field.on === "flag" ? "Flags and flag templates keep their values under the new name." : "Devices keep their values, and groups follow the new name.";
+  const follows = field.on === "flag" ? "Flags and flag templates keep their values under the new name." : "Devices keep their values, and conditions use the new name. The groups it made keep their names.";
   const sender = { operators: undefined, device: "The firmware", connector: "The connector", plugin: "The plugin" }[draft.source];
   return sender ? `${follows} ${sender} must send ${name} instead of ${field.name}, or devices lose the value.` : follows;
 }

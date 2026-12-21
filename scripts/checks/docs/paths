@@ -67,7 +67,7 @@
 ^server/iof-cli/src/check\.rs$
 ^server/iof-mcp/src/lib\.rs$
 ^server/iof-plugin/wit/plugin\.wit$
-^server/iof-server/(migrations/(0006_projects|0007_percentages|0010_fields|0013_field_conditions|0015_reported_fields|0029_connector_fields|0031_groups_from_fields|0038_field_choices)\.sql|src/(api|api/fields|api/install|conditions|connector_fields|made_groups|projects|reports|resolve)\.rs)$
+^server/iof-server/(migrations/(0006_projects|0007_percentages|0010_fields|0013_field_conditions|0015_reported_fields|0029_connector_fields|0031_groups_from_fields|0038_field_choices|0044_edit_fields)\.sql|src/(api|api/fields|api/fields/edit|api/install|conditions|connector_fields|made_groups|projects|reports|resolve)\.rs)$
 ^server/iof-server/(migrations/0008_webhooks\.sql|src/(api/webhooks|webhooks(/delivery)?)\.rs)$
 ^server/iof-server/(migrations/0009_decision_hooks\.sql|src/(api/hooks|decision_hooks)\.rs)$
 ^server/iof-server/(migrations/0024_close_with_an_outcome\.sql|src/api/(lifecycle|moves)\.rs)$

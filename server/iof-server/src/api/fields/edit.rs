@@ -1,7 +1,7 @@
 //! Editing a field's definition, every part of it, in one change (IOF-407). See "Edit a
 //! field" in `design/fields.md`.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::rejection::PathRejection;
@@ -331,9 +331,11 @@ pub(super) async fn edit_field(
                 return Err(meanwhile());
             }
             fits(&mut transaction, &project, &before, &after).await?;
-            let asked: BTreeSet<String> = asked.into_iter().map(|(flag, _)| flag).collect();
+            let asked: BTreeMap<String, u64> = asked.into_iter().collect();
             let now = turned_on(&mut transaction, &project, &before, &after).await?;
-            if now.iter().any(|(flag, _)| !asked.contains(flag)) {
+            let more =
+                |(flag, count): &(String, u64)| asked.get(flag).is_none_or(|was| count > was);
+            if now.iter().any(more) {
                 return Err(meanwhile());
             }
         }

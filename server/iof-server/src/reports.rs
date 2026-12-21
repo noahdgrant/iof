@@ -571,7 +571,8 @@ async fn apply_fields(
          WHERE project = $1 AND device_id = $2
            AND name NOT IN (SELECT value FROM json_each($3))
            AND name IN (SELECT name FROM field_definitions
-                        WHERE project = $1 AND target = 'device' AND reported = 1)",
+                        WHERE project = $1 AND target = 'device' AND reported = 1)
+           AND given_by IS NULL",
     )
     .bind(project)
     .bind(device_id)

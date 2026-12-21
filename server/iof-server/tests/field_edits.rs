@@ -368,6 +368,14 @@ async fn a_value_stays_when_the_field_is_given_another_source() {
     assert_eq!(source.get("given_by"), None, "{source}");
     assert_ne!(source["at"], given);
 
+    // A check-in that leaves the field out keeps the value the operator gave, so no
+    // device leaves a group, and nothing turns on, that no hook was asked about.
+    fleet.reports("d2", 2, Some(&[])).await;
+    let source = fleet.device("d2").await["field_sources"]["tier"].clone();
+    assert_eq!(source["given_by"], "operator", "{source}");
+    assert_eq!(fleet.device("d2").await["fields"]["tier"], "standard");
+    assert_eq!(fleet.on().await, before);
+
     // Back with operators, d1's value is the device's and d2's the operator's again.
     fleet.edit(TIER, json!({"reported": false})).await;
     let sources = |device: Value| device["field_sources"]["tier"].clone();

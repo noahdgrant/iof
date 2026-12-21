@@ -276,7 +276,7 @@ def test_a_field_is_renamed_and_given_another_type_and_source(app, seeded):
     expect(dialog.get_by_role("alert")).to_contain_text("site")
 
     dialog.get_by_label("Name").fill("plan")
-    expect(dialog).to_contain_text("Devices keep their values, and groups follow the new name.")
+    expect(dialog).to_contain_text("Devices keep their values, and conditions use the new name. The groups it made keep their names.")
     dialog.get_by_label("Version").check()
     dialog.get_by_label("The connector").check()
     expect(dialog).to_contain_text("Devices keep the values they have until the connector gives new ones.")
