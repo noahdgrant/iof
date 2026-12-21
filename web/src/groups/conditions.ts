@@ -29,6 +29,9 @@ export const listed = (op: Op): boolean => op === "in" || op === "not_in" || op 
 /** Whether the test is against whole values, so a field's choices are what it can be against. */
 export const picks = (op: Op): boolean => op === "equals" || op === "not_equals" || op === "in" || op === "not_in";
 
+/** Whether a list can hold the value: the API refuses one with a comma or a space at either end. */
+export const listable = (value: string): boolean => !value.includes(",") && value.trim() === value;
+
 /** The tests a field takes: only a version is compared, and firmware is only compared. */
 export function opsOf(field: string, versions: string[]): Op[] {
   if (field === FIRMWARE) return VERSION_OPS;

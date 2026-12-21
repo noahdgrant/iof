@@ -727,7 +727,7 @@ struct NewFlag {
     /// The flag's field values from the start. Each takes the place of the template's value
     /// of that field, and `null` leaves the flag with none (IOF-225).
     #[serde(default)]
-    fields: std::collections::BTreeMap<String, Option<String>>,
+    fields: Option<std::collections::BTreeMap<String, Option<String>>>,
 }
 
 async fn create_flag(
@@ -744,7 +744,7 @@ async fn create_flag(
         flag.description,
         flag.template.as_deref(),
         flag.limits.as_ref(),
-        &flag.fields,
+        flag.fields.as_ref(),
     )
     .await
 }
@@ -806,7 +806,7 @@ async fn create_flags(
         &flags,
         batch.template.as_deref(),
         batch.limits.as_ref(),
-        &std::collections::BTreeMap::new(),
+        None,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(json!({"flags": created}))).into_response())

@@ -320,6 +320,17 @@ def test_a_flags_limits_are_set(app, seeded):
     expect(rule).to_contain_text("Not in use")
 
 
+def test_the_link_to_the_content_is_seen_over_the_rail(app, seeded):
+    app.sign_in()
+    app.page.keyboard.press("Tab")
+    link = app.page.get_by_role("link", name="Skip to content")
+    expect(link).to_be_focused()
+    assert link.evaluate(
+        "link => { const at = link.getBoundingClientRect();"
+        " return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === link }"
+    )
+
+
 @pytest.mark.changes("POST /v1/flags")
 def test_a_flag_is_created_with_its_flag_fields_over_a_templates(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})

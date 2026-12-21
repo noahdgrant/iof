@@ -15,7 +15,7 @@ import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { choicesOn } from "../fields/fields.ts";
 import { useFields } from "../lib/reads.ts";
-import { conditionOf, conditionsOf, draftOf, FIRMWARE, listed, OPS, opsOf, picks, valuesOf, type Draft, type Group, type Op } from "./conditions.ts";
+import { conditionOf, conditionsOf, draftOf, FIRMWARE, listable, listed, OPS, opsOf, picks, valuesOf, type Draft, type Group, type Op } from "./conditions.ts";
 import { headingIn, idsOf, sheetOf, sorted, type Sheet } from "./ids.ts";
 
 /** Makes a group with no devices, then shows it where the person may read it. */
@@ -297,6 +297,7 @@ function ChoiceOf(props: { list: boolean; draft: Draft; choices: string[]; class
       </select>
     );
   }
+  const unlistable = choices.filter((value) => !listable(value));
   return (
     <fieldset className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-x-3">
       <legend className="sr-only">Values</legend>
@@ -305,12 +306,16 @@ function ChoiceOf(props: { list: boolean; draft: Draft; choices: string[]; class
           <input
             type="checkbox"
             className="accent-primary"
+            disabled={!listable(value)}
             checked={held.includes(value)}
             onChange={(event) => onChange(offered.filter((each) => (each === value ? event.target.checked : held.includes(each))).join(", "))}
           />
           {value}
         </label>
       ))}
+      {unlistable.length > 0 && (
+        <p className="w-full text-xs text-ink-muted">A value with a comma, or a space at either end, can't be in a list. Give it a condition of its own.</p>
+      )}
     </fieldset>
   );
 }
@@ -355,7 +360,13 @@ function ConditionRow(props: {
       <select aria-label="Test" className={part} value={draft.op} onChange={(event) => {
           const op = event.target.value as Op;
           // One value is picked where a list was: its first stays.
-          const value = choices[draft.field] && listed(draft.op) && !listed(op) ? (valuesOf(draft)[0] ?? "") : draft.value;
+          // One no list can hold goes.
+          const value =
+            choices[draft.field] && listed(draft.op) !== listed(op)
+              ? listed(op)
+                ? listable(draft.value) ? draft.value : ""
+                : (valuesOf(draft)[0] ?? "")
+              : draft.value;
           onChange({ ...draft, op, value });
         }}
       >

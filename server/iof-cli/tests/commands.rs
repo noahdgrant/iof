@@ -205,6 +205,30 @@ fn flag_new_prints_the_created_flag() {
 }
 
 #[test]
+fn a_flag_is_created_with_field_values_over_its_templates() {
+    let server = Server::start();
+    for name in ["ticket", "team"] {
+        server.ok(&["field", "create", "flag", name]);
+    }
+    let given = ["--field", "ticket=FW-1", "--field", "team=radio"];
+    server.ok(&[["template", "create", "sensor"].as_slice(), &given].concat());
+    let flag = server.ok(&["flag", "create", "alone", "--field", "ticket=UI-12"]);
+    assert_eq!(flag["fields"], json!({"ticket": "UI-12"}));
+    let flag = server.ok(&[
+        "flag",
+        "create",
+        "over",
+        "--template",
+        "sensor",
+        "--field",
+        "ticket=FW-2",
+        "--no-field",
+        "team",
+    ]);
+    assert_eq!(flag["fields"], json!({"ticket": "FW-2"}));
+}
+
+#[test]
 fn template_commands_and_a_flag_created_from_a_template() {
     let server = Server::start();
     server.ok(&["group", "create", "beta"]);

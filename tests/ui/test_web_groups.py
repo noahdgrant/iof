@@ -261,7 +261,7 @@ def test_a_group_is_defined_by_each_condition(app, sited):
 
 @pytest.mark.changes("PUT /v1/groups/{group}/match")
 def test_a_condition_on_a_field_with_choices_picks_from_them(app, sited):
-    sited.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["gold", "silver", "basic"]})
+    sited.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["gold", "silver", "basic", "Oslo, NO"]})
     sited.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo", "tier": "gold"}})
     sign_in(app)
     open_group(app, "north")
@@ -273,7 +273,7 @@ def test_a_condition_on_a_field_with_choices_picks_from_them(app, sited):
     row.get_by_label("Value").fill("oslo")
     row.get_by_label("Field").select_option("tier")
     expect(row.get_by_label("Value")).to_have_value("")
-    expect(row.get_by_label("Value").get_by_role("option")).to_have_text(["Choose a value", "gold", "silver", "basic"])
+    expect(row.get_by_label("Value").get_by_role("option")).to_have_text(["Choose a value", "gold", "silver", "basic", "Oslo, NO"])
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     row.get_by_label("Value").select_option("gold")
     app.check("condition-choice")
@@ -283,6 +283,14 @@ def test_a_condition_on_a_field_with_choices_picks_from_them(app, sited):
 
     # Several, for a test against a list, starting with the one picked.
     app.button("Set conditions").click()
+    # One with a comma is no value of a list, which the commas would split.
+    row.get_by_label("Value").select_option("Oslo, NO")
+    row.get_by_label("Test").select_option("in")
+    expect(row.get_by_role("checkbox")).to_have_count(4)
+    expect(row.get_by_label("Oslo, NO")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    row.get_by_label("Test").select_option("equals")
+    row.get_by_label("Value").select_option("gold")
     expect(row.get_by_label("Value")).to_have_value("gold")
     row.get_by_label("Test").select_option("in")
     expect(row.get_by_label("gold")).to_be_checked()

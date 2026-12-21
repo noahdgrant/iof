@@ -700,8 +700,8 @@ pub struct NewFlag<'a> {
     /// The flag's limits, which narrow the template's. Empty lists add none.
     pub limits: &'a Limits,
     /// The flag's custom field values. Each takes the place of the template's value of that
-    /// field, and the template's others stay.
-    pub fields: &'a Fields,
+    /// field, `None` leaves the flag with none, and the template's others stay.
+    pub fields: &'a BTreeMap<String, Option<String>>,
 }
 
 /// A flag to create with others, for [`Client::create_flags`].
@@ -2149,7 +2149,7 @@ impl Client {
             description,
             template: Some(template),
             limits: &Limits::default(),
-            fields: &Fields::new(),
+            fields: &BTreeMap::new(),
         };
         self.create_flag_with(name, &new).await
     }

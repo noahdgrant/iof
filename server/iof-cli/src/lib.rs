@@ -225,6 +225,9 @@ pub enum FlagVerb {
         /// template's value of that field
         #[arg(long = "field", value_name = "NAME=VALUE", value_parser = field)]
         fields: Vec<(String, String)>,
+        /// A custom field the flag is to have no value of, though the template gives one
+        #[arg(long = "no-field", value_name = "NAME", requires = "template")]
+        no_fields: Vec<String>,
     },
     /// Delete a flag made by mistake, with its settings, limits and retries. To finish with
     /// a flag, close it: that keeps its record
@@ -2311,9 +2314,18 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 firmware_range,
                 hardware,
                 fields,
+                no_fields,
             } => {
                 let limits = limits(firmware, firmware_range, hardware)?;
-                let fields = values(fields)?;
+                let mut fields: std::collections::BTreeMap<_, _> = values(fields)?
+                    .into_iter()
+                    .map(|(name, value)| (name, Some(value)))
+                    .collect();
+                for name in no_fields {
+                    if fields.insert(name.clone(), None).is_some() {
+                        return Err(Error::CannotRun(format!("give the field \"{name}\" once")));
+                    }
+                }
                 if template.is_none() && limits == Limits::default() && fields.is_empty() {
                     let description = description.as_deref().unwrap_or_default();
                     return printed(client.create_flag(name, description).await?);

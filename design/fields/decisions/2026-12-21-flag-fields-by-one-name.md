@@ -12,7 +12,7 @@
 
 - The web UI calls a flag's values of the project's flag fields **Flag fields** wherever it shows them: on a flag's page, in a flag template and in Project settings. This replaces the name Details that [an earlier decision](2026-12-18-device-fields-under-fleet-flag-fields-as-details.md) gave them; the rest of it stands, but for the next point.
 - Device fields come before Groups under Fleet, since groups are made from them.
-- `POST /v1/flags` takes `fields`, and so do `iof flag create --field`, `iof-client`, the MCP server and the web UI's form. Each value takes the place of the template's of that field, and the template's others stay. `null` leaves the flag with no value the template would give.
+- `POST /v1/flags` takes `fields`, and so do `iof flag create --field` and `--no-field`, `iof-client`, the MCP server and the web UI's form. Each value takes the place of the template's of that field, and the template's others stay. `null` leaves the flag with no value the template would give.
 
 ## Context
 

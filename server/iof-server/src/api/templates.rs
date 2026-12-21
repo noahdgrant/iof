@@ -715,7 +715,7 @@ pub(super) async fn create_flag(
     description: Option<String>,
     from: Option<&str>,
     given: Option<&Limits>,
-    values: &BTreeMap<String, Option<String>>,
+    values: Option<&Given>,
 ) -> Answer {
     let flags = [Creating {
         name: flag.to_owned(),
@@ -724,13 +724,37 @@ pub(super) async fn create_flag(
     let mut created = create_flags(api, caller, &flags, from, given, values).await?;
     let created = created.pop().unwrap_or_default();
     // A flag given anything beyond a name and description is answered as listed.
-    let created = if from.is_some() || given.is_some() || !values.is_empty() {
+    let created = if from.is_some() || given.is_some() || values.is_some() {
         created
     } else {
         json!({"name": created["name"], "description": created["description"],
             "created_at": created["created_at"]})
     };
     Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// The field values a request gives a new flag, with `None` for a field it is to have no
+/// value of.
+type Given = BTreeMap<String, Option<String>>;
+
+/// The values a new flag has: those `given` over a template's `from`, each of them one its
+/// field takes.
+async fn values_over(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    from: &Values,
+    given: Option<&Given>,
+) -> Result<Values, Error> {
+    let mut values = from.clone();
+    for (name, value) in given.into_iter().flatten() {
+        fields::defined(transaction, project, Target::Flag, name).await?;
+        match value {
+            Some(value) => values.insert(name.clone(), value.clone()),
+            None => values.remove(name),
+        };
+    }
+    fields::fitting(transaction, project, Target::Flag, &values).await?;
+    Ok(values)
 }
 
 /// Creates every one of `flags` as `create_flag` creates one, all in one transaction that a
@@ -742,7 +766,7 @@ pub(super) async fn create_flags(
     flags: &[Creating],
     from: Option<&str>,
     given: Option<&Limits>,
-    values: &BTreeMap<String, Option<String>>,
+    values: Option<&Given>,
 ) -> Result<Vec<Value>, Error> {
     const NEEDS: Needs<'static> = Needs {
         permissions: &[Permission::FlagsCreate],
@@ -767,6 +791,8 @@ pub(super) async fn create_flags(
         // The same for every flag, so a refusal names the first.
         let first = flags.first().map_or(from, |flag| flag.name.as_str());
         limits = narrowed(&template.limits, &limits, first)?;
+        // Values that can't be set are refused before any hook is asked, as limits are.
+        values_over(&mut transaction, &caller.project, &template.fields, values).await?;
         (transaction, caller) = api.decided(transaction, &caller, NEEDS, asking).await?;
         // The hooks were asked about the template as it was.
         match read(&mut transaction, &caller.project, from).await {
@@ -787,17 +813,7 @@ pub(super) async fn create_flags(
 
     let now = (api.clock)();
     let project = caller.project.clone();
-    let mut fields = template.fields.clone();
-    for (name, value) in values {
-        match value {
-            Some(value) => fields.insert(name.clone(), value.clone()),
-            None => {
-                fields::defined(&mut transaction, &project, Target::Flag, name).await?;
-                fields.remove(name)
-            }
-        };
-    }
-    fields::fitting(&mut transaction, &project, Target::Flag, &fields).await?;
+    let fields = values_over(&mut transaction, &project, &template.fields, values).await?;
     let mut created = Vec::with_capacity(flags.len());
     for Creating {
         name: flag,
@@ -841,7 +857,7 @@ pub(super) async fn create_flags(
         if from.is_some() || given.is_some() {
             detail["limits"] = json!(limits);
         }
-        if from.is_some() || !values.is_empty() {
+        if from.is_some() || values.is_some() {
             detail["fields"] = json!(fields);
         }
         detail["name"] = json!(flag);

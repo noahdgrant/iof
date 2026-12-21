@@ -80,7 +80,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
 
   return (
     <>
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:bg-surface focus:p-2">
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:z-60 focus:bg-surface focus:p-2">
         Skip to content
       </a>
       <div className="flex min-h-screen flex-col md:flex-row">

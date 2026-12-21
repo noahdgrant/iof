@@ -320,14 +320,15 @@ export function CreateFlag(props: Context) {
   const [hardware, setHardware] = useState<string[]>([]);
   const limits = limitsOf(drafts, hardware);
   const defined = useFields(project);
-  // Only what the person set: another template's values show through the rest.
+  // Only what the person set: the template's values show through the rest.
   const [set, setSet] = useState<Record<string, string>>({});
   const given = chosen?.fields ?? {};
+  // Left empty, a field the template gives a value is to have none. One deleted since is left out.
   const fields = Object.fromEntries(
-    Object.entries(set)
-      .filter(([each, value]) => value !== (given[each] ?? ""))
-      .map(([each, value]) => [each, value || null]),
+    (defined.data?.flag ?? []).flatMap((each) => (set[each] || (set[each] === "" && given[each]) ? [[each, set[each] || null]] : [])),
   );
+  // The fields are shown with their values below.
+  const starts = chosen ? gives({ ...chosen, fields: {} }) : [];
   const flag = name.trim();
   // The name and limits as they rest, so a preview is not read for each key typed.
   const typed = JSON.stringify([flag, limits]);
@@ -346,7 +347,7 @@ export function CreateFlag(props: Context) {
       refused={
         gone !== undefined
           ? `The template ${gone} was deleted. Choose another.`
-          : (templates.error ?? requirement.error ?? (chosen && rests ? creates.error : null))?.message
+          : (templates.error ?? requirement.error ?? defined.error ?? (chosen && rests ? creates.error : null))?.message
       }
       change={() =>
         operator(project).POST("/v1/flags", {
@@ -397,11 +398,11 @@ export function CreateFlag(props: Context) {
       {chosen && (
         <div aria-label="What the template gives" role="group" className="mb-1 rounded-md bg-surface-muted px-3 py-2 text-xs">
           <p className="mb-1 text-ink-muted">The flag starts with what {chosen.name} gives, and you as an owner:</p>
-          {gives(chosen).length === 0 ? (
-            <p>Nothing else.</p>
+          {starts.length === 0 ? (
+            <p>{Object.keys(given).length > 0 ? "Its values of the flag fields below." : "Nothing else."}</p>
           ) : (
             <ul>
-              {gives(chosen).map((line) => (
+              {starts.map((line) => (
                 <li key={line} className="break-words">
                   {line}
                 </li>

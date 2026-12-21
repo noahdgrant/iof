@@ -752,6 +752,13 @@ async fn a_template_that_turns_a_flag_on_is_put_to_the_hooks_before_the_flag_exi
     let actions: Vec<String> = install.log().await.into_iter().map(|(a, _)| a).collect();
     assert!(actions.contains(&"deny_change".to_owned()));
     assert!(!actions.contains(&"create_flag".to_owned()));
+
+    // A value that can't be set is refused before any hook is asked.
+    let before = asked(&server).await.len();
+    let body = json!({"name": "new-radio", "template": "on", "fields": {"nowhere": "x"}});
+    let (status, answer) = install.send(Method::POST, "/v1/flags", Some(body)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    assert_eq!(asked(&server).await.len(), before);
 }
 
 /// What the web UI shows before a flag is created from a template (IOF-357, IOF-362).
