@@ -13,4 +13,5 @@ conformance_workspaces=(
   "tests/conformance|connectors/conformance -"
   "connectors/mqtt|connectors/mqtt-example docker --test conformance -- --ignored"
   "connectors/aws-shadow docker --test conformance -- --ignored"
+  "connectors/azure-twin - --test conformance -- --ignored"
 )

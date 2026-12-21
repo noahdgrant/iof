@@ -15,6 +15,10 @@
 #                         stand-in for the shadow service, the AWS IoT Device Shadow
 #                         connector and the server, on MQTT 3.1.1 and 5 (IOF-139), when
 #                         mosquitto is on PATH or Docker is running
+#   azure-twin            the agent in the MQTT transport's twin mode, Mosquitto, the
+#                         stand-in for IoT Hub, the Azure IoT Hub device twin connector and
+#                         the server, on MQTT 3.1.1 and 5 (IOF-140), when mosquitto is on
+#                         PATH or Docker is running
 #
 # IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
@@ -25,10 +29,10 @@ set -euo pipefail
 scenario=${IOF_E2E_SCENARIO:-}
 versions=()
 case $scenario in
-  '' | ble | serial | mqtt | aws-shadow) ;;
+  '' | ble | serial | mqtt | aws-shadow | azure-twin) ;;
   lwm2m-1.0 | lwm2m-1.1) versions=("${scenario#lwm2m-}") ;;
   *)
-    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt or aws-shadow" >&2
+    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow or azure-twin" >&2
     exit 2
     ;;
 esac
@@ -53,7 +57,7 @@ if [ -n "${ZEPHYR_BASE:-}" ]; then
     # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
     scripts/test-end-to-end-serial.sh
   fi
-  for mqtt in mqtt aws-shadow; do
+  for mqtt in mqtt aws-shadow azure-twin; do
     runs "$mqtt" || continue
     if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
       "scripts/test-end-to-end-$mqtt.sh"

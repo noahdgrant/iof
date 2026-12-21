@@ -17,3 +17,19 @@ tests:
       - CONFIG_MQTT_VERSION_5_0=y
       - CONFIG_IOF_MQTT_SHADOW=y
       - CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE=768
+  iof.zephyr.mqtt.twin.v3_1_1:
+    extra_configs:
+      - CONFIG_IOF_MQTT_TWIN=y
+      - CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE=768
+  iof.zephyr.mqtt.twin.v5_0:
+    extra_configs:
+      - CONFIG_MQTT_VERSION_5_0=y
+      - CONFIG_IOF_MQTT_TWIN=y
+      - CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE=768
+  # Both modes, each holding a document to its own size in buffers of the larger.
+  iof.zephyr.mqtt.shadow_and_twin.v3_1_1:
+    extra_configs:
+      - CONFIG_IOF_MQTT_SHADOW=y
+      - CONFIG_IOF_MQTT_SHADOW_DOCUMENT_SIZE=768
+      - CONFIG_IOF_MQTT_TWIN=y
+      - CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE=1024

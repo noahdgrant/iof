@@ -1,0 +1,1 @@
+The Azure IoT Hub device twin connector, its tests against the stand-in for IoT Hub, and with Docker running its programs' test against a Mosquitto broker

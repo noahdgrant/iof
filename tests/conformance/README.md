@@ -22,6 +22,8 @@ It prints one line per check on stdout, in a fixed order: `pass <check>`, or `fa
 
 `--time-limit-ms` sets how long a simulated device waits for what its device server sends it, retries included. `iof-conformance connector check --help` gives its default.
 
+The checks run at the same time, and share the devices' IDs `conformance-a` and `conformance-b`. `--one-at-a-time` runs them one after another, for a service that takes one connection for each device, such as Azure IoT Hub: each check waits for its adapter to exit after `stop`, within the time limit, before the next starts.
+
 ## The checks
 
 Each check starts its own `iof-server` with a throwaway database, signing key, operator key and connector key, a proxy in front of it, and a new copy of your adapter. The adapter is given the proxy's URL as IoF's URL, so the suite sees every request the connector makes and every answer it gets.

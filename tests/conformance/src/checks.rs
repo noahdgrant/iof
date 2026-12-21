@@ -1,5 +1,5 @@
 //! The checks a connector must pass. Each starts its own server, proxy and adapter, so
-//! the checks share nothing and run at the same time.
+//! the checks share nothing and run at the same time, or one after another when asked.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -21,6 +21,10 @@ pub struct Options {
     pub adapter: Vec<String>,
     /// How long a device waits for what its device server sends it.
     pub time_limit: Duration,
+    /// Runs the checks one after another, for a service that takes one connection for
+    /// each device, such as Azure IoT Hub: the checks share their devices' IDs. Each check
+    /// waits for its adapter to exit after `stop` before the next starts.
+    pub one_at_a_time: bool,
 }
 
 /// One check's result.
@@ -51,13 +55,20 @@ const UNAVAILABLE: usize = 2;
 /// `iof-server` that does not start.
 pub async fn run(options: &Options) -> Result<Vec<Outcome>, String> {
     let mut tasks = tokio::task::JoinSet::new();
+    let mut results = Vec::new();
     for (at, check) in CHECKS.into_iter().enumerate() {
-        let options = options.clone();
-        tasks.spawn(async move { (at, check, run_one(check, &options).await) });
+        if options.one_at_a_time {
+            results.push((at, check, run_one(check, options).await));
+        } else {
+            let options = options.clone();
+            tasks.spawn(async move { (at, check, run_one(check, &options).await) });
+        }
+    }
+    while let Some(joined) = tasks.join_next().await {
+        results.push(joined.map_err(|error| format!("a check panicked: {error}"))?);
     }
     let mut outcomes = Vec::new();
-    while let Some(joined) = tasks.join_next().await {
-        let (at, check, result) = joined.map_err(|error| format!("a check panicked: {error}"))?;
+    for (at, check, result) in results {
         let result = match result {
             Ok(()) => Ok(()),
             Err(Problem::Fail(reason)) => Err(reason),
@@ -129,6 +140,11 @@ async fn run_one(check: &str, options: &Options) -> Result<(), Problem> {
         _ => unreachable!("every check in CHECKS is run"),
     }
     harness.adapter.stop().await?;
+    // The next check starts only once this one's adapter, and the connections it held, are
+    // gone.
+    if options.one_at_a_time {
+        harness.adapter.exited(options.time_limit).await?;
+    }
     if check == "key-only-on-check-in" {
         key_sent_only_on_check_in(&harness.proxy.log(), &harness.connector_key)?;
     }

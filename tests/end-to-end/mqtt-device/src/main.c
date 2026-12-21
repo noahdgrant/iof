@@ -5,7 +5,8 @@
  * CONFIG_E2E_BROKER_PORT, reached over Ethernet on the board's USB. Its client ID is its
  * device ID, and its topics are those of the MQTT connector under the root iof, or with
  * overlay-shadow.conf those of its thing's named shadow "iof", under the key "iof"
- * (scripts/test-end-to-end-aws-shadow.sh).
+ * (scripts/test-end-to-end-aws-shadow.sh), or with overlay-twin.conf IoT Hub's twin topics,
+ * under the key "iof" (scripts/test-end-to-end-azure-twin.sh).
  *
  * Like a firmware, it checks in when the agent says a report is ready and every two
  * seconds, so that a report not delivered goes again and a flag change reaches it, and it
@@ -121,6 +122,14 @@ static int connect(void)
 	client.evt_cb = event;
 	client.client_id.utf8 = (const uint8_t *)DEVICE_ID;
 	client.client_id.size = strlen(DEVICE_ID);
+#ifdef CONFIG_IOF_MQTT_TWIN
+	/* IoT Hub's user name for a device. The stand-in's broker takes any; a real hub also
+	 * needs the device's signature as the password, and TLS. */
+	static struct mqtt_utf8 user_name =
+		MQTT_UTF8_LITERAL("fleet.azure-devices.net/" DEVICE_ID "/?api-version=2021-04-12");
+
+	client.user_name = &user_name;
+#endif
 #if defined(CONFIG_MQTT_VERSION_5_0)
 	client.protocol_version = MQTT_VERSION_5_0;
 #else
@@ -233,6 +242,14 @@ int main(void)
 		.flag_set_topic = SHADOW "update/delta",
 		.message_id = 1,
 		.shadow = &shadow,
+	};
+#elif defined(CONFIG_IOF_MQTT_TWIN)
+	/* IoT Hub's twin topics name no device: the connection is the device's. */
+	static const struct iof_mqtt_twin twin = {.key = "iof"};
+	static const struct iof_mqtt_config mqtt_config = {
+		.client = &client,
+		.message_id = 1,
+		.twin = &twin,
 	};
 #else
 	static const struct iof_mqtt_config mqtt_config = {

@@ -22,7 +22,7 @@ pub struct Adapter {
     next_id: u64,
     /// How long the suite waits for any reply beyond the wait the request itself asks for.
     patience: Duration,
-    _child: Child,
+    child: Child,
 }
 
 impl Adapter {
@@ -46,7 +46,7 @@ impl Adapter {
             stdout: BufReader::new(child.stdout.take().expect("stdout is piped")).lines(),
             next_id: 1,
             patience,
-            _child: child,
+            child,
         })
     }
 
@@ -94,6 +94,19 @@ impl Adapter {
         self.request(json!({"op": "stop"}), Duration::ZERO)
             .await
             .map(drop)
+    }
+
+    /// Waits at most `limit` for the adapter to exit, as it does once it has replied to
+    /// `stop`.
+    pub async fn exited(&mut self, limit: Duration) -> Result<(), String> {
+        match tokio::time::timeout(limit, self.child.wait()).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(error)) => Err(format!("stop: cannot wait for the adapter: {error}")),
+            Err(_) => Err(format!(
+                "stop: the adapter did not exit within {} ms of its reply",
+                limit.as_millis()
+            )),
+        }
     }
 
     /// Sends one request and waits for its reply. A reply with `"ok": false` is an error.

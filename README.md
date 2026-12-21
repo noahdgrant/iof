@@ -53,6 +53,7 @@ flowchart LR
 |---|---|
 | A protocol of your own | [Guide](docs/custom-protocol.md) |
 | AWS IoT Device Shadow | [Connector](connectors/aws-shadow/README.md) |
+| Azure IoT Hub device twins | [Connector](connectors/azure-twin/README.md) |
 | BLE | [Gateway](connectors/ble-gateway/README.md) and [Android library](connectors/ble-android/README.md) |
 | LwM2M 1.0 and 1.1 | [Connector](connectors/lwm2m-leshan/README.md) |
 | MQTT 3.1.1 and 5 | [Connector](connectors/mqtt/README.md) |

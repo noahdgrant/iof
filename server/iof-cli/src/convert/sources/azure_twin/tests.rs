@@ -111,6 +111,24 @@ fn a_signature_is_the_hub_and_the_expiry_signed_with_the_key() {
     );
 }
 
+/// The same signer over a policy name that needs percent-encoding. The connector's copy,
+/// connectors/azure-twin/src/hub.rs, checks the same two vectors.
+#[test]
+fn a_policy_name_is_percent_encoded_in_the_signature() {
+    let hub = Hub::parse(&Secret::new(
+        "HostName=fleet-2.azure-devices.net;SharedAccessKeyName=read & write/1;\
+         SharedAccessKey=c2VjcmV0LWtleS1mb3ItdGhlLXRlc3QtMDEyMzQ1Njc4OQ=="
+            .to_owned(),
+    ))
+    .unwrap();
+    assert_eq!(
+        hub.signature(1_798_761_600),
+        "SharedAccessSignature sr=fleet-2.azure-devices.net\
+             &sig=YZqe4cKqvsarxCNS1PaK4HYGN7P%2FmbZBYqjmB99c%2BBk%3D&se=1798761600\
+             &skn=read%20%26%20write%2F1"
+    );
+}
+
 #[test]
 fn a_connection_string_that_is_not_a_hubs_is_refused_without_quoting_it() {
     let refused = |text: &str| {

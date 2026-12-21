@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The Azure IoT Hub device twin connector, its own Cargo workspace on the same toolchain,
+# which builds the MQTT connector's library. Its tests against the stand-in for IoT Hub run in
+# process, the conformance suite's (IOF-82) too; the programs' test starts Mosquitto in
+# Docker, so it runs when Docker is running and always in CI, where the Connectors (Rust and
+# Python) job has Docker. They never touch an Azure account (IOF-141).
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+(
+  cd connectors/azure-twin
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+  cargo test --locked --test conformance -- --ignored
+  if docker info >/dev/null 2>&1; then
+    # The broker's image, by the digest the MQTT connector's test support names, pulled first, where a
+    # registry's bad moment is tried again; the tests' docker run tries nothing again.
+    image="$(sed -n 's/^ *"\(eclipse-mosquitto@sha256:[0-9a-f]*\)";$/\1/p' ../mqtt/src/test_support.rs)"
+    [ -n "$image" ] || { echo "scripts/checks/azure-twin/run: no Mosquitto image in connectors/mqtt/src/test_support.rs" >&2; exit 1; }
+    ../../scripts/retry.sh docker pull -q "$image" >/dev/null
+    cargo test --locked --test programs -- --ignored
+  elif [ -n "${CI:-}" ]; then
+    echo "Docker is not running, so CI would not run the Azure IoT Hub device twin connector's Docker test (see scripts/checks/azure-twin/run)" >&2
+    exit 1
+  else
+    pass_not_kept "Azure IoT Hub device twin connector's Docker test not run: Docker is not running"
+  fi
+)

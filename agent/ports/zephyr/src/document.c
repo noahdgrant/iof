@@ -1,4 +1,4 @@
-/* The shadow mode's envelope (document.h). */
+/* The envelope of the shadow and twin modes (document.h). */
 #include "document.h"
 
 #include <errno.h>
@@ -303,8 +303,19 @@ static void put_base64(struct writer *w, const uint8_t *bytes, size_t len)
 	}
 }
 
+/* ,"<member>":"<value>" */
+static void put_member(struct writer *w, const char *member, const char *value)
+{
+	put_text(w, ",");
+	put_key(w, member);
+	put_text(w, "\"");
+	put_text(w, value);
+	put_text(w, "\"");
+}
+
 int iof_document_write(uint8_t *buf, size_t cap, const char *const *path, const uint8_t *bytes,
-		       size_t len, const char *member, const char *value, size_t *out_len)
+		       size_t len, const char *member, const char *value, bool inside,
+		       size_t *out_len)
 {
 	struct writer w = {.buf = buf, .cap = cap};
 	size_t depth = 0;
@@ -318,15 +329,14 @@ int iof_document_write(uint8_t *buf, size_t cap, const char *const *path, const 
 	put_text(&w, "\"");
 	put_base64(&w, bytes, len);
 	put_text(&w, "\"");
+	if (member != NULL && inside) {
+		put_member(&w, member, value);
+	}
 	for (size_t i = 0; i < depth; i++) {
 		put_text(&w, "}");
 	}
-	if (member != NULL) {
-		put_text(&w, ",");
-		put_key(&w, member);
-		put_text(&w, "\"");
-		put_text(&w, value);
-		put_text(&w, "\"");
+	if (member != NULL && !inside) {
+		put_member(&w, member, value);
 	}
 	put_text(&w, "}");
 	if (w.full) {

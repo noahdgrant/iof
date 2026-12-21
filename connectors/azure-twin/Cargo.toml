@@ -1,0 +1,36 @@
+[package]
+name = "iof-azure-twin-connector"
+version = "0.3.1"
+edition = "2024"
+license = "Apache-2.0"
+description = "An IoF connector that carries flag sets and reports through Azure IoT Hub device twins"
+publish = false
+
+# Its own workspace, like the MQTT connector's: it uses IoF only through the connector
+# interface, through the MQTT connector's library (design/azure-twin.md).
+[workspace]
+
+[dependencies]
+# The stand-in's HTTP side: IoT Hub's twin REST API and a change feed.
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json", "query"] }
+# Microsoft's client for Event Hubs, which twin change events are routed to.
+azure_messaging_eventhubs = "0.17.1"
+base64 = "0.22.1"
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+hex = "0.4.3"
+# The shared access signature of IoT Hub's REST API, as iof convert azure-twin makes it.
+hmac = "0.13.0"
+iof-mqtt-connector = { path = "../mqtt", version = "0.3.1" }
+percent-encoding = "2.3.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+# The stand-in's device side, IoT Hub's twin topics on a broker, and the conformance
+# adapter's devices on a real hub, over TLS.
+rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls"] }
+serde_json = "1"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "io-std", "net", "signal", "fs"] }
+
+[dev-dependencies]
+iof-mqtt-connector = { path = "../mqtt", version = "0.3.1", features = ["test-support"] }
+tokio = { version = "1.54.1", features = ["test-util"] }

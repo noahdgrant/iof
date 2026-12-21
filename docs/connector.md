@@ -179,3 +179,35 @@ A fleet whose devices keep an AWS IoT Device Shadow needs no connector of its ow
    ```
 
 For the classic shadow, give the connector `--classic-shadow`, and drop `name/iof/` from every topic above.
+
+## Azure IoT Hub device twins
+
+A fleet whose devices connect to Azure IoT Hub needs no connector of its own: the [Azure IoT Hub device twin connector](../connectors/azure-twin/README.md) carries the set and the report in each device's twin, over the MQTT connection the device already holds to IoT Hub, and passes the conformance suite. The [design](../design/azure-twin.md) says how. To set it up:
+
+1. **Choose a key**, such as `iof`: the twin property IoF's messages go under. The devices and the connector take it; IoF sets no default. Each device's IoT Hub device ID is its device ID.
+2. **Give the devices twin mode.** On Zephyr, the MQTT transport's twin mode speaks IoT Hub's twin topics ([Zephyr guide](zephyr.md#7-or-connect-it-over-mqtt)). Each device connects with its own key or certificate, as it does now, and may read and write only its own twin.
+3. **Route the twin change events.** IoT Hub sends none until a route asks for them: add a route whose data source is *Device Twin Change Events* to the built-in endpoint, `events`, or to an Event Hubs of your own ([message routing](https://learn.microsoft.com/azure/iot-hub/iot-hub-devguide-messages-d2c)). Once a hub has any route, the built-in endpoint takes only what a route sends it, so if you read your devices' telemetry there and had no route before, add a route for it too.
+4. **Give the connector a consumer group of its own** on that endpoint, so it competes with no other reader:
+
+   ```sh
+   az iot hub consumer-group create --hub-name HUB --name iof
+   ```
+
+5. **Take two connection strings.** The hub's, of a shared access policy with ServiceConnect, such as the `service` policy every hub has, lets the connector write any twin's desired properties; keep it as you keep the connector key. The endpoint's lets it read the events: for the built-in endpoint, its Event Hubs-compatible connection string, with the same policy.
+
+   ```sh
+   az iot hub connection-string show --hub-name HUB --policy-name service
+   az iot hub connection-string show --hub-name HUB --policy-name service --default-eventhub
+   ```
+
+   A principal that can write a twin can at worst withhold a set or offer an older one, which the agent refuses: it trusts only a set's signature.
+6. **Run the connector** with both strings and a [connector key](#1-get-a-connector-key). Set `--max-desired-bytes` within IoT Hub's limits on a string value and on the desired properties ([Device twin size](https://learn.microsoft.com/azure/iot-hub/iot-hub-devguide-device-twins#device-twin-size)), or less; the README's [Size](../connectors/azure-twin/README.md#size) says what it means for how many flags a set holds. The checkpoint file keeps how far it has read, so keep it across restarts.
+
+   ```sh
+   IOF_CONNECTOR_KEY="$IOF_CONNECTOR_KEY" \
+   IOTHUB_CONNECTION_STRING="$(az iot hub connection-string show --hub-name HUB --policy-name service --query connectionString --output tsv)" \
+   EVENTHUB_CONNECTION_STRING="$(az iot hub connection-string show --hub-name HUB --policy-name service --default-eventhub --query connectionString --output tsv)" \
+     iof-azure-twin-connector --consumer-group iof --checkpoint-file /var/lib/iof/checkpoint.json \
+     --key iof --max-desired-bytes 4096 --iof-url "$IOF_SERVER" \
+     --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000
+   ```
