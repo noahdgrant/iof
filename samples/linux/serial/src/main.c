@@ -2,8 +2,9 @@
  * and greets the new way while the flag new-greeting is on. The README says how to run it.
  *
  * One loop does everything: it steps the link to the connector (iof/posix_serial.h), which
- * also ticks the agent, asks for reports and prints the greeting. SIGINT and SIGTERM stop it on purpose, which
- * reverts nothing; a run that ends any other way is a crash to the next one. */
+ * also ticks the agent, asks for reports and runs what the flags change, behave() in
+ * greeting.c. SIGINT and SIGTERM stop it on purpose, which reverts nothing; a run that ends
+ * any other way is a crash to the next one. */
 #define _GNU_SOURCE /* posix_openpt, cfmakeraw and CLOCK_BOOTTIME, hidden in C99 mode */
 
 #include <errno.h>
@@ -24,14 +25,15 @@
 #include "iof/posix_port.h"
 #include "iof/posix_serial.h"
 
+#include "behaviour.h"
+
 /* The longest a flag change waits to reach the device, and the wait for the connector's
  * ACK. */
 #define CHECKIN_PERIOD_S 2
 #define ACK_TIMEOUT_MS 1000
-/* How often the loop asks for a report again, for one that was not delivered, how often the
- * greeting is printed, and the longest the loop waits for the link. */
+/* How often the loop asks for a report again, for one that was not delivered, and the
+ * longest the loop waits for the link. */
 #define REPORT_RETRY_MS 500
-#define GREETING_MS 2000
 #define WAIT_MS 100
 
 static const uint8_t operator_key[] = {
@@ -123,7 +125,7 @@ static int open_pty(const char *path)
     return symlink(name, path) == 0 ? fd : -1;
 }
 
-/* The loop reads its flag on every pass, so it needs no telling. */
+/* The loop reads its flags on every pass, so it needs no telling. */
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
 {
     (void)flag;
@@ -185,9 +187,9 @@ int main(int argc, char **argv)
         {"hardware", required_argument, NULL, 'r'},
         {NULL, 0, NULL, 0},
     };
-    bool pty = false, greeted_new = false, linked = false, started;
+    bool pty = false, linked = false, started;
     const char *fail_file = NULL;
-    uint32_t greeted_ms = 0, reported_ms = 0;
+    uint32_t reported_ms = 0;
     struct sigaction on_stop = {.sa_handler = stop};
     int option, status = 0;
 
@@ -245,7 +247,7 @@ int main(int argc, char **argv)
     struct iof_posix *port = iof_posix_open(&platform);
     started = start_agent(port, device_id, &linked);
 
-    for (uint32_t pass = 0; !stopping; pass++) {
+    while (!stopping) {
         if (linked && iof_posix_serial_step(WAIT_MS) != 0 && !stopping) {
             /* A port that is gone is closed, and the program runs on. */
             fprintf(stderr, "iof-linux-sample: the link is gone; start again to reconnect\n");
@@ -266,23 +268,7 @@ int main(int argc, char **argv)
             iof_posix_serial_report_send();
         }
 
-        /* The new behaviour. */
-        bool on = iof_flag_is_on(IOF_FLAG_NEW_GREETING);
-        if (pass == 0 || on != greeted_new || now - greeted_ms >= GREETING_MS) {
-            greeted_new = on;
-            greeted_ms = now;
-            bool written = puts(on ? "greeting: hello, this is the new greeting"
-                                   : "greeting: hello") >= 0;
-            /* Its trial ends. A program confirms once its new behaviour has proved itself:
-             * here, once the new greeting is written out. While the fail file exists it
-             * fails instead, and the agent turns the flag off and reports why. */
-            if (on && written && fflush(stdout) == 0) {
-                if (fail_file != NULL && access(fail_file, F_OK) == 0)
-                    iof_flag_fail(IOF_FLAG_NEW_GREETING);
-                else
-                    iof_flag_confirm(IOF_FLAG_NEW_GREETING);
-            }
-        }
+        behave(now, fail_file);
     }
 
     /* Stopped on purpose, so the next start takes no crash from this run. Only a run whose

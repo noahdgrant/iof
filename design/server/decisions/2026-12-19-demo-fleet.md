@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [Server: the demo image shows one thing IoF does with each flag, on devices that run it, to people at each access level](2026-12-21-demo-scenarios.md) |
 | Date | 2026-12-19 |
 | Author | Noah Grant |
 | Supersedes | [Server: the demo image, iof-demo, with a fleet's worth of flags, devices, fields and a plugin](2026-12-19-demo-image.md) |

@@ -1,0 +1,2 @@
+# Starts without waiting for the network. New in firmware 2.1.0.
+# Changes while the firmware runs.

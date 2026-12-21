@@ -33,7 +33,7 @@
 ^agent/rust/.*\.rs$
 ^docs/assets/quickstart\.(gif|tape)$
 ^release-please-config\.json$
-^samples/demo/(devices\.txt|dex\.yaml|sign-in\.py|start\.sh)$
+^samples/demo/(devices\.txt|people\.txt|dex\.yaml|sign-in\.py|start\.sh|device/src/behaviour\.c)$
 ^samples/quickstart/(compose\.yaml|iof|simulated\.sh|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-old-words\.sh$

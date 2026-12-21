@@ -29,6 +29,7 @@ set(iof_settings
 
 add_executable(iof-linux-sample
   src/main.c
+  src/greeting.c
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/posix/src/posix_port.c
   ${IOF_POSIX_SERIAL_SOURCES})

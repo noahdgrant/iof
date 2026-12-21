@@ -336,7 +336,7 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | `request_timeout_seconds` | How long a request may take: reading its headers, the TLS handshake, and the answer. No default, 0 refused; the server won't start without it |
 | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer may make this many requests in each window. No default, 0 refused; the server won't start without them |
 | `oidc` | Optional. Sign-in to the web UI: `issuer` (https, or http on a loopback address on a server with `insecure_http`), `client_id`, `client_secret_file` (readable only by its owner), `redirect_url` (https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), `groups_claim`, and `[[oidc.map]]` entries. Without it, sign-in is off and only keys work. Each entry may name a `project`, `default` when left out. See "Sign-in" in the [web UI design](ui.md) |
-| `not_for_production` | Default `false`. `true` marks an install that is only for trying IoF, as the demo image's is: the server says so in its log at start, and the web UI in a banner on every page ([decision](server/decisions/2026-12-19-demo-fleet.md)) |
+| `not_for_production` | Default `false`. `true` marks an install that is only for trying IoF, as the demo image's is: the server says so in its log at start, and the web UI in a banner on every page ([decision](server/decisions/2026-12-21-demo-scenarios.md)) |
 | `ui` | Optional. `refresh_seconds` (above 0, default 10): how often a visible page of the web UI reads what it shows again. See "Keeping pages current" in the [web UI design](ui.md) |
 
 ### A new install

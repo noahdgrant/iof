@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Signs in to IoF's web UI through the demo image's Dex as a browser does, and prints
-what /api/session says of the person: the image's start script makes that person a system
-admin, and scripts/test-demo.sh checks a reader can sign in.
+what /api/session says of the person: the image's start script signs each person in once so
+that IoF knows them, and scripts/test-demo.sh checks each can sign in.
 
 usage: sign-in.py <IoF URL> <email> <password>
 """
@@ -31,7 +31,8 @@ class Form(HTMLParser):
             self.action = dict(attrs).get("action", "")
 
 
-def main(base, email, password):
+def sign_in(base, email, password):
+    """The browser that is signed in, and the text of its session."""
     opener = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(Localhost()))
     )
@@ -47,13 +48,13 @@ def main(base, email, password):
     with opener.open(login, data=body) as page:
         page.read()
     with opener.open(f"{base}/api/session") as session:
-        print(session.read().decode())
+        return opener, session.read().decode()
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     try:
-        main(*sys.argv[1:])
+        print(sign_in(*sys.argv[1:])[1])
     except urllib.error.HTTPError as error:
         sys.exit(f"sign-in.py: {error.url} answered {error.code}: {error.read().decode()}")

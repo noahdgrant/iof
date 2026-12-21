@@ -11,7 +11,9 @@ flowchart LR
 
 | File | What it is |
 |---|---|
-| [`src/main.c`](src/main.c) | The one loop, the link's port and its settings, the platform's settings and the greeting |
+| [`src/main.c`](src/main.c) | The one loop, the link's port and its settings, and the platform's settings |
+| [`src/greeting.c`](src/greeting.c) | The greeting, which the flag changes, and the end of its trial |
+| `src/behaviour.h` | What the loop calls: the function to replace with what your program does |
 | [`flags/`](flags) | The program's flags, one file each |
 | `src/operator_key.inc` | The public key the program accepts flag sets from |
 | [`CMakeLists.txt`](CMakeLists.txt) | The build, and the agent's sizes and limits |
@@ -82,7 +84,7 @@ build-linux-serial/iof-linux-sample --pty linux-1 ~/iof-sample/state \
   /dev/shm/iof-linux-1-$(id -u) ~/iof-sample/tty
 ```
 
-The arguments are the device ID, the folder the agent keeps its flags in, the file for what must outlive the process but not a restart of the computer, and the serial port. `--pty` makes a pseudo terminal and links `~/iof-sample/tty` to it. It prints `greeting: hello` every two seconds. It reports firmware 1.0.0 on hardware `r1`; `--firmware <version>` and `--hardware <revision>` change them, so that copies of it can stand for a fleet, as the [demo image](../../demo/README.md)'s do. `--help` says more.
+The arguments are the device ID, the folder the agent keeps its flags in, the file for what must outlive the process but not a restart of the computer, and the serial port. `--pty` makes a pseudo terminal and links `~/iof-sample/tty` to it. It prints `greeting: hello` every two seconds. It reports firmware 1.0.0 on hardware `r1`; `--firmware <version>` and `--hardware <revision>` change them, so that copies of it can stand for a fleet, as the [demo image](../../demo/README.md)'s devices do. `--help` says more.
 
 ## 4. Start the connector
 

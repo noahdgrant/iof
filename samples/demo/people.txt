@@ -1,0 +1,8 @@
+# The people who can sign in to the demo (docs/demo.md), which start.sh gives Dex and signs in
+# once, and the demo check part finds: each line is a name, a level and, for a member, a team.
+# Each signs in as <name>@example.com with the password try-iof.
+you system-admin
+pat project-admin
+fran member firmware
+ray member radio
+vic viewer
