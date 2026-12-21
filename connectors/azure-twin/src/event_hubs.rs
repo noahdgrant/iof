@@ -1,5 +1,5 @@
 //! The change feed from Event Hubs, which IoT Hub routes twin change events to: its built-in
-//! endpoint or an event hub of the operator's (design/azure-twin/decisions/2026-12-20-change-feed-from-event-hubs.md).
+//! endpoint or an event hub of the operator's (design/azure-twin.md).
 //! The only file that names Microsoft's client. It reads every partition in the consumer
 //! group the operator names, from after the checkpoint file's positions, or from the newest
 //! event of a partition the file does not name. No test reaches Event Hubs: only

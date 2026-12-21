@@ -11,7 +11,7 @@
 | Code | [`connectors/aws-shadow`](../connectors/aws-shadow), [`agent/ports/zephyr/include/iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), [`agent/ports/zephyr/src/mqtt.c`](../agent/ports/zephyr/src/mqtt.c), [`agent/ports/zephyr/src/document.c`](../agent/ports/zephyr/src/document.c) |
 | Related | [MQTT design](mqtt.md), [protocol design](protocol.md), [AWS IoT Device Shadow connector](../connectors/aws-shadow/README.md), [MQTT connector](../connectors/mqtt/README.md) |
 
-Decided by Noah Grant on 2026-12-04, split from the Azure IoT Hub device twin connector on 2026-12-20. Its own decisions are in [`aws-shadow/decisions/`](aws-shadow/decisions).
+Decided by Noah Grant on 2026-12-04, split from the Azure IoT Hub device twin connector on 2026-12-20.
 
 ## Summary
 
@@ -69,11 +69,11 @@ The firmware developer and the operator choose one key, such as `iof`. Each valu
 | `state.desired.<key>` | The connector | A flag set in base64, exactly as IoF signed it, or `""` when IoF refused the report |
 | `state.<key>` of a delta | The service | The desired value, which the device takes |
 
-The device ID is the thing name. Every document is QoS 1 and not retained. A device's update carries a `clientToken` of its own; the connector's carries `iof-connector`. The [decision on the shape](aws-shadow/decisions/2026-12-20-document-shape.md) says why.
+The device ID is the thing name. Every document is QoS 1 and not retained. A device's update carries a `clientToken` of its own; the connector's carries `iof-connector`. A set is never empty, so `""` cannot be mistaken for one, and a `null` would remove the key from the shadow rather than say something.
 
 ### The connector
 
-`connectors/aws-shadow` is its own Cargo workspace and reuses the MQTT connector's library through a path dependency, for the check-in calls and their rules: `Connector`, `Settings`, `Answer`, `DeviceFields` and `DeviceId` ([decision](aws-shadow/decisions/2026-12-20-a-crate-on-the-mqtt-connector.md)). It runs entirely over MQTT:
+`connectors/aws-shadow` is its own Cargo workspace and reuses the MQTT connector's library through a path dependency, for the check-in calls and their rules: `Connector`, `Settings`, `Answer`, `DeviceFields` and `DeviceId`. A second copy of those rules would drift. It runs entirely over MQTT:
 
 - It subscribes to `update/accepted` and `update/rejected` of every thing's shadow of the name the operator gives, or of every classic shadow.
 - An accepted document with a string at `state.reported.<key>` is a check-in from the thing it names. One without is not, such as the accepted echo of the connector's own write, and is skipped.
@@ -82,11 +82,11 @@ The device ID is the thing name. Every document is QoS 1 and not retained. A dev
 
 ### Size
 
-The operator sets `--max-document-bytes` to AWS's shadow document size quota, or to less. A document over it is neither published nor taken. A set that does not fit is logged with the device, the document's size and the limit; the device keeps the set it holds, and IoF offers the new one again at the next check-in. IoF sets no maximum of its own ([decision](aws-shadow/decisions/2026-12-20-operator-sets-the-size-limit.md)).
+The operator sets `--max-document-bytes` to AWS's shadow document size quota, or to less. A document over it is neither published nor taken. A set that does not fit is logged with the device, the document's size and the limit; the device keeps the set it holds, and IoF offers the new one again at the next check-in. IoF sets no maximum of its own, and the option has no default, since AWS can change the quota and it may differ by account. The connector refuses such a set itself, rather than leave it to the service, so that the log can say which device and how large.
 
 ### The device: the MQTT transport's shadow mode
 
-`struct iof_mqtt_config` gains `shadow`, a pointer that is null for the plain topics of the [MQTT design](mqtt.md) ([decision](aws-shadow/decisions/2026-12-20-envelope-in-the-zephyr-package.md)):
+`struct iof_mqtt_config` gains `shadow`, a pointer that is null for the plain topics of the [MQTT design](mqtt.md):
 
 ```c
 struct iof_mqtt_shadow {
@@ -100,10 +100,10 @@ In shadow mode the check-in topic is the shadow's `update` and the flag set topi
 
 - **Subscription**: one SUBSCRIBE of the delta, accepted and rejected topics, under the transport's message ID; the device checks in only once all three are granted. The rules of the plain mode on a kept session hold.
 - **Check-in**: the transport writes `{"state":{"reported":{"<key>":"<report>"}},"clientToken":"<token>"}`, a new token each time, and publishes it to `update`. While it waits for its PUBACK, another check-in is busy, as in the plain mode. A report whose document does not fit gives `IOF_ERR_TOO_SMALL` and stays pending.
-- **Delivery**: the accepted document carrying the check-in's token delivers the report and is server contact. A rejected one carrying it leaves the report pending, and so does a PUBACK refused on MQTT 5. The PUBACK alone delivers nothing ([decision](aws-shadow/decisions/2026-12-20-delivery-on-accepted.md)).
-- **Flag sets**: the transport reads `state.<key>` from each delta, decodes it into `CONFIG_IOF_RECEIVE_BUFFER_SIZE` and hands it to the core on the system work queue. It drops a delta without the key, one whose value is `""`, and one that carries the set the core last took, which the service may publish again after each report ([decision](aws-shadow/decisions/2026-12-20-repeated-deltas.md)). A document larger than its buffer, or one that is not JSON, is read, acknowledged and dropped with a warning.
+- **Delivery**: the accepted document carrying the check-in's token delivers the report and is server contact. A rejected one carrying it leaves the report pending, and so does a PUBACK refused on MQTT 5. The PUBACK alone delivers nothing; it only lets the next check-in go, so an accepted document that is lost does not stop the device checking in. A token from an earlier check-in is ignored. A reconnection does not end the wait, since the service may answer an update sent before it.
+- **Flag sets**: the transport reads `state.<key>` from each delta, decodes it into `CONFIG_IOF_RECEIVE_BUFFER_SIZE` and hands it to the core on the system work queue. It drops a delta without the key, one whose value is `""`, and one that carries the set the core last took, which the service may publish again after each report. A set the core could not store is not remembered, so it is taken when it comes again. A document larger than its buffer, or one that is not JSON, is read, acknowledged and dropped with a warning.
 
-The JSON and base64 live in `src/document.c`, which takes a path of keys and knows nothing of AWS, so the device twin connector's mode can reuse it with its own paths. The core does not change.
+The JSON and base64 live in `src/document.c`, which takes a path of keys and knows nothing of AWS, so the device twin connector's mode can reuse it with its own paths. It has its own base64 decoder because Zephyr's refuses JSON's `\/` escape, takes spaces, newlines and missing padding, which the service never sends, and needs a second buffer the size of a set. The core does not change.
 
 ## Alternatives considered
 

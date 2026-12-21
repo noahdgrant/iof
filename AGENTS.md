@@ -1,6 +1,6 @@
 # IoF
 
-- **Requirements and designs**: `requirements/iof.md` and `design/<area>.md`, edited in place. Cite the `IOF-n` IDs a change answers; never renumber or reuse one. Record each decision as an ADR in `design/<area>/decisions/` (`requirements/iof/decisions/` for requirements); `scripts/check-docs.py` says how. They record engineering decisions, not which guides exist or what they say: taking such content out of a requirement keeps its ID and needs no ADR.
+- **Requirements and designs**: `requirements/iof.md` and `design/<area>.md`, edited in place. Cite the `IOF-n` IDs a change answers; never renumber or reuse one. A new design holds its own choices and their reasons, with no ADR. An ADR records a later change to a design already built, or to a requirement, in `design/<area>/decisions/` (`requirements/iof/decisions/` for requirements); `scripts/check-docs.py` says how. ADRs record engineering decisions, not which guides exist or what they say: taking such content out of a requirement keeps its ID and needs no ADR.
 - **Words**: the Terms in `requirements/iof.md`.
 - **Code**: `.nightshift/coding-standards.md`.
 - **Checks**: `scripts/check.sh [<part>...]`, in the background. [How to run](docs/agents/how-to-run.md) says the rest.

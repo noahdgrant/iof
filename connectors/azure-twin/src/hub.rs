@@ -1,6 +1,6 @@
 //! A hub's connection string and the shared access signature its REST API takes. The same
 //! code as `iof convert azure-twin`'s, in server/iof-cli, copied: the connector shares no
-//! code with server/ (design/azure-twin/decisions/2026-12-20-the-signature-is-copied.md).
+//! code with server/ (design/azure-twin.md).
 //! Both copies' tests check the same two literal signatures, one with a policy name that
 //! needs percent-encoding. That pins the signing for those inputs only, so a change to one
 //! copy's signing belongs in both. Their `parse` errors differ on purpose: each names the
