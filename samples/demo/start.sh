@@ -137,7 +137,7 @@ create_flag rapid-sync radio medium \
   "On for every device, but three on firmware 1.2.0 failed it and turned it off by themselves. Retry it: linux-5 and linux-14 pass the second time, and linux-22 fails again."
 iof flag set rapid-sync on >/dev/null
 create_flag smart-sampling firmware medium \
-  "A percentage rollout that a rollout schedule raises: 25%, 50% after 5 minutes, 75% after 30 more, then every device 4 hours later. Open its schedule, and pause it or resume it."
+  "A percentage rollout that a rollout schedule raises: 25%, 50% after 5 minutes, 75% after 30 more, which it holds for 30 days before every device gets it. Open its schedule, and pause it or resume it."
 create_flag new-radio-driver radio high \
   "On for every device, but its limits let only hardware r3 on firmware 2.0.0 and later have it. Open a device outside the limits to see why it is off there." \
   --firmware-range 2.0.0.. --hardware r3
@@ -186,9 +186,9 @@ settled() {
 # Disabled once every device has run it, so that they had it and lost it.
 wait_until settled radio-power-save
 iof flag disable radio-power-save >/dev/null
-# The schedule's first steps are short enough to see one taken, and the later ones long
-# enough to find it under way for hours.
-iof schedule create smart-sampling --step 25:300 --step 50:1800 --step 75:14400 --step 100:0 \
+# The schedule's first steps are short enough to see one taken, and the last before every
+# device long enough to find it under way for as long as a demo runs.
+iof schedule create smart-sampling --step 25:300 --step 50:1800 --step 75:2592000 --step 100:0 \
   --confirmed 90 --revert-limit 2 >/dev/null
 for flag in new-greeting rapid-sync smart-sampling; do wait_until settled "$flag"; done
 

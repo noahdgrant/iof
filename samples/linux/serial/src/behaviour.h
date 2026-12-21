@@ -9,4 +9,9 @@
  * names, which is NULL when it was not given. */
 void behave(uint32_t now_ms, const char *fail_file);
 
+/* The program's name, what it does in a line, and what --fail-file does, for its usage. */
+extern const char behaviour_program[];
+extern const char behaviour_summary[];
+extern const char behaviour_fail_file[];
+
 #endif

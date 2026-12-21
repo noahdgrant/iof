@@ -13,7 +13,7 @@ flowchart LR
 |---|---|
 | [`src/main.c`](src/main.c) | The one loop, the link's port and its settings, and the platform's settings |
 | [`src/greeting.c`](src/greeting.c) | The greeting, which the flag changes, and the end of its trial |
-| `src/behaviour.h` | What the loop calls: the function to replace with what your program does |
+| [`src/behaviour.h`](src/behaviour.h) | What the loop calls: the function to replace with what your program does |
 | [`flags/`](flags) | The program's flags, one file each |
 | `src/operator_key.inc` | The public key the program accepts flag sets from |
 | [`CMakeLists.txt`](CMakeLists.txt) | The build, and the agent's sizes and limits |

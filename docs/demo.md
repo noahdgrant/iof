@@ -52,7 +52,7 @@ Each flag shows one thing, and its description says what to try. The devices run
 | `quick-boot` | `firmware` | A flag only new firmware has: on for every device, and only those on firmware 2.1.0 declare it | Open a device on older firmware: the flag is unsupported there |
 | `radio-power-save` | `radio` | A disabled flag: it was on for every device, and was turned off on all of them at once | Enable it. It stays off until you turn it on again |
 | `rapid-sync` | `radio` | A flag that failed: on for every device, and `linux-5`, `linux-14` and `linux-22` failed its trial and turned it off by themselves | Retry it. `linux-5` and `linux-14` pass the second time, and `linux-22` fails again |
-| `smart-sampling` | `firmware` | A percentage under a rollout schedule: 25%, then 50% after 5 minutes, 75% after 30 more, and every device 4 hours later | Open Rollout schedules, and pause or resume it |
+| `smart-sampling` | `firmware` | A percentage under a rollout schedule: 25%, then 50% after 5 minutes, 75% after 30 more, held for 30 days before every device | Open Rollout schedules, and pause or resume it |
 | `verbose-logging` | `firmware` | On for two devices only, `linux-4` and `linux-7` | Turn it on for one more device |
 | `legacy-pairing` | `radio` | A finished flag, closed as kept: on for good on every device. The Flags page lists closed flags when you ask for them | On Stale flags, enter 0 days closed as kept, and it is listed: a check to take out of the firmware |
 

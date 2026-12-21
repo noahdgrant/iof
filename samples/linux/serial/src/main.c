@@ -42,26 +42,33 @@ static const uint8_t operator_key[] = {
 /* The key ID the operator gave this key in IoF's [signer]. */
 static const struct iof_key key = {.id = 1, .point = operator_key};
 
+/* The usage, after the program's name and before what its fail file says. */
 static const char usage[] =
-    "usage: iof-linux-sample [--pty] [--fail-file <file>] [--firmware <version>]\n"
-    "                        [--hardware <revision>] <device-id> <state-dir>\n"
-    "                        <retained-file> <port>\n"
+    " [--pty] [--fail-file <file>] [--firmware <version>]\n"
+    "         [--hardware <revision>] <device-id> <state-dir>\n"
+    "         <retained-file> <port>\n"
     "\n"
-    "Greets on stdout, the new way while the flag new-greeting is on.\n"
+    "%s\n"
     "\n"
     "  <device-id>         the name IoF knows this device by\n"
     "  <state-dir>         where the agent keeps its flags: storage that survives a power cut\n"
     "  <retained-file>     a file on a RAM file system, such as one under /dev/shm\n"
     "  <port>              the serial port to the connector, at 115200 baud\n"
     "  --pty               make a pseudo terminal instead, and link <port> to it\n"
-    "  --fail-file <file>  while <file> exists, fail new-greeting's trial in place of\n"
-    "                      confirming it, as a bug would, so the flag reverts\n"
+    "  --fail-file <file>  %s\n"
     "  --firmware <version>   the firmware version it reports, 1.0.0 when not given\n"
     "  --hardware <revision>  the hardware revision it reports, r1 when not given\n"
     "\n"
-    "Example: iof-linux-sample --pty linux-1 state /dev/shm/iof-linux-1 tty\n"
+    "Example: %s --pty linux-1 state /dev/shm/iof-linux-1 tty\n"
     "Exits 0 when stopped by SIGINT or SIGTERM, 1 when it could not record that stop,\n"
     "and 2 when it could not run.\n";
+
+/* Prints the usage of this program, which its behaviour names and describes. */
+static void print_usage(FILE *to)
+{
+    fprintf(to, "usage: %s", behaviour_program);
+    fprintf(to, usage, behaviour_summary, behaviour_fail_file, behaviour_program);
+}
 
 static int link_fd = -1;
 static volatile sig_atomic_t stopping;
@@ -195,7 +202,7 @@ int main(int argc, char **argv)
 
     while ((option = getopt_long(argc, argv, "", options, NULL)) != -1) {
         if (option == 'h') {
-            fputs(usage, stdout);
+            print_usage(stdout);
             return 0;
         }
         if (option == 'f') {
@@ -211,13 +218,13 @@ int main(int argc, char **argv)
             continue;
         }
         if (option != 'p') {
-            fputs(usage, stderr);
+            print_usage(stderr);
             return 2;
         }
         pty = true;
     }
     if (argc - optind != 4) {
-        fputs(usage, stderr);
+        print_usage(stderr);
         return 2;
     }
     const char *device_id = argv[optind], *state_dir = argv[optind + 1];

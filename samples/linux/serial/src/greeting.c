@@ -11,6 +11,12 @@
 /* How often the greeting is printed. */
 #define GREETING_MS 2000
 
+const char behaviour_program[] = "iof-linux-sample";
+const char behaviour_summary[] = "Greets on stdout, the new way while the flag new-greeting is on.";
+const char behaviour_fail_file[] =
+    "while <file> exists, fail new-greeting's trial in place of\n"
+    "                      confirming it, as a bug would, so the flag reverts";
+
 void behave(uint32_t now_ms, const char *fail_file)
 {
     static bool greeted, greeted_new;

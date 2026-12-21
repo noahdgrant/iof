@@ -31,6 +31,12 @@ static unsigned long trials_failing(const char *fail_file, const char *flag)
     return failing;
 }
 
+const char behaviour_program[] = "iof-demo-device";
+const char behaviour_summary[] = "Runs the demo's flags, each as the demo guide says.";
+const char behaviour_fail_file[] =
+    "fail the trials its lines name, \"<flag> <times>\" or\n"
+    "                      \"<flag> always\", in place of confirming them, so they revert";
+
 void behave(uint32_t now_ms, const char *fail_file)
 {
     static bool greeted, was_on[IOF_FLAG_COUNT];
