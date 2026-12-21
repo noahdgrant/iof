@@ -109,8 +109,9 @@ impl FieldEdit {
 }
 
 impl FieldEdit {
-    /// Why no field could be as `self`, read as `was`, says it was, if none could, so a caller
-    /// is not told to read again what reading can't mend.
+    /// Why `self`, read as `was`, holds what no field could, where a part alone or the
+    /// sources together show it: a caller is not told to read again what reading can't mend.
+    /// A `was` whose parts only conflict with each other otherwise is told the field differs.
     fn malformed(&self) -> Option<String> {
         if self.was.is_some() {
             return Some("it holds no \"was\"".to_owned());

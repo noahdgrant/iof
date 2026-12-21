@@ -1116,9 +1116,6 @@ impl Change {
     }
 }
 
-/// Compares a file with a project's state. The changes come in the order they are made:
-/// what is defined before what uses it, a flag's reopening before its other changes, and its
-/// closing after them, since a closed flag takes no setting.
 /// The groups a field made in `state`, by the field and the value its condition names.
 fn made_groups(state: &State) -> BTreeMap<(String, String), String> {
     let made = state.groups.iter().filter_map(|(name, group)| {
@@ -1133,9 +1130,17 @@ fn made_groups(state: &State) -> BTreeMap<(String, String), String> {
             _ => None,
         }
     });
-    made.collect()
+    // Of two a project already holds for one value, the first by name is the one named.
+    let mut by_value = BTreeMap::new();
+    for (key, name) in made {
+        by_value.entry(key).or_insert(name);
+    }
+    by_value
 }
 
+/// Compares a file with a project's state. The changes come in the order they are made:
+/// what is defined before what uses it, a flag's reopening before its other changes, and its
+/// closing after them, since a closed flag takes no setting.
 struct Planner<'a> {
     file: &'a File,
     state: &'a State,
@@ -1397,6 +1402,18 @@ impl<'a> Planner<'a> {
             self.refuse(*line, message);
             return false;
         };
+        // A check-in takes the group named `field=value` as that value's, so the name says no
+        // other value.
+        if let Some(named) = name.strip_prefix(&format!("{field}="))
+            && named != value
+        {
+            let message = format!(
+                "a check-in takes the group \"{name}\" as the one the field \"{field}\" made of \
+                 the value \"{named}\", so its condition is that the field equals \"{named}\""
+            );
+            self.refuse(*line, message);
+            return false;
+        }
         // A check-in finds the group a value makes by its name or its condition, so one value
         // makes one.
         if let Some(other) = self.made.get(&(field.clone(), value.clone())).cloned() {

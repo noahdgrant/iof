@@ -2657,7 +2657,7 @@ async fn a_field_is_previewed_and_edited_through_the_client() {
         GroupLimit { max_groups: None }
     );
 
-    // An edit made from a read the field has since left is refused.
+    // An edit made from a read that is not the field as it is now is refused.
     let stale = FieldEdit {
         max_groups: Some(Some(3)),
         was: Some(Box::new(FieldEdit {

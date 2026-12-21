@@ -638,6 +638,7 @@ async fn an_edit_from_an_unchanged_read_of_any_kind_of_field_is_made() {
                "makes_groups": true}),
         json!({"on": "device", "name": "build", "reported": true, "version": true}),
         json!({"on": "device", "name": "plan", "choices": ["gold", "basic"]}),
+        json!({"on": "device", "name": "channel", "plugin": true, "must_be_known": false}),
         json!({"on": "flag", "name": "ticket"}),
     ];
     for kind in kinds {
@@ -647,7 +648,7 @@ async fn an_edit_from_an_unchanged_read_of_any_kind_of_field_is_made() {
             "version": given("version").unwrap_or(json!(false)),
             "reported": given("reported").unwrap_or(json!(false)),
             "connector": given("connector").unwrap_or(json!(false)),
-            "plugin": false,
+            "plugin": given("plugin").unwrap_or(json!(false)),
             "must_be_known": given("must_be_known").unwrap_or(json!(false)),
             "makes_groups": given("makes_groups").unwrap_or(json!(false)),
             "max_groups": given("max_groups").unwrap_or(Value::Null),

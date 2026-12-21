@@ -2065,6 +2065,12 @@ async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
     let reason = "the field \"region\" made the group \"region=east\" of the value \"east\", so \
                   it made no group \"east\" of it too";
     install.refuses(&file(&[twice]), 4, reason).await;
+    // A check-in takes the group named for a value as that value's.
+    let misnamed =
+        r#""groups": [{"name": "region=west", "match": {"region": "east"}, "made_by": "region"}]"#;
+    let reason = "a check-in takes the group \"region=west\" as the one the field \"region\" \
+                  made of the value \"west\", so its condition is that the field equals \"west\"";
+    install.refuses(&file(&[misnamed]), 2, reason).await;
     let changed = r#""groups": [{"name": "region=north", "match": {"region": "south"}}]"#;
     let reason =
         "the field \"region\" made the group \"region=north\", so its condition can't change";
