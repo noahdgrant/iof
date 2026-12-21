@@ -252,6 +252,14 @@ def test_an_edit_from_a_field_someone_else_has_changed_is_warned_of_and_refused(
     expect(dialog.get_by_role("alert")).to_contain_text("changed since it was read")
     assert seeded.api("GET", "/v1/fields")["choices"]["device"]["tier"] == ["gold"]
 
+    # Opened again, it starts from their change, and saves.
+    dialog.get_by_role("button", name="Cancel").click()
+    app.button("Edit tier").click()
+    expect(listed_choices(dialog)).to_have_text(["gold"])
+    add_choices(dialog, "silver")
+    app.confirm("Save")
+    assert seeded.api("GET", "/v1/fields")["choices"]["device"]["tier"] == ["gold", "silver"]
+
 
 @pytest.mark.changes("POST /v1/fields")
 def test_a_field_is_made_with_choices_and_one_the_device_reports_takes_none(app, seeded):
