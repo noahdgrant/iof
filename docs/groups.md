@@ -13,7 +13,7 @@ You need the project admin level to create and change groups, and to see them, a
 
 ## The group list
 
-**Groups**, under Fleet, lists each group with how many devices it holds and either its first devices or its match, and when it was created. Type in **Search** to find a group by name, and choose a group to open its page. A group's page shows how many devices it holds, its conditions where it has them, and its devices, those that have not checked in among them.
+**Groups**, under Fleet, lists each group with how many devices it holds, its conditions, or its first devices where it has none, and when it was created. Type in **Search** to find a group by name, and choose a group to open its page. A group's page shows how many devices it holds, its conditions where it has them, and its devices, those that have not checked in among them.
 
 ## Make a group by list
 
@@ -25,7 +25,7 @@ To take devices out, choose them with the boxes in the group's list and press **
 
 ## Make a group by match
 
-Create the group as above, and on its page press **Set conditions** in place of adding devices. For each condition, choose a **Field**, a device field or Firmware, a test, and the value:
+Create the group as above, and on its page press **Set conditions** in place of adding devices. For each condition, choose a **Field**, a device field or Firmware, a test, and the value, picked from a list where the field has choices:
 
 | Test | Holds when the value |
 |---|---|

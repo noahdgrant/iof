@@ -16,7 +16,7 @@ Choose a flag's name to open its page. Its header holds **Close** (or **Reopen**
 
 ## Make a flag
 
-On **Flags**, press **Create**. Type the flag's **Name**, the one its firmware declares, and a **Description** of what it changes on the device. Choose a **Template** where the project has [flag templates](flag-templates.md): the dialog shows what the template gives the flag, and where the project requires one you must choose it. Give its limits here, or leave them to the template (see [Limits](#limits-firmware-and-hardware)). Press **Create**.
+On **Flags**, press **Create**. Type the flag's **Name**, the one its firmware declares, and a **Description** of what it changes on the device. Give its [flag fields](flag-fields.md) their values where the project has any. Choose a **Template** where the project has [flag templates](flag-templates.md): the dialog shows what the template gives the flag, and where the project requires one you must choose it. Give its limits here, or leave them to the template (see [Limits](#limits-firmware-and-hardware)). Press **Create**.
 
 A new flag with no template has no settings, so it is off for every device until you turn it on. A firmware's CI can create its new flags this way too: [Create a firmware's flags from its CI](ci.md).
 

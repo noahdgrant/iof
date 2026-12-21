@@ -1,4 +1,4 @@
-/** A flag's details, its values of the project's flag fields, and setting them (design/fields.md). */
+/** A flag's values of the project's flag fields, and setting them (design/fields.md). */
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -16,19 +16,19 @@ import { Editing, type Held } from "./editing.tsx";
 
 /** Each field the project gives its flags, with the flag's value or "No value"; where the
  * project has none, says where they are defined. */
-export function Details(props: { flag: Flag; project: string | undefined; readsFields: boolean; onEdit: (() => void) | undefined }) {
+export function FlagFields(props: { flag: Flag; project: string | undefined; readsFields: boolean; onEdit: (() => void) | undefined }) {
   const { flag, project, readsFields, onEdit } = props;
   const defined = useFields(project, { enabled: readsFields });
   // Whoever may not read the project's fields sees the flag's values alone.
   const rows = details(defined.data?.flag, flag.fields ?? {});
   return (
-    <section aria-label="Details" className="flex flex-col gap-3">
+    <section aria-label="Flag fields" className="flex flex-col gap-3">
       <div className="flex min-h-8 items-end gap-2.5">
         <div className="mr-auto">
-          <SectionHeading>Details</SectionHeading>
+          <SectionHeading>Flag fields</SectionHeading>
         </div>
         {onEdit && (
-          <ChangeButton offer="Edit details" aria-label="Edit details" onClick={onEdit}>
+          <ChangeButton offer="Edit flag fields" aria-label="Edit flag fields" onClick={onEdit}>
             Edit
           </ChangeButton>
         )}
@@ -45,7 +45,7 @@ export function Details(props: { flag: Flag; project: string | undefined; readsF
                 .
               </>
             ) : (
-              "No details are set."
+              "No flag fields are set."
             )}
           </p>
         ) : (
@@ -68,8 +68,8 @@ type Values = Record<string, string>;
 const valuesIn = (flag: Flag): Values => flag.fields ?? {};
 
 /** Sets the flag's value of every field the project gives its flags, starting with those set. */
-export function EditDetails(props: Context & { name: string }) {
-  const title = "Edit details";
+export function EditFlagFields(props: Context & { name: string }) {
+  const title = "Edit flag fields";
   return (
     <Editing {...props} title={title} values={valuesIn}>
       {(before, held) => <FieldsForm {...props} title={title} before={before} held={held} />}

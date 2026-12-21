@@ -105,7 +105,7 @@ function Templates({ project, manages, onSet }: { project: string | undefined; m
   );
 }
 
-/** The fields the project gives its flags, which each flag's details and each template's offer
+/** The fields the project gives its flags, which each flag and each template offer
  * (design/fields.md). */
 function FlagFields(props: { project: string | undefined; manages: boolean; onEdit: (field: Field) => void; onDelete: (field: Field) => void }) {
   const { project, manages, onEdit, onDelete } = props;
@@ -208,8 +208,8 @@ export function ProjectSettingsPage() {
             )}
           </div>
           <p className="-mt-1.5 text-ink-muted">
-            A flag field is something the project records about each of its flags, such as the team that owns it or the ticket it answers. Each flag sets it in
-            its details, and a template can give it.
+            A flag field is something the project records about each of its flags, such as the team that owns it or the ticket it answers. Each flag sets it under
+            Flag fields on its page or as it is created, and a template can give it.
           </p>
           <FlagFields
             project={project}

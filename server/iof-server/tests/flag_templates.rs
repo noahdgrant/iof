@@ -752,6 +752,13 @@ async fn a_template_that_turns_a_flag_on_is_put_to_the_hooks_before_the_flag_exi
     let actions: Vec<String> = install.log().await.into_iter().map(|(a, _)| a).collect();
     assert!(actions.contains(&"deny_change".to_owned()));
     assert!(!actions.contains(&"create_flag".to_owned()));
+
+    // A value that can't be set is refused before any hook is asked.
+    let before = asked(&server).await.len();
+    let body = json!({"name": "new-radio", "template": "on", "fields": {"nowhere": "x"}});
+    let (status, answer) = install.send(Method::POST, "/v1/flags", Some(body)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    assert_eq!(asked(&server).await.len(), before);
 }
 
 /// What the web UI shows before a flag is created from a template (IOF-357, IOF-362).
@@ -1273,6 +1280,51 @@ async fn a_flag_is_given_its_limits_when_created_with_only_the_permission_to_cre
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert_eq!(install.flags().await.len(), 1);
+}
+
+/// IOF-225, IOF-401.
+#[tokio::test]
+async fn a_flag_is_given_its_field_values_when_created_over_those_of_its_template() {
+    let install = Install::new().await;
+    for field in [
+        json!({"on": "flag", "name": "ticket"}),
+        json!({"on": "flag", "name": "note"}),
+        json!({"on": "flag", "name": "team", "choices": ["radio", "power"]}),
+    ] {
+        install.ok(Method::POST, "/v1/fields", Some(field)).await;
+    }
+    let template =
+        json!({"name": "radio", "fields": {"team": "radio", "ticket": "FW-1", "note": "x"}});
+    install
+        .ok(Method::POST, "/v1/flag-templates", Some(template))
+        .await;
+
+    let alone = json!({"name": "alone", "fields": {"team": "power"}});
+    let created = install.ok(Method::POST, "/v1/flags", Some(alone)).await;
+    assert_eq!(created["fields"], json!({"team": "power"}));
+
+    let over =
+        json!({"name": "over", "template": "radio", "fields": {"ticket": "FW-2", "note": null}});
+    let created = install.ok(Method::POST, "/v1/flags", Some(over)).await;
+    let expected = json!({"team": "radio", "ticket": "FW-2"});
+    assert_eq!(created["fields"], expected);
+    let shown = install.ok(Method::GET, "/v1/flags/over", None).await;
+    assert_eq!(shown["fields"], expected);
+    let (action, detail) = install.log().await.pop().unwrap();
+    assert_eq!(action, "create_flag");
+    assert_eq!(detail["fields"], expected);
+
+    // A value outside the choices, and a field nobody defined, make no flag.
+    for (fields, refused) in [
+        (json!({"team": "sound"}), StatusCode::BAD_REQUEST),
+        (json!({"tier": "one"}), StatusCode::NOT_FOUND),
+        (json!({"tier": null}), StatusCode::NOT_FOUND),
+    ] {
+        let body = json!({"name": "other", "fields": fields});
+        let (status, answer) = install.send(Method::POST, "/v1/flags", Some(body)).await;
+        assert_eq!(status, refused, "{answer}");
+    }
+    assert_eq!(install.flags().await.len(), 2);
 }
 
 /// IOF-369, IOF-370.

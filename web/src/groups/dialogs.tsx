@@ -13,8 +13,9 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
+import { choicesOn } from "../fields/fields.ts";
 import { useFields } from "../lib/reads.ts";
-import { conditionOf, conditionsOf, draftOf, FIRMWARE, listed, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
+import { conditionOf, conditionsOf, draftOf, FIRMWARE, listable, listed, OPS, opsOf, picks, valuesOf, type Draft, type Group, type Op } from "./conditions.ts";
 import { headingIn, idsOf, sheetOf, sorted, type Sheet } from "./ids.ts";
 
 /** Makes a group with no devices, then shows it where the person may read it. */
@@ -278,16 +279,60 @@ export function RemoveDevices({ group, chosen, project, csrf, onClose, onDone }:
 
 const BLANK: Draft = { field: "", op: "equals", value: "", max: "" };
 
+/** What a condition is against, where its field lists the values it may take: one of them, or
+ * several for a test against a list. A value the field no longer lists stays offered. */
+function ChoiceOf(props: { list: boolean; draft: Draft; choices: string[]; className: string; onChange: (value: string) => void }) {
+  const { list, draft, choices, className, onChange } = props;
+  const held = list ? valuesOf(draft) : draft.value ? [draft.value] : [];
+  const offered = [...held.filter((value) => !choices.includes(value)), ...choices];
+  if (!list) {
+    return (
+      <select aria-label="Value" className={className} value={draft.value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Choose a value</option>
+        {offered.map((value) => (
+          <option key={value} value={value}>
+            {value}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  const unlistable = choices.filter((value) => !listable(value));
+  return (
+    <fieldset className="flex min-w-0 flex-1 basis-24 flex-wrap items-center gap-x-3">
+      <legend className="sr-only">Values</legend>
+      {offered.map((value) => (
+        <label key={value} className="flex min-h-7 cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            className="accent-primary"
+            disabled={!listable(value)}
+            checked={held.includes(value)}
+            onChange={(event) => onChange(offered.filter((each) => (each === value ? event.target.checked : held.includes(each))).join(", "))}
+          />
+          {value}
+        </label>
+      ))}
+      {unlistable.length > 0 && (
+        <p className="w-full text-xs text-ink-muted">A value with a comma, or a space at either end, can't be in a list. Give it a condition of its own.</p>
+      )}
+    </fieldset>
+  );
+}
+
 /** One condition of the form: the field, the test and what it is against. */
 function ConditionRow(props: {
   draft: Draft;
   number: number;
   fields: string[];
   versions: string[];
+  /** The values each field that lists them may take, by its name. */
+  choices: Record<string, string[]>;
   onChange: (draft: Draft) => void;
   onRemove: () => void;
 }) {
-  const { draft, number, fields, versions, onChange, onRemove } = props;
+  const { draft, number, fields, versions, choices, onChange, onRemove } = props;
+  const offered = picks(draft.op) ? choices[draft.field] : undefined;
   const list = listed(draft.op);
   const part = cn(inline, "min-w-0 flex-1 basis-24");
   return (
@@ -299,7 +344,9 @@ function ConditionRow(props: {
         onChange={(event) => {
           const named = event.target.value;
           const ops = opsOf(named, versions);
-          onChange({ ...draft, field: named, op: ops.includes(draft.op) ? draft.op : ops[0]! });
+          // A value of another field is no choice of one that lists its own.
+          const kept = choices[named] || choices[draft.field] ? { value: "", max: "" } : {};
+          onChange({ ...draft, ...kept, field: named, op: ops.includes(draft.op) ? draft.op : ops[0]! });
         }}
       >
         <option value="">Choose a field</option>
@@ -310,13 +357,28 @@ function ConditionRow(props: {
           </option>
         ))}
       </select>
-      <select aria-label="Test" className={part} value={draft.op} onChange={(event) => onChange({ ...draft, op: event.target.value as Op })}>
+      <select aria-label="Test" className={part} value={draft.op} onChange={(event) => {
+          const op = event.target.value as Op;
+          // One value is picked where a list was: its first stays.
+          // One no list can hold goes.
+          const value =
+            choices[draft.field] && listed(draft.op) !== listed(op)
+              ? listed(op)
+                ? listable(draft.value) ? draft.value : ""
+                : (valuesOf(draft)[0] ?? "")
+              : draft.value;
+          onChange({ ...draft, op, value });
+        }}
+      >
         {opsOf(draft.field, versions).map((op) => (
           <option key={op} value={op}>
             {OPS[op]}
           </option>
         ))}
       </select>
+      {offered ? (
+        <ChoiceOf list={list} draft={draft} choices={offered} className={part} onChange={(value) => onChange({ ...draft, value })} />
+      ) : (
       <input
         aria-label={draft.op === "range" ? "Lowest" : list ? "Values" : "Value"}
         placeholder={draft.op === "range" ? "1.0.0" : draft.op === "starts_with" ? "1FT, 1FM" : list ? "oslo, bergen" : undefined}
@@ -324,6 +386,7 @@ function ConditionRow(props: {
         value={draft.value}
         onChange={(event) => onChange({ ...draft, value: event.target.value })}
       />
+      )}
       {draft.op === "range" && (
         <input
           aria-label="Highest"
@@ -395,6 +458,7 @@ export function SetConditions({ group, project, csrf, onClose }: Context & { gro
           number={at + 1}
           fields={defined.data?.device ?? []}
           versions={defined.data?.versions ?? []}
+          choices={choicesOn(defined.data, "device")}
           onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
           onRemove={() => setDrafts(drafts.filter((_, index) => index !== at))}
         />

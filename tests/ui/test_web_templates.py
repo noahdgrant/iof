@@ -51,7 +51,7 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
     app.confirm("Create")
 
     made = row(app, "radio-change")
-    for said in ["Description: A change to the radio", "Limits: firmware 2.0.0; hardware rev-b", "Owners: radio", "Details: ticket=UI-12", "Group lab: on"]:
+    for said in ["Description: A change to the radio", "Limits: firmware 2.0.0; hardware rev-b", "Owners: radio", "Flag fields: ticket=UI-12", "Group lab: on"]:
         expect(made).to_contain_text(said)
     app.check("templates")
     assert detail(app, "create_flag_template") == {
@@ -336,7 +336,7 @@ def test_a_templates_details_start_each_flag_made_from_it(app, seeded):
     dialog = app.dialog()
     # With no flag fields, the form says where they are defined.
     app.button("Create").click()
-    details = dialog.get_by_role("group", name="Details")
+    details = dialog.get_by_role("group", name="Flag fields")
     expect(details).to_contain_text("The project has no flag fields. They are defined in Project settings.")
     app.check("create-no-details")
     dialog.get_by_role("button", name="Cancel").click()
@@ -351,7 +351,7 @@ def test_a_templates_details_start_each_flag_made_from_it(app, seeded):
     details.get_by_label("ticket_state").select_option("pending")
     app.check("create-with-details")
     app.confirm("Create")
-    expect(row(app, "sensor-change")).to_contain_text("Details: ticket_state=pending")
+    expect(row(app, "sensor-change")).to_contain_text("Flag fields: ticket_state=pending")
     assert detail(app, "create_flag_template")["fields"] == {"ticket_state": "pending"}
 
     seeded.api("POST", "/v1/flags", {"name": "adaptive-sampling", "template": "sensor-change"})

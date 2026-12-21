@@ -31,7 +31,7 @@ it("says what a template gives, part by part, and nothing for an empty one", () 
     "Description: Behind a ticket",
     "Limits: firmware 2.0.0 and later; hardware B",
     "Owners: radio, key 4, which is gone",
-    "Details: ticket=UI-12",
+    "Flag fields: ticket=UI-12",
     "All devices: 25%",
     "Group beta: on",
   ]);
