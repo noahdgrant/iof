@@ -559,6 +559,36 @@ async fn an_edit_decided_over_another_is_refused() {
     );
 }
 
+/// A device that comes to be held while the hooks decide is more than they were asked about.
+#[tokio::test]
+async fn a_release_that_turns_on_more_than_the_hooks_were_asked_about_is_refused() {
+    let fleet = Fleet::tiered().await;
+    fleet.edit(TIER, json!({"must_be_known": true})).await;
+    let service = MockServer::start().await;
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(json!({"allow": true}))
+        .set_delay(std::time::Duration::from_secs(2));
+    Mock::given(matchers::method("POST"))
+        .respond_with(slow)
+        .mount(&service)
+        .await;
+    let hook = json!({"url": service.uri(), "timeout_ms": 30000, "on_no_answer": "deny"});
+    fleet.done(Method::POST, "/v1/decision-hooks", hook).await;
+    let release = fleet.send(Method::PATCH, TIER, Some(json!({"must_be_known": false})));
+    let meanwhile = async {
+        while asked(&service).await.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        fleet.reports("d5", 1, None).await;
+    };
+    let ((status, said), ()) = tokio::join!(release, meanwhile);
+    assert_eq!(status, StatusCode::CONFLICT, "{said}");
+    assert_eq!(
+        fleet.read("/v1/fields").await["must_be_known"],
+        json!(["tier"])
+    );
+}
+
 #[tokio::test]
 async fn an_edit_that_changes_nothing_is_not_logged_and_an_unknown_part_is_refused() {
     let fleet = Fleet::new().await;

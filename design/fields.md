@@ -144,7 +144,7 @@ A device's page and `GET /v1/devices/{id}` name each such field the device has n
 
 It holds off devices that no group is known to hold, so what a [decision hook](decision-hooks.md#what-is-asked-about) is asked counts them: removing such a setting, or setting a held device on, can turn a flag on. Changing the group's conditions so that they no longer use the field releases them too, and as group membership it asks no hook.
 
-Taking the mark off a field releases them as well, and no group's membership changes, so the hooks [are asked](decision-hooks.md#what-is-asked-about) about each flag it turns on for some device (IOF-407). The definition and the counts are read again once they answer, and an edit that would now do something else is refused with 409. Marking a field asks nothing (IOF-224).
+Taking the mark off a field releases them as well, and no group's membership changes, so the hooks [are asked](decision-hooks.md#what-is-asked-about) about each flag it turns on for some device (IOF-407). The definition and the counts are read again once they answer, and an edit that would now turn a flag on, or on for more devices, than the hooks were asked about is refused with 409. Marking a field asks nothing (IOF-224).
 
 ### Fields a device reports
 

@@ -281,6 +281,32 @@ async fn fields_replace_the_connectors_values_and_a_check_in_without_them_keeps_
     assert_eq!(fleet.values().await.0, json!({"site": "oslo"}));
 }
 
+/// A value an operator gave stays when the connector comes to set the field, until the
+/// connector gives one of its own.
+#[tokio::test]
+async fn a_value_given_before_the_connector_set_the_field_stays_until_it_gives_one() {
+    let fleet = Fleet::new().await;
+    fleet.define(json!({"on": "device", "name": "site"})).await;
+    let oslo = json!({"fields": {"site": "oslo"}});
+    fleet.done(Method::PUT, "/v1/devices/d1/fields", oslo).await;
+    let connector = json!({"connector": true, "must_be_known": false});
+    fleet
+        .done(Method::PATCH, "/v1/fields/device/site", connector)
+        .await;
+
+    fleet.checks_in(json!({"fields": {}})).await;
+    let (fields, sources) = fleet.values().await;
+    assert_eq!(fields, json!({"site": "oslo"}));
+    assert_eq!(sources["site"]["given_by"], "operator");
+
+    fleet.checks_in(json!({"fields": {"site": "bergen"}})).await;
+    let (fields, sources) = fleet.values().await;
+    assert_eq!(fields, json!({"site": "bergen"}));
+    assert_eq!(sources["site"].get("given_by"), None);
+    fleet.checks_in(json!({"fields": {}})).await;
+    assert_eq!(fleet.values().await.0, Value::Null);
+}
+
 #[tokio::test]
 async fn a_name_that_is_not_a_connector_field_is_ignored() {
     let fleet = Fleet::new().await;
