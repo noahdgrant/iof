@@ -268,7 +268,13 @@ export function EditField({ field, project, csrf, onClose }: Context & { field: 
       ready={edit !== undefined && whole(draft) && (!requires || counted !== undefined)}
       refused={requires ? error?.message : undefined}
       replaces={now === undefined ? readOf(field) : now && readOf(now)}
-      change={() => operator(project).PATCH("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf }, body: { ...edit, was: readOf(field) } })}
+      change={() =>
+        operator(project).PATCH("/v1/fields/{on}/{name}", {
+          params: { path: { on, name } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { ...edit, was: readOf(field) },
+        })
+      }
     >
       <Parts on={on} field={field} draft={draft} onChange={setDraft}>
         {requires && !error && (

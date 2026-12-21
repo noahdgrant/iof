@@ -81,6 +81,24 @@ it("an edit says what it read of the field, every part of it", () => {
     makes_groups: { site: { max_groups: 20 } },
     choices: { device: { tier: ["gold", "basic"] } },
   });
-  expect(readOf(site!)).toEqual({ version: false, reported: false, connector: true, plugin: false, must_be_known: true, makes_groups: true, max_groups: 20, choices: [] });
-  expect(readOf(tier!)).toEqual({ version: false, reported: false, connector: false, plugin: false, must_be_known: false, makes_groups: false, max_groups: null, choices: ["gold", "basic"] });
+  expect(readOf(site!)).toEqual({
+    version: false,
+    reported: false,
+    connector: true,
+    plugin: false,
+    must_be_known: true,
+    makes_groups: true,
+    max_groups: 20,
+    choices: [],
+  });
+  expect(readOf(tier!)).toEqual({
+    version: false,
+    reported: false,
+    connector: false,
+    plugin: false,
+    must_be_known: false,
+    makes_groups: false,
+    max_groups: null,
+    choices: ["gold", "basic"],
+  });
 });
