@@ -1,4 +1,4 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(CMakeLists\.txt|flags/[^/]+|src/(greeting|main)\.c)$
+docs ^(CMakeLists\.txt|flags/[^/]+|src/(behaviour\.h|greeting\.c|main\.c))$
 linux ^flags/
 linux-sample .
