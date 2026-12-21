@@ -1,0 +1,2 @@
+# Samples the sensor less often while its readings are steady.
+# Changes while the firmware runs.

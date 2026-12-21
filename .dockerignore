@@ -9,6 +9,7 @@
 !connectors/tcp/
 !connectors/serial/
 !samples/linux/serial/
+!samples/linux/demo/
 !samples/quickstart/
 !samples/demo/
 !scripts/apt-install.sh

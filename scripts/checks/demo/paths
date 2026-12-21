@@ -13,6 +13,7 @@
 ^docs/demo\.md$
 ^protocol/
 ^samples/demo/
+^samples/linux/demo/
 ^samples/linux/serial/
 ^samples/quickstart/
 ^scripts/(apt-install|end-to-end-lib|retry|test-demo)\.sh$

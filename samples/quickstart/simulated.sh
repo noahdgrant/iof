@@ -26,14 +26,14 @@ wait_until() {
 }
 
 # make_signing_key: the server's signing key, $dir/signing-key.pem. The devices accept flag
-# sets from this key alone, so the sample is built again with its public half, in place of
-# the repository's published test key.
+# sets from this key alone, so their program is built again with its public half, in place of
+# the repository's published test key: in device_build, /opt/sample unless the caller sets it.
 make_signing_key() {
   openssl ecparam -name prime256v1 -genkey -noout -out "$dir/signing-key.pem"
   openssl ec -in "$dir/signing-key.pem" -pubout -outform DER 2>/dev/null | tail -c 65 |
     od -An -v -tx1 | sed 's/\([0-9a-f][0-9a-f]\)/0x\1,/g' \
     >/src/samples/linux/serial/src/operator_key.inc
-  cmake --build /opt/sample >"$dir/build.log" 2>&1 || { cat "$dir/build.log" >&2; exit 1; }
+  cmake --build "${device_build:-/opt/sample}" --parallel >"$dir/build.log" 2>&1 || { cat "$dir/build.log" >&2; exit 1; }
 }
 
 # write_config <port> [<extra>]: the server's configuration, $dir/iof.toml, plain HTTP on
@@ -69,15 +69,16 @@ start_server() {
 }
 
 # launch_device <device ID> <connector key> [<option>...]: the Linux sample as a simulated
-# device, given the options, such as --firmware 1.2.0, and the serial connector between it
-# and the server over a pseudo terminal. Their output is the caller's. The device fails the
-# trial of its flag while $dir/<device ID>.broken exists. Returns once the connector has
-# started, before the device has checked in, so that several devices start side by side.
+# device, or the program device_program names when the caller sets it, given the options,
+# such as --firmware 1.2.0, and the serial connector between it and the server over a pseudo
+# terminal. Their output is the caller's. The sample fails the trial of its flag while
+# $dir/<device ID>.broken exists. Returns once the connector has started,
+# before the device has checked in, so that several devices start side by side.
 launch_device() {
   local id=$1 key=$2
   shift 2
-  /opt/sample/iof-linux-sample --pty --fail-file "$dir/$id.broken" "$@" "$id" "$dir/state-$id" \
-    "/dev/shm/iof-$id" "$dir/tty-$id" &
+  "${device_program:-/opt/sample/iof-linux-sample}" --pty --fail-file "$dir/$id.broken" \
+    "$@" "$id" "$dir/state-$id" "/dev/shm/iof-$id" "$dir/tty-$id" &
   pids+=($!)
   wait_until test -L "$dir/tty-$id"
   IOF_CONNECTOR_KEY="$key" python3 /src/connectors/serial/serial_connector.py \

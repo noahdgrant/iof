@@ -119,8 +119,8 @@ CMD ["start.sh"]
 FROM ghcr.io/dexidp/dex:v2.44.0@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86 AS dex
 
 # The demo image, iof-demo (docs/demo.md, samples/demo): both programs as they are
-# released, with the web UI, Dex to sign in with, the rollout schedules plugin installed and
-# off, sample flags, a device field and a flag field, and simulated devices.
+# released, with the web UI, Dex to sign in with, the rollout schedules plugin, people at each
+# access level, teams, sample flags, a device field and a flag field, and simulated devices.
 # NOT FOR PRODUCTION: it serves plain HTTP, its server says so in its log and on every page,
 # and each start makes its keys and secrets anew.
 #   docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 iof-demo
@@ -130,7 +130,13 @@ COPY --from=build /out/bin/iof /usr/local/libexec/iof
 COPY --from=dex /usr/local/bin/dex /usr/local/bin/dex
 COPY --from=dex /srv/dex/web /srv/dex/web
 COPY --from=plugins /out/plugins/iof-plugin-rollout-schedules.wasm /usr/local/lib/iof/
-COPY samples/demo/dex.yaml samples/demo/devices.txt /etc/iof-demo/
+# The simulated devices' own program, built here so that a start only compiles the new public
+# key in, as the Linux sample is above.
+COPY samples/linux/demo/ samples/linux/demo/
+RUN cmake -S samples/linux/demo -B /opt/demo-device \
+    && cmake --build /opt/demo-device --parallel \
+    && chown -R iof /opt/demo-device
+COPY samples/demo/dex.yaml samples/demo/devices.txt samples/demo/people.txt /etc/iof-demo/
 COPY --chmod=755 samples/demo/start.sh samples/demo/sign-in.py /usr/local/bin/
 USER iof
 EXPOSE 8080 5556

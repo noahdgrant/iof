@@ -7,7 +7,7 @@ What the [quickstart guide](../../docs/quickstart.md) runs. One container holds 
 | [`compose.yaml`](compose.yaml) | The container, built from this checkout, which publishes no port. It is healthy once the devices have checked in |
 | [`start.sh`](start.sh) | What the container runs: it makes a signing key and the server's configuration, builds the Linux sample with that key's public half, then starts the server with the plugin, grants the plugin the default project, and starts the devices and their connectors |
 | [`iof`](iof) | The `iof` tool inside the container, with the server's address and the operator key `start.sh` made |
-| [`simulated.sh`](simulated.sh) | What `start.sh` shares with the [demo image](../demo/README.md): the key, the server and the simulated devices. A device fails its flag's trial while `/tmp/iof/<device>.broken` exists |
+| [`simulated.sh`](simulated.sh) | What `start.sh` shares with the [demo image](../demo/README.md): the key, the server and the simulated devices. The sample fails its flag's trial while `/tmp/iof/<device>.broken` exists |
 
 ## What you need
 

@@ -1,5 +1,6 @@
-# Dex, the test OIDC provider of the demo image (README.md), with its one user. start.sh
-# writes the ports in place of @IOF_PORT@ and @DEX_PORT@. The browser and iof-server both
+# Dex, the test OIDC provider of the demo image (README.md). start.sh
+# writes the ports in place of @IOF_PORT@ and @DEX_PORT@, and adds the people of people.txt
+# as staticPasswords. The browser and iof-server both
 # reach Dex at the issuer, so the port the container listens on is the one it publishes.
 # Dex keeps everything in memory and makes its signing keys at each start; its client
 # secret for IoF is made at each start too, and comes in IOF_DEMO_CLIENT_SECRET.
@@ -19,9 +20,3 @@ staticClients:
     name: IoF
     secretEnv: IOF_DEMO_CLIENT_SECRET
     redirectURIs: ["http://localhost:@IOF_PORT@/callback"]
-# The user the guide names: you@example.com, with the password try-iof.
-staticPasswords:
-  - email: you@example.com
-    hash: "$2b$10$X2hrPx/t.XPMRn7jANnGT.g5Hr7wqbsRfXmhz9i/HU3YOCsgdvXhq"
-    username: you
-    userID: 9b7a3c52-4f0e-4d8e-9c55-1f6e2b0a7d31
