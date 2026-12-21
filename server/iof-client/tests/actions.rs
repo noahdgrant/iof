@@ -210,7 +210,7 @@ async fn a_flag_is_created_with_limits_that_narrow_its_template_s() {
         description: Some("A darker screen"),
         template: None,
         limits: &limits,
-        fields: &Fields::from([("ticket".to_owned(), "UI-12".to_owned())]),
+        fields: &BTreeMap::from([("ticket".to_owned(), "UI-12".to_owned())]),
     };
     let flag = server
         .client
