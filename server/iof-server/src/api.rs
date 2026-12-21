@@ -724,6 +724,10 @@ struct NewFlag {
     /// The flag's limits from the start, which narrow the template's (IOF-368, IOF-369).
     #[serde(default)]
     limits: Option<Limits>,
+    /// The flag's field values from the start. Each takes the place of the template's value
+    /// of that field, and `null` leaves the flag with none (IOF-225).
+    #[serde(default)]
+    fields: Option<std::collections::BTreeMap<String, Option<String>>>,
 }
 
 async fn create_flag(
@@ -740,6 +744,7 @@ async fn create_flag(
         flag.description,
         flag.template.as_deref(),
         flag.limits.as_ref(),
+        flag.fields.as_ref(),
     )
     .await
 }
@@ -801,6 +806,7 @@ async fn create_flags(
         &flags,
         batch.template.as_deref(),
         batch.limits.as_ref(),
+        None,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(json!({"flags": created}))).into_response())

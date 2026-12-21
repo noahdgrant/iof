@@ -31,8 +31,8 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Fleet",
     pages: [
       { to: "/devices", label: "Devices" },
-      { to: "/groups", label: "Groups" },
       { to: "/device-fields", label: "Device fields", shown: ({ level }) => level !== null },
+      { to: "/groups", label: "Groups" },
     ],
   },
   {

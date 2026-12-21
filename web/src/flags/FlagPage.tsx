@@ -24,7 +24,7 @@ import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.ts
 import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { flagQuery } from "./editing.tsx";
-import { Details, EditDetails } from "./fields.tsx";
+import { EditFlagFields, FlagFields } from "./fields.tsx";
 import { Freeze, FrozenBadge, Unfreeze } from "./freeze.tsx";
 import { CLOSED, type Outcome } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
@@ -308,12 +308,12 @@ export function FlagPage() {
           onAdd={() => setAsked({ kind: "add-owner" })}
           onRemove={(owner) => setAsked({ kind: "remove-owner", owner })}
         />
-        <Details
+        <FlagFields
           flag={flag}
           project={project}
           // The server tells the project's fields to anyone with a level.
           readsFields={session.data.level !== null}
-          onEdit={describes("flags.create") ? () => setAsked({ kind: "details" }) : undefined} />
+          onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined} />
       </div>
 
       <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create")} />
@@ -390,7 +390,7 @@ export function FlagPage() {
         />
       )}
       {asked?.kind === "limits" && <SetLimits {...context} name={flag.name} />}
-      {asked?.kind === "details" && <EditDetails {...context} name={flag.name} />}
+      {asked?.kind === "fields" && <EditFlagFields {...context} name={flag.name} />}
       {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
       {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (

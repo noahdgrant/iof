@@ -11,7 +11,9 @@ import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { devicesWord } from "../lib/count.ts";
-import { useDeviceSearch, useGroupSearch, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
+import { choicesOn } from "../fields/fields.ts";
+import { FieldValue } from "../fields/value.tsx";
+import { useDeviceSearch, useFields, useGroupSearch, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import { creates as createsWords, gives, turnsOn } from "../templates/template.ts";
 import type { Flag } from "./describe.ts";
@@ -317,6 +319,16 @@ export function CreateFlag(props: Context) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [hardware, setHardware] = useState<string[]>([]);
   const limits = limitsOf(drafts, hardware);
+  const defined = useFields(project);
+  // Only what the person set: the template's values show through the rest.
+  const [set, setSet] = useState<Record<string, string>>({});
+  const given = chosen?.fields ?? {};
+  // Left empty, a field the template gives a value is to have none. One deleted since is left out.
+  const fields = Object.fromEntries(
+    (defined.data?.flag ?? []).flatMap((each) => (set[each] || (set[each] === "" && given[each]) ? [[each, set[each] || null]] : [])),
+  );
+  // The fields are shown with their values below.
+  const starts = chosen ? gives({ ...chosen, fields: {} }) : [];
   const flag = name.trim();
   // The name and limits as they rest, so a preview is not read for each key typed.
   const typed = JSON.stringify([flag, limits]);
@@ -335,7 +347,7 @@ export function CreateFlag(props: Context) {
       refused={
         gone !== undefined
           ? `The template ${gone} was deleted. Choose another.`
-          : (templates.error ?? requirement.error ?? (chosen && rests ? creates.error : null))?.message
+          : (templates.error ?? requirement.error ?? defined.error ?? (chosen && rests ? creates.error : null))?.message
       }
       change={() =>
         operator(project).POST("/v1/flags", {
@@ -346,6 +358,7 @@ export function CreateFlag(props: Context) {
             // Left empty, a template's own description is the flag's.
             ...(chosen && description.trim() === "" ? {} : { description: description.trim() }),
             ...(limits && limited(limits) ? { limits } : {}),
+            ...(Object.keys(fields).length > 0 ? { fields } : {}),
           },
         })
       }
@@ -385,11 +398,11 @@ export function CreateFlag(props: Context) {
       {chosen && (
         <div aria-label="What the template gives" role="group" className="mb-1 rounded-md bg-surface-muted px-3 py-2 text-xs">
           <p className="mb-1 text-ink-muted">The flag starts with what {chosen.name} gives, and you as an owner:</p>
-          {gives(chosen).length === 0 ? (
-            <p>Nothing else.</p>
+          {starts.length === 0 ? (
+            <p>{Object.keys(given).length > 0 ? "Its values of the flag fields below." : "Nothing else."}</p>
           ) : (
             <ul>
-              {gives(chosen).map((line) => (
+              {starts.map((line) => (
                 <li key={line} className="break-words">
                   {line}
                 </li>
@@ -405,6 +418,20 @@ export function CreateFlag(props: Context) {
         onDrafts={setDrafts}
         onHardware={setHardware}
       />
+      {defined.data && defined.data.flag.length > 0 && (
+        <fieldset className="mt-3">
+          <legend className="mb-1 font-semibold">Flag fields</legend>
+          {defined.data.flag.map((each) => (
+            <Labelled key={each} label={each}>
+              <FieldValue
+                value={set[each] ?? given[each] ?? ""}
+                choices={choicesOn(defined.data, "flag")[each]}
+                onChange={(value) => setSet({ ...set, [each]: value })}
+              />
+            </Labelled>
+          ))}
+        </fieldset>
+      )}
       <ReachLine>
         {chosen && creates.data && rests && (
           <>

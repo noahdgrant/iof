@@ -546,7 +546,7 @@
       "post": {
         "operationId": "createFlag",
         "summary": "Create a flag",
-        "description": "With a `template`, the flag has what the template gives it from the start, and with `limits` it has those limits, narrowing the template's; with either, the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
+        "description": "With a `template`, the flag has what the template gives it from the start, and with `limits` it has those limits, narrowing the template's. With `fields` it has those custom field values, each over the template's. With any of the three, the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
         "requestBody": {
           "required": true,
           "content": {
@@ -569,7 +569,7 @@
             }
           },
           "400": {
-            "description": "The body or a path parameter is malformed, or the project requires a template and none is named",
+            "description": "The body or a path parameter is malformed, or a field value is not text or not one of its field's choices, or the project requires a template and none is named",
             "content": {
               "application/json": {
                 "schema": {
@@ -609,7 +609,7 @@
             }
           },
           "404": {
-            "description": "No flag template has that name, or a system admin named a project that does not exist",
+            "description": "No flag template or flag field has that name, or a system admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -10569,6 +10569,16 @@
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "The flag's firmware and hardware limits from the start, written in the transaction that creates it. With a template they narrow the template's limits: the flag may run only where both allow, a free-form version stays only where both name it, and a result with no firmware version or no hardware revision is refused with 409"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The flag's custom field values from the start, by field. With a template, each takes the place of the template's value of that field, `null` leaves the flag with none, and the template's others stay"
           }
         },
         "additionalProperties": false

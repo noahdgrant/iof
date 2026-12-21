@@ -16,7 +16,7 @@ Choose **Flag templates** under Release, and press **Create**. Give the template
 - **Settings: who the new flag is on for**: a setting for **All devices**, and **Add group** for each group, each served on, off or a percentage.
 - **Firmware the flag works on** and **Hardware revisions it works on**, with **Add firmware** and **Add hardware revision**.
 - **Owners, beside whoever creates the flag**: keys, people, teams or plugins.
-- **Details**: a value for each flag field the project has, a list of its choices or a box of text.
+- **Flag fields**: a value for each flag field the project has, a list of its choices or a box of text.
 - A section for each attachment a plugin on in the project declares, such as **Rollout** where the rollout schedules plugin is on.
 
 Press **Create**. The list shows each template with what it gives a new flag. Choose a template's name to edit it or delete it. A template can name only the groups, flag fields and owners the project has; where one it names is removed later, creating a flag from it is refused until the template is set again.

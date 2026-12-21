@@ -320,15 +320,47 @@ def test_a_flags_limits_are_set(app, seeded):
     expect(rule).to_contain_text("Not in use")
 
 
+def test_the_link_to_the_content_is_seen_over_the_rail(app, seeded):
+    app.sign_in()
+    app.page.keyboard.press("Tab")
+    link = app.page.get_by_role("link", name="Skip to content")
+    expect(link).to_be_focused()
+    assert link.evaluate(
+        "link => { const at = link.getBoundingClientRect();"
+        " return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === link }"
+    )
+
+
+@pytest.mark.changes("POST /v1/flags")
+def test_a_flag_is_created_with_its_flag_fields_over_a_templates(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
+    seeded.api("POST", "/v1/fields", {"on": "flag", "name": "team", "choices": ["radio", "power"]})
+    seeded.api("POST", "/v1/flag-templates", {"name": "sensor", "fields": {"ticket": "FW-1", "team": "radio"}})
+    app.sign_in()
+    app.button("Create").click()
+    dialog = app.dialog()
+    fields = dialog.get_by_role("group", name="Flag fields")
+    dialog.get_by_label("Name").fill("adaptive-sampling")
+    fields.get_by_label("ticket").fill("FW-2")
+    dialog.get_by_label("Template").select_option("sensor")
+    # What was typed stays, and the template's value shows where nothing was.
+    expect(fields.get_by_label("ticket")).to_have_value("FW-2")
+    expect(fields.get_by_label("team")).to_have_value("radio")
+    fields.get_by_label("team").select_option("")
+    app.check("create-with-flag-fields")
+    app.confirm("Create")
+    assert seeded.api("GET", "/v1/flags/adaptive-sampling")["fields"] == {"ticket": "FW-2"}
+
+
 @pytest.mark.changes("PUT /v1/flags/{name}/fields")
 def test_a_flags_details_are_set(app, seeded):
     app.open_flag("new-ui")
-    details, dialog = app.region("Details"), app.dialog()
+    details, dialog = app.region("Flag fields"), app.dialog()
     # With no flag fields, the section says where they are defined.
     expect(details).to_contain_text("The project has no flag fields. They are defined in Project settings.")
     expect(details.get_by_role("link", name="Project settings")).to_be_visible()
     app.check("no-details")
-    details.get_by_role("button", name="Edit details").click()
+    details.get_by_role("button", name="Edit flag fields").click()
     app.confirms("The project has no flag fields.")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     dialog.get_by_role("button", name="Cancel").click()
@@ -339,8 +371,8 @@ def test_a_flags_details_are_set(app, seeded):
     # Every flag field is listed, with No value for one the flag has not set.
     expect(details.locator("dt")).to_have_text(["area", "ticket"])
     expect(details.locator("dd")).to_have_text(["No value", "No value"])
-    details.get_by_role("button", name="Edit details").click()
-    expect(dialog.get_by_role("heading", name="Edit details")).to_be_visible()
+    details.get_by_role("button", name="Edit flag fields").click()
+    expect(dialog.get_by_role("heading", name="Edit flag fields")).to_be_visible()
     expect(dialog.get_by_role("link", name="Project settings")).to_be_visible()
     dialog.get_by_label("ticket").fill("FW-212")
     dialog.get_by_label("area").fill("display")
@@ -351,7 +383,7 @@ def test_a_flags_details_are_set(app, seeded):
     app.check("details")
 
     # It starts with what is there, so changing one keeps the other.
-    details.get_by_role("button", name="Edit details").click()
+    details.get_by_role("button", name="Edit flag fields").click()
     expect(dialog.get_by_label("area")).to_have_value("display")
     dialog.get_by_label("ticket").fill("")
     app.confirm("Save")
@@ -393,7 +425,7 @@ def test_limits_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded
 def test_details_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
     app.open_flag("new-ui")
-    details, dialog = app.region("Details"), app.dialog()
+    details, dialog = app.region("Flag fields"), app.dialog()
     ticket, save = dialog.get_by_label("ticket"), dialog.get_by_role("button", name="Save")
     defined = app.server.api("GET", "/v1/fields")
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "area"})
@@ -401,7 +433,7 @@ def test_details_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seede
     # The definitions are older than the flag, and lack the field it has a value of.
     app.page.route("**/api/v1/fields", lambda route: route.fulfill(json=defined))
 
-    details.get_by_role("button", name="Edit details").click()
+    details.get_by_role("button", name="Edit flag fields").click()
     expect(dialog.get_by_label("area")).to_have_value("display")
     ticket.fill("FW-1")
 
@@ -813,7 +845,7 @@ def test_a_member_changes_the_flags_they_own_and_nothing_of_another(app, seeded)
     app.settle()
     app.open("flags/new-ui")
     app.heading("new-ui")
-    for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit details", "Delete"]:
+    for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit flag fields", "Delete"]:
         expect(app.button(offered)).to_be_visible()
     app.check("member-own-flag")
     app.settle()
@@ -1070,9 +1102,9 @@ def test_a_visible_page_reads_again_every_10_seconds_and_when_it_is_shown(app, s
 def test_a_flag_field_with_choices_is_set_from_a_list_of_them(app, seeded):
     app.server.api("POST", "/v1/fields", {"on": "flag", "name": "state", "choices": ["open", "done"]})
     app.open_flag("new-ui")
-    details, dialog = app.region("Details"), app.dialog()
+    details, dialog = app.region("Flag fields"), app.dialog()
     expect(details).to_contain_text("No value")
-    details.get_by_role("button", name="Edit details").click()
+    details.get_by_role("button", name="Edit flag fields").click()
     state = dialog.get_by_label("state")
     expect(state.locator("option")).to_have_text(["No value", "open", "done"])
     state.select_option("done")

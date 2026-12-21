@@ -116,6 +116,22 @@
 }
 
 @layer base {
+  /* The height of what stays above every page: the banner of an install for trying IoF. */
+  :root {
+    --above: 0px;
+  }
+  @media (min-width: 768px) {
+    :root:has(.not-for-production) {
+      --above: 32px;
+    }
+    .not-for-production {
+      height: var(--above);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+
   body {
     background: var(--canvas);
     color: var(--ink);
@@ -153,6 +169,22 @@
 /* A guide, as the server writes it from Markdown (docs/DocsPage.tsx, docs/Content.tsx):
    type for reading, its contents beside it on a wide window, and code in the theme's colours. */
 @layer components {
+  /* The page and the rail beside it are drawn apart. A fast scroll shows what the browser has
+     not drawn yet as white: the rail stays where it is, and the page, a layer of its own, is
+     drawn ahead. The page's own background keeps its text smooth. */
+  .page {
+    background: var(--canvas);
+    will-change: transform;
+  }
+  @media (min-width: 768px) {
+    .rail.beside {
+      position: sticky;
+      top: var(--above);
+      align-self: flex-start;
+      height: calc(100vh - var(--above));
+      overflow-y: auto;
+    }
+  }
   /* The Docs pages, centred in the space beside the rail (docs/routes.ts). */
   .docs {
     display: flex;
@@ -434,7 +466,7 @@
   .toc {
     display: none;
     position: sticky;
-    top: 18px;
+    top: calc(18px + var(--above));
     font-size: 13px;
   }
   @media (min-width: 1100px) {

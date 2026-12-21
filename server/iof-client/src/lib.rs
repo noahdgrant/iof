@@ -699,6 +699,9 @@ pub struct NewFlag<'a> {
     pub template: Option<&'a str>,
     /// The flag's limits, which narrow the template's. Empty lists add none.
     pub limits: &'a Limits,
+    /// The flag's custom field values. Each takes the place of the template's value of that
+    /// field, `None` leaves the flag with none, and the template's others stay.
+    pub fields: &'a BTreeMap<String, Option<String>>,
 }
 
 /// A flag to create with others, for [`Client::create_flags`].
@@ -2146,12 +2149,13 @@ impl Client {
             description,
             template: Some(template),
             limits: &Limits::default(),
+            fields: &BTreeMap::new(),
         };
         self.create_flag_with(name, &new).await
     }
 
-    /// Creates a flag with its limits from the start, written in the same change, and
-    /// answers the flag as [`Client::flag`] has it. With a template, the limits narrow the
+    /// Creates a flag with its limits and field values from the start, written in the same
+    /// change, and answers the flag as [`Client::flag`] has it. With a template, the limits narrow the
     /// template's; one that would leave the flag no firmware version or no hardware revision
     /// is refused with [`Error::Conflict`].
     pub async fn create_flag_with(
@@ -2159,7 +2163,7 @@ impl Client {
         name: &str,
         new: &NewFlag<'_>,
     ) -> Result<FlagDetail, Error> {
-        let mut body = json!({"name": name, "limits": new.limits});
+        let mut body = json!({"name": name, "limits": new.limits, "fields": new.fields});
         if let Some(description) = new.description {
             body["description"] = json!(description);
         }

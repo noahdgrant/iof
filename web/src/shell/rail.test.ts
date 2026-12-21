@@ -26,6 +26,11 @@ it("shows the project settings to the project's admins alone", () => {
   expect(shown("viewer")).toBe(false);
 });
 
+it("puts Device fields before Groups, which are made from them", () => {
+  const fleet = RAIL.find(({ heading }) => heading === "Fleet")!;
+  expect(fleet.pages.map(({ label }) => label)).toEqual(["Devices", "Device fields", "Groups"]);
+});
+
 it("has no Roles page: the four levels are fixed", () => {
   expect(RAIL.flatMap(({ pages }) => pages).map(({ to }) => to)).not.toContain("/roles");
 });

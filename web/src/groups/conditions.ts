@@ -26,6 +26,12 @@ const TEXT_OPS: Op[] = ["equals", "not_equals", "in", "not_in", "starts_with"];
 /** Whether the test is against a list of values, which its form takes with commas between. */
 export const listed = (op: Op): boolean => op === "in" || op === "not_in" || op === "starts_with";
 
+/** Whether the test is against whole values, so a field's choices are what it can be against. */
+export const picks = (op: Op): boolean => op === "equals" || op === "not_equals" || op === "in" || op === "not_in";
+
+/** Whether a list can hold the value: the API refuses one with a comma or a space at either end. */
+export const listable = (value: string): boolean => !value.includes(",") && value.trim() === value;
+
 /** The tests a field takes: only a version is compared, and firmware is only compared. */
 export function opsOf(field: string, versions: string[]): Op[] {
   if (field === FIRMWARE) return VERSION_OPS;
@@ -63,11 +69,14 @@ export const draftOf = ({ field, op, value, values, min, max }: Condition): Draf
   max: max ?? "",
 });
 
+/** The values of a list as its form holds them. */
+export const valuesOf = ({ value }: Pick<Draft, "value">): string[] => value.split(",").map((each) => each.trim()).filter(Boolean);
+
 /** The condition a form holds, or nothing while a part of it is missing. */
 export function conditionOf({ field, op, value, max }: Draft): Condition | undefined {
   if (field === "") return undefined;
   if (listed(op)) {
-    const values = value.split(",").map((each) => each.trim()).filter(Boolean);
+    const values = valuesOf({ value });
     return values.length > 0 ? { field, op, values } : undefined;
   }
   if (op === "range") return value && max ? { field, op, min: value, max } : undefined;
