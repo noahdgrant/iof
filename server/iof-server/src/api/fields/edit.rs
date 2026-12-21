@@ -109,12 +109,20 @@ impl FieldEdit {
 }
 
 impl FieldEdit {
-    /// Why `self`, read as `was`, holds what no field could, where a part alone or the
-    /// sources together show it: a caller is not told to read again what reading can't mend.
+    /// Why `self`, read as `was`, holds what no field could, where its name, its group limit or
+    /// its choices alone, or its sources together, show it: a caller is not told to read again what reading can't mend.
     /// A `was` whose parts only conflict with each other otherwise is told the field differs.
     fn malformed(&self) -> Option<String> {
         if self.was.is_some() {
             return Some("it holds no \"was\"".to_owned());
+        }
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+        if let Some(name) = &self.name
+            && (name.is_empty() || !name.bytes().all(plain))
+        {
+            return Some(
+                "a field's name is one or more ASCII letters, digits, \"-\" and \"_\"".to_owned(),
+            );
         }
         let sources = [self.reported, self.connector, self.plugin];
         if sources

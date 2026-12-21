@@ -664,6 +664,7 @@ async fn an_edit_from_an_unchanged_read_of_any_kind_of_field_is_made() {
     // A read no field could have is refused as such, not as one to read again.
     for malformed in [
         json!({"max_groups": 0}),
+        json!({"name": "a=b"}),
         json!({"choices": ["a", "a"]}),
         json!({"connector": true, "plugin": true}),
     ] {

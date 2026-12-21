@@ -1130,10 +1130,19 @@ fn made_groups(state: &State) -> BTreeMap<(String, String), String> {
             _ => None,
         }
     });
-    // Of two a project already holds for one value, the first by name is the one named.
-    let mut by_value = BTreeMap::new();
-    for (key, name) in made {
-        by_value.entry(key).or_insert(name);
+    // Of two a project already holds for one value, the one a check-in takes first, named
+    // `field=value`, is the one named, and otherwise the first by name.
+    let mut by_value: BTreeMap<(String, String), String> = BTreeMap::new();
+    for ((field, value), name) in made {
+        let named = name == format!("{field}={value}");
+        by_value
+            .entry((field, value))
+            .and_modify(|kept| {
+                if named {
+                    kept.clone_from(&name);
+                }
+            })
+            .or_insert(name);
     }
     by_value
 }
