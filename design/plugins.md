@@ -41,7 +41,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ### Non-goals
 
-- **Any plugin on by default** (IOF-208): the one that ships, [rollout schedules](rollout-schedules.md), is off until a system admin turns it on, so a new or upgraded install runs none.
+- **Any plugin on by default** (IOF-208): the ones that ship, [rollout schedules](rollout-schedules.md) and [lookup](lookup.md#the-lookup-plugin), are off until a system admin turns them on, so a new or upgraded install runs none.
 - **Pages of a plugin's own:** settings and status are all it shows (IOF-207).
 - **A registry** to fetch plugins from: the operator gives the server the file.
 
@@ -112,7 +112,7 @@ A call names a project as the grant named it when the call began. A project rena
 
 ### Limits and failure
 
-A plugin is held to `memory_bytes` and `call_timeout_ms`. Memory counts the instance's linear memories and tables. The time counts one call, not including what its operations wait for in the server, such as a decision hook.
+A plugin is held to `memory_bytes` and `call_timeout_ms`. Memory counts the instance's linear memories and tables. The time counts one call's own work and its HTTP requests. It leaves out what its operations wait for in the server, such as a decision hook, however long, and what its other host functions that touch the database wait for, its storage, `emit`, the clock, timers and the check `fetch` makes before it sends, up to as long again as the limit over the call, after which waiting counts. So a busy database does not stop a plugin, and one that loops on a host function is still stopped. An HTTP request gives up once a tenth of the call's limit is left, whatever its `timeout-ms`, and fails at once with no time left, as any request fails, so the plugin can go on from a service that does not answer ([decision](plugins/decisions/2026-12-20-call-time.md)).
 
 **Named.** The plugin is installed under the name it declares, so installing takes no name. `--as <name>` for the `iof` tool, `name` in a `[[plugins]]` entry and the page's name field install it under another, such as a second copy with other grants or settings. A name already installed is refused as a conflict that names the plugin there, by the fingerprint of its component, and suggests another name; there is no other way to update a plugin than the configuration file, which takes up a new file for an entry's name as before. An entry with no `name` is installed under the declared one, and two entries that come to one name are refused.
 
