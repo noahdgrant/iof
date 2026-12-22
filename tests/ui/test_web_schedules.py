@@ -370,18 +370,21 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.confirm("Create")
     expect(app.page.locator("tbody tr").filter(has_text="radio-change")).to_contain_text("Attachments: Rollout")
 
-    # A flag made from it has the rollout, and its page shows it under the plugin's title.
+    # A flag made from it has the rollout, which its Schedules section says new schedules copy,
+    # and no section of the plugin's attachment beside it.
     schedules_on.api("POST", "/v1/flags", {"name": "radio", "template": "radio-change"})
     app.open("flags/radio")
     app.heading("radio")
-    section = app.page.get_by_role("region", name="Rollout")
-    expect(section).to_contain_text("standard")
+    plan = app.page.get_by_role("region", name="Schedules").get_by_role("group", name="New schedules")
+    expect(plan).to_contain_text("A new schedule copies the schedule template standard: 50% for 1 hour.")
+    expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
     app.check("flag-rollout")
 
-    app.button("Edit Rollout").click()
-    dialog.get_by_role("combobox", name="Schedule template").select_option("quick")
+    plan.get_by_role("button", name="Change").click()
+    expect(dialog).to_have_accessible_name("Schedule template of radio")
+    dialog.get_by_label("Schedule template").select_option("quick")
     app.confirm("Save")
-    expect(section).to_contain_text("quick")
+    expect(plan).to_contain_text("the schedule template quick: 75% for 1 hour.")
     assert app.logged("set_flag_attachment")[1] == {
         "flag": "radio",
         "plugin": "rollout-schedules",
@@ -389,9 +392,10 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
         "value": {"schedule_template": "quick"},
     }
 
-    app.button("Detach Rollout").click()
-    app.confirm("Detach")
-    expect(section).to_contain_text("Not attached.")
+    plan.get_by_role("button", name="Change").click()
+    dialog.get_by_label("Schedule template").select_option("")
+    app.confirm("Save")
+    expect(plan).to_contain_text("A new schedule copies no schedule template: it is given its steps.")
     assert app.logged("remove_flag_attachment")[1]["flag"] == "radio"
 
     # A plugin that is off keeps its attachments, marked so, on the flag and in the template.
@@ -399,6 +403,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     schedules_on.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": False})
     app.open("flags/radio")
     app.heading("radio")
+    section = app.page.get_by_role("region", name="Rollout")
     expect(section).to_contain_text("Plugin off")
     expect(section).to_contain_text("quick")
     expect(app.button("Edit Rollout")).to_have_count(0)
@@ -716,10 +721,14 @@ def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_o
     expect(everyone).to_contain_text("Running")
 
 
-def test_a_flags_page_has_no_schedules_section_without_a_live_schedule(app, schedules_on):
+def test_a_flags_page_says_what_a_new_schedule_copies_before_any_runs(app, schedules_on):
     app.sign_in(path="flags/new-ui", heading="new-ui")
     expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
-    expect(app.page.get_by_role("region", name="Schedules")).to_have_count(0)
+    section = app.page.get_by_role("region", name="Schedules")
+    expect(section.get_by_role("group", name="New schedules")).to_contain_text("A new schedule copies no schedule template")
+    expect(section.get_by_role("listitem")).to_have_count(0)
+    expect(section.get_by_role("button", name="Create")).to_be_visible()
+    expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
     expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
 
 

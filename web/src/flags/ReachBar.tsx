@@ -6,7 +6,6 @@ import { Ban, Clock, Snowflake } from "lucide-react";
 
 import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
-import { ChangeButton } from "../components/change-button.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
@@ -130,14 +129,8 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
   );
 }
 
-/** The step only the bar offers, which it offers to the palette too, as the schedules page
- * names it (design/ui/decisions/2026-12-14-command-palette.md). The others are offered by the
- * header, a rule or, for pausing and resuming a schedule, the Schedules section, which names
- * whom each schedule is for. */
-const OFFERS: Partial<Record<Step["id"], string>> = {
-  "create-schedule": "Create schedule",
-};
-
+/** A step of the bar. The palette offers each from where else the page has it: the header, a
+ * rule or the Schedules section (design/ui/decisions/2026-12-14-command-palette.md). */
 function StepButton({ step, flag, primary, onStep }: { step: Step; flag: Flag; primary: boolean; onStep: (step: Step) => void }) {
   const variant = primary ? "primary" : step.warning ? "warning" : "secondary";
   const className = cn(!primary && "min-h-7 px-2.5 py-0.5 text-xs");
@@ -147,14 +140,6 @@ function StepButton({ step, flag, primary, onStep }: { step: Step; flag: Flag; p
       {step.note && <small className="font-normal opacity-85">{step.note}</small>}
     </>
   );
-  const offer = OFFERS[step.id];
-  if (offer) {
-    return (
-      <ChangeButton offer={offer} of={flag.name} variant={variant} className={className} onClick={() => onStep(step)}>
-        {words}
-      </ChangeButton>
-    );
-  }
   return (
     <Button
       variant={variant}

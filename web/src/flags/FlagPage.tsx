@@ -314,6 +314,7 @@ export function FlagPage() {
         project={project}
         session={session.data}
         creates={Boolean(schedules?.creates) && !barred(flag)}
+        plans={describes("flags.create")}
         onCreate={() => setScheduling("create")}
         ask={(schedule, move) => setScheduling({ schedule, move })}
       />

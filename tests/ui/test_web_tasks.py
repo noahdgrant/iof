@@ -143,7 +143,7 @@ def roll_out_with_a_schedule_template(journey, detour=None):
     journey.confirm("Create")
     journey.follow("radio", within=main(journey))
     journey.at("radio")
-    expect(main(journey).get_by_role("region", name="Rollout")).to_contain_text("standard")
+    expect(main(journey).get_by_role("region", name="Schedules")).to_contain_text("copies the schedule template standard")
     if detour:
         detour(journey)
 
