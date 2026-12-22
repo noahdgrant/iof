@@ -18,7 +18,7 @@ This reverses "The generic forms of its actions offered on a flag stay on the fl
 
 Rollout schedules offers five actions on a flag: create, pause, resume, stop and `schedule-template-for`. Each became a form of its own on every flag's page, taking most of the page below the flag's settings, with raw fields and descriptions written for the API. `schedule-template-for` is what the create dialog asks to pick a schedule template; as a form it answered a question no one reading the page had asked.
 
-The forms also covered what the reach bar does not. The bar shows one schedule and offers Create, Pause and Resume for it. It offers no Stop, and nothing for a second schedule, such as one for a group while another runs for all devices. The Schedules section covers those with the Rollout schedules page's own parts and checks, so taking the forms away takes nothing from a person who may change the flag. A viewer loses the `schedule-template-for` form; the create dialog, `iof schedule template for` and the MCP server still answer it.
+The forms also covered what the reach bar does not. The bar shows one schedule and offers Create, Pause and Resume for it. It offers no Stop, and nothing for a second schedule, such as one for a group while another runs for all devices. The Schedules section covers those with the Rollout schedules page's own parts and checks, so taking the forms away takes nothing from a person who may change the flag. A viewer loses the `schedule-template-for` form, and the Schedules section shows them its answer.
 
 ## Alternatives
 

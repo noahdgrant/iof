@@ -49,7 +49,7 @@ export function FlagSchedules(props: {
   // reads its rollout.
   const copies = useQuery({
     queryKey: ["schedule-template-for", project, flag.name],
-    enabled: Boolean(rollout),
+    enabled: Boolean(rollout) && session.schedules && active && reads,
     queryFn: () => answered(act<ScheduleTemplateFor>(project, session.csrf, "schedule-template-for", { flag: flag.name })),
   });
   // A closed flag takes no schedule, and its rollout keeps a section of its own.
@@ -94,7 +94,8 @@ export function FlagSchedules(props: {
               "A new schedule copies no schedule template: it is given its steps."
             )}
           </p>
-          {plans && (
+          {/* Only once the plugin has answered, so that the dialog starts from what the rollout names. */}
+          {plans && copies.isSuccess && (
             <ChangeButton offer="Change schedule template" of={flag.name} onClick={() => setChanging(true)}>
               Change
             </ChangeButton>
@@ -168,12 +169,14 @@ function ChooseTemplate(props: {
       // A rollout naming a schedule template no longer there can be given another, or none.
       ready={chosen !== (named ?? "") || (given && named === undefined)}
       change={() =>
-        chosen === "" && given
+        chosen === ""
           ? operator(project).DELETE("/v1/flags/{name}/attachments/{plugin}/{attachment}", { params: { path }, headers })
           : operator(project).PUT("/v1/flags/{name}/attachments/{plugin}/{attachment}", { params: { path }, headers, body: { schedule_template: chosen } })
       }
     >
-      <p className="mb-3 text-ink-muted">A new schedule of {flag} given no steps copies the schedule template chosen here. Schedules already created keep their own steps.</p>
+      <p className="mb-3 text-ink-muted">
+        A new schedule of {flag} given no steps copies the schedule template chosen here. Schedules already created keep their own steps.
+      </p>
       <Labelled label="Schedule template">
         <select className={field} value={chosen} onChange={(event) => setChosen(event.target.value)}>
           <option value="">None: each schedule is given its steps</option>
