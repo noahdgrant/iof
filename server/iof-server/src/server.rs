@@ -510,7 +510,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Some(config.request_timeout),
         config.connections,
     )
-    .await?;
+    .await?
+    .timed_waits(config.database_wait);
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
     refuse_a_second_default_signer(&pool, &signers).await?;
     let mapped_projects: Vec<Option<String>> = config

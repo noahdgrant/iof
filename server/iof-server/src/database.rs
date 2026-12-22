@@ -184,9 +184,9 @@ pub async fn pool(location: impl Into<Location>) -> Result<Pool, String> {
 /// On SQLite, one connection for requests, which take it in turn: SQLite has one writer at
 /// a time, so a second would only wait for the first or fail as busy. On PostgreSQL,
 /// `connections` for requests, each transaction taking its turn as it begins (see
-/// [`Turn`]), and as many for plugins' turns. Beside them, connections that only read, for
-/// authentication: as many again on PostgreSQL, and as many as plugins' short reads on
-/// SQLite. The long reads are on `Snapshots`, and plugins' short ones on `short_reads`.
+/// [`Turn`]), one of which only operators' changes take, and as many for plugins' turns.
+/// Beside them, connections that only read, for authentication: as many again on
+/// PostgreSQL, and as many as plugins' short reads on SQLite. The long reads are on `Snapshots`, and plugins' short ones on `short_reads`.
 ///
 /// `idle` is how long PostgreSQL leaves a transaction with nothing to do before it ends its
 /// connection, so a copy that stopped answering in one frees its turns. The server calls
@@ -202,19 +202,32 @@ pub(crate) async fn serving_pool(
         |error: sqlx::Error| format!("cannot open the database {location}: {}", reason(error));
     let options = AnyConnectOptions::from_str(&url).map_err(failed)?;
     let postgres = matches!(location, Location::Postgres(_));
-    let serving = if postgres { connections.max(1) } else { 1 };
+    let serving = if postgres {
+        connections.max(FEWEST_CONNECTIONS)
+    } else {
+        1
+    };
+    // On PostgreSQL one of them is kept for operators' changes, and the rest serve every
+    // request.
+    let others = if postgres { serving - 1 } else { serving };
     // A connection found broken fails its transaction with nothing written, so none is
     // pinged before it is lent: a round trip less for each.
-    let pool = AnyPoolOptions::new()
-        .max_connections(serving)
-        .min_connections(serving)
-        .test_before_acquire(false);
-    let pool = if postgres {
-        postgres::serving(pool, idle)
-    } else {
-        pool
+    let options_of = |count: u32| {
+        let pool = AnyPoolOptions::new()
+            .max_connections(count)
+            .min_connections(count)
+            .test_before_acquire(false);
+        if postgres {
+            postgres::serving(pool, idle)
+        } else {
+            pool
+        }
     };
-    let pool = pool.connect_with(options.clone()).await.map_err(failed)?;
+    let pool = options_of(others)
+        .connect_with(options.clone())
+        .await
+        .map_err(failed)?;
+    let changes = postgres.then(|| options_of(1).connect_lazy_with(options.clone()));
     let reading = if postgres {
         serving
     } else {
@@ -226,7 +239,10 @@ pub(crate) async fn serving_pool(
         .connect_lazy_with(options.clone());
     let turns = postgres.then(|| postgres::turns(serving).connect_lazy_with(options));
     let whole = async {
-        open_whole(&pool, serving).await?;
+        open_whole(&pool, others).await?;
+        if let Some(changes) = &changes {
+            open_whole(changes, 1).await?;
+        }
         open_whole(&auth, reading).await?;
         if let Some(turns) = &turns {
             open_whole(turns, serving).await?;
@@ -235,6 +251,9 @@ pub(crate) async fn serving_pool(
     };
     if let Err(error) = whole.await {
         pool.close().await;
+        if let Some(changes) = &changes {
+            changes.close().await;
+        }
         auth.close().await;
         if let Some(turns) = &turns {
             turns.close().await;
@@ -258,10 +277,12 @@ pub(crate) async fn serving_pool(
     }
     Ok(Pool {
         pool,
+        changes,
         auth,
         turns,
         queues: Arc::default(),
         postgres,
+        timed_wait: None,
         deadlocks: Arc::default(),
     })
 }
@@ -300,7 +321,14 @@ async fn open_whole(pool: &AnyPool, count: u32) -> Result<(), sqlx::Error> {
 /// turn, which its type enforces.
 #[derive(Clone)]
 pub struct Pool {
+    /// The connections every request takes: on PostgreSQL all of them but one, which is
+    /// kept in `changes`.
     pool: AnyPool,
+    /// On PostgreSQL the one serving connection only operators' changes take, besides
+    /// those of `pool`: so requests other than changes hold at most `connections` less
+    /// one, and a change finds a connection as soon as one change ahead of it ends. See
+    /// "What holds on one connection" in the server design's decision on turns by project.
+    changes: Option<AnyPool>,
     /// Connections that only read, for authentication, which so waits for no change and no
     /// plugin's read.
     auth: AnyPool,
@@ -309,6 +337,9 @@ pub struct Pool {
     /// The order requests take a connection of `pool` in.
     queues: Arc<queues::Queues>,
     postgres: bool,
+    /// `database_wait_ms`, which timed work waits for the database within for each
+    /// transaction: see [`Pool::timed`].
+    timed_wait: Option<Duration>,
     /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
     /// locks should leave at none.
     deadlocks: Arc<AtomicU64>,
@@ -368,7 +399,8 @@ impl Pool {
         &self,
         beginning: impl Fn(Option<String>) -> Result<String, String>,
     ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
-        let mut tries = self.pool.options().get_max_connections();
+        let mut tries =
+            self.pool.options().get_max_connections() + u32::from(self.changes.is_some());
         loop {
             let connection = self.reading().await?;
             let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
@@ -401,11 +433,25 @@ impl Pool {
             return self.pool.acquire().await;
         };
         let queue = budget.queue();
-        let taken = budget::bounded(async {
+        let in_turn = async {
             let _pass = self.queues.pass(queue).await;
             self.pool.acquire().await
-        })
-        .await?;
+        };
+        let taken = match &self.changes {
+            // A change takes whichever comes first: the connection kept for changes, or
+            // one of the rest in its turn.
+            Some(changes) if queue == queues::Queue::Change => {
+                budget::bounded(async {
+                    tokio::select! {
+                        biased;
+                        kept = changes.acquire() => kept,
+                        taken = in_turn => taken,
+                    }
+                })
+                .await?
+            }
+            _ => budget::bounded(in_turn).await?,
+        };
         budget.took_serving();
         Ok(taken)
     }
@@ -482,6 +528,25 @@ impl Pool {
         })
     }
 
+    /// The pool, whose timed work waits for the database within `wait` for each
+    /// transaction, `database_wait_ms`, as a request waits within it in all.
+    #[must_use]
+    pub fn timed_waits(mut self, wait: Duration) -> Self {
+        self.timed_wait = Some(wait);
+        self
+    }
+
+    /// Runs `work`, timed work, so each of its transactions waits for the database within
+    /// `database_wait_ms`, if [`Self::timed_waits`] set it, and in arriving order with
+    /// check-ins. A transaction that runs out fails, and the work tries again at its next
+    /// tick.
+    pub(crate) async fn timed<F: Future>(&self, work: F) -> F::Output {
+        match self.timed_wait {
+            Some(wait) => Budget::each_transaction(wait).scope(work).await,
+            None => work.await,
+        }
+    }
+
     /// Whether the database is PostgreSQL's.
     pub(crate) fn is_postgres(&self) -> bool {
         self.postgres
@@ -495,18 +560,29 @@ impl Pool {
     /// Closes its connections, waiting for those in use to come back.
     pub async fn close(&self) {
         self.pool.close().await;
+        if let Some(changes) = &self.changes {
+            changes.close().await;
+        }
         self.auth.close().await;
         if let Some(turns) = &self.turns {
             turns.close().await;
         }
     }
 
-    /// The pool itself, for a test's fixtures and checks, which the tests' check of turns
+    /// The pool itself, on PostgreSQL without the connection kept for changes, for a
+    /// test's fixtures and checks, which the tests' check of turns
     /// leaves alone only on a connection of the test's own or under the install's turn
     /// alone. Not built into the server.
     #[cfg(any(test, feature = "fixtures"))]
     pub fn raw(&self) -> &AnyPool {
         &self.pool
+    }
+
+    /// On PostgreSQL the serving connection kept for operators' changes, for a test that
+    /// holds every serving connection. Not built into the server.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn kept_for_changes(&self) -> Option<&AnyPool> {
+        self.changes.as_ref()
     }
 
     /// A connection of the pool's own for a unit test's fixtures, taken out of the pool,
@@ -546,37 +622,48 @@ impl fmt::Debug for Pool {
     }
 }
 
-/// The turn of one plugin among every copy, on a connection of its own. Dropped, it unlocks
-/// the turn and resets `lock_timeout`, and only then does the connection go back to the
-/// pool; one that cannot is closed, which PostgreSQL frees the turn with, so no connection
-/// goes back to the pool holding a plugin's turn.
+/// The turn of one plugin among every copy, on a connection of its own. [`Self::end`]
+/// unlocks the turn and resets `lock_timeout`, and only then does the connection go back
+/// to the pool. One dropped before it has, as when its call is cancelled, closes its
+/// connection, which PostgreSQL frees the turn with: so no connection goes back to the pool
+/// holding a plugin's turn.
 pub(crate) struct PluginTurn {
     connection: Option<PoolConnection<sqlx::Any>>,
     key: i32,
 }
 
-impl Drop for PluginTurn {
-    fn drop(&mut self) {
-        let Some(mut connection) = self.connection.take() else {
-            return;
-        };
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            drop(connection.detach());
-            return;
-        };
+impl PluginTurn {
+    /// Unlocks the turn, then gives the connection back to the pool, or closes it should
+    /// it not unlock.
+    pub(crate) async fn end(mut self) {
         let freeing = format!(
             "SELECT pg_advisory_unlock({}, {}); RESET lock_timeout",
             postgres::PLUGINS,
             self.key
         );
-        runtime.spawn(async move {
-            let freed = sqlx::raw_sql(sqlx::AssertSqlSafe(freeing))
-                .execute(&mut *connection)
-                .await;
-            if freed.is_err() {
-                let _ = connection.detach().close().await;
-            }
-        });
+        let Some(connection) = self.connection.as_mut() else {
+            return;
+        };
+        // The connection stays in `self` while it unlocks, so an end cancelled meanwhile
+        // closes it.
+        let freed = sqlx::raw_sql(sqlx::AssertSqlSafe(freeing))
+            .execute(&mut **connection)
+            .await;
+        let Some(connection) = self.connection.take() else {
+            return;
+        };
+        if freed.is_err() {
+            let _ = connection.detach().close().await;
+        }
+    }
+}
+
+impl Drop for PluginTurn {
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            // Out of the pool, and closed as it is dropped.
+            drop(connection.detach());
+        }
     }
 }
 
@@ -1055,7 +1142,7 @@ mod tests {
         let role = format!("iof_limited_{}", std::process::id());
         let creating = format!(
             "DROP ROLE IF EXISTS {role}; \
-             CREATE ROLE {role} LOGIN PASSWORD 'iof' CONNECTION LIMIT 5"
+             CREATE ROLE {role} LOGIN PASSWORD 'iof' CONNECTION LIMIT 6"
         );
         sqlx::raw_sql(sqlx::AssertSqlSafe(creating))
             .execute(&mut admin)
@@ -1064,14 +1151,15 @@ mod tests {
         let address = server.rsplit('@').next().unwrap();
         let location = Location::Postgres(format!("postgres://{role}:iof@{address}/postgres"));
 
-        let refused = serving_pool(location.clone(), None, 2).await.err().unwrap();
-        let fits = serving_pool(location, None, 1).await;
+        let refused = serving_pool(location.clone(), None, 3).await.err().unwrap();
+        let fits = serving_pool(location, None, 2).await;
 
         assert!(
-            refused.contains("3 × [postgres] connections + 6 connections, here 12"),
+            refused.contains("3 × [postgres] connections + 6 connections, here 15"),
             "{refused}"
         );
-        // 1 for requests, 1 for authentication and 1 for plugins' turns.
+        // 2 for requests, one of them kept for changes, 2 for authentication and 2 for
+        // plugins' turns.
         fits.unwrap().close().await;
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP ROLE {role}")))
             .execute(&mut admin)
@@ -1123,12 +1211,12 @@ mod tests {
                 let turn = copy.plugin_turn(plugin).await.unwrap().unwrap();
                 order.send(call).unwrap();
                 tokio::time::sleep(Duration::from_millis(20)).await;
-                drop(turn);
+                turn.end().await;
             }));
             waiting(call + 1).await;
         }
 
-        drop(first);
+        first.end().await;
         for call in calls {
             call.await.unwrap();
         }
@@ -1138,6 +1226,97 @@ mod tests {
             asked.push(call);
         }
         assert_eq!(asked, [0, 1, 2]);
+    }
+
+    /// Timed work waits for a connection no longer than `database_wait_ms` for each
+    /// transaction, and gives up to try again at its next tick.
+    #[tokio::test]
+    async fn timed_work_waits_out_its_wait_for_each_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = Location::Sqlite(dir.path().join("iof.db"));
+        migrate(&location).await.unwrap();
+        let pool = pool(&location)
+            .await
+            .unwrap()
+            .timed_waits(Duration::from_millis(200));
+        let held = pool.raw().acquire().await.unwrap();
+
+        let begun =
+            tokio::time::timeout(Duration::from_secs(5), pool.timed(pool.begin(Turn::Work)))
+                .await
+                .expect("timed work waited past its wait");
+
+        assert!(matches!(begun, Err(sqlx::Error::PoolTimedOut)), "{begun:?}");
+        drop(held);
+        let begun = pool.timed(pool.begin(Turn::Work)).await.unwrap();
+        begun.commit().await.unwrap();
+    }
+
+    /// How many sessions hold the turn of the plugin `plugin`, as PostgreSQL sees them.
+    async fn holding(location: &Location, plugin: i64) -> i64 {
+        let mut connection = open(location.clone()).await.unwrap();
+        sqlx::query_scalar(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' \
+             AND classid = $1 AND objid = $2 AND granted",
+        )
+        .bind(i64::from(postgres::PLUGINS))
+        .bind(plugin)
+        .fetch_one(&mut connection)
+        .await
+        .unwrap()
+    }
+
+    /// A plugin's turn is unlocked before its connection goes back to the pool, so once
+    /// the call has ended nobody holds it, and the connection is there for the next call.
+    #[tokio::test]
+    async fn postgresql_a_plugin_turn_is_unlocked_as_the_call_ends() {
+        let Ok(server) = std::env::var("IOF_TEST_POSTGRES") else {
+            return;
+        };
+        let location = Location::Postgres(format!("{}/postgres", server.trim_end_matches('/')));
+        let copy = pool(&location).await.unwrap();
+        let plugin = 554_000 + i64::from(std::process::id() % 1_000);
+        let turn = copy.plugin_turn(plugin).await.unwrap().unwrap();
+        assert_eq!(holding(&location, plugin).await, 1);
+
+        turn.end().await;
+
+        assert_eq!(holding(&location, plugin).await, 0);
+        let turns = copy.turns.as_ref().unwrap();
+        assert_eq!(turns.num_idle(), usize::try_from(turns.size()).unwrap());
+    }
+
+    /// A call cancelled while it holds a plugin's turn closes its connection, so no
+    /// connection goes back to the pool holding the turn.
+    #[tokio::test]
+    async fn postgresql_a_cancelled_call_closes_the_connection_of_its_plugin_turn() {
+        let Ok(server) = std::env::var("IOF_TEST_POSTGRES") else {
+            return;
+        };
+        let location = Location::Postgres(format!("{}/postgres", server.trim_end_matches('/')));
+        let copy = pool(&location).await.unwrap();
+        let plugin = 555_000 + i64::from(std::process::id() % 1_000);
+        let (took, taken) = tokio::sync::oneshot::channel();
+        let call = {
+            let copy = copy.clone();
+            tokio::spawn(async move {
+                let _turn = copy.plugin_turn(plugin).await.unwrap().unwrap();
+                took.send(()).unwrap();
+                std::future::pending::<()>().await;
+            })
+        };
+        taken.await.unwrap();
+
+        call.abort();
+        let _ = call.await;
+
+        for _ in 0..500 {
+            if holding(&location, plugin).await == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("a connection of the pool still holds the plugin's turn");
     }
 
     /// A connection between transactions holds no turn, so a copy idle between requests

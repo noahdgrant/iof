@@ -378,6 +378,11 @@ jobs:
       - name: Build the server and the harness
         working-directory: server
         run: cargo build --locked --release -p iof-server -p iof-load
+      # The plugin that receives the capacity scenario's check-in events, as its webhook
+      # endpoint does.
+      - name: Build the example plugin
+        working-directory: server/plugins
+        run: cargo build --locked --release --target wasm32-wasip2 -p iof-plugin-example
       - name: Measure the server
         id: measure
         run: |
@@ -398,7 +403,9 @@ jobs:
         run: |
           for copies in 1 3; do
             docker exec "$POSTGRES" createdb -U postgres "iof_capacity_$copies"
-            scripts/load.sh --cpu-quota 50% --uid "$(id -un)" server/target/release \
+            scripts/load.sh --cpu-quota 50% --uid "$(id -un)" \
+              --plugin server/plugins/target/wasm32-wasip2/release/iof_plugin_example.wasm \
+              server/target/release \
               server/iof-load/scenarios/capacity.toml "$RUNNER_TEMP/capacity-$copies.json" \
               postgres "postgres://postgres:iof@127.0.0.1:5432/iof_capacity_$copies" "$copies"
           done

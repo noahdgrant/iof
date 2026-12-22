@@ -1607,10 +1607,20 @@ impl Default for Options {
     }
 }
 
-/// A plugin's turn, held until dropped.
+/// A plugin's turn, held until [`Turn::end`], or until dropped, as when its call is
+/// cancelled.
 struct Turn {
-    _everywhere: Option<database::PluginTurn>,
+    everywhere: Option<database::PluginTurn>,
     _here: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl Turn {
+    /// Gives the turn up among every copy, then in this one.
+    async fn end(self) {
+        if let Some(everywhere) = self.everywhere {
+            everywhere.end().await;
+        }
+    }
 }
 
 /// The plugin host. Clones share what has been compiled.
@@ -1806,7 +1816,7 @@ impl Plugins {
             .map_err(|error| format!("cannot lock the plugin: {error}"))?;
         Ok(Turn {
             _here: here,
-            _everywhere: everywhere,
+            everywhere,
         })
     }
 
@@ -2729,7 +2739,19 @@ impl Plugins {
         request: String,
         changes: bool,
     ) -> Result<Result<Value, String>, String> {
-        let _turn = self.turn(id).await?;
+        let turn = self.turn(id).await?;
+        let acted = self.act_in_turn(id, request, changes).await;
+        turn.end().await;
+        acted
+    }
+
+    /// As [`Self::act`], in the plugin's turn.
+    async fn act_in_turn(
+        &self,
+        id: i64,
+        request: String,
+        changes: bool,
+    ) -> Result<Result<Value, String>, String> {
         let row = match self.row_to_call(id).await {
             Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
             Ok(Some(row)) if row.enabled => {
@@ -2794,7 +2816,18 @@ impl Plugins {
         id: i64,
         request: String,
     ) -> Result<Option<Result<(), String>>, String> {
-        let _turn = self.turn(id).await?;
+        let turn = self.turn(id).await?;
+        let checked = self.check_attachment_in_turn(id, request).await;
+        turn.end().await;
+        checked
+    }
+
+    /// As [`Self::check_attachment`], in the plugin's turn.
+    async fn check_attachment_in_turn(
+        &self,
+        id: i64,
+        request: String,
+    ) -> Result<Option<Result<(), String>>, String> {
         let row = match self.row_to_call(id).await {
             Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
             Ok(_) => return Ok(None),
@@ -2888,13 +2921,19 @@ impl Plugins {
     /// Does what one plugin has to do now, one call at a time: `start`, then each queued
     /// event in order, then each due timer. What a call queues waits for the next time.
     async fn work(&self, id: i64) {
-        let _turn = match self.turn(id).await {
+        let turn = match self.turn(id).await {
             Ok(turn) => turn,
             Err(error) => {
                 eprintln!("iof-server: cannot take a plugin's turn: {error}");
                 return;
             }
         };
+        self.work_in_turn(id).await;
+        turn.end().await;
+    }
+
+    /// As [`Self::work`], in the plugin's turn.
+    async fn work_in_turn(&self, id: i64) {
         let queued: Result<Queued, sqlx::Error> = async {
             let mut reading = self.pool().read().await?;
             let started: Bit = sqlx::query_scalar("SELECT started FROM plugins WHERE id = $1")
@@ -2986,7 +3025,7 @@ impl Plugins {
         let mut working = JoinSet::new();
         for id in self.due().await {
             let plugins = self.clone();
-            working.spawn(async move { plugins.work(id).await });
+            working.spawn(async move { plugins.pool().timed(plugins.work(id)).await });
         }
         working.join_all().await;
     }
@@ -2999,7 +3038,8 @@ impl Plugins {
             for id in self.due().await {
                 if !busy.values().any(|under_way| *under_way == id) {
                     let plugins = self.clone();
-                    let task = working.spawn(async move { plugins.work(id).await });
+                    let task =
+                        working.spawn(async move { plugins.pool().timed(plugins.work(id)).await });
                     busy.insert(task.id(), id);
                 }
             }

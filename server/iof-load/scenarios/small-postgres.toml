@@ -10,3 +10,4 @@ gap_seconds = 2
 disable_after_seconds = 3
 duration_seconds = 8
 overload = false
+receivers = false

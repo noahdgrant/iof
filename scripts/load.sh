@@ -17,12 +17,15 @@
 #                        user's systemd manager's, unless --uid is given.
 #   --uid <user>         Make the scopes with sudo in the system's manager, which a runner
 #                        with no user manager needs, and run each copy as <user>.
+#   --plugin <file>      Install that plugin component in the copies, on, for a scenario whose
+#                        webhook endpoint and plugin receive the check-in events (`receivers`).
+#                        The harness grants it the events. The copies send webhooks either way.
 #
 # The bin folder holds the iof-server and iof-load programs. The PostgreSQL database is
 # empty, and the run leaves its tables there.
 set -euo pipefail
-usage="usage: scripts/load.sh [--cpu-quota <share> [--uid <user>]] <bin folder> <scenario> <results> sqlite | postgres <database URL> <copies>"
-quota="" uid=""
+usage="usage: scripts/load.sh [--cpu-quota <share> [--uid <user>]] [--plugin <file>] <bin folder> <scenario> <results> sqlite | postgres <database URL> <copies>"
+quota="" uid="" plugin=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --cpu-quota)
@@ -33,6 +36,11 @@ while [ $# -gt 0 ]; do
     --uid)
       [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
       uid=$2
+      shift 2
+      ;;
+    --plugin)
+      [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      plugin=$2
       shift 2
       ;;
     *) break ;;
@@ -107,7 +115,14 @@ max_body_bytes=$((65536 + 256 * flags))
     secret postgres-url "$work/url"
     printf 'postgres.url_file = "%s"\npostgres.connections = %s\n' "$work/postgres-url" 8
   fi
+  # Deliveries to the harness's own endpoint on this machine, which a scenario with
+  # receivers registers. One attempt each, kept for the run.
+  printf '[webhooks]\ntimeout_seconds = 10\nattempts = 1\nfirst_retry_seconds = 1\nkeep_seconds = 3600\nallow_http = true\n'
   printf '[signer]\nkind = "file"\npath = "%s"\nkey_id = 1\n' "$work/signing.pem"
+  if [ -n "$plugin" ]; then
+    install -m 644 "$plugin" "$work/receiver.wasm"
+    printf '[[plugins]]\nfile = "%s"\nname = "load-receiver"\nenabled = true\n' "$work/receiver.wasm"
+  fi
 } >"$work/iof.toml"
 "$bin/iof-server" init "$work/iof.toml" load-operator >"$work/operator-key"
 
@@ -158,9 +173,11 @@ if [ "$database" = sqlite ]; then
 else
   measured=(--postgres-url-file "$work/postgres-url")
 fi
+received=()
+[ -z "$plugin" ] || received=(--plugin load-receiver)
 status=0
 "$bin/iof-load" run --scenario "$scenario" --operator-key-file "$work/operator-key" \
-  "${servers[@]}" "${measured[@]}" --results "$results" || status=$?
+  "${servers[@]}" "${measured[@]}" "${received[@]}" --results "$results" || status=$?
 if [ "$status" != 0 ]; then
   for copy in $(seq "$copies"); do
     echo "load: what copy $copy of iof-server said:" >&2

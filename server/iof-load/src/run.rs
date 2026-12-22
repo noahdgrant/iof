@@ -12,6 +12,7 @@ use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep_until};
 
 use crate::machine::{self, Cgroup, CpuStat, Database, Process};
+use crate::receivers::{self, Received};
 use crate::report::{self, Header, On};
 use crate::results::{CheckIns, Copy, Cpu, Disable, Latency, Results, Server, Servers};
 use crate::scenario::Scenario;
@@ -29,6 +30,9 @@ pub struct Target {
     pub database: Database,
     /// An operator key that may create keys, flags and groups.
     pub operator_key: String,
+    /// The installed plugin that receives the check-in events, in a scenario with
+    /// `receivers`.
+    pub plugin: Option<String>,
 }
 
 /// The group of the devices that have a flag turned on.
@@ -77,6 +81,15 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         disabled_flag: disabled_flag.clone(),
         overload: scenario.overload,
     });
+    // Before the fleet enrols, so its first check-ins' events are received too.
+    let endpoint = match (&target.plugin, scenario.receivers) {
+        (Some(plugin), true) => {
+            let endpoint = receivers::Endpoint::start().await?;
+            receivers::register(&operator, &endpoint, plugin).await?;
+            Some(endpoint)
+        }
+        _ => None,
+    };
     let devices = enrol(&scenario, &target, &shared).await?;
 
     if scenario.changing_share > 0.0 {
@@ -100,6 +113,10 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
     let harness_before = machine::harness_cpu_seconds()?;
     let start = Instant::now();
     let end = start + scenario.duration();
+    let multixact = match &target.database {
+        Database::Postgres(url) => Some(receivers::Watch::start(url, end).await?),
+        Database::Sqlite(_) => None,
+    };
     // The change for the share that changes, at the start of the run.
     if scenario.changing_share > 0.0 {
         operator
@@ -161,6 +178,20 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         });
     }
     let count = times.len();
+    let multixact = match multixact {
+        Some(watch) => Some(watch.finish().await?),
+        None => None,
+    };
+    let received = match (endpoint, &target.database) {
+        (Some(endpoint), database) => Some(Received {
+            webhook_deliveries: endpoint.received(),
+            plugin_events_queued: match database {
+                Database::Postgres(url) => Some(receivers::plugin_events_queued(url).await?),
+                Database::Sqlite(_) => None,
+            },
+        }),
+        (None, _) => None,
+    };
     Ok(Results {
         servers: Servers {
             copies: target.servers.len(),
@@ -187,6 +218,8 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
             busy_cores: busy / elapsed,
             harness_cores: harness / elapsed,
         },
+        received,
+        multixact,
         scenario,
     })
 }

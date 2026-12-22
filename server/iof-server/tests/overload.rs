@@ -179,6 +179,15 @@ fn assert_refused(answer: &Answer, sent: Instant) {
 
 /// Every connection of the serving pool, which every request then waits for.
 async fn hold(pool: &Pool) -> Vec<sqlx::pool::PoolConnection<sqlx::Any>> {
+    let mut held = hold_others(pool).await;
+    if let Some(kept) = pool.kept_for_changes() {
+        held.push(kept.acquire().await.unwrap());
+    }
+    held
+}
+
+/// Every connection of the serving pool that requests other than operators' changes take.
+async fn hold_others(pool: &Pool) -> Vec<sqlx::pool::PoolConnection<sqlx::Any>> {
     let mut held = Vec::new();
     for _ in 0..pool.raw().options().get_max_connections() {
         held.push(pool.raw().acquire().await.unwrap());
@@ -300,7 +309,7 @@ async fn a_check_in_that_waits_out_its_budget_is_refused_and_applies_nothing() {
 }
 
 /// Every kind of request waiting for the database is refused the same way, never with 500
-/// or 408: a read route, a change, a page of the web UI and a request to MCP. MCP, whose
+/// or 408: a read route, a change and a request to MCP. MCP, whose
 /// caller is authenticated beside the requests, answers a tool's refusal as the tool's
 /// error, as it answers every refusal of the API.
 #[tokio::test]
@@ -312,10 +321,6 @@ async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_re
     let requests = [
         server.operator("GET", "/v1/flags", ""),
         server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
-        Request::get("/api/session")
-            .header(header::COOKIE, "iof_session=anything")
-            .body(Body::empty())
-            .unwrap(),
     ];
 
     for request in requests {
@@ -338,6 +343,57 @@ async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_re
         answer.body.contains(r#""status":503"#) && answer.body.contains("busy"),
         "{answer:?}"
     );
+    drop(held);
+}
+
+/// The web UI reads its caller's session beside the requests, on the connections for
+/// authentication: with every serving connection held, a session that is not live is told
+/// so at once, and not refused as busy.
+#[tokio::test]
+async fn the_web_ui_reads_its_session_beside_the_requests() {
+    let server = server(None).await;
+    let held = hold(&server.pool).await;
+
+    let sent = Instant::now();
+    let answer = server
+        .send(
+            Request::get("/api/session")
+                .header(header::COOKIE, "iof_session=anything")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{answer:?}");
+    assert!(sent.elapsed() < WAIT, "answered after {:?}", sent.elapsed());
+    drop(held);
+}
+
+/// IOF-409: on PostgreSQL requests other than operators' changes hold at most `connections`
+/// less one. With all of those held, a check-in is refused while the one left stands idle,
+/// and a disable takes it at once.
+#[tokio::test]
+async fn postgresql_a_change_finds_the_connection_other_requests_leave() {
+    let server = server(None).await;
+    if server.pool.kept_for_changes().is_none() {
+        return;
+    }
+    let created = server
+        .send(server.operator("POST", "/v1/flags", r#"{"name": "a"}"#))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{created:?}");
+    let held = hold_others(&server.pool).await;
+
+    let sent = Instant::now();
+    let check_in = server.send(server.check_in(false)).await;
+    assert_refused(&check_in, sent);
+    let sent = Instant::now();
+    let disabled = server
+        .send(server.operator("PUT", "/v1/flags/a/disable", ""))
+        .await;
+
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{disabled:?}");
+    assert!(sent.elapsed() < WAIT, "disabled after {:?}", sent.elapsed());
     drop(held);
 }
 

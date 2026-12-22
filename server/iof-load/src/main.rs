@@ -4,6 +4,7 @@
 //! and runs it.
 
 mod machine;
+mod receivers;
 mod report;
 mod results;
 mod run;
@@ -63,6 +64,10 @@ struct Run {
     /// Where to write the results, as JSON.
     #[arg(long)]
     results: PathBuf,
+    /// The name of an installed plugin, on, that the harness grants the fleet's check-in
+    /// events, for a scenario with `receivers`.
+    #[arg(long)]
+    plugin: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -90,6 +95,7 @@ fn run(
         sqlite,
         postgres_url_file,
         results,
+        plugin,
     }: Run,
 ) -> Result<ExitCode, String> {
     let parsed = Scenario::parse(&read(&scenario)?)
@@ -99,6 +105,9 @@ fn run(
     }
     if !server_cgroups.is_empty() && server_cgroups.len() != servers.len() {
         return Err("give one --server-cgroup for each --server, or none".into());
+    }
+    if parsed.receivers && plugin.is_none() {
+        return Err("the scenario has receivers: give --plugin".into());
     }
     let database = match (sqlite, postgres_url_file) {
         (Some(path), _) => Database::Sqlite(path),
@@ -111,6 +120,7 @@ fn run(
         cgroups: server_cgroups.into_iter().map(Cgroup).collect(),
         database,
         operator_key: read(&operator_key_file)?.trim().to_owned(),
+        plugin,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

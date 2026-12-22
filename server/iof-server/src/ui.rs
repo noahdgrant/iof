@@ -247,25 +247,48 @@ impl Ui {
     /// names.
     async fn find_session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Unanswered> {
         let token = cookie_value(headers, SESSION).ok_or(Unanswered::SignedOut)?;
-        // It only reads, at one moment, with no turn.
-        let mut connection = self.pool.read().await.map_err(failed)?;
-        let default = projects::default_name(&mut connection)
+        // It only reads, with no turn, on a connection for authentication: beside the
+        // requests, so it waits for no change and no check-in.
+        let mut tries = self.pool.authentication_tries();
+        loop {
+            let mut connection = self.pool.authenticating().await.map_err(failed)?;
+            let read = self.read_session(&mut connection, token, uri).await;
+            // A connection is not pinged before it is lent: one found broken is put aside.
+            if matches!(read, Err(Unanswered::Failed(_)))
+                && tries > 0
+                && crate::database::broken(connection).await
+            {
+                tries -= 1;
+                continue;
+            }
+            return read;
+        }
+    }
+
+    /// As [`Self::find_session`], on `connection`.
+    async fn read_session(
+        &self,
+        connection: &mut sqlx::AnyConnection,
+        token: &str,
+        uri: &Uri,
+    ) -> Result<Session, Unanswered> {
+        let default = projects::default_name(&mut *connection)
             .await
             .map_err(failed)?;
         // A project's name needs no escaping in a URL, so any other text names none.
         let project = named_project(uri).unwrap_or(&default);
-        let caller = people::session_in(&mut connection, token, project, (self.clock)())
+        let caller = people::session_in(&mut *connection, token, project, (self.clock)())
             .await
             .map_err(failed)?
             .ok_or(Unanswered::SignedOut)?;
         let listed = if caller.system_admin {
-            projects::list(&mut connection).await
+            projects::list(&mut *connection).await
         } else {
-            projects::of_person(&mut connection, caller.id).await
+            projects::of_person(&mut *connection, caller.id).await
         }
         .map_err(failed)?;
         let schedules =
-            crate::plugins::is_on_in(&mut connection, crate::plugins::ROLLOUT_SCHEDULES, project)
+            crate::plugins::is_on_in(&mut *connection, crate::plugins::ROLLOUT_SCHEDULES, project)
                 .await
                 .map_err(failed)?;
         let session = Session {
