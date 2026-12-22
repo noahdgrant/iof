@@ -96,11 +96,11 @@ def test_a_schedule_is_created_paused_resumed_and_stopped(app, schedules_on, qui
     expect(app.row("new-ui")).to_contain_text("Running")
     assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "resume"})
 
-    app.button("Stop").click()
+    app.change("new-ui", "Stop schedule")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.confirm("Stop")
     expect(app.row("new-ui")).to_contain_text("Stopped by Ada Admin")
-    for change in ["Pause", "Resume", "Stop"]:
+    for change in ["Pause", "Resume", "Actions for new-ui"]:
         expect(app.button(change)).to_have_count(0)
     assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "stop"})
     app.check("stopped")
@@ -370,32 +370,41 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.confirm("Create")
     expect(app.page.locator("tbody tr").filter(has_text="radio-change")).to_contain_text("Attachments: Rollout")
 
-    # A flag made from it has the rollout, which its Schedules section says new schedules copy,
-    # and no section of the plugin's attachment beside it.
+    # A flag made from it has the rollout, which Create picks, and no section of the plugin's
+    # attachment while the flag is active.
     schedules_on.api("POST", "/v1/flags", {"name": "radio", "template": "radio-change"})
     app.open("flags/radio")
     app.heading("radio")
-    plan = app.page.get_by_role("region", name="Schedules").get_by_role("group", name="Schedule template")
-    expect(plan).to_contain_text("A new schedule copies the schedule template standard: 50% for 1 hour.")
+    schedules = app.page.get_by_role("region", name="Schedules")
+    expect(schedules).to_contain_text("No schedule is running for this flag.")
     expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
+    schedules.get_by_role("button", name="Create").click()
+    expect(dialog.get_by_label("Schedule template")).to_have_value("standard")
+    expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
     app.check("flag-rollout")
+    app.press("Escape")
 
-    plan.get_by_role("button", name="Edit").click()
-    expect(dialog).to_have_accessible_name("Schedule template of radio")
-    dialog.get_by_label("Schedule template").select_option("quick")
+    # A closed flag takes no schedule, and its rollout is a section of its own, edited and
+    # detached there.
+    schedules_on.api("PUT", "/v1/flags/radio/state", {"state": "kept"})
+    app.page.reload()
+    app.heading("radio")
+    section = app.page.get_by_role("region", name="Rollout")
+    expect(section).to_contain_text("standard")
+    expect(schedules).to_have_count(0)
+    app.button("Edit Rollout").click()
+    dialog.get_by_role("combobox", name="Schedule template").select_option("quick")
     app.confirm("Save")
-    expect(plan).to_contain_text("the schedule template quick: 75% for 1 hour.")
+    expect(section).to_contain_text("quick")
     assert app.logged("set_flag_attachment")[1] == {
         "flag": "radio",
         "plugin": "rollout-schedules",
         "attachment": "rollout",
         "value": {"schedule_template": "quick"},
     }
-
-    plan.get_by_role("button", name="Edit").click()
-    dialog.get_by_label("Schedule template").select_option("")
-    app.confirm("Save")
-    expect(plan).to_contain_text("A new schedule copies no schedule template: it is given its steps.")
+    app.button("Detach Rollout").click()
+    app.confirm("Detach")
+    expect(section).to_contain_text("Not attached.")
     assert app.logged("remove_flag_attachment")[1]["flag"] == "radio"
 
     # A plugin that is off keeps its attachments, marked so, on the flag and in the template.
@@ -517,21 +526,22 @@ def test_people_are_offered_the_schedules_they_may_change(app, schedules_on):
     sign_in(app, person=VIEWER)
     rows = app.page.locator("tbody tr")
     expect(rows).to_have_count(2)
-    for change in ["Create", "Pause", "Stop"]:
-        expect(app.button(change)).to_have_count(0)
+    expect(app.button("Create")).to_have_count(0)
+    expect(rows.get_by_role("button")).to_have_count(0)
     app.check("viewer")
 
     # A member owns none of these, so changes none.
     app.give(VIEWER, "member")
     expect(rows).to_have_count(2)
     app.settle()
-    expect(app.button("Stop")).to_have_count(0)
+    expect(rows.get_by_role("button")).to_have_count(0)
 
     # Once they own the flag, they change both of its schedules.
     schedules_on.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
     app.settle()
     app.page.reload()
-    expect(rows.get_by_role("button", name="Stop")).to_have_count(2)
+    for of in ["new-ui", "new-ui for group lab"]:
+        expect(app.button(f"Actions for {of}")).to_be_visible()
 
 
 def test_schedules_off(app, seeded):
@@ -702,8 +712,11 @@ def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_o
     everyone, lab = section.get_by_role("listitem", name="All devices"), section.get_by_role("listitem", name="Group lab")
     expect(everyone).to_contain_text("Running")
     expect(lab).to_contain_text("Running")
-    for each in [everyone, lab]:
-        expect(each.get_by_role("button")).to_have_text(["Pause", "Stop"])
+    # Pause is the common move; Stop is in the row's menu.
+    for each, of in [(everyone, "new-ui"), (lab, "new-ui for group lab")]:
+        expect(each.get_by_role("button")).to_have_count(2)
+        expect(each.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        expect(each.get_by_role("button", name=f"Actions for {of}")).to_be_visible()
     # The one for all devices comes first.
     assert section.locator("li[aria-label]").evaluate_all("rows => rows.map((row) => row.ariaLabel)") == ["All devices", "Group lab"]
     expect(section.get_by_role("button", name="Create")).to_be_visible()
@@ -711,7 +724,7 @@ def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_o
     expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
     app.check("flag-schedules")
 
-    lab.get_by_role("button", name="Stop").click()
+    app.change("new-ui for group lab", "Stop schedule")
     dialog = app.page.get_by_role("dialog", name="Stop the schedule of new-ui")
     expect(dialog).to_contain_text("For the group lab")
     app.confirm("Stop")
@@ -721,11 +734,11 @@ def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_o
     expect(everyone).to_contain_text("Running")
 
 
-def test_a_flags_page_says_what_a_new_schedule_copies_before_any_runs(app, schedules_on):
+def test_a_flags_page_has_its_schedules_section_before_any_runs(app, schedules_on):
     app.sign_in(path="flags/new-ui", heading="new-ui")
     expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
     section = app.page.get_by_role("region", name="Schedules")
-    expect(section.get_by_role("group", name="Schedule template")).to_contain_text("A new schedule copies no schedule template")
+    expect(section).to_contain_text("No schedule is running for this flag.")
     expect(section.get_by_role("listitem")).to_have_count(0)
     expect(section.get_by_role("button", name="Create")).to_be_visible()
     expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
@@ -741,8 +754,10 @@ def test_a_frozen_flags_page_offers_no_resume(app, schedules_on):
     app.sign_in(path="flags/new-ui", heading="new-ui")
     schedule = app.page.get_by_role("region", name="Schedules").get_by_role("listitem", name="All devices")
     expect(schedule).to_contain_text("Paused")
-    # The plugin refuses a resume while the flag is frozen, so none is offered.
-    expect(schedule.get_by_role("button")).to_have_text(["Stop"])
+    # The plugin refuses a resume while the flag is frozen, so none is offered: only the menu
+    # that holds Stop.
+    expect(schedule.get_by_role("button")).to_have_count(1)
+    expect(schedule.get_by_role("button", name="Actions for new-ui")).to_be_visible()
 
 
 def test_the_schedules_page_offers_no_resume_on_a_frozen_flag(app, schedules_on):
@@ -754,4 +769,5 @@ def test_the_schedules_page_offers_no_resume_on_a_frozen_flag(app, schedules_on)
     sign_in(app)
     expect(app.row("new-ui")).to_contain_text("Paused")
     app.settle()
-    expect(app.row("new-ui").get_by_role("button")).to_have_text(["Stop"])
+    expect(app.row("new-ui").get_by_role("button")).to_have_count(1)
+    expect(app.row("new-ui").get_by_role("button", name="Actions for new-ui")).to_be_visible()

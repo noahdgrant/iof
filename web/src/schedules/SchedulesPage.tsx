@@ -8,6 +8,7 @@ import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
+import { RowMenu } from "../components/row-menu.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
@@ -60,7 +61,8 @@ export function Steps({ schedule }: { schedule: Schedule }) {
   );
 }
 
-/** Pause or Resume, and Stop, for whoever may set the flag for whom the schedule is for. A
+/** Pause or Resume as a button, and Stop in the row's menu, for whoever may set the flag for
+ * whom the schedule is for. A
  * flag that holds its schedule back, such as a frozen one, is offered no Resume, which the
  * plugin would refuse. */
 export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
@@ -77,7 +79,7 @@ export function Moves({ schedule, session, project, ask }: { schedule: Schedule;
   const held = !flag.data || barred(flag.data) !== undefined;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
-    <span className="flex justify-end gap-1.5">
+    <span className="flex items-center justify-end gap-1.5">
       {schedule.state === "running" && (
         <ChangeButton offer="Pause schedule" of={of} onClick={() => ask(schedule, "pause")}>
           Pause
@@ -88,9 +90,8 @@ export function Moves({ schedule, session, project, ask }: { schedule: Schedule;
           Resume
         </ChangeButton>
       )}
-      <ChangeButton offer="Stop schedule" of={of} variant="warning" onClick={() => ask(schedule, "stop")}>
-        Stop
-      </ChangeButton>
+      {/* The rest of the schedule's changes are behind one button, as a table row's are. */}
+      <RowMenu of={of} changes={[{ label: "Stop schedule", danger: true, onSelect: () => ask(schedule, "stop") }]} />
     </span>
   );
 }
