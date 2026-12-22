@@ -419,37 +419,57 @@ async fn accepted(
 /// that checks devices in makes a call a second, and the write must not follow it.
 const USE_GRAIN: i64 = 60_000;
 
-/// When the server last noted each key's use, by the key's ID, so that a call within the
-/// minute after takes no write, nor the write lock SQLite holds for one. A key is noted
-/// once a minute by each server, and the database's own check keeps two servers from
-/// writing more often than that between them.
+/// When each key's last use stands noted, by the key's ID, as this server last wrote or
+/// read it, so that a call within the minute after takes no query, nor the write lock SQLite
+/// holds for one. Where another copy of the server noted the use first, the time it wrote is
+/// remembered, so the note is never more than a minute old however many copies run.
 #[derive(Clone, Default)]
 pub struct Uses(Arc<Mutex<HashMap<i64, i64>>>);
 
 impl Uses {
-    /// Notes that the key with this ID made a call at `now`, unless this server or the
-    /// database noted one in the last minute. A failure is left alone: a call is not
-    /// refused for want of a note, and the next call after the minute tries again.
+    /// Notes that the key with this ID made a call at `now`, unless its use was noted in the
+    /// last minute. A failure is left alone: a call is not refused for want of a note, and
+    /// the next call tries again.
     pub async fn note(&self, connection: &mut AnyConnection, id: i64, now: i64) {
-        {
-            let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            if noted
+        let noted = |uses: &Self| {
+            uses.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
                 .get(&id)
-                .is_some_and(|at| (now - at).abs() < USE_GRAIN)
-            {
-                return;
-            }
-            noted.insert(id, now);
+                .copied()
+        };
+        if noted(self).is_some_and(|at| (now - at).abs() < USE_GRAIN) {
+            return;
         }
-        let _ = sqlx::query(
+        let written = sqlx::query(
             "UPDATE api_keys SET last_used_at = $2 \
              WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)",
         )
         .bind(id)
         .bind(now)
         .bind(now - USE_GRAIN)
-        .execute(connection)
+        .execute(&mut *connection)
         .await;
+        let stands = match written {
+            Ok(done) if done.rows_affected() > 0 => Some(now),
+            // Noted within the minute by another copy of the server, whose time stands.
+            Ok(_) => sqlx::query_scalar::<_, Option<i64>>(
+                "SELECT last_used_at FROM api_keys WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *connection)
+            .await
+            .ok()
+            .flatten()
+            .flatten(),
+            Err(_) => None,
+        };
+        if let Some(at) = stands {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id, at);
+        }
     }
 }
 

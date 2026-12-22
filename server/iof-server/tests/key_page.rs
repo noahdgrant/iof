@@ -89,6 +89,40 @@ async fn a_call_within_the_minute_writes_nothing() {
 }
 
 #[tokio::test]
+async fn a_use_another_copy_of_the_server_noted_is_the_one_remembered() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    let first = install.now.load(std::sync::atomic::Ordering::SeqCst);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    // Another copy notes a use a minute and a half later.
+    let theirs = first + MINUTE * 3 / 2;
+    sqlx::query("UPDATE api_keys SET last_used_at = $2 WHERE id = $1")
+        .bind(id)
+        .bind(theirs)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    // This copy's call soon after writes nothing, since that note is within the minute.
+    install.advance(MINUTE * 5 / 3);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, json!(theirs));
+    // A call over a minute after the other copy's note writes its own, which it would not
+    // if it had remembered the time of its own call above, less than a minute before.
+    install.advance(MINUTE * 11 / 12);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(
+        last_used(&install, id).await,
+        json!(first + MINUTE * 5 / 3 + MINUTE * 11 / 12)
+    );
+}
+
+#[tokio::test]
 async fn a_call_its_role_does_not_allow_still_notes_a_use() {
     let install = Install::new().await;
     let body = json!({"name": "watcher", "kind": "operator", "role": "viewer"});

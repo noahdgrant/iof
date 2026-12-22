@@ -1,7 +1,7 @@
 /** The changes to a project's teams. */
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { answered, operator, refusal, type Session } from "../api/client.ts";
 import { MemberPicker, type Pickable } from "../components/member-picker.tsx";
@@ -27,9 +27,11 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
   const [saved, setSaved] = useState<{ name: string; provider_group: string | null }>();
   const queries = useQueryClient();
   const body = { name: typed.trim(), provider_group: linked.trim() || null };
-  const moved = team !== undefined && body.provider_group !== team.provider_group;
-  const renamed = team !== undefined && body.name !== team.name;
-  const unsaved = (renamed || moved) && !(saved?.name === body.name && saved.provider_group === body.provider_group);
+  // The name and provider group the server holds: as the dialog opened, or as it saved them.
+  const held = saved ?? (team && { name: team.name, provider_group: team.provider_group });
+  const moved = held !== undefined && body.provider_group !== held.provider_group;
+  const renamed = held !== undefined && body.name !== held.name;
+  const unsaved = renamed || moved;
   // The team as last read, but for the name and provider group this dialog saved itself,
   // which are no change made by someone else.
   const others = (of: Team) =>
@@ -37,7 +39,7 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
       ? { ...of, name: team?.name ?? of.name, provider_group: team?.provider_group ?? null }
       : of;
   // Those the old group gave and nobody added by hand.
-  const leaving = moved ? team.members.filter((member) => !member.by_hand) : [];
+  const leaving = moved && team ? team.members.filter((member) => !member.by_hand) : [];
 
   const more = { people: idsTyped(typedPeople), keys: idsTyped(typedKeys) };
   const ids = (picked: Pickable[], typed: string[] = []) => [...picked.map(({ id }) => id), ...typed];
@@ -67,14 +69,17 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
           answer = await api.PUT("/v1/teams/{id}", { params: { path: { id: team.id } }, headers, body: moved ? body : { name: body.name } });
           if (!answer.response.ok) return answer;
         }
+        const now = unsaved ? { name: body.name, provider_group: moved ? body.provider_group : (held?.provider_group ?? null) } : held;
+        if (unsaved) setSaved(now);
         if (words === "") return answer;
-        const partly = unsaved || saved !== undefined;
-        if (unsaved) setSaved({ name: body.name, provider_group: moved ? body.provider_group : team.provider_group });
         const set = await api.PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers, body: { members } });
-        if (set.response.ok || !partly) return set;
+        // What differs from the team as the dialog opened was made, by this save or one before.
+        const name = now !== undefined && now.name !== team.name;
+        const link = now !== undefined && now.provider_group !== team.provider_group;
+        if (set.response.ok || !(name || link)) return set;
         // The team's page shows the part that was made, and the dialog stays to try the rest.
         void queries.invalidateQueries();
-        const part = renamed && moved ? "Renamed and relinked" : renamed ? "Renamed" : "Relinked";
+        const part = name && link ? "Renamed and relinked" : name ? "Renamed" : "Relinked";
         throw new NotSent(`${part}, but the members were not saved: ${refusal(set.response.status, set.error).message}`);
       }}
     >
@@ -162,27 +167,35 @@ function Chosen({
   onType: (typed: string) => void;
 }) {
   const reads = may(session, kind === "person" ? "people.manage" : "keys.manage");
+  const byId = useRef<HTMLInputElement>(null);
   const { read, search } = useFound(kind, project, reads);
   const found = (read.data?.found ?? []).map(({ id, name }) => ({ id: String(id), name, detail: `ID ${id}` }));
   return (
     <div className="min-w-0">
-      {(reads || picked.length > 0) && (
-        <MemberPicker
-          label={LABELS[kind]}
-          picked={picked}
-          found={found}
-          more={read.data?.more}
-          onPick={onPick}
-          onSearch={search}
-          empty={read.isPending ? "Loading…" : kind === "person" ? "Nobody has signed in yet." : "No keys yet."}
-          searches={reads}
-          cannot={`You can't search ${kind === "person" ? "people" : "keys"}: add them by ID below.`}
-        />
-      )}
+      {/* Shown without the search too, so that the chips can be removed and the focus has somewhere to go. */}
+      <MemberPicker
+        fallback={() => byId.current}
+        label={LABELS[kind]}
+        picked={picked}
+        found={found}
+        more={read.data?.more}
+        onPick={onPick}
+        onSearch={search}
+        empty={read.isPending ? "Loading…" : kind === "person" ? "Nobody has signed in yet." : "No keys yet."}
+        searches={reads}
+        cannot={`You can't search ${kind === "person" ? "people" : "keys"}: add them by ID below.`}
+      />
       {read.error && <p role="alert">{read.error.message}</p>}
       {!reads && (
         <Labelled label={`${kind === "person" ? "People" : "Keys"} to add, by ID`}>
-          <input autoComplete="off" className={cn(field, "font-mono")} value={typed} onChange={(event) => onType(event.target.value)} placeholder="3 14" />
+          <input
+            ref={byId}
+            autoComplete="off"
+            className={cn(field, "font-mono")}
+            value={typed}
+            onChange={(event) => onType(event.target.value)}
+            placeholder="3 14"
+          />
         </Labelled>
       )}
     </div>

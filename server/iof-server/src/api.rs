@@ -112,6 +112,8 @@ struct Api {
     /// after a wait. `None` for the routes a key calls.
     session: Option<Arc<str>>,
     plugins: Plugins,
+    /// When each operator key's last use was noted, as the server's other routes share it.
+    uses: keys::Uses,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_projects` is the
@@ -166,6 +168,27 @@ pub(crate) fn router_with(
     decision_hooks: decision_hooks::Settings,
     signing: Signings,
 ) -> Router {
+    router_hosting(&host_with(
+        pool,
+        restore_on_enable,
+        clock,
+        mapped_projects,
+        webhooks,
+        decision_hooks,
+        signing,
+    ))
+}
+
+/// A plugin host with no plugin source, on these options, for routes that run no plugin.
+pub(crate) fn host_with(
+    pool: AnyPool,
+    restore_on_enable: bool,
+    clock: Clock,
+    mapped_projects: Vec<Option<String>>,
+    webhooks: Option<Registration>,
+    decision_hooks: decision_hooks::Settings,
+    signing: Signings,
+) -> Plugins {
     let options = Options {
         restore_on_enable,
         mapped_projects,
@@ -174,13 +197,22 @@ pub(crate) fn router_with(
         sources: Default::default(),
         signing,
     };
-    router_hosting(&Plugins::new(pool, clock, options))
+    Plugins::new(pool, clock, options)
 }
 
 /// As [`router`], on the database, clock and options of the plugin host `plugins`, which
 /// these routes manage and whose decision hooks they ask.
 pub fn router_hosting(plugins: &Plugins) -> Router {
-    let api = Api::of(plugins, None);
+    router_noting(plugins, keys::Uses::default())
+}
+
+/// As [`router_hosting`], noting each key's use in `uses`, which the server's other routes
+/// share.
+pub(crate) fn router_noting(plugins: &Plugins, uses: keys::Uses) -> Router {
+    let api = Api {
+        uses,
+        ..Api::of(plugins, None)
+    };
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
         .with_state(api)
@@ -438,8 +470,7 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
                 keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
                     .await;
             if let Ok(caller) = &checked {
-                api.plugins
-                    .uses()
+                api.uses
                     .note(&mut connection, caller.id, (api.clock)())
                     .await;
             }
@@ -479,6 +510,7 @@ impl Api {
             hooks: options.decision_hooks,
             session: session.map(Arc::from),
             plugins: plugins.clone(),
+            uses: keys::Uses::default(),
         }
     }
 

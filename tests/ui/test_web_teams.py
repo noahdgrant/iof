@@ -2,7 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from people import ADMIN, VIEWER
+from people import ADMIN, EDITOR, VIEWER
 
 
 def sign_in(app, **options):
@@ -137,11 +137,12 @@ def test_a_large_team_is_edited_without_a_long_list(app, seeded):
 
 def test_people_are_added_and_removed_with_the_keyboard_alone(app, seeded):
     seeded.api("POST", "/v1/teams", {"name": "firmware"})
-    # Vic signs in, so that there are two people to add.
-    app.sign_in(VIEWER)
-    app.settings()
-    app.page.get_by_role("menuitem", name="Sign out").click()
-    app.heading("Sign in")
+    # Vic and Meg sign in, so that there are three people to add.
+    for person in [VIEWER, EDITOR]:
+        app.sign_in(person)
+        app.settings()
+        app.page.get_by_role("menuitem", name="Sign out").click()
+        app.heading("Sign in")
     sign_in(app)
     app.open_row("firmware")
     app.button("Edit").click()
@@ -151,7 +152,7 @@ def test_people_are_added_and_removed_with_the_keyboard_alone(app, seeded):
     search.focus()
 
     # Adding one takes its button away, and the focus goes back to the search.
-    for typed, name in [("ada", "Ada Admin"), ("vic", "Vic Viewer")]:
+    for typed, name in [("ada", "Ada Admin"), ("meg", "Meg Editor"), ("vic", "Vic Viewer")]:
         keyboard.press("Control+A")
         keyboard.type(typed)
         expect(dialog.get_by_role("list", name="People found").get_by_role("listitem")).to_have_count(1)
@@ -159,13 +160,18 @@ def test_people_are_added_and_removed_with_the_keyboard_alone(app, seeded):
         expect(dialog.get_by_role("button", name=f"Add {name}")).to_be_focused()
         keyboard.press("Enter")
         expect(search).to_be_focused()
-    expect(chosen(dialog, "People")).to_have_text(["Ada Admin", "Vic Viewer"])
-    expect(dialog).to_contain_text("Members: adds 2.")
+    expect(chosen(dialog, "People")).to_have_text(["Ada Admin", "Meg Editor", "Vic Viewer"])
+    expect(dialog).to_contain_text("Members: adds 3.")
     app.check("keyboard-members")
 
-    # Removing one moves the focus to the chip before it when it was the last, and to the
-    # search when none is left.
+    # Removing one moves the focus to the chip now in its place, or to the one before it
+    # when it was the last, and to the search when none is left.
     keyboard.press("Shift+Tab")
+    expect(dialog.get_by_role("button", name="Remove Vic Viewer")).to_be_focused()
+    keyboard.press("Shift+Tab")
+    expect(dialog.get_by_role("button", name="Remove Meg Editor")).to_be_focused()
+    keyboard.press("Enter")
+    expect(chosen(dialog, "People")).to_have_text(["Ada Admin", "Vic Viewer"])
     expect(dialog.get_by_role("button", name="Remove Vic Viewer")).to_be_focused()
     keyboard.press("Enter")
     expect(dialog.get_by_role("button", name="Remove Ada Admin")).to_be_focused()
@@ -211,6 +217,30 @@ def test_a_rename_whose_members_are_refused_says_so_and_is_saved_again(app, seed
     entries = seeded.api("GET", "/v1/change-log?action=edit_team")["entries"]
     assert len(entries) == 1, entries
     assert app.logged("set_team_members")[1]["id"] == team
+
+
+def test_a_rename_undone_after_its_members_are_refused_is_saved(app, seeded):
+    team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
+    sign_in(app)
+    app.open_row("firmware")
+    app.button("Edit").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Name").fill("radio")
+    dialog.get_by_label("Search people").fill("ada")
+    dialog.get_by_role("button", name="Add Ada Admin").click()
+    members = f"{seeded.url}/api/v1/teams/{team}/members"
+    app.watch.expect_refusal(members, 503)
+    app.page.route(f"{members}*", lambda route: route.fulfill(status=503, json={"error": "the server is busy"}))
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Renamed, but the members were not saved")
+    app.page.unroute(f"{members}*")
+
+    # The name the team had is sent again, though it is the one the dialog opened with.
+    dialog.get_by_label("Name").fill("firmware")
+    app.confirm("Save")
+    app.heading("firmware")
+    expect(app.page.get_by_role("main")).to_contain_text("Ada Admin")
+    assert app.logged("edit_team")[1]["name"] == "firmware"
 
 
 def test_another_persons_change_to_a_team_is_shown_and_not_undone(app, seeded):

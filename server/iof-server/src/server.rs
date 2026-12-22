@@ -54,7 +54,8 @@ pub struct App {
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
-    /// When each connector key's last use was noted.
+    /// When each key's last use was noted: a connector key's by the check-in call, and an
+    /// operator key's by the operator API's routes.
     uses: keys::Uses,
 }
 
@@ -117,15 +118,18 @@ impl App {
 /// each of them (IOF-120). Enabling a flag follows `restore_on_enable`.
 pub fn routes(app: Arc<App>, restore_on_enable: bool) -> Router {
     let operator = match &app.plugins {
-        Some(plugins) => crate::api::router_hosting(plugins),
-        None => crate::api::router_with(
-            app.database.clone(),
-            restore_on_enable,
-            Arc::new(crate::api::system_time),
-            app.mapped_projects.clone(),
-            app.webhooks,
-            app.decision_hooks,
-            app.signers.signing(),
+        Some(plugins) => crate::api::router_noting(plugins, app.uses.clone()),
+        None => crate::api::router_noting(
+            &crate::api::host_with(
+                app.database.clone(),
+                restore_on_enable,
+                Arc::new(crate::api::system_time),
+                app.mapped_projects.clone(),
+                app.webhooks,
+                app.decision_hooks,
+                app.signers.signing(),
+            ),
+            app.uses.clone(),
         ),
     };
     Router::new()
