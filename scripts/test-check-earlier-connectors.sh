@@ -18,7 +18,7 @@ fail() { echo "test-check-earlier-connectors: $1" >&2; exit 1; }
 repo="$work/repo"
 # cargo build fails unless its target directory is the repository's server/target.
 # cargo test, run in a release's workspace, logs where it ran and its arguments, and fails
-# unless IOF_CONFORMANCE_SERVER_PROGRAM is the current server and the workspace says pass.
+# unless IOF_CONFORMANCE_SERVER_PROGRAM runs the current server and the workspace says pass.
 mkdir "$work/bin"
 cat >"$work/bin/cargo" <<'SH'
 #!/usr/bin/env bash
@@ -26,7 +26,9 @@ case "$1" in
   build) [[ " $* " == *" --target-dir $REPO/server/target "* ]] ;;
   test)
     echo "${PWD#*/release-} $*" >>"$WORK/log"
-    [ "${IOF_CONFORMANCE_SERVER_PROGRAM:-}" = "$REPO/server/target/debug/iof-server" ] &&
+    # The program is the script's wrapper, which runs the current server.
+    grep -qxF "exec \"$REPO/server/target/debug/iof-server\" \"\$@\"" \
+      "${IOF_CONFORMANCE_SERVER_PROGRAM:-/dev/null}" &&
       [ "$(cat outcome)" = pass ] ;;
   *) exit 1 ;;
 esac

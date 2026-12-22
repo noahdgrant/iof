@@ -359,7 +359,8 @@ def test_webhooks_and_decision_hooks_are_registered_and_changed(app, seeded):
     expect(app.row(url)).to_be_visible()
     app.settle()
     app.choose("hooks.example", url)
-    app.heading("hooks.example.net")
+    # A decision hook is named by its host and path, which tell two on one host apart.
+    app.heading("hooks.example.net/iof")
     app.settle()
     app.ask("delete decision", "Delete decision hook")
     app.make("Delete")
