@@ -16,7 +16,7 @@ import { cn } from "../lib/cn.ts";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
-import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
+import { act, barred, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
 export type Ask = (schedule: Schedule, move: Move) => void;
 
@@ -61,28 +61,20 @@ export function Steps({ schedule }: { schedule: Schedule }) {
 }
 
 /** Pause or Resume, and Stop, for whoever may set the flag for whom the schedule is for. A
- * `held` flag, such as a frozen one, is offered no Resume, which the plugin would refuse. */
-export function Moves({
-  schedule,
-  session,
-  project,
-  ask,
-  held = false,
-}: {
-  schedule: Schedule;
-  session: Session;
-  project: string | undefined;
-  ask: Ask;
-  held?: boolean;
-}) {
+ * flag that holds its schedule back, such as a frozen one, is offered no Resume, which the
+ * plugin would refuse. */
+export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
-  // A member changes only the flags they own, which the flag says.
+  // A member changes only the flags they own, and a paused schedule resumes only on a flag
+  // that may take a step, which the flag says.
   const member = session.level === "member";
-  const owned = useQuery({
+  const paused = schedule.state === "paused";
+  const flag = useQuery({
     ...flagQuery(schedule.flag, project),
-    enabled: sets && member,
+    enabled: sets && (member || paused),
   });
-  if (!sets || (member && !owned.data?.owned)) return null;
+  if (!sets || (member && !flag.data?.owned)) return null;
+  const held = !flag.data || barred(flag.data) !== undefined;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
     <span className="flex justify-end gap-1.5">
@@ -91,7 +83,7 @@ export function Moves({
           Pause
         </ChangeButton>
       )}
-      {schedule.state === "paused" && !held && (
+      {paused && !held && (
         <ChangeButton offer="Resume schedule" of={of} onClick={() => ask(schedule, "resume")}>
           Resume
         </ChangeButton>

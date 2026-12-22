@@ -9,7 +9,7 @@ import { SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import type { Flag } from "../flags/describe.ts";
 import { may } from "../lib/person.ts";
-import { act, barred, isLive, rule, STATES, why, type Schedule } from "./schedule.ts";
+import { act, isLive, rule, STATES, why, type Schedule } from "./schedule.ts";
 import { type Ask, Moves, Steps } from "./SchedulesPage.tsx";
 
 export function FlagSchedules(props: { flag: Flag; project: string | undefined; session: Session; creates: boolean; onCreate: () => void; ask: Ask }) {
@@ -20,7 +20,7 @@ export function FlagSchedules(props: { flag: Flag; project: string | undefined; 
     enabled: session.schedules && may(session, "devices.read") && flag.state === "active",
     queryFn: () => answered(act<{ schedules: Schedule[] }>(project, session.csrf, "list", {})),
   });
-  // The one for all devices first, as the bar ranks it, then each group's by name.
+  // The one for all devices first, then each group's by name.
   const live = (read.data?.schedules ?? [])
     .filter((each) => each.flag === flag.name && isLive(each))
     .sort((a, b) => (a.group ?? "").localeCompare(b.group ?? ""));
@@ -57,7 +57,7 @@ export function FlagSchedules(props: { flag: Flag; project: string | undefined; 
                 </span>
               </span>
               <span className="mr-auto text-xs [overflow-wrap:anywhere]">{why(schedule)}</span>
-              <Moves schedule={schedule} session={session} project={project} ask={ask} held={barred(flag) !== undefined} />
+              <Moves schedule={schedule} session={session} project={project} ask={ask} />
             </li>
           );
         })}

@@ -699,6 +699,8 @@ def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_o
     expect(lab).to_contain_text("Running")
     for each in [everyone, lab]:
         expect(each.get_by_role("button")).to_have_text(["Pause", "Stop"])
+    # The one for all devices comes first.
+    assert section.locator("li[aria-label]").evaluate_all("rows => rows.map((row) => row.ariaLabel)") == ["All devices", "Group lab"]
     expect(section.get_by_role("button", name="Create")).to_be_visible()
     # The plugin's actions have no generic forms beside them.
     expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
