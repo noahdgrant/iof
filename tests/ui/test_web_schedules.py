@@ -375,12 +375,12 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     schedules_on.api("POST", "/v1/flags", {"name": "radio", "template": "radio-change"})
     app.open("flags/radio")
     app.heading("radio")
-    plan = app.page.get_by_role("region", name="Schedules").get_by_role("group", name="New schedules")
+    plan = app.page.get_by_role("region", name="Schedules").get_by_role("group", name="Schedule template")
     expect(plan).to_contain_text("A new schedule copies the schedule template standard: 50% for 1 hour.")
     expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
     app.check("flag-rollout")
 
-    plan.get_by_role("button", name="Change").click()
+    plan.get_by_role("button", name="Edit").click()
     expect(dialog).to_have_accessible_name("Schedule template of radio")
     dialog.get_by_label("Schedule template").select_option("quick")
     app.confirm("Save")
@@ -392,7 +392,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
         "value": {"schedule_template": "quick"},
     }
 
-    plan.get_by_role("button", name="Change").click()
+    plan.get_by_role("button", name="Edit").click()
     dialog.get_by_label("Schedule template").select_option("")
     app.confirm("Save")
     expect(plan).to_contain_text("A new schedule copies no schedule template: it is given its steps.")
@@ -725,7 +725,7 @@ def test_a_flags_page_says_what_a_new_schedule_copies_before_any_runs(app, sched
     app.sign_in(path="flags/new-ui", heading="new-ui")
     expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
     section = app.page.get_by_role("region", name="Schedules")
-    expect(section.get_by_role("group", name="New schedules")).to_contain_text("A new schedule copies no schedule template")
+    expect(section.get_by_role("group", name="Schedule template")).to_contain_text("A new schedule copies no schedule template")
     expect(section.get_by_role("listitem")).to_have_count(0)
     expect(section.get_by_role("button", name="Create")).to_be_visible()
     expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
