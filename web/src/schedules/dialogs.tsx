@@ -550,8 +550,9 @@ export function RemoveScheduleTemplate({ scheduleTemplate, project, csrf, onClos
   );
 }
 
-/** The parts of a schedule an edit replaces, which the dialog watches while it is open. */
-const planOfSchedule = ({ step, steps, confirmed_percent, revert_limit, schedule_template }: Schedule) => ({
+/** The parts of a schedule an edit replaces, and its state, which the dialog watches while it is open. */
+const planOfSchedule = ({ state, step, steps, confirmed_percent, revert_limit, schedule_template }: Schedule) => ({
+  state,
   step,
   steps,
   confirmed_percent,
@@ -684,7 +685,13 @@ function EditForm(props: Context & { schedule: Schedule; last: Schedule; reads: 
           </div>
         </li>
       </ol>
-      {!fromTemplate && <p className="mb-3 text-xs text-ink-muted">The time the current step has waited counts toward its wait.</p>}
+      {!fromTemplate && (
+        <p className="mb-3 text-xs text-ink-muted">
+          {state === "running"
+            ? "The time the current step has waited counts toward its wait."
+            : "The current step's wait starts again when the schedule resumes."}
+        </p>
+      )}
       {listed.length > 0 && (
         <div role="radiogroup" aria-label="Later steps from" className="mb-3 grid grid-cols-2 gap-2.5">
           <Choice

@@ -628,6 +628,21 @@ async fn a_wait_shortened_below_the_time_waited_moves_on_at_the_next_look() {
 }
 
 #[tokio::test]
+async fn a_wait_made_longer_holds_the_step_until_the_new_wait_is_over() {
+    let r = rollout().await;
+    r.create(&[(10, 600), (50, 0)], 0, None).await;
+    r.pass(5 * MINUTE).await;
+    r.ok("edit", edit_at(1, &[(10, 3600), (50, 0)], 0, None))
+        .await;
+    // Past the old wait's end, the step holds.
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "10%");
+    // An hour after the step was taken, it moves on.
+    r.pass(45 * MINUTE + LOOK).await;
+    assert_eq!(r.setting().await, "50%");
+}
+
+#[tokio::test]
 async fn an_edit_keeps_a_paused_schedule_paused_and_changes_its_share_and_limit() {
     let r = rollout().await;
     r.create(&[(10, 0), (50, 0)], 100, Some(3)).await;
