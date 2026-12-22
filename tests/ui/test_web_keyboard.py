@@ -542,7 +542,9 @@ def test_the_palette_searches_the_server_for_a_few_once_typing_rests_and_is_sile
     app.settle()
     assert len(asked) == 3, "what was found was read again"
 
-    app.press("ArrowUp")
+    # End, not ArrowUp: the choice first chosen is the first of whichever search answered
+    # first, so the one above it is not always the last.
+    app.press("End")
     expect(app.chosen()).to_have_text("All 7 devices")
     app.press("Enter")
     app.heading("Devices")
