@@ -62,9 +62,8 @@ export function Steps({ schedule }: { schedule: Schedule }) {
 }
 
 /** Pause or Resume as a button, and Stop in the row's menu, for whoever may set the flag for
- * whom the schedule is for. A
- * flag that holds its schedule back, such as a frozen one, is offered no Resume, which the
- * plugin would refuse. */
+ * whom the schedule is for. A flag that holds its schedule back, such as a frozen one, is
+ * offered no Resume, which the plugin would refuse. */
 export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
   // A member changes only the flags they own, and a paused schedule resumes only on a flag

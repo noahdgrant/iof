@@ -6,7 +6,7 @@
 | Date | 2026-12-21 |
 | Author | Noah Grant |
 | Design | [web UI design](../../ui.md#a-flags-page) |
-| Requirements | IOF-230, IOF-393 |
+| Requirements | IOF-230, IOF-393, IOF-403 |
 
 ## Decision
 
@@ -18,7 +18,9 @@ This reverses "The generic forms of its actions offered on a flag stay on the fl
 
 Rollout schedules offers five actions on a flag: create, pause, resume, stop and `schedule-template-for`. Each became a form of its own on every flag's page, taking most of the page below the flag's settings, with raw fields and descriptions written for the API. `schedule-template-for` is what the create dialog asks to pick a schedule template; as a form it answered a question no one reading the page had asked.
 
-The forms also covered what the reach bar does not. The bar shows one schedule and offers Create, Pause and Resume for it. It offers no Stop, and nothing for a second schedule, such as one for a group while another runs for all devices. The Schedules section covers those with the Rollout schedules page's own parts and checks, so taking the forms away takes nothing from a person who may change the flag. A viewer loses the `schedule-template-for` form, and the Schedules section shows them its answer.
+The forms also covered what the reach bar does not. The bar shows one schedule and offers Create, Pause and Resume for it. It offers no Stop, and nothing for a second schedule, such as one for a group while another runs for all devices. The Schedules section covers those with the Rollout schedules page's own parts and checks. A viewer loses the `schedule-template-for` form; its answer is what Create picks.
+
+One thing is lost: the web UI no longer sets an active flag's rollout. A person picks the schedule template in Create for each schedule, and sets the rollout itself, which only Create reads, from `iof` or the MCP server, from the flag template the flag is made from, or on the flag's page once it is closed. [The requirements' decision](../../../requirements/iof/decisions/2026-12-21-a-plugins-own-controls-stand-in-for-its-attachment.md) amends IOF-403 to allow it.
 
 ## Alternatives
 

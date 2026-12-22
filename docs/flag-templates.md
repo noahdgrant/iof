@@ -55,6 +55,6 @@ A flag template whose **Rollout** names a schedule template gives each flag made
 
 1. **Make the flag template.** On **Flag templates**, press **Create**. Type the template's **Name** and a **Description** for the flags made from it. Under **Rollout**, choose the **Schedule template**, and press **Create**. The template's row lists Rollout among what it gives.
 2. **Make a flag from it.** On **Flags**, press **Create**. Type the flag's **Name**, the one its firmware declares, and choose the template under **Template**. Press **Create**, then choose the flag's name to open its page. Its rollout names the schedule template, which **Create a schedule** picks.
-3. **Create its schedule.** On the flag's bar, press **Create a schedule**. The dialog has the flag and the schedule template already chosen, says it comes from the flag's rollout, and lists its steps. Press **Create**.
+3. **Create its schedule.** On the flag's bar, press **Create a schedule**. The dialog has the flag chosen and **From a schedule template** picked, with the flag's schedule template first and chosen. It says the choice comes from the flag's rollout, and lists its steps. Press **Create**.
 
 The bar then says which step the schedule is at. It moves on by itself, pauses where the schedule template's revert limit says to or when anyone else changes the flag, and is stopped by disabling or closing the flag. [Flags](flags.md#roll-out-by-a-schedule) says more of a schedule.
