@@ -12,7 +12,7 @@
 
 Every list in the web UI opens the page of the thing a row names, and the changes to the thing are buttons on that page, as on a flag's page. A list row has no "•••" menu. A "•••" stays only on an item a page lists that has no page of its own: a flag's schedules and a plugin's publishers.
 
-Teams, people, keys and decision hooks get pages of their own: `/teams/{id}`, `/people/{id}`, `/keys/{id}` and `/decision-hooks/{id}`. Each page's buttons follow the permission the change already needs. A person who may not make a change sees the page with no button for it. No permission is added.
+Teams, people, keys and decision hooks get pages of their own: `/teams/{id}`, `/people/{id}`, `/keys/{id}` and `/decision-hooks/{id}`. Each page's buttons follow the permission the change already needs. A person who may not make a change sees the page with no button for it. A key's page and a person's page show what the Access page's lists show, so they need the permission those lists need, `keys.manage` or `people.manage`; without it the page says the person can't see who has access. No permission is added.
 
 - **A team's page** shows its name, provider group and members. **Edit** sets the name, the provider group and the members in one dialog, so there is no separate Set members. Members are found by typing and each chosen person or key is a chip that can be removed. **Delete** is on the page.
 - **A person's page** shows their role as its badge, where it comes from, their last sign-in, the teams they are in, the flags they own and the change log filtered to them, a page at a time. **Set access**, and for a system admin **Make system admin** or **Remove system admin**, are its buttons.
@@ -31,6 +31,6 @@ Some lists opened a page from a row, such as flags, devices and webhooks. Others
 
 **Filtering the change log by name.** A key's name is free for another once it is revoked, so a page would show another holder's changes. The ID does not repeat.
 
-**Writing the last use on every call.** A connector key checks in many times a second, and on SQLite each write takes the database's write lock. The server keeps in memory when it last noted each key and writes at most once a minute for a key, so a check-in within the minute after costs a lookup in memory and no query. That shows when a key was last used to the minute, which a page needs.
+**Writing the last use on every call.** A connector key makes a call for each device's check-in, a call a second or more, and on SQLite each write takes the database's write lock. The server keeps in memory when it last noted each key and writes at most once a minute for a key, so a check-in within the minute after costs a lookup in memory and no query. That shows when a key was last used to the minute, which a page needs.
 
 **A new permission for reading a key's or person's page.** What the pages show is what the lists they open from show, and the change log needs `change-log.read`, so the pages add no new read.

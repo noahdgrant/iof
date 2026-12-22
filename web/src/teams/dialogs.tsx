@@ -24,7 +24,10 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
   const [typedKeys, setTypedKeys] = useState("");
   // The name and provider group this dialog saved, where it saved them and then failed to
   // save the members, so that trying again sends only the members.
-  const [saved, setSaved] = useState<{ name: string; provider_group: string | null }>();
+  // Every one it saved is kept, so that the team read again with any of them is no change
+  // of another's, whichever the server answers first.
+  const [saves, setSaves] = useState<{ name: string; provider_group: string | null }[]>([]);
+  const saved = saves.at(-1);
   const queries = useQueryClient();
   const body = { name: typed.trim(), provider_group: linked.trim() || null };
   // The name and provider group the server holds: as the dialog opened, or as it saved them.
@@ -35,11 +38,12 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
   // The team as last read, but for the name and provider group this dialog saved itself,
   // which are no change made by someone else.
   const others = (of: Team) =>
-    saved && of.name === saved.name && of.provider_group === saved.provider_group
+    saves.some((each) => of.name === each.name && of.provider_group === each.provider_group)
       ? { ...of, name: team?.name ?? of.name, provider_group: team?.provider_group ?? null }
       : of;
-  // Those the old group gave and nobody added by hand.
-  const leaving = moved && team ? team.members.filter((member) => !member.by_hand) : [];
+  // Those the group the server holds gave, and nobody added by hand.
+  const now = last ?? team;
+  const leaving = moved && now ? now.members.filter((member) => !member.by_hand) : [];
 
   const more = { people: idsTyped(typedPeople), keys: idsTyped(typedKeys) };
   const ids = (picked: Pickable[], typed: string[] = []) => [...picked.map(({ id }) => id), ...typed];
@@ -69,13 +73,13 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
           answer = await api.PUT("/v1/teams/{id}", { params: { path: { id: team.id } }, headers, body: moved ? body : { name: body.name } });
           if (!answer.response.ok) return answer;
         }
-        const now = unsaved ? { name: body.name, provider_group: moved ? body.provider_group : (held?.provider_group ?? null) } : held;
-        if (unsaved) setSaved(now);
+        const after = unsaved ? { name: body.name, provider_group: moved ? body.provider_group : (held?.provider_group ?? null) } : held;
+        if (unsaved && after) setSaves((before) => [...before, after]);
         if (words === "") return answer;
         const set = await api.PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers, body: { members } });
         // What differs from the team as the dialog opened was made, by this save or one before.
-        const name = now !== undefined && now.name !== team.name;
-        const link = now !== undefined && now.provider_group !== team.provider_group;
+        const name = after !== undefined && after.name !== team.name;
+        const link = after !== undefined && after.provider_group !== team.provider_group;
         if (set.response.ok || !(name || link)) return set;
         // The team's page shows the part that was made, and the dialog stays to try the rest.
         void queries.invalidateQueries();
@@ -174,7 +178,7 @@ function Chosen({
     <div className="min-w-0">
       {/* Shown without the search too, so that the chips can be removed and the focus has somewhere to go. */}
       <MemberPicker
-        fallback={() => byId.current}
+        fallback={byId}
         label={LABELS[kind]}
         picked={picked}
         found={found}

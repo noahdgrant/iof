@@ -1,7 +1,7 @@
 /** Several of many things picked by name, found by typing: each one chosen is a chip that
  * removes itself, so a long list of them stays a short form. */
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { count } from "../lib/count.ts";
 import { field } from "./form.tsx";
@@ -33,7 +33,7 @@ export function MemberPicker(props: {
   searches?: boolean;
   cannot?: string;
   /** Where the focus goes when no chip is left and there is no search. */
-  fallback?: () => HTMLElement | null;
+  fallback?: RefObject<HTMLElement | null>;
 }) {
   const { label, picked, found, more = false, onPick, onSearch, empty, searches = true, cannot, fallback } = props;
   const [typed, setTyped] = useState("");
@@ -56,7 +56,7 @@ export function MemberPicker(props: {
     if (next === undefined || next.picked !== ids(picked)) return;
     const removes = chips.current?.querySelectorAll<HTMLButtonElement>("button") ?? [];
     const chip = next.to === "search" ? undefined : removes[Math.min(next.to, removes.length - 1)];
-    (chip ?? search.current ?? fallback?.())?.focus();
+    (chip ?? search.current ?? fallback?.current)?.focus();
   }, [picked, fallback]);
   return (
     <div role="group" aria-labelledby={heading} className="mb-3 min-w-0">

@@ -122,6 +122,93 @@ async fn a_use_another_copy_of_the_server_noted_is_the_one_remembered() {
     );
 }
 
+/// Runs each of `statements` on the test's database.
+async fn run(install: &Install, statements: &[&'static str]) {
+    for statement in statements {
+        sqlx::query(*statement)
+            .execute(&install.pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_note_that_fails_is_tried_again_only_after_the_minute() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    // The database refuses the note, as a locked one would.
+    let postgres = std::env::var("IOF_TEST_POSTGRES").is_ok();
+    if postgres {
+        run(
+            &install,
+            &[
+                "CREATE FUNCTION refuse_use() RETURNS trigger AS \
+                 'BEGIN RAISE EXCEPTION ''locked''; END' LANGUAGE plpgsql",
+                "CREATE TRIGGER refuse_use BEFORE UPDATE OF last_used_at ON api_keys \
+                 FOR EACH ROW EXECUTE FUNCTION refuse_use()",
+            ],
+        )
+        .await;
+    } else {
+        run(
+            &install,
+            &[
+                "CREATE TRIGGER refuse_use BEFORE UPDATE OF last_used_at ON api_keys \
+               BEGIN SELECT RAISE(ABORT, 'locked'); END",
+            ],
+        )
+        .await;
+    }
+    let (status, _) = install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(last_used(&install, id).await, Value::Null);
+
+    // Taken back, the refusal is not met again until the minute is out.
+    let undone = if postgres {
+        "DROP TRIGGER refuse_use ON api_keys"
+    } else {
+        "DROP TRIGGER refuse_use"
+    };
+    run(&install, &[undone]).await;
+    install.advance(MINUTE / 2);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, Value::Null);
+    install.advance(MINUTE);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert!(last_used(&install, id).await.is_i64());
+}
+
+#[tokio::test]
+async fn a_use_noted_ahead_of_this_servers_clock_is_held_as_now() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    // Another copy, whose clock runs ten minutes ahead, notes a use.
+    let now = install.now.load(std::sync::atomic::Ordering::SeqCst);
+    sqlx::query("UPDATE api_keys SET last_used_at = $2 WHERE id = $1")
+        .bind(id)
+        .bind(now + 10 * MINUTE)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    // Held as now, the note keeps the calls of the next minute from writing: one made after
+    // the note is taken away writes nothing.
+    run(&install, &["UPDATE api_keys SET last_used_at = NULL"]).await;
+    install.advance(MINUTE / 2);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, Value::Null);
+}
+
 #[tokio::test]
 async fn a_call_its_role_does_not_allow_still_notes_a_use() {
     let install = Install::new().await;

@@ -998,7 +998,7 @@ def test_a_team_a_person_a_key_and_a_decision_hook_are_found_by_name(app, seeded
         ("radio", "Radio", "Radio", f"/teams/{team}"),
         ("ada", "Ada Admin", "Ada Admin", f"/people/{person}"),
         ("ci-scr", "ci-script", "ci-script", f"/keys/{key}"),
-        ("decide.example", url, "decide.example.net", f"/decision-hooks/{hook}"),
+        ("decide.example", url, "decide.example.net/iof", f"/decision-hooks/{hook}"),
     ]:
         app.choose(typed, choice)
         app.heading(heading)

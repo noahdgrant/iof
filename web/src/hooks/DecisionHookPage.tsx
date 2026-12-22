@@ -14,10 +14,12 @@ import { ASKED, NEVER_ASKED } from "../standards/describe.ts";
 import { RemoveDecisionHook, RULES, SetDecisionHook, type DecisionHook } from "./dialogs.tsx";
 import { useDecisionHooks } from "./reads.ts";
 
-/** The host of a service's URL: its path or query may carry a token, which the browser would keep in its history. */
-const hostOf = (url: string) => {
+/** The host and path of a service's URL, which tell two hooks on one host apart. Its query
+ * is left out: it may carry a token, which the browser would keep in its history. */
+const placeOf = (url: string) => {
   try {
-    return new URL(url).host;
+    const { host, pathname } = new URL(url);
+    return pathname === "/" ? host : `${host}${pathname}`;
   } catch {
     return url;
   }
@@ -32,7 +34,7 @@ export function DecisionHookPage() {
   const [asked, setAsked] = useState<{ kind: "edit" | "delete"; hook: DecisionHook }>();
   const hook = data?.hooks.find((each) => String(each.id) === id);
 
-  const crumbs = <Breadcrumb to="/decision-hooks" list="Decision hooks" name={hook ? hostOf(hook.url) : id} project={project} />;
+  const crumbs = <Breadcrumb to="/decision-hooks" list="Decision hooks" name={hook ? placeOf(hook.url) : id} project={project} />;
   if (!session || !hook) {
     const failed = error?.message ?? (data ? `This project has no decision hook ${id}.` : undefined);
     return (
@@ -48,7 +50,7 @@ export function DecisionHookPage() {
     <>
       {crumbs}
       <header className="-mt-1 flex flex-wrap items-center gap-2.5">
-        <PageHeading title={hostOf(hook.url)} />
+        <PageHeading title={placeOf(hook.url)} />
         <span className="mr-auto" />
         <ChangeButton offer="Edit decision hook" onClick={() => setAsked({ kind: "edit", hook })}>
           Edit

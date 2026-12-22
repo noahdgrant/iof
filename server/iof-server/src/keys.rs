@@ -416,7 +416,7 @@ async fn accepted(
 }
 
 /// How long a key's last use stands before a call writes a new one, in milliseconds. A key
-/// that checks devices in makes a call a second, and the write must not follow it.
+/// that checks devices in makes a call a second or more, and the write must not follow it.
 const USE_GRAIN: i64 = 60_000;
 
 /// When each key's last use stands noted, by the key's ID, as this server last wrote or
@@ -428,18 +428,21 @@ pub struct Uses(Arc<Mutex<HashMap<i64, i64>>>);
 
 impl Uses {
     /// Notes that the key with this ID made a call at `now`, unless its use was noted in the
-    /// last minute. A failure is left alone: a call is not refused for want of a note, and
-    /// the next call tries again.
+    /// last minute. The time is taken before the write, so that calls at once write it once
+    /// between them, and a write that fails is tried again only after the minute: a call is
+    /// not refused for want of a note, and a locked database is not asked again at every
+    /// call. Where another copy wrote within the minute, its time is kept, but never one
+    /// after `now`, so a copy whose clock runs ahead can't make every call here write.
     pub async fn note(&self, connection: &mut AnyConnection, id: i64, now: i64) {
-        let noted = |uses: &Self| {
-            uses.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+        {
+            let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if noted
                 .get(&id)
-                .copied()
-        };
-        if noted(self).is_some_and(|at| (now - at).abs() < USE_GRAIN) {
-            return;
+                .is_some_and(|at| (now - at).abs() < USE_GRAIN)
+            {
+                return;
+            }
+            noted.insert(id, now);
         }
         let written = sqlx::query(
             "UPDATE api_keys SET last_used_at = $2 \
@@ -450,25 +453,20 @@ impl Uses {
         .bind(now - USE_GRAIN)
         .execute(&mut *connection)
         .await;
-        let stands = match written {
-            Ok(done) if done.rows_affected() > 0 => Some(now),
-            // Noted within the minute by another copy of the server, whose time stands.
-            Ok(_) => sqlx::query_scalar::<_, Option<i64>>(
-                "SELECT last_used_at FROM api_keys WHERE id = $1",
-            )
-            .bind(id)
-            .fetch_optional(&mut *connection)
-            .await
-            .ok()
-            .flatten()
-            .flatten(),
-            Err(_) => None,
-        };
-        if let Some(at) = stands {
+        if !matches!(written, Ok(done) if done.rows_affected() == 0) {
+            return;
+        }
+        // Noted within the minute by another copy of the server, whose time stands.
+        let theirs =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT last_used_at FROM api_keys WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *connection)
+                .await;
+        if let Ok(Some(Some(at))) = theirs {
             self.0
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(id, at);
+                .insert(id, at.min(now));
         }
     }
 }

@@ -113,7 +113,7 @@ def test_a_key_is_made_shown_once_given_a_role_and_revoked(app, staffed):
     app.open_row("nightly")
     main = app.page.get_by_role("main")
     # The key has been used, to read the devices, and has changed nothing.
-    expect(main).not_to_contain_text("Last usedNever")
+    expect(main).to_contain_text("Last usedjust now")
     expect(main).to_contain_text("Nothing yet.")
     app.check("key-page")
 
@@ -152,7 +152,7 @@ def test_a_keys_page_says_when_it_was_used_and_what_it_changed(app, staffed):
     app.settle()
     app.page.reload()
     app.heading("builder")
-    expect(main).not_to_contain_text("Last usedNever")
+    expect(main).to_contain_text("Last usedjust now")
     changes = app.page.get_by_role("table", name="Changes made")
     expect(app.shown("Changes made")).to_have_text("50 of 51 changes")
     expect(changes.locator("tbody tr")).to_have_count(50)
@@ -160,6 +160,13 @@ def test_a_keys_page_says_when_it_was_used_and_what_it_changed(app, staffed):
     app.page.get_by_role("navigation", name="Pages of changes made").get_by_role("button", name="Next").click()
     expect(changes.locator("tbody tr")).to_have_count(1)
     app.check("key-log")
+
+
+def test_the_page_of_a_key_for_one_who_may_not_see_access_says_so(app, staffed):
+    app.sign_in(VIEWER, path="keys/1", heading="Key 1")
+    expect(app.page.get_by_role("main")).to_contain_text("You can't see who has access.")
+    expect(app.page.get_by_role("main").get_by_role("button")).to_have_count(0)
+    app.check("key-viewer")
 
 
 def test_a_connector_key_and_a_system_admin_key_have_no_role_to_set(app, staffed):

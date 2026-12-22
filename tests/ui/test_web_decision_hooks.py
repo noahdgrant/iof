@@ -61,7 +61,7 @@ def test_a_decision_hook_is_registered_opened_changed_and_removed(app, seeded):
     # A row has no menu of changes: its page has them.
     expect(app.page.get_by_role("button", name=f"Actions for {URL}")).to_have_count(0)
 
-    app.open_row(URL, "decide.example.net")
+    app.open_row(URL, "decide.example.net/iof")
     facts = app.page.get_by_role("main")
     expect(facts).to_contain_text("2,000 ms")
     expect(facts).to_contain_text("Refuse the change")
@@ -97,7 +97,7 @@ def test_the_form_says_that_the_hook_changed_meanwhile(app, seeded):
         seeded.api("POST", "/v1/decision-hooks", {**hook, "url": url})
     sign_in(app)
     dialog = app.dialog()
-    app.open_row(URL, "decide.example.net")
+    app.open_row(URL, "decide.example.net/iof")
     app.button("Edit").click()
     dialog.get_by_label("URL").fill("https://decide.example.net/new")
     app.settle()

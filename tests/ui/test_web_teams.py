@@ -191,9 +191,9 @@ def test_a_rename_whose_members_are_refused_says_so_and_is_saved_again(app, seed
     dialog.get_by_label("Search people").fill("ada")
     dialog.get_by_role("button", name="Add Ada Admin").click()
 
-    # The members are refused once, after the rename is made.
+    # The members are refused twice, each time after a rename is made.
     members = f"{seeded.url}/api/v1/teams/{team}/members"
-    left = [1]
+    left = [2]
 
     def refuse_once(route):
         if left[0]:
@@ -211,11 +211,18 @@ def test_a_rename_whose_members_are_refused_says_so_and_is_saved_again(app, seed
     expect(dialog).not_to_contain_text("changed since")
     app.check("members-refused")
 
+    # Renamed again, both names are the dialog's own.
+    dialog.get_by_label("Name").fill("radio-2")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_have_text("Renamed, but the members were not saved: the server is busy")
+    app.settle()
+    expect(dialog).not_to_contain_text("changed since")
+
     app.confirm("Save")
-    app.heading("radio")
+    app.heading("radio-2")
     expect(app.page.get_by_role("main")).to_contain_text("Ada Admin")
     entries = seeded.api("GET", "/v1/change-log?action=edit_team")["entries"]
-    assert len(entries) == 1, entries
+    assert len(entries) == 2, entries
     assert app.logged("set_team_members")[1]["id"] == team
 
 
