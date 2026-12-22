@@ -105,7 +105,7 @@ fn content(markdown: &str) -> Value {
 
 /// The guides of the plugins the caller sees: those granted the caller's project, or for an
 /// system admin those of every installed plugin, each without its comments, as IoF's are.
-async fn plugin_guides(api: &Api, caller: &Caller) -> Result<Vec<(String, String)>, Error> {
+async fn plugin_guides(api: &Reading, caller: &Caller) -> Result<Vec<(String, String)>, Error> {
     let mut connection = api.read().await?;
     let project = (!caller.system_admin).then_some(caller.project.as_str());
     let guides = crate::plugins::guides(&mut connection, project)
@@ -126,7 +126,7 @@ struct Search {
 /// project's plugins, with the groups in order. With `q`, only those that hold every word of
 /// it, each with the lines it matches on.
 async fn list_guides(
-    State(api): State<Api>,
+    api: Reading,
     caller: Option<Extension<Caller>>,
     search: Result<Query<Search>, QueryRejection>,
 ) -> Answer {
@@ -188,7 +188,7 @@ async fn read_guide(name: Result<Path<String>, PathRejection>) -> Answer {
 /// `GET /v1/plugin-guides/{plugin}`: the guide of a plugin the caller's project is granted,
 /// or for a system admin of any installed plugin.
 async fn read_plugin_guide(
-    State(api): State<Api>,
+    api: Reading,
     caller: Option<Extension<Caller>>,
     plugin: Result<Path<String>, PathRejection>,
 ) -> Answer {

@@ -3,7 +3,7 @@
 //! knows of the project of the call. See `design/projects.md`.
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
@@ -11,7 +11,10 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Answer, Api, Body, Error, LogRow, allowed, entries, no_content, person_error};
+use super::{
+    Answer, Api, Body, ChangingInstall, Error, LogRow, Reading, allowed, entries, no_content,
+    person_error,
+};
 use crate::keys::{Caller, Holder};
 use crate::projects::{self, Project};
 use crate::teams::{self, Party};
@@ -28,7 +31,7 @@ pub(super) fn routes() -> Router<Api> {
 
 /// Lists the projects the caller can act in: every one for a system admin, a key's own,
 /// or those a person has a role in. A person with a role in none is refused.
-async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_projects(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     let mut connection = api.read().await?;
     let listed: Vec<Project> = if caller.system_admin {
         projects::list(&mut connection).await?
@@ -50,7 +53,7 @@ async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Call
 
 /// The project of the call: its name, when it was created, and its signer as the server's
 /// configuration gives it, or `null` where it gives none (IOF-190).
-async fn show_project(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn show_project(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let created_at: Option<i64> =
@@ -84,12 +87,12 @@ fn project_error(error: projects::Error) -> Error {
 }
 
 async fn create_project(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     Body(project): Body<NewProject>,
 ) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     let created = projects::create(&mut transaction, &project.name, (api.clock)())
         .await
         .map_err(project_error)?;
@@ -113,7 +116,7 @@ struct NewName {
 /// configuration's `[signer]` and an `[[oidc.map]]` entry with no `project` are the default
 /// project's whatever its name, so they don't count.
 async fn rename_project(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<NewName>,
@@ -138,7 +141,7 @@ async fn rename_project(
     {
         return Err(configured("an [[oidc.map]] entry"));
     }
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     // The default project signs with [signer], so a table of its new name would give it two.
     if signing.projects.contains_key(&to) && projects::is_default(&mut transaction, &from).await? {
         return Err(Error::Conflict(format!(
@@ -168,7 +171,7 @@ async fn rename_project(
     Ok(Json(renamed).into_response())
 }
 
-async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn install_log(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
     let mut connection = api.read().await?;
     let rows: Vec<LogRow> = sqlx::query_as(
@@ -186,14 +189,14 @@ struct SystemAdmin {
 }
 
 async fn set_system_admin(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(asked): Body<SystemAdmin>,
 ) -> Answer {
     let Path(id) = id?;
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     people::set_system_admin(&mut transaction, id, asked.system_admin)
         .await
         .map_err(person_error)?;

@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, Transaction};
 
 use crate::conditions;
-use crate::database::{self, Bit, Pool, Turn};
+use crate::database::{self, Bit, Pool};
 use crate::decision_hooks::{self, Change};
 use crate::freezes;
 use crate::keys::{self, Caller, Kind};
@@ -74,6 +74,8 @@ use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
 mod preview;
+mod route;
+use route::{Changing, ChangingInstall, Reading};
 mod set_many;
 mod standing;
 mod status;
@@ -513,26 +515,6 @@ impl Api {
         }
     }
 
-    /// Begins a change in the caller's project, which takes the project's turn alone.
-    async fn begin(&self, caller: &Caller) -> Result<Transaction<'static, Any>, Error> {
-        self.begin_in(&caller.project).await
-    }
-
-    /// Begins a change in `project`, which takes its turn alone.
-    async fn begin_in(&self, project: &str) -> Result<Transaction<'static, Any>, Error> {
-        Ok(self.pool.begin(Turn::Change(project)).await?)
-    }
-
-    /// Begins a change to the install, which takes the install's turn alone.
-    async fn begin_install(&self) -> Result<Transaction<'static, Any>, Error> {
-        Ok(self.pool.begin(Turn::Install).await?)
-    }
-
-    /// Begins what only reads, at one moment, with no turn.
-    async fn read(&self) -> Result<Transaction<'static, Any>, Error> {
-        Ok(self.pool.read().await?)
-    }
-
     /// Queues the event of a change to a flag, if it has one, inside the change's
     /// transaction.
     async fn tell(
@@ -787,7 +769,7 @@ struct NewFlag {
 }
 
 async fn create_flag(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(flag): Body<NewFlag>,
 ) -> Answer {
@@ -830,7 +812,7 @@ struct NewFlags {
 /// Creates many flags in one transaction, refused whole on any error, as `iof flag sync`
 /// does (IOF-374, IOF-375). Each is created as `create_flag` creates one.
 async fn create_flags(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(batch): Body<NewFlags>,
 ) -> Answer {
@@ -939,14 +921,14 @@ struct Deletion {
 
 /// Deletes a flag made by mistake (IOF-94). See `design/lifecycle.md`.
 async fn delete_flag(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     asked: Result<Query<Deletion>, QueryRejection>,
 ) -> Answer {
     let Path(name) = name?;
     let Query(asked) = asked.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let versions = lifecycle::may_delete(&mut transaction, &caller, &name, asked.force).await?;
     let devices: u64 = versions.values().sum();
     let now = (api.clock)();
@@ -963,7 +945,7 @@ async fn delete_flag(
 /// `devices.read`. So does what `counts` asks for: each flag's counts of devices, which
 /// take the longer the larger the fleet.
 async fn list_flags(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
@@ -1340,13 +1322,13 @@ async fn write_limits(
 
 /// Replaces the flag's limits. Empty lists remove that kind of limit.
 async fn set_limits(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(limits): Body<Limits>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let needs = may_limit(&mut transaction, &caller, &name, &limits).await?;
     let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
     let change = hooks::limits_change(&mut transaction, &caller.project, &name, &limits).await?;
@@ -1497,14 +1479,14 @@ async fn write_settings(
 /// Sets, or with `unset` removes, the flag's setting at one level. `scope_id` is empty for
 /// all devices. A percentage is for all devices or a group, and needs what `on` there needs.
 async fn set(
-    api: &Api,
+    api: &Changing,
     caller: &Caller,
     flag: &str,
     scope: &str,
     scope_id: &str,
     value: SettingValue,
 ) -> Answer {
-    let mut transaction = api.begin(caller).await?;
+    let mut transaction = api.begin().await?;
     let needs = may_set(&mut transaction, caller, flag, scope, scope_id, value).await?;
     let text = value.stored();
     let text = text.as_deref();
@@ -1529,7 +1511,7 @@ async fn set(
 }
 
 async fn set_all(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(setting): Body<NewSetting>,
@@ -1539,7 +1521,7 @@ async fn set_all(
 }
 
 async fn set_group(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String)>, PathRejection>,
     Body(setting): Body<NewSetting>,
@@ -1549,7 +1531,7 @@ async fn set_group(
 }
 
 async fn set_device(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String)>, PathRejection>,
     Body(setting): Body<NewSetting>,
@@ -1607,12 +1589,12 @@ async fn write_disabled(
 /// Disables the flag. That is an override: the flag's settings stay as they are. Disabling it
 /// again keeps who first disabled it and when.
 async fn disable(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_disable(&mut transaction, &caller, &name).await?;
     write_disabled(&mut transaction, &caller, &name, (api.clock)()).await?;
     api.log(
@@ -1658,12 +1640,12 @@ async fn may_enable<'a>(
 /// flag closed as kept is on again and keeps its settings, which it does not use (IOF-71).
 /// A flag that is not disabled is refused, so enabling it by mistake cannot clear its settings.
 async fn enable(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let needs = may_enable(&mut transaction, &caller, &name).await?;
     // The state can't change while the hooks decide: the change is then refused.
     let state = lifecycle::state_of(&mut transaction, &caller.project, &name).await?;
@@ -1733,13 +1715,13 @@ async fn may_retry<'a>(
 /// Retries the flag on one device, or on every device IoF knows reverted it that the
 /// caller reaches.
 async fn retry(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<NewRetry>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let device = asked.device.as_deref();
     let needs = may_retry(&mut transaction, &caller, &name, device).await?;
     let asking = json!({"flag": name, "device": asked.device});
@@ -1789,14 +1771,14 @@ async fn write_group(
 }
 
 async fn create_group(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(group): Body<NewGroup>,
 ) -> Answer {
     needs(&caller, Permission::GroupsManage)?;
     named("group", &group.name)?;
     let now = (api.clock)();
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     write_group(&mut transaction, &caller.project, &group.name, now).await?;
     let created = json!({"name": group.name, "created_at": now});
     api.log(&mut transaction, &caller, "create_group", created.clone())
@@ -1812,13 +1794,13 @@ async fn create_group(
 /// A group IoF made from a field's values is made again at the next check-in with its
 /// value.
 async fn delete_group(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(group) = group?;
     needs(&caller, Permission::GroupsManage)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let flags: Vec<String> = sqlx::query_scalar(
         "SELECT flag FROM settings WHERE project = $1 AND scope = 'group' AND scope_id = $2 \
@@ -1872,7 +1854,7 @@ const GROUPS: List = List {
 
 /// Every group, ordered by name, with its devices.
 async fn list_groups(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
@@ -1960,7 +1942,7 @@ async fn write_group_devices(
 /// Replaces the group's devices. A device need not have checked in yet. One that leaves a
 /// standing exclusion's group is the admin's and the decision hooks' (IOF-400).
 async fn set_group_devices(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
     Body(members): Body<Members>,
@@ -2013,7 +1995,7 @@ fn once(devices: &[String]) -> Vec<String> {
 /// already, or was not, changes nothing. Removing one from a standing exclusion's group is
 /// the admin's and the decision hooks' (IOF-400).
 async fn edit_group_devices(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
     Body(changes): Body<MemberChanges>,
@@ -2105,7 +2087,7 @@ const MEMBERS: List = List {
 /// The group's devices, those that have not checked in yet among them, each with what it
 /// reported, as the list of devices shows it.
 async fn list_group_devices(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
     given: Parameters,
@@ -2343,7 +2325,7 @@ fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listin
 
 /// Lists every device the caller reaches.
 async fn list_devices(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
@@ -2368,7 +2350,7 @@ async fn list_devices(
 }
 
 async fn show_device(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -2383,7 +2365,7 @@ async fn show_device(
 /// (IOF-95), which one that never checked in may have too. Change
 /// log entries that name it stay.
 async fn delete_device(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -2393,7 +2375,7 @@ async fn delete_device(
         device: Some(&id),
         flag: None,
     };
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     needs.access(&caller)?;
     // Removing the device removes its own settings, which can turn a flag on (IOF-221).
     let asking = hooks::unmasked(&mut transaction, &caller.project, &id).await?;
@@ -2438,13 +2420,13 @@ async fn delete_device(
 
 /// Asks the device for a full report in its next flag set (IOF-126).
 async fn request_report(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::DevicesRequestReport)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let asked =
         sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = $1 AND id = $2")
             .bind(&caller.project)
@@ -2496,7 +2478,7 @@ fn key_error(error: keys::Error) -> Error {
 
 /// Refuses a caller without `keys.manage`, and returns the key with this ID. A key of
 /// another project is not there, and a system admin key is managed only by a system admin.
-async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<keys::Reach, Error> {
+async fn manages(api: &Reading, caller: &Caller, id: i64) -> Result<keys::Reach, Error> {
     allowed(roles::permission(caller, Permission::KeysManage))?;
     let mut connection = api.read().await?;
     let key = keys::reach(&mut connection, id).await.map_err(key_error)?;
@@ -2510,12 +2492,12 @@ async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<keys::Reach, Err
 
 /// Creates a key and returns it, the only time anyone sees it.
 async fn create_key(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(key): Body<NewKey>,
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::KeysManage))?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let (id, token) = keys::create_in(
         &mut transaction,
         &caller.project,
@@ -2559,7 +2541,7 @@ const KEYS: List = List {
 
 /// Lists every key of the project. A system admin also sees the system admin keys.
 async fn list_keys(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
@@ -2584,7 +2566,7 @@ async fn list_keys(
 
 /// Replaces an operator key's role.
 async fn set_key_access(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(access): Body<NewAccess>,
@@ -2593,7 +2575,7 @@ async fn set_key_access(
     if manages(&api, &caller, id).await?.system_admin {
         return Err(key_error(keys::Error::SystemAccess));
     }
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     keys::set_access(&mut transaction, id, access.role)
         .await
         .map_err(key_error)?;
@@ -2613,7 +2595,8 @@ async fn set_key_access(
 /// Revokes a key. Any key may revoke itself, with no permission; `keys.manage` revokes the
 /// keys the caller manages. A person's ID is not a key's, so a person has no key of its own to revoke.
 async fn revoke_key(
-    State(api): State<Api>,
+    api: Changing,
+    install: ChangingInstall,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
@@ -2625,9 +2608,9 @@ async fn revoke_key(
     };
     // A system admin's key is the install's, and its revoking is in the install's log.
     let mut transaction = if system_admin {
-        api.begin_install().await?
+        install.begin().await?
     } else {
-        api.begin(&caller).await?
+        api.begin().await?
     };
     keys::revoke(&mut transaction, id, (api.clock)())
         .await
@@ -2691,7 +2674,7 @@ fn only_id(asked: &mut Listing) -> Result<(), Error> {
 
 /// Lists every person, with the role each has in the project.
 async fn list_people(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
@@ -2712,14 +2695,14 @@ async fn list_people(
 /// Sets a person's role in the project, so sign-in no longer takes it from the identity
 /// provider there.
 async fn set_person_access(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(access): Body<NewAccess>,
 ) -> Answer {
     let Path(id) = id?;
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     people::set_access(&mut transaction, &caller.project, id, access.role)
         .await
         .map_err(person_error)?;
@@ -2800,7 +2783,7 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
 /// Reads the project's log. An import is one entry however many flags it changed, so to a
 /// reader that asks about one flag it shows only that flag's changes.
 async fn change_log(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {

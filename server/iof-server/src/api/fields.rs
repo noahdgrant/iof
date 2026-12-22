@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::{
-    Answer, Api, Body, Error, allowed, group_exists, may_own, needs, no_content, read_device,
-    unique,
+    Answer, Api, Body, Changing, Error, Reading, allowed, group_exists, may_own, needs, no_content,
+    read_device, unique,
 };
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::database::Bit;
@@ -177,7 +177,7 @@ pub(super) fn defines(caller: &Caller) -> Result<(), Error> {
 }
 
 /// Every definition, by what carries it.
-async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_fields(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let names =
@@ -652,13 +652,13 @@ impl GroupMark {
 }
 
 async fn create_field(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(body): Body<NewField>,
 ) -> Answer {
     defines(&caller)?;
     let field = body.checked().map_err(Error::BadRequest)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     field
         .write(&mut transaction, &caller.project, (api.clock)())
         .await?;
@@ -763,14 +763,14 @@ pub(super) async fn defined(
 /// Removes a definition and its values. One that defines a group stays: a group with one
 /// condition fewer would hold devices nobody chose.
 async fn delete_field(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(Target, String)>, PathRejection>,
 ) -> Answer {
     let Path((target, name)) = path?;
     defines(&caller)?;
     let on = target.as_str();
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     defined(&mut transaction, &caller.project, target, &name).await?;
     let (values, groups): (&str, Vec<String>) = match target {
         Target::Device => (
@@ -952,7 +952,7 @@ struct NewValues {
 /// standing exclusion's group need `standing-exclusions.manage` and the decision hooks'
 /// allowing (IOF-400).
 async fn set_device_fields(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<String>, PathRejection>,
     Body(new): Body<NewValues>,
@@ -1000,14 +1000,14 @@ async fn set_device_fields(
 /// Replaces a flag's values, which describe it and change nothing on a device. Whoever may
 /// describe a new flag may, on the flags it may change.
 async fn set_flag_fields(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(new): Body<NewValues>,
 ) -> Answer {
     let Path(name) = name?;
     needs(&caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &name).await?;
     fitting(&mut transaction, &caller.project, Target::Flag, &new.fields).await?;
     sqlx::query("DELETE FROM flag_fields WHERE project = $1 AND flag = $2")
@@ -1128,7 +1128,7 @@ pub(super) async fn write_match(
 /// that lets devices out of a standing exclusion's group is the admin's and the decision
 /// hooks' (IOF-400).
 async fn set_group_match(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
     Body(new): Body<NewMatch>,

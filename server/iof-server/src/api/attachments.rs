@@ -4,7 +4,7 @@
 //! means. See design/plugins.md, "Attachments".
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{AnyConnection, Transaction};
 
-use super::{Answer, Api, Body, Error, allowed, may_own, needs, no_content};
+use super::{Answer, Api, Body, Changing, Error, Reading, allowed, may_own, needs, no_content};
 use crate::keys::Caller;
 use crate::plugins::{self, Installed, State as PluginState};
 use crate::roles::{self, Permission};
@@ -89,7 +89,7 @@ pub(super) async fn shown(
 /// attachment. A plugin that is off or has failed is not asked, so what it has set stays as
 /// it is. Call it with no transaction open: the plugin may read the database while it checks.
 pub(super) async fn checked(
-    api: &Api,
+    api: &Reading,
     project: &str,
     attachment: &Attachment,
     on: On<'_>,
@@ -310,7 +310,7 @@ pub(super) async fn replace(
 /// from which the web UI, `iof` and the MCP server offer it, and the attachments of plugins
 /// granted the project that are off or have failed, as `plugin_on: false`. Any operator of
 /// the project may read it.
-async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_declared(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let installed = installed(&mut connection).await?;
@@ -335,9 +335,9 @@ async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Call
 
 /// Refuses a caller that may not set the flag's attachments: those who may set its field
 /// values: `flags.create`, on owned flags only for an editor.
-async fn may_attach(api: &Api, caller: &Caller, flag: &str) -> Result<(), Error> {
+async fn may_attach(api: &Changing, caller: &Caller, flag: &str) -> Result<(), Error> {
     needs(caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin(caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, caller, flag).await
 }
 
@@ -345,7 +345,7 @@ type AttachmentPath = Path<(String, String, String)>;
 
 /// Sets one attachment of a flag, after its schema and its plugin take it.
 async fn set(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<AttachmentPath, PathRejection>,
     Body(value): Body<Value>,
@@ -358,7 +358,7 @@ async fn set(
         value,
     };
     checked(&api, &caller.project, &attachment, On::Flag(&flag)).await?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     replace(&mut transaction, &caller.project, &flag, &attachment).await?;
     let detail = json!({"flag": flag, "plugin": attachment.plugin,
@@ -371,13 +371,13 @@ async fn set(
 
 /// Takes one attachment off a flag, whether or not its plugin is on.
 async fn remove(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<AttachmentPath, PathRejection>,
 ) -> Answer {
     let Path((flag, plugin, name)) = path?;
     needs(&caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     let removed = sqlx::query(
         "DELETE FROM flag_attachments WHERE project = $1 AND flag = $2 AND plugin = $3 \

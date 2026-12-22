@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
@@ -18,7 +18,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use super::lifecycle::Takes;
-use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
+use super::{Answer, Api, Body, Changing, Clock, Error, Reading, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
 use crate::keys::{self, Caller, Holder};
 use crate::lined::Refusal;
@@ -614,7 +614,7 @@ impl Deciders<'_> {
     }
 }
 
-impl Api {
+impl Changing {
     /// Asks the project's decision hooks about those of `proposed` that can turn a flag on,
     /// and returns the transaction to make the change in, with the caller as it stands in
     /// it. Call it with nothing yet written in `transaction`, and write as the caller it
@@ -740,7 +740,7 @@ impl Api {
             }
         }
 
-        let mut transaction = self.begin(caller).await?;
+        let mut transaction = self.begin().await?;
         if !denied.is_empty() {
             for record in denied {
                 self.log(&mut transaction, caller, "deny_change", record)
@@ -799,7 +799,9 @@ impl Api {
         }
         Ok((transaction, caller))
     }
+}
 
+impl Api {
     /// The caller as it stands now, or a refusal once its key is revoked or its session is
     /// over.
     pub(super) async fn current(
@@ -869,7 +871,7 @@ fn recorded(id: i64, registration: &Registration) -> Value {
     })
 }
 
-async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     manages(&caller)?;
     let mut connection = api.read().await?;
     let listed = decision_hooks::list(&mut connection, &caller.project)
@@ -891,12 +893,12 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
 }
 
 async fn create(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(registration): Body<Registration>,
 ) -> Answer {
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let created = decision_hooks::create(
         &mut transaction,
         &caller.project,
@@ -914,14 +916,14 @@ async fn create(
 }
 
 async fn update(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(registration): Body<Registration>,
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     decision_hooks::update(
         &mut transaction,
         &caller.project,
@@ -939,13 +941,13 @@ async fn update(
 }
 
 async fn remove(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let url = decision_hooks::remove(&mut transaction, &caller.project, id)
         .await
         .map_err(hook_error)?;

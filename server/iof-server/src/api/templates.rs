@@ -19,8 +19,9 @@ use super::hooks::{Needs, Proposed};
 use super::listing::Page;
 use super::moves::{self, Moves, Regrouped};
 use super::{
-    Answer, Api, Body, Error, Limits, SettingValue, allowed, distinct_identifier, group_exists,
-    listed, named, needs, no_content, unique, write_flag, write_limits, write_setting,
+    Answer, Api, Body, Changing, Error, Limits, Reading, SettingValue, allowed,
+    distinct_identifier, group_exists, listed, named, needs, no_content, unique, write_flag,
+    write_limits, write_setting,
 };
 use crate::decision_hooks::{self, Change};
 use crate::keys::Caller;
@@ -258,7 +259,7 @@ pub(super) fn given(body: Map<String, Value>) -> Result<Template, Error> {
 /// the template as it was, has unchanged is held to its schema alone, if its plugin still
 /// declares it: its plugin may have lost the grant or refuse it now, and it stays as it was.
 async fn attachments_taken(
-    api: &Api,
+    api: &Reading,
     caller: &Caller,
     name: &str,
     template: &Template,
@@ -275,7 +276,7 @@ async fn attachments_taken(
     Ok(())
 }
 
-async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
@@ -293,7 +294,7 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
 }
 
 async fn show(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -306,7 +307,7 @@ async fn show(
 }
 
 async fn create(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(mut body): Body<Map<String, Value>>,
 ) -> Answer {
@@ -318,7 +319,7 @@ async fn create(
     let template = given(body)?;
     attachments_taken(&api, &caller, &name, &template, &[]).await?;
     let now = (api.clock)();
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     fits(&mut transaction, &caller.project, &template).await?;
     sqlx::query(
         "INSERT INTO flag_templates (project, name, body, created_at) VALUES ($1, $2, $3, $4)",
@@ -345,7 +346,7 @@ async fn create(
 
 /// Replaces the whole template. The flags made from it keep what they were given.
 async fn set(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(body): Body<Map<String, Value>>,
@@ -359,7 +360,7 @@ async fn set(
     };
     // What the template had stays as it was, though its plugin may refuse it now.
     attachments_taken(&api, &caller, &name, &template, &before.attachments).await?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let (_, created_at) = read(&mut transaction, &caller.project, &name).await?;
     fits(&mut transaction, &caller.project, &template).await?;
     sqlx::query("UPDATE flag_templates SET body = $1 WHERE project = $2 AND name = $3")
@@ -379,7 +380,7 @@ async fn set(
 /// Sets one attachment of the template, after its schema and its plugin take it, and leaves
 /// the rest of the template as it is (IOF-403).
 async fn attach(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String, String)>, PathRejection>,
     Body(value): Body<Value>,
@@ -411,7 +412,7 @@ async fn attach(
 
 /// Takes one attachment off the template, whether or not its plugin is on.
 async fn detach(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String, String)>, PathRejection>,
 ) -> Answer {
@@ -435,12 +436,12 @@ async fn detach(
 
 /// Changes the template `name` as `change` does, logged as a set of the whole template.
 async fn changed(
-    api: &Api,
+    api: &Changing,
     caller: &Caller,
     name: &str,
     change: impl FnOnce(&mut Template) -> Result<(), Error>,
 ) -> Answer {
-    let mut transaction = api.begin(caller).await?;
+    let mut transaction = api.begin().await?;
     let (mut template, created_at) = read(&mut transaction, &caller.project, name).await?;
     change(&mut template)?;
     write(&mut transaction, &caller.project, name, &template, true, 0).await?;
@@ -453,13 +454,13 @@ async fn changed(
 }
 
 async fn remove(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     lock(&mut transaction, &caller.project).await?;
     let removed = sqlx::query("DELETE FROM flag_templates WHERE project = $1 AND name = $2")
         .bind(&caller.project)
@@ -529,7 +530,7 @@ struct Requirement {
     required: bool,
 }
 
-async fn show_required(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn show_required(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let required = required(&mut connection, &caller.project).await?;
@@ -538,12 +539,12 @@ async fn show_required(State(api): State<Api>, Extension(caller): Extension<Call
 
 /// Turns the requirement on or off. It can't be turned on while the project has no template.
 async fn set_required(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(body): Body<Requirement>,
 ) -> Answer {
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     lock(&mut transaction, &caller.project).await?;
     let was = required(&mut transaction, &caller.project).await?;
     if body.required && !was && count(&mut transaction, &caller.project).await? == 0 {
@@ -709,7 +710,7 @@ pub(super) struct Creating {
 /// `given` limits narrow the template's (IOF-368 to IOF-370). Each of `values` takes the place
 /// of the template's value of that field, and `None` leaves the flag without one (IOF-225).
 pub(super) async fn create_flag(
-    api: &Api,
+    api: &Changing,
     caller: &Caller,
     flag: &str,
     description: Option<String>,
@@ -761,7 +762,7 @@ async fn values_over(
 /// refusal of any leaves undone (IOF-374), and answers each as listed, in the order given.
 /// The decision hooks are asked once, about every flag a template turns on.
 pub(super) async fn create_flags(
-    api: &Api,
+    api: &Changing,
     caller: &Caller,
     flags: &[Creating],
     from: Option<&str>,
@@ -773,7 +774,7 @@ pub(super) async fn create_flags(
         device: None,
         flag: None,
     };
-    let mut transaction = api.begin(caller).await?;
+    let mut transaction = api.begin().await?;
     let mut caller = caller.clone();
     let mut template = Template::default();
     let mut limits = given.cloned().unwrap_or_default();

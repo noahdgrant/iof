@@ -14,7 +14,7 @@ use sqlx::{Any, AnyConnection, Transaction};
 use super::{GroupMark, NewField, Target, defines, outside, quoted, source, values_outside};
 use crate::api::hooks::{self, Needs, Proposed};
 use crate::api::moves::{Effect, Moves, Regrouped};
-use crate::api::{Answer, Api, Body, Error, export, no_content};
+use crate::api::{Answer, Api, Body, Changing, Error, export, no_content};
 use crate::conditions::Condition;
 use crate::decision_hooks::Change;
 use crate::keys::Caller;
@@ -363,7 +363,7 @@ pub(super) async fn preview(
 /// a group. A field that need no longer be known can turn flags on, which is put to the
 /// decision hooks, flag by flag.
 pub(super) async fn edit_field(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(Target, String)>, PathRejection>,
     Body(edit): Body<FieldEdit>,
@@ -371,7 +371,7 @@ pub(super) async fn edit_field(
     let Path((target, name)) = path?;
     defines(&caller)?;
     let project = caller.project.clone();
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let (before, after) = edited(&mut transaction, &project, (target, &name), edit).await?;
     if before == after {
         return no_content();
