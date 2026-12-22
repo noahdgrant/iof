@@ -379,7 +379,7 @@ SQLite tables, created by forward-only migrations:
 | `decision_hooks` | Each project's hooks with their secrets, timeouts and rules |
 | `plugins`, `plugin_storage`, `plugin_events`, `plugin_timers` | Each installed plugin with its grant, and what it keeps and has waiting |
 | `plugin_maximum` | The install's maximum memory and call time for a plugin, in one row |
-| `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether a system admin key |
+| `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether a system admin key, role, and when it was last used, noted at most once a minute |
 | `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
 | `change_log_flags` | The flags each import or narrowing of many flags changed, by its entry in the change log |
 | `meta` | The last set number issued, for every project, and the one up to which a set not yet stored is decided again |

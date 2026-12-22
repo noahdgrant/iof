@@ -13,9 +13,9 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldEdit, FieldTarget, Fields,
     FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits,
-    ManySetting, NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook,
-    Reported, Role, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
-    TemplateSettings, publisher_fingerprint,
+    ManySetting, NewFlag, OnNoAnswer, Page, Party, PersonQuery, PluginFieldSource, PluginGrant,
+    PluginHook, Reported, Role, Scope, Setting, StaleCriteria, StandingChange, TeamLink,
+    TemplateParts, TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -1173,6 +1173,18 @@ pub struct KeyList {
     /// Only keys that are revoked; `--revoked false` for those that are not
     #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
     revoked: Option<bool>,
+    /// Only the key with this ID
+    #[arg(long)]
+    id: Option<i64>,
+}
+
+#[derive(Args)]
+pub struct PersonList {
+    #[command(flatten)]
+    paging: Paging,
+    /// Only the person with this ID
+    #[arg(long)]
+    id: Option<i64>,
 }
 
 /// Every state a flag can be in.
@@ -1281,6 +1293,13 @@ pub struct ChangeList {
     /// Only entries of changes made under this name
     #[arg(long, value_name = "NAME")]
     by: Option<String>,
+    /// Only entries of changes made by this kind of holder, with --by-id: a revoked key's
+    /// name is free for another, and its ID is not
+    #[arg(long, value_parser = ["key", "person", "plugin"], requires = "by_id")]
+    by_kind: Option<String>,
+    /// Only entries of changes made by the holder with this ID, with --by-kind
+    #[arg(long, requires = "by_kind")]
+    by_id: Option<i64>,
     /// Only entries of this action, such as disable_flag
     #[arg(long)]
     action: Option<String>,
@@ -1352,7 +1371,7 @@ pub enum KeyVerb {
 pub enum PersonVerb {
     /// List every person who has signed in to the web UI that you manage, or those asked for
     #[command(after_help = "Example:\n  iof person list --sort -last_sign_in --limit 20")]
-    List(Paging),
+    List(PersonList),
     /// Set a person's role in IoF, so sign-in no longer takes it from the identity provider
     #[command(after_help = "Example:\n  iof person set 2 editor")]
     Set { id: i64, role: RoleArg },
@@ -3106,6 +3125,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 let query = KeyQuery {
                     page: Page::from(&list.paging),
                     revoked: list.revoked,
+                    id: list.id,
                 };
                 printed(client.find_keys(&query).await?)
             }
@@ -3120,7 +3140,13 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Person(verb) => match verb {
-            PersonVerb::List(paging) => printed(client.find_people(&paging.into()).await?),
+            PersonVerb::List(list) => {
+                let query = PersonQuery {
+                    page: Page::from(&list.paging),
+                    id: list.id,
+                };
+                printed(client.find_people(&query).await?)
+            }
             PersonVerb::Set { id, role } => {
                 client.set_person_access(*id, (*role).into()).await?;
                 Ok(None)
@@ -3361,6 +3387,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 page: Page::from(&list.paging),
                 flag: list.flag.clone(),
                 by: list.by.clone(),
+                by_holder: list.by_kind.clone().zip(list.by_id),
                 action: list.action.clone(),
             };
             printed(client.find_change_log(&query).await?)

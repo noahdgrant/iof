@@ -434,7 +434,13 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
     };
     let checked = match api.pool.acquire().await {
         Ok(mut connection) => {
-            keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref()).await
+            let checked =
+                keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
+                    .await;
+            if let Ok(caller) = &checked {
+                keys::used(&mut connection, caller.id, (api.clock)()).await;
+            }
+            checked
         }
         Err(error) => Err(keys::Error::Database(error.to_string())),
     };
@@ -2510,6 +2516,7 @@ async fn list_keys(
         let not = if revoked { "NOT " } else { "" };
         asked.only(format!("t.revoked_at IS {not}NULL"));
     }
+    only_id(&mut asked)?;
     let page = asked.page(&mut connection).await?;
     let listed = page.of(listed, |key| Key::Number(key.id));
     Ok(Json(page.answer("keys", listed)).into_response())
@@ -2602,6 +2609,19 @@ const PEOPLE: List = List {
     searched: &["t.name", "t.subject"],
 };
 
+/// Narrows a list of people or keys to the one with the request's `id`, which a page of
+/// that person or key reads by.
+fn only_id(asked: &mut Listing) -> Result<(), Error> {
+    if let Some(id) = asked.take("id")? {
+        let id: i64 = id
+            .parse()
+            .map_err(|_| Error::BadRequest("id is a whole number".to_owned()))?;
+        let id = asked.bind(Key::Number(id));
+        asked.only(format!("t.id = {id}"));
+    }
+    Ok(())
+}
+
 /// Lists every person, with the role each has in the project.
 async fn list_people(
     State(api): State<Api>,
@@ -2616,6 +2636,7 @@ async fn list_people(
         .map_err(person_error)?;
     let managed: Vec<i64> = listed.iter().map(|person| person.id).collect();
     asked.only_numbers("t.id", &managed);
+    only_id(&mut asked)?;
     let page = asked.page(&mut connection).await?;
     let listed = page.of(listed, |person| Key::Number(person.id));
     Ok(Json(page.answer("people", listed)).into_response())
@@ -2682,6 +2703,28 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
         if let Some(value) = list.take(parameter)? {
             let value = list.bind(value.as_str());
             list.only(format!("{column} = {value}"));
+        }
+    }
+    // The holder by ID, which a name can't say: a revoked key's name is free for another.
+    match (list.take("by_kind")?, list.take("by_id")?) {
+        (None, None) => {}
+        (Some(kind), Some(id)) => {
+            if !["key", "person", "plugin"].contains(&kind.as_str()) {
+                return Err(Error::BadRequest(
+                    "by_kind is key, person or plugin".to_owned(),
+                ));
+            }
+            let id: i64 = id
+                .parse()
+                .map_err(|_| Error::BadRequest("by_id is a whole number".to_owned()))?;
+            let kind = list.bind(kind.as_str());
+            let id = list.bind(Key::Number(id));
+            list.only(format!("t.by_kind = {kind} AND t.by_id = {id}"));
+        }
+        _ => {
+            return Err(Error::BadRequest(
+                "by_kind and by_id are given together".to_owned(),
+            ));
         }
     }
     Ok(list)

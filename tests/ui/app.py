@@ -104,6 +104,13 @@ class App:
         foot = self.page if name is None else self.page.get_by_role("navigation", name=f"Pages of {name.lower()}")
         return foot.get_by_role("status")
 
+    def open_row(self, name, heading=None):
+        """Opens the page of what the row of `name` is, which is then shown under `heading`,
+        its name if left out."""
+        self.row(name).get_by_role("link", name=name, exact=True).click()
+        self.heading(heading or name)
+        self.settle()
+
     def dialog(self):
         return self.page.get_by_role("dialog")
 

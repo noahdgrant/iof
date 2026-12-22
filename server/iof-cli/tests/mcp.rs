@@ -138,6 +138,38 @@ async fn it_lists_the_servers_actions_and_calls_them_with_the_key() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_key_or_a_person_is_listed_by_its_id() {
+    let server = Server::start().await;
+    let key = server.key("admin", Role::ProjectAdmin).await;
+    server.key("nightly", Role::Viewer).await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let mut people = Vec::new();
+    for name in ["Ann", "Bo"] {
+        let identity = iof_server::oidc::Identity {
+            subject: format!("sub-{name}"),
+            name: name.to_owned(),
+            groups: vec![],
+        };
+        let id =
+            iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], 0)
+                .await
+                .unwrap();
+        people.push(id);
+    }
+    drop(connection);
+    let (_child, client) = server.connect(&key).await;
+
+    let keys = call(&client, "listKeys", json!({"id": 2})).await;
+    let keys = keys.structured_content.unwrap();
+    assert_eq!(keys["keys"].as_array().unwrap().len(), 1, "{keys}");
+    assert_eq!(keys["keys"][0]["name"], "nightly");
+    let found = call(&client, "listPeople", json!({"id": people[1]})).await;
+    let found = found.structured_content.unwrap();
+    assert_eq!(found["people"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found["people"][0]["name"], "Bo");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_call_answers_the_apis_refusal() {
     let server = Server::start().await;
     let (_child, client) = server

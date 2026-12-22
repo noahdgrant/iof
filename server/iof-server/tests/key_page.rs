@@ -1,0 +1,164 @@
+//! What a key's page and a person's page read: when a key was last used, and the change log
+//! of one holder by ID (design/ui.md, "A page for each thing in a list").
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+// The support is shared with the tests of plugins, which use all of it.
+#[allow(dead_code)]
+#[path = "support/plugins.rs"]
+mod support;
+use support::Install;
+
+const MINUTE: i64 = 60_000;
+
+async fn made(install: &Install, name: &str) -> (i64, String) {
+    let body = json!({"name": name, "kind": "operator", "role": "project_admin"});
+    let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+    (
+        created["id"].as_i64().unwrap(),
+        created["key"].as_str().unwrap().to_owned(),
+    )
+}
+
+async fn last_used(install: &Install, id: i64) -> Value {
+    let keys = install.ok(Method::GET, "/v1/keys", None).await;
+    let key = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["id"] == id)
+        .unwrap()
+        .clone();
+    key["last_used_at"].clone()
+}
+
+#[tokio::test]
+async fn a_key_has_no_last_use_until_it_makes_a_call_and_it_is_noted_once_a_minute() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    assert_eq!(last_used(&install, id).await, Value::Null);
+
+    let first = install.now.load(std::sync::atomic::Ordering::SeqCst);
+    let (status, _) = install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(last_used(&install, id).await, json!(first));
+
+    // A call within the minute leaves the note as it was.
+    install.advance(MINUTE / 2);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, json!(first));
+
+    // One after it moves it.
+    install.advance(MINUTE);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, json!(first + MINUTE * 3 / 2));
+}
+
+#[tokio::test]
+async fn a_refused_call_notes_no_use() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    install
+        .ok(Method::DELETE, &format!("/v1/keys/{id}"), None)
+        .await;
+    let (status, _) = install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(last_used(&install, id).await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_connectors_check_in_notes_its_use() {
+    let install = Install::new().await;
+    install.check_in().await;
+    let keys = install.ok(Method::GET, "/v1/keys", None).await;
+    let connector = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["name"] == "lwm2m")
+        .unwrap();
+    assert!(connector["last_used_at"].is_i64(), "{connector}");
+}
+
+async fn log_of(install: &Install, query: &str) -> (StatusCode, Value) {
+    install
+        .send(Method::GET, &format!("/v1/change-log{query}"), None)
+        .await
+}
+
+#[tokio::test]
+async fn the_change_log_is_asked_for_one_holder_by_its_id() {
+    let install = Install::new().await;
+    let (bob, token) = made(&install, "bob").await;
+    let (carol, other) = made(&install, "carol").await;
+    for (token, group) in [(&token, "lab"), (&other, "field")] {
+        let (status, answer) = install
+            .call(
+                token,
+                "default",
+                Method::POST,
+                "/v1/groups",
+                Some(json!({"name": group})),
+            )
+            .await;
+        assert!(status.is_success(), "{answer}");
+    }
+
+    let (status, answer) = log_of(&install, &format!("?by_kind=key&by_id={bob}")).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let entries = answer["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{answer}");
+    assert_eq!(entries[0]["by"], "bob");
+    assert_eq!(entries[0]["action"], "create_group");
+
+    // Another holder's ID, and a kind with no such holder, find nothing.
+    let (_, answer) = log_of(&install, &format!("?by_kind=person&by_id={carol}")).await;
+    assert_eq!(answer["entries"], json!([]));
+}
+
+#[tokio::test]
+async fn a_half_a_holder_or_a_holder_that_does_not_fit_is_refused() {
+    let install = Install::new().await;
+    for query in [
+        "?by_kind=key",
+        "?by_id=1",
+        "?by_kind=team&by_id=1",
+        "?by_kind=key&by_id=one",
+    ] {
+        let (status, answer) = log_of(&install, query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_and_a_person_are_listed_by_their_id() {
+    let install = Install::new().await;
+    let (bob, _) = made(&install, "bob").await;
+    made(&install, "carol").await;
+
+    let keys = install
+        .ok(Method::GET, &format!("/v1/keys?id={bob}"), None)
+        .await;
+    let names: Vec<&str> = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["bob"]);
+
+    let people = install.ok(Method::GET, "/v1/people?id=9999", None).await;
+    assert_eq!(people["people"], json!([]));
+
+    let (status, _) = install.send(Method::GET, "/v1/keys?id=bob", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

@@ -281,6 +281,16 @@ pub struct KeyQuery {
     pub page: Page,
     /// Keys that are revoked, or are not.
     pub revoked: Option<bool>,
+    /// Only the key with this ID.
+    pub id: Option<i64>,
+}
+
+/// Which people [`Client::find_people`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PersonQuery {
+    pub page: Page,
+    /// Only the person with this ID.
+    pub id: Option<i64>,
 }
 
 /// What is wrong with a device, as [`Client::find_devices`] filters by it.
@@ -352,6 +362,9 @@ pub struct ChangeLogQuery {
     pub flag: Option<String>,
     /// Entries of changes made under this name.
     pub by: Option<String>,
+    /// Entries of changes made by the holder of this kind (`key`, `person` or `plugin`) and
+    /// ID, which a name does not say. Both or neither.
+    pub by_holder: Option<(String, i64)>,
     /// Entries of this action, such as `disable_flag`.
     pub action: Option<String>,
 }
@@ -1981,6 +1994,10 @@ pub struct Key {
     pub created_at: i64,
     /// Unix milliseconds, or `None` while the key is live.
     pub revoked_at: Option<i64>,
+    /// Unix milliseconds of its last call, noted at most once a minute, or `None` before
+    /// its first.
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
     /// The key manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub system_admin: bool,
@@ -2932,6 +2949,7 @@ impl Client {
     pub async fn find_keys(&self, query: &KeyQuery) -> Result<Paged<Keys>, Error> {
         let mut parameters = query.page.query();
         add(&mut parameters, "revoked", query.revoked);
+        add(&mut parameters, "id", query.id);
         self.list(&["keys"], &parameters).await
     }
 
@@ -2957,9 +2975,11 @@ impl Client {
         self.answer(Method::GET, &["people"], None).await
     }
 
-    /// Lists the people `page` asks for.
-    pub async fn find_people(&self, page: &Page) -> Result<Paged<People>, Error> {
-        self.list(&["people"], &page.query()).await
+    /// Lists the people `query` asks for, or one page of them.
+    pub async fn find_people(&self, query: &PersonQuery) -> Result<Paged<People>, Error> {
+        let mut parameters = query.page.query();
+        add(&mut parameters, "id", query.id);
+        self.list(&["people"], &parameters).await
     }
 
     /// Sets a person's role in IoF, so sign-in no longer takes it from the identity
@@ -3310,6 +3330,10 @@ impl Client {
         let mut parameters = query.page.query();
         add(&mut parameters, "flag", query.flag.as_deref());
         add(&mut parameters, "by", query.by.as_deref());
+        if let Some((kind, id)) = &query.by_holder {
+            add(&mut parameters, "by_kind", Some(kind));
+            add(&mut parameters, "by_id", Some(&id.to_string()));
+        }
         add(&mut parameters, "action", query.action.as_deref());
         self.list(&["change-log"], &parameters).await
     }

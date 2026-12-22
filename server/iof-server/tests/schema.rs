@@ -207,6 +207,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "project",
                 "system_admin",
                 "role",
+                "last_used_at",
             ],
         ),
         (

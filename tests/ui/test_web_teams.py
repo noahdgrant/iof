@@ -1,4 +1,4 @@
-"""The teams page of the web application (design/ui.md, "Pages"; design/roles.md)."""
+"""The teams page and a team's page of the web application (design/ui.md, "Pages"; design/roles.md)."""
 import pytest
 from playwright.sync_api import expect
 
@@ -9,8 +9,13 @@ def sign_in(app, **options):
     app.sign_in(path="teams", heading="Teams", **options)
 
 
+def chosen(dialog, kind):
+    """The chips of the people or keys chosen in the dialog's form."""
+    return dialog.get_by_role("list", name=f"{kind} chosen").get_by_role("listitem")
+
+
 @pytest.mark.changes("POST /v1/teams", "PUT /v1/teams/{id}", "PUT /v1/teams/{id}/members", "DELETE /v1/teams/{id}")
-def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
+def test_a_team_is_made_opened_edited_and_deleted(app, seeded):
     # Vic joins the team of a provider group by signing in.
     linked = seeded.api("POST", "/v1/teams", {"name": "watchers", "provider_group": "iof-viewers"})["id"]
     app.sign_in(VIEWER)
@@ -19,6 +24,8 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     app.heading("Sign in")
     sign_in(app)
     expect(app.row("watchers")).to_contain_text("iof-viewersVic Viewer from the provider")
+    # A row has no menu of changes: its page has them.
+    expect(app.page.get_by_role("button", name="Actions for watchers")).to_have_count(0)
 
     dialog = app.dialog()
     app.button("Create").click()
@@ -27,76 +34,119 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     dialog.get_by_role("button", name="Create").click()
     expect(dialog.get_by_role("alert")).to_contain_text("already exists")
     dialog.get_by_label("Name").fill("firmware")
+    # A new team has no members to choose yet.
+    expect(dialog.get_by_label("Search people")).to_have_count(0)
     app.check("create")
     app.confirm("Create")
     expect(app.row("firmware")).to_contain_text("—Nobody yet")
     assert app.logged("create_team")[0] == "Ada Admin"
     team = app.logged("create_team")[1]["id"]
 
-    app.change("firmware", "Set members")
+    app.open_row("firmware")
+    expect(app.page.get_by_role("main")).to_contain_text("Nobody yet")
+    app.check("team-page")
+
+    # Its name, provider group and members are set in one dialog.
+    app.button("Edit").click()
+    expect(dialog.get_by_label("Name")).to_have_value("firmware")
     dialog.get_by_label("Search people").fill("ada")
-    dialog.get_by_role("checkbox", name="Ada Admin").check()
+    dialog.get_by_role("button", name="Add Ada Admin").click()
     dialog.get_by_label("Search people").fill("")
-    dialog.get_by_role("checkbox", name="Vic Viewer").check()
+    dialog.get_by_role("button", name="Add Vic Viewer").click()
     # A connector key has no role, so it is not offered.
-    expect(dialog.get_by_role("group", name="Keys").get_by_role("checkbox")).to_have_count(1)
-    dialog.get_by_role("checkbox", name="ci-script").check()
-    expect(dialog).to_contain_text("This adds 3.")
-    app.check("members")
-    app.confirm("Save")
-    expect(app.row("firmware")).to_contain_text("ci-script key")
-    by, detail = app.logged("set_team_members")
-    assert (by, detail["id"], len(detail["members"])) == ("Ada Admin", team, 3)
-    app.check("teams")
-
-    app.change("firmware", "Set members")
-    dialog.get_by_role("checkbox", name="Vic Viewer").uncheck()
-    expect(dialog).to_contain_text("This removes 1.")
-    app.confirm("Save")
-    expect(app.row("firmware")).not_to_contain_text("Vic Viewer")
-
-    app.change("firmware", "Edit")
+    expect(dialog.get_by_role("list", name="Keys found").get_by_role("listitem")).to_have_count(1)
+    dialog.get_by_role("button", name="Add ci-script").click()
+    expect(chosen(dialog, "People")).to_have_text(["Ada Admin", "Vic Viewer"])
+    expect(chosen(dialog, "Keys")).to_have_text(["ci-script"])
+    expect(dialog).to_contain_text("Members: adds 3.")
+    dialog.get_by_role("button", name="Remove Vic Viewer").click()
+    expect(chosen(dialog, "People")).to_have_text(["Ada Admin"])
+    expect(dialog).to_contain_text("Members: adds 2.")
+    dialog.get_by_label("Search people").fill("")
+    dialog.get_by_role("button", name="Add Vic Viewer").click()
     dialog.get_by_label("Name").fill("radio")
     dialog.get_by_label("Provider group").fill("radio-devs")
+    app.check("edit")
     app.confirm("Save")
-    expect(app.row("radio")).to_contain_text("radio-devsAda Admin")
+    # What the page shows is read again, and the team's heading follows the name.
+    app.heading("radio")
+    expect(app.page.get_by_role("main")).to_contain_text("radio-devs")
+    expect(app.page.get_by_role("main")).to_contain_text("ci-script key")
     detail = app.logged("edit_team")[1]
     assert (detail["name"], detail["provider_group"]) == ("radio", "radio-devs")
+    by, detail = app.logged("set_team_members")
+    assert (by, detail["id"], len(detail["members"])) == ("Ada Admin", team, 3)
+
+    # Taking one off the members is said before it is made.
+    app.button("Edit").click()
+    dialog.get_by_role("button", name="Remove Vic Viewer").click()
+    expect(dialog).to_contain_text("Members: removes 1.")
+    app.confirm("Save")
+    expect(app.page.get_by_role("main")).not_to_contain_text("Vic Viewer")
+    assert len(app.logged("set_team_members")[1]["members"]) == 2
 
     # Who the provider group gave leaves with the link.
-    app.change("watchers", "Edit")
+    app.open("teams")
+    app.heading("Teams")
+    app.open_row("watchers")
+    app.button("Edit").click()
     dialog.get_by_label("Provider group").fill("")
     expect(dialog).to_contain_text("Vic Viewer leaves the team at once")
     app.check("unlink")
     app.confirm("Save")
-    expect(app.row("watchers")).to_contain_text("Nobody yet")
+    expect(app.page.get_by_role("main")).to_contain_text("Nobody yet")
     assert app.logged("edit_team")[1] == {"id": linked, "name": "watchers", "provider_group": None}
 
     seeded.api("DELETE", "/v1/flags/new-ui/owners/key/1")
     seeded.api("PUT", f"/v1/flags/new-ui/owners/team/{team}")
-    app.change("radio", "Delete")
+    app.open("teams")
+    app.open_row("radio")
+    app.button("Delete").click()
     app.watch.expect_refusal(f"{seeded.url}/api/v1/teams/{team}", 409)
     dialog.get_by_role("button", name="Delete").click()
     expect(dialog.get_by_role("alert")).to_contain_text("is the only owner of the flags")
     app.check("delete-refused")
     seeded.api("DELETE", f"/v1/flags/new-ui/owners/team/{team}")
     app.confirm("Delete")
+    # Its page is gone with it, so the list takes its place.
+    app.heading("Teams")
     expect(app.row("radio")).to_have_count(0)
-    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
     assert app.logged("delete_team")[1]["id"] == team
+
+
+def test_a_large_team_is_edited_without_a_long_list(app, seeded):
+    team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
+    keys = [seeded.api("POST", "/v1/keys", {"name": f"ci-{n:02}", "kind": "operator", "role": "viewer"})["id"] for n in range(30)]
+    seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": key} for key in keys]})
+    sign_in(app)
+    app.open_row("firmware")
+    app.button("Edit").click()
+    dialog = app.dialog()
+    expect(chosen(dialog, "Keys")).to_have_count(30)
+    # The chosen are not offered again, and the dialog stays inside the window.
+    expect(dialog.get_by_role("list", name="Keys found").get_by_role("listitem")).to_have_count(0)
+    assert dialog.bounding_box()["height"] < app.page.viewport_size["height"]
+    app.check("large-team")
+    dialog.get_by_label("Search keys").fill("ci-29")
+    expect(dialog).to_contain_text("None match.")
+    dialog.get_by_role("button", name="Remove ci-29").click()
+    expect(dialog.get_by_role("button", name="Add ci-29")).to_be_visible()
+    expect(dialog).to_contain_text("Members: removes 1.")
+    dialog.get_by_role("button", name="Cancel").click()
 
 
 def test_another_persons_change_to_a_team_is_shown_and_not_undone(app, seeded):
     team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "fw-devs"})["id"]
     sign_in(app)
     dialog = app.dialog()
-    expect(app.row("firmware")).to_contain_text("Nobody yet")
+    app.open_row("firmware")
+    expect(app.page.get_by_role("main")).to_contain_text("Nobody yet")
     seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": 1}]})
-    expect(app.row("firmware")).to_contain_text("seed key", timeout=15_000)
+    expect(app.page.get_by_role("main")).to_contain_text("seed key", timeout=15_000)
 
-    app.change("firmware", "Set members")
-    expect(dialog.get_by_role("checkbox", name="seed")).to_be_checked()
-    dialog.get_by_role("checkbox", name="Ada Admin").check()
+    app.button("Edit").click()
+    expect(chosen(dialog, "Keys")).to_have_text(["seed"])
+    dialog.get_by_role("button", name="Add Ada Admin").click()
     expect(dialog).not_to_contain_text("changed since")
     seeded.api("PUT", f"/v1/teams/{team}/members", {"members": []})
     expect(dialog).to_contain_text("changed since you opened it", timeout=15_000)
@@ -108,11 +158,13 @@ def test_a_rename_leaves_the_link_another_person_set(app, seeded):
     team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "old-devs"})["id"]
     sign_in(app)
     dialog = app.dialog()
-    app.change("firmware", "Edit")
+    app.open_row("firmware")
+    app.button("Edit").click()
     dialog.get_by_label("Name").fill("radio")
     seeded.api("PUT", f"/v1/teams/{team}", {"name": "firmware", "provider_group": "new-devs"})
     app.confirm("Save")
-    expect(app.row("radio")).to_contain_text("new-devs")
+    app.heading("radio")
+    expect(app.page.get_by_role("main")).to_contain_text("new-devs")
 
 
 def test_no_teams_and_a_viewer(app, seeded):
@@ -129,4 +181,15 @@ def test_no_teams_and_a_viewer(app, seeded):
     expect(app.row("firmware").get_by_text("ci-13")).to_be_hidden()
     app.row("firmware").get_by_text("2 more").click()
     expect(app.row("firmware").get_by_text("ci-13")).to_be_visible()
-    expect(app.button("Actions for firmware")).to_have_count(0)
+
+    # A viewer reads the page of a team, and is offered no change to it.
+    app.open_row("firmware")
+    expect(app.page.get_by_role("main")).to_contain_text("ci-13")
+    expect(app.button("Edit")).to_have_count(0)
+    expect(app.button("Delete")).to_have_count(0)
+    app.check("viewer-team")
+
+
+def test_a_team_the_project_does_not_have_says_so(app, seeded):
+    app.sign_in(path="teams/99", heading="Team 99")
+    expect(app.page.get_by_role("main")).to_contain_text("This project has no team 99.")

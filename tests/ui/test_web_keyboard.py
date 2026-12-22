@@ -321,14 +321,14 @@ def test_the_other_pages_changes_are_offered_too(app, seeded):
     app.make("Request")
     app.made("request_full_report", {"device": "sensor-1"})
 
-    # A row's own changes, found by what they do and the row's name.
-    app.choose("teams", "Teams")
-    app.heading("Teams")
-    expect(app.row("Radio")).to_be_visible()
+    # A team's page offers its changes, once the page is opened by name.
+    app.choose("radio", "Radio")
+    app.heading("Radio")
     app.settle()
-    app.ask("delete radio", "Delete Radio")
+    app.ask("delete team", "Delete team")
     app.make("Delete")
     app.made("delete_team", {"id": team, "name": "Radio"})
+    app.heading("Teams")
 
 
 
@@ -357,8 +357,13 @@ def test_webhooks_and_decision_hooks_are_registered_and_changed(app, seeded):
     app.choose("decision", "Decision hooks")
     app.heading("Decision hooks")
     expect(app.row(url)).to_be_visible()
-    app.ask("delete hooks", f"Delete {url}")
+    app.settle()
+    app.choose("hooks.example", url)
+    app.heading("hooks.example.net")
+    app.settle()
+    app.ask("delete decision", "Delete decision hook")
     app.make("Delete")
+    app.heading("Decision hooks")
     assert app.logged("delete_decision_hook")[0] == "Ada Admin"
     app.ask("register", "Register decision hook")
 
@@ -899,7 +904,7 @@ def test_the_search_key_goes_to_the_list_the_person_is_in(app, seeded):
     app.press("/")
     expect(app.page.get_by_label("Search").nth(0)).to_be_focused()
     app.press("Escape")
-    app.tab_to(app.button("Actions for ci-script"))
+    app.tab_to(app.page.get_by_role("link", name="ci-script", exact=True))
     app.press("/")
     expect(app.page.get_by_label("Search").nth(1)).to_be_focused()
 
@@ -977,3 +982,25 @@ def test_the_single_keys_are_turned_off_in_settings_and_stay_off(app, seeded):
     toggle()
     app.press("?")
     expect(app.dialog()).to_contain_text("can be turned off in Preferences")
+
+
+def test_a_team_a_person_a_key_and_a_decision_hook_are_found_by_name(app, seeded):
+    url = "https://decide.example.net/iof"
+    team = app.server.api("POST", "/v1/teams", {"name": "Radio"})["id"]
+    hook = app.server.api("POST", "/v1/decision-hooks", {"url": url, "timeout_ms": 2000, "on_no_answer": "deny"})["id"]
+    app.sign_in()
+    app.settle()
+    keys = app.server.api("GET", "/v1/keys")["keys"]
+    key = next(each["id"] for each in keys if each["name"] == "ci-script")
+    person = app.id_of(ADMIN)
+
+    for typed, choice, heading, path in [
+        ("radio", "Radio", "Radio", f"/teams/{team}"),
+        ("ada", "Ada Admin", "Ada Admin", f"/people/{person}"),
+        ("ci-scr", "ci-script", "ci-script", f"/keys/{key}"),
+        ("decide.example", url, "decide.example.net", f"/decision-hooks/{hook}"),
+    ]:
+        app.choose(typed, choice)
+        app.heading(heading)
+        app.settle()
+        assert urllib.parse.urlparse(app.page.url).path == path

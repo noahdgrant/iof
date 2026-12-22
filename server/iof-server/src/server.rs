@@ -180,6 +180,7 @@ async fn authenticate(
     let caller = keys::authenticate(&mut connection, bearer(headers), needs)
         .await
         .map_err(refused)?;
+    keys::used(&mut connection, caller.id, crate::api::system_time()).await;
     let default = crate::projects::is_default(&mut connection, &caller.project)
         .await
         .map_err(|error| internal(&error.to_string()))?;

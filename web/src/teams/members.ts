@@ -1,6 +1,6 @@
 /** A team's members as its form holds them: keys and people by their IDs. */
 import type { components } from "../api/schema";
-import type { Pickable } from "../components/check-list.tsx";
+import type { Pickable } from "../components/member-picker.tsx";
 
 export type Team = components["schemas"]["Team"];
 type Member = components["schemas"]["Member"];

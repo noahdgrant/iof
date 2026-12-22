@@ -1,5 +1,6 @@
 /** The changes to a decision hook. A new one's timeout and rule start empty: the server
  * has no default for either (design/decision-hooks.md). */
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { operator } from "../api/client.ts";
@@ -96,6 +97,7 @@ export function SetDecisionHook(props: Context & { hook?: DecisionHook; last?: D
 }
 
 export function RemoveDecisionHook({ hook, project, csrf, onClose }: Context & { hook: DecisionHook }) {
+  const navigate = useNavigate();
   return (
     <ChangeDialog
       title="Delete the decision hook"
@@ -104,6 +106,8 @@ export function RemoveDecisionHook({ hook, project, csrf, onClose }: Context & {
       label="Delete"
       danger
       change={() => operator(project).DELETE("/v1/decision-hooks/{id}", { params: { path: { id: hook.id } }, headers: { "X-IoF-CSRF": csrf } })}
+      // Its page is gone with it, so the list takes its place.
+      goTo={() => navigate({ to: "/decision-hooks", search: { project } })}
     >
       <p className="font-mono text-xs break-all">{hook.url}</p>
       <p className="mt-2">It is no longer asked, and can no longer refuse a change. Its secret is deleted.</p>

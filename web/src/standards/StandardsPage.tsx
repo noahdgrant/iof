@@ -315,7 +315,7 @@ function Templates({ project, templates, rollouts }: { project: Project; templat
   );
 }
 
-function Askers({ asking }: { asking: Asker[] }) {
+function Askers({ asking, project }: { asking: Asker[]; project: string | undefined }) {
   return (
     <>
       <div className={CARD}>
@@ -336,9 +336,21 @@ function Askers({ asking }: { asking: Asker[] }) {
             {asking.map((asker) => (
               <tr key={asker.name} className="hover:bg-surface-hover">
                 <TableCell>
-                  <span className="block truncate font-semibold" title={asker.name}>
-                    {asker.name}
-                  </span>
+                  {asker.id === undefined ? (
+                    <span className="block truncate font-semibold" title={asker.name}>
+                      {asker.name}
+                    </span>
+                  ) : (
+                    <Link
+                      to="/decision-hooks/$id"
+                      params={{ id: String(asker.id) }}
+                      search={{ project }}
+                      title={asker.name}
+                      className="block truncate font-semibold text-primary no-underline hover:underline"
+                    >
+                      {asker.name}
+                    </Link>
+                  )}
                   <span className="block text-xs text-ink-muted">
                     {asker.id === undefined ? "Granted to the project as a decision hook" : `ID ${asker.id}`}
                   </span>
@@ -588,7 +600,7 @@ function Page({ session, project }: { session: Session; project: Project }) {
             to have a service approve each change below before it can turn a flag on.
           </Empty>
         ) : (
-          <Askers asking={asking} />
+          <Askers project={project} asking={asking} />
         )}
         <AskedAbout />
       </Part>
