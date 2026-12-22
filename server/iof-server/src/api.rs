@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Extension, FromRequest, Path, Query, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -468,7 +468,14 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         },
         _ => None,
     };
-    let checked = match api.pool.reading().await {
+    // A change goes before check-ins from here, so noting the key's use, which takes the
+    // database before the route does, does not wait behind a fleet either.
+    if !matches!(*request.method(), Method::GET | Method::HEAD)
+        && let Some(budget) = request.extensions().get::<crate::database::Budget>()
+    {
+        budget.operator();
+    }
+    let checked = match api.pool.authenticating().await {
         Ok(mut connection) => {
             let checked =
                 keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())

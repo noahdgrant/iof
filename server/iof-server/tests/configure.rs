@@ -300,6 +300,7 @@ fn writes_https_postgres_and_a_signing_key_path_of_the_operators_choice() {
         ("--tls-cert", "/etc/iof/tls-cert.pem"),
         ("--tls-key", "/etc/iof/tls-key.pem"),
         ("--postgres-url-file", url_file.to_str().unwrap()),
+        ("--postgres-connections", "4"),
         ("--signing-key", key.to_str().unwrap()),
     ] {
         flags.push(flag.to_owned());

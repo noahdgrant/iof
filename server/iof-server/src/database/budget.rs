@@ -39,6 +39,10 @@ struct Inner {
     /// The request took the database again after a change began, so the change may have
     /// committed.
     may_have_committed: AtomicBool,
+    /// The request is an operator's change, whose waits for a connection go first.
+    operator: AtomicBool,
+    /// The request has taken the database before, so its next wait is of one under way.
+    taken: AtomicBool,
 }
 
 impl Budget {
@@ -52,6 +56,8 @@ impl Budget {
             ran_out: AtomicBool::new(false),
             changing: AtomicBool::new(false),
             may_have_committed: AtomicBool::new(false),
+            operator: AtomicBool::new(false),
+            taken: AtomicBool::new(false),
         }))
     }
 
@@ -120,6 +126,30 @@ impl Budget {
     /// change began, which a transaction that writes ends before, committed or not.
     pub fn may_have_committed(&self) -> bool {
         self.0.may_have_committed.load(Ordering::Relaxed)
+    }
+
+    /// Notes that the request is an operator's change: through the API, the web UI, MCP or
+    /// a plugin's `call` route. Its waits for a connection are served first.
+    pub(crate) fn operator(&self) {
+        self.0.operator.store(true, Ordering::Relaxed);
+    }
+
+    /// The queue the request's next wait for a serving connection joins.
+    pub(crate) fn queue(&self) -> super::queues::Queue {
+        use super::queues::Queue;
+        if self.0.operator.load(Ordering::Relaxed) {
+            Queue::Change
+        } else if self.0.taken.load(Ordering::Relaxed) {
+            Queue::UnderWay
+        } else {
+            Queue::Arrived
+        }
+    }
+
+    /// Notes that the request has taken a serving connection, so its next is of a request
+    /// under way.
+    pub(crate) fn took_serving(&self) {
+        self.0.taken.store(true, Ordering::Relaxed);
     }
 
     /// Notes that the request takes the database, which ends any change before.

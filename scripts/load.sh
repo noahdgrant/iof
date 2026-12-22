@@ -65,7 +65,7 @@ max_body_bytes=$((65536 + 256 * flags))
   else
     printf '%s' "$url" >"$work/url"
     secret postgres-url "$work/url"
-    printf 'postgres.url_file = "%s"\n' "$work/postgres-url"
+    printf 'postgres.url_file = "%s"\npostgres.connections = %s\n' "$work/postgres-url" 8
   fi
   printf '[signer]\nkind = "file"\npath = "%s"\nkey_id = 1\n' "$work/signing.pem"
 } >"$work/iof.toml"

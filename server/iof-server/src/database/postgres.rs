@@ -259,18 +259,20 @@ pub(crate) async fn unlock(connection: &mut PgConnection, key: i32) -> Result<()
         .map_err(|error| format!("cannot unlock the database: {}", reason(error)))
 }
 
-/// A connection that holds the turn of the plugin `id` until it is dropped.
-pub(crate) async fn plugin_turn(url: &str, id: i64) -> Result<PgConnection, String> {
-    let mut connection = connect(url).await?;
-    // The second key is 32 bits wide, which IDs count up to long before.
-    let key = i32::try_from(id % i64::from(i32::MAX)).unwrap_or_default();
-    sqlx::query("SELECT pg_advisory_lock($1, $2)")
-        .bind(PLUGINS)
-        .bind(key)
-        .execute(&mut connection)
-        .await
-        .map_err(|error| format!("cannot lock the plugin: {}", reason(error)))?;
-    Ok(connection)
+/// The second key of the turn of the plugin `id`. It is 32 bits wide, which IDs count up to
+/// long before.
+pub(super) fn plugin_key(id: i64) -> i32 {
+    i32::try_from(id % i64::from(i32::MAX)).unwrap_or_default()
+}
+
+/// The pool of the connections that hold plugins' turns: `connections` of them, so a copy
+/// runs calls for at most that many plugins at once.
+pub(super) fn turns(connections: u32) -> AnyPoolOptions {
+    AnyPoolOptions::new()
+        .max_connections(connections)
+        .min_connections(connections)
+        .test_before_acquire(false)
+        .after_connect(|connection, _| Box::pin(async move { without_jit(connection).await }))
 }
 
 /// Applies the migrations the database lacks. Changing the schema under a server that is

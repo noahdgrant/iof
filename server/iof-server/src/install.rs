@@ -29,8 +29,9 @@ const CONFIG_MODE: u32 = 0o640;
 pub enum Database {
     /// A SQLite file.
     Sqlite(PathBuf),
-    /// PostgreSQL, whose URL is in this file.
-    Postgres { url_file: PathBuf },
+    /// PostgreSQL, whose URL is in this file, with how many connections a copy holds for
+    /// requests: at least 2, which the operator sets.
+    Postgres { url_file: PathBuf, connections: u32 },
 }
 
 /// Every value the configuration of a new install needs. None has a default: each depends
@@ -149,8 +150,12 @@ fn absolute(settings: &Settings) -> Result<Settings, String> {
     let mut settings = settings.clone();
     settings.database = match &settings.database {
         Database::Sqlite(path) => Database::Sqlite(made(path)?),
-        Database::Postgres { url_file } => Database::Postgres {
+        Database::Postgres {
+            url_file,
+            connections,
+        } => Database::Postgres {
             url_file: made(url_file)?,
+            connections: *connections,
         },
     };
     if let Transport::Https { cert, key } = &settings.transport {
@@ -198,8 +203,15 @@ fn render(settings: &Settings) -> Result<String, String> {
         quoted(&settings.signing_key)?,
         settings.key_id
     ));
-    if let Database::Postgres { url_file } = &settings.database {
-        text.push_str(&format!("\n[postgres]\nurl_file = {}\n", quoted(url_file)?));
+    if let Database::Postgres {
+        url_file,
+        connections,
+    } = &settings.database
+    {
+        text.push_str(&format!(
+            "\n[postgres]\nurl_file = {}\nconnections = {connections}\n",
+            quoted(url_file)?
+        ));
     }
     Ok(text)
 }

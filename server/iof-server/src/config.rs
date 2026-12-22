@@ -25,6 +25,11 @@ pub struct Config {
     /// Where the state is: the SQLite file `database` names, created when it does not
     /// exist, or the PostgreSQL database of `[postgres]`. The operator sets one of them.
     pub database: Location,
+    /// How many connections a copy on PostgreSQL holds for requests, from `[postgres]
+    /// connections`: at least 2, with no default and no maximum. It holds as many again
+    /// for authentication and as many for plugins' turns. 1 on SQLite, which has one
+    /// writer.
+    pub connections: u32,
     /// The largest request body the server accepts. The operator sets it; there is no default.
     pub max_body_bytes: usize,
     /// How long the server waits for a request's headers, and for a route to answer,
@@ -216,6 +221,9 @@ pub enum Transport {
 #[serde(deny_unknown_fields)]
 struct PostgresTable {
     url_file: PathBuf,
+    /// How many a database can give each copy depends on its size and on how many copies
+    /// share it, so the operator sets it: no default and no maximum.
+    connections: u32,
 }
 
 /// The file as written, before the TLS keys are checked against each other.
@@ -314,9 +322,17 @@ impl Config {
                 "{path} has two [[plugins]] entries named \"{twice}\""
             ));
         }
+        let mut connections = 1;
         let database = match (file.database, file.postgres) {
             (Some(path), None) => Location::Sqlite(path),
             (None, Some(table)) => {
+                if table.connections < 2 {
+                    return Err(format!(
+                        "{path} sets [postgres] connections to {}, which must be at least 2",
+                        table.connections
+                    ));
+                }
+                connections = table.connections;
                 let url = Credential::read_named("PostgreSQL URL file", &table.url_file)?;
                 let url = url.secret();
                 // The value is not echoed: it may hold a password.
@@ -353,6 +369,7 @@ impl Config {
         Ok(Self {
             listen: file.listen,
             database,
+            connections,
             max_body_bytes: file.max_body_bytes,
             request_timeout,
             database_wait,

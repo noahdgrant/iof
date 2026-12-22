@@ -146,8 +146,12 @@ struct ConfigureFlags {
     database: Option<PathBuf>,
     /// A file only its owner can read, holding the postgres:// URL, to use PostgreSQL in
     /// place of SQLite ([postgres] url_file).
-    #[arg(long)]
+    #[arg(long, requires = "postgres_connections")]
     postgres_url_file: Option<PathBuf>,
+    /// How many connections each copy holds for requests on PostgreSQL, at least 2, and as
+    /// many again for authentication and for plugins' turns ([postgres] connections).
+    #[arg(long, requires = "postgres_url_file")]
+    postgres_connections: Option<std::num::NonZeroU32>,
     /// The TLS certificate chain, in PEM (tls_cert).
     #[arg(long, requires = "tls_key", conflicts_with = "insecure_http")]
     tls_cert: Option<PathBuf>,
@@ -194,7 +198,12 @@ impl ConfigureFlags {
         need(self.listen.is_some(), "--listen");
         let database = match (self.database, self.postgres_url_file) {
             (Some(path), _) => Some(Database::Sqlite(path)),
-            (None, Some(url_file)) => Some(Database::Postgres { url_file }),
+            (None, Some(url_file)) => Some(Database::Postgres {
+                url_file,
+                connections: self
+                    .postgres_connections
+                    .map_or(0, std::num::NonZeroU32::get),
+            }),
             (None, None) => None,
         };
         need(database.is_some(), "--database (or --postgres-url-file)");
