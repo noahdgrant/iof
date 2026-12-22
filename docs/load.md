@@ -21,6 +21,7 @@ A scenario is a TOML file. Every field is yours to give; the harness sets no def
 | `gap_seconds` | How long those devices are quiet |
 | `disable_after_seconds` | When in the run the first flag is disabled |
 | `duration_seconds` | How long the measured run lasts. It must reach two intervals past the later of `disable_after_seconds` and `gap_seconds`, so every device can get the set that disables the flag |
+| `receivers` | `true` to have a webhook endpoint and a plugin receive the fleet's check-in events, `device.first_check_in`, `device.flag_confirmed`, `device.flag_reverted` and `device.set_refused`, as an install that uses them does. The harness serves the endpoint itself and registers it, and grants the events to the plugin you name with `--plugin`. `false` sends no events |
 | `overload` | `true` when the scenario offers more check-ins than the servers serve, to find their ceiling: then a check-in refused with 503 is counted but fails nothing, the disable, if refused, is tried again each second until the run ends, a device that went late stops at the run's end instead of making the check-ins it owes, and a device may end the run without the set that disables the flag. `false` makes any of them fail the run |
 
 Before the run, the harness creates a connector key, the flags and a group of the devices that change, and enrols every device: each reports in full and then reports holding the set it got.
@@ -35,6 +36,8 @@ Before the run, the harness creates a connector key, the flags and a group of th
 - **The most memory** each copy held at once.
 - **The database's size** at the end: the SQLite file with its journal, or what PostgreSQL gives for the database.
 - **The machine's CPU**: how many CPUs anything on the machine kept busy over the run, from `/proc/stat`, and how many the harness did. What the servers did not use of it went to the database, if it runs here, the harness and anything else.
+- **What the receivers got**, in a scenario with `receivers`: the deliveries the webhook endpoint received, and on PostgreSQL the events still queued for plugins at the end.
+- **PostgreSQL's MultiXacts**, on PostgreSQL: what `pg_stat_slru` counted for each MultiXact cache over the run, and how many sessions were seen waiting on a MultiXact wait event, such as `MultiXactOffsetSLRU` and `MultiXactMemberSLRU`, in `pg_stat_activity`, looked at every 100 ms. Many check-ins at once that take `FOR KEY SHARE` on the same row, a project's, a webhook endpoint's or a plugin's, make a MultiXact for each new set of holders, so these say whether that limits the servers.
 - **How a CPU quota held each copy back**, when each runs in a cgroup of its own: from the cgroup's `cpu.stat`, the quota's periods in which the copy had work, those in which it used its whole quota and was throttled, and how long it was throttled.
 
 The results file, JSON, also holds the scenario, how many copies ran on which database, and the machine's CPUs and memory. `scripts/load-table.py <commit> <results>...` prints them as the release notes' table.
@@ -59,6 +62,8 @@ To hold each copy to a share of a CPU, give `--cpu-quota` before the other argum
 scripts/load.sh --cpu-quota 50% server/target/release my-fleet.toml postgres.json postgres postgres://user:password@host/iof_load 3
 ```
 
+To run a scenario with `receivers`, give `--plugin` a plugin component, such as the example plugin of the [plugin guide](plugins.md) built with `cargo build --release --target wasm32-wasip2 -p iof-plugin-example` in `server/plugins`. `scripts/load.sh` installs it in the copies' configuration, on, as `load-receiver`. Every copy it starts has a `[webhooks]` table that allows `http`, so the harness's endpoint on this machine can receive deliveries.
+
 The scopes are your user's systemd manager's. Where there is none, as on a CI runner, add `--uid <user>`: the scopes are made with `sudo systemd-run --scope --uid=<user>` in the system's manager, and each copy runs as that user. `scripts/load.sh` finds each scope's cgroup with `systemctl show -p ControlGroup`, under `/sys/fs/cgroup`, and gives it to the harness.
 
 To run it against servers you started yourself, give `iof-load run` each copy's URL and process ID, an operator key that may create keys, flags and groups, and where the database is:
@@ -69,7 +74,7 @@ iof-load run --scenario my-fleet.toml --operator-key-file operator-key \
   --sqlite /var/lib/iof/iof.db --results results.json
 ```
 
-Devices are spread over the copies in turn, as behind a load balancer. With PostgreSQL, give `--postgres-url-file` a file holding the database's connection URL in place of `--sqlite`. For copies each in a cgroup of its own, give `--server-cgroup` each copy's cgroup folder, in the order of `--server`. Each copy's rate limit must let the whole fleet through: every simulated device checks in from the harness's address. The harness exits with an error, after writing the results, when a check-in failed, or, unless the scenario sets `overload`, when one was refused or a device had no set without the disabled flag before the run ended.
+Devices are spread over the copies in turn, as behind a load balancer. For a scenario with `receivers`, give `--plugin` the name of a plugin installed and on in the copies, and configure them with a `[webhooks]` table that allows `http`. With PostgreSQL, give `--postgres-url-file` a file holding the database's connection URL in place of `--sqlite`. For copies each in a cgroup of its own, give `--server-cgroup` each copy's cgroup folder, in the order of `--server`. Each copy's rate limit must let the whole fleet through: every simulated device checks in from the harness's address. The harness exits with an error, after writing the results, when a check-in failed, or, unless the scenario sets `overload`, when one was refused or a device had no set without the disabled flag before the run ended.
 
 ## Connections on PostgreSQL
 
@@ -82,7 +87,7 @@ Every copy on PostgreSQL opens all its connections as it starts, and a copy that
 
 ## The release's capacity gate
 
-Each release also checks that copies add check-ins a second (IOF-408). It runs `server/iof-load/scenarios/capacity.toml`, which offers more check-ins than one copy serves, on one PostgreSQL copy and on three, each on an empty database and each copy held to half a CPU (`--cpu-quota 50%`). Each copy serves on one thread, so without the quota one copy, three copies, PostgreSQL and the harness would need more CPUs than the release's runner has. Then `scripts/capacity-gate.py <one copy's results> <three copies' results>` passes only when:
+Each release also checks that copies add check-ins a second (IOF-408). It runs `server/iof-load/scenarios/capacity.toml`, which offers more check-ins than one copy serves, with a webhook endpoint and the example plugin receiving their events, on one PostgreSQL copy and on three, each on an empty database and each copy held to half a CPU (`--cpu-quota 50%`). Each copy serves on one thread, so without the quota one copy, three copies, PostgreSQL and the harness would need more CPUs than the release's runner has. Then `scripts/capacity-gate.py <one copy's results> <three copies' results>` passes only when:
 
 - three copies answered at least 1.5 times as many check-ins a second as one;
 - neither run answered any check-in but 200 and 503;

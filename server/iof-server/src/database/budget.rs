@@ -7,8 +7,10 @@
 //! which `lock_timeout` and `statement_timeout` bound. Only those waits use it up: time
 //! with decision hooks, a signer, a field source or a plugin, which have timeouts of their
 //! own, does not. Whatever is left, no wait goes past nine tenths of the request timeout
-//! from its arrival. Work outside a request, such as timed work, has none and waits as it
-//! did.
+//! from its arrival. Timed work, which answers no one, runs within a budget of
+//! [`Budget::each_transaction`]: `database_wait_ms` for each transaction, and one that runs
+//! out tries again at its next tick. Other work outside a request, such as a command's,
+//! has none and waits as it did.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -31,7 +33,10 @@ struct Inner {
     wait: Duration,
     /// Nine tenths of the request timeout after its arrival, which leaves a tenth to roll
     /// back and answer.
-    cap: Instant,
+    cap: Mutex<Instant>,
+    /// Timed work's: each wait for a connection, which begins a transaction, has all of
+    /// `wait` again.
+    each: bool,
     waited: Mutex<Duration>,
     ran_out: AtomicBool,
     /// A change to a project or the install has begun.
@@ -49,9 +54,20 @@ impl Budget {
     /// The budget of a request arriving now: `wait` for the database in all, and no wait
     /// past nine tenths of `request_timeout` from now.
     pub fn new(wait: Duration, request_timeout: Duration) -> Self {
+        Self::with(wait, request_timeout.mul_f64(0.9), false)
+    }
+
+    /// The budget of timed work: `wait` for each transaction, which begins with its wait
+    /// for a connection.
+    pub fn each_transaction(wait: Duration) -> Self {
+        Self::with(wait, wait, true)
+    }
+
+    fn with(wait: Duration, to_cap: Duration, each: bool) -> Self {
         Self(Arc::new(Inner {
             wait,
-            cap: Instant::now() + request_timeout.mul_f64(0.9),
+            cap: Mutex::new(Instant::now() + to_cap),
+            each,
             waited: Mutex::default(),
             ran_out: AtomicBool::new(false),
             changing: AtomicBool::new(false),
@@ -98,7 +114,12 @@ impl Budget {
     /// How long the next wait may last: what is left of the budget, and no later than the
     /// cap.
     pub(crate) fn left(&self) -> Duration {
-        let to_cap = self.0.cap.saturating_duration_since(Instant::now());
+        let cap = *self
+            .0
+            .cap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let to_cap = cap.saturating_duration_since(Instant::now());
         self.0.wait.saturating_sub(self.waited()).min(to_cap)
     }
 
@@ -152,6 +173,26 @@ impl Budget {
         self.0.taken.store(true, Ordering::Relaxed);
     }
 
+    /// For timed work, gives the wait about to begin all of `database_wait_ms` again, as a
+    /// new transaction, which waits as one that has just arrived.
+    fn renew(&self) {
+        if !self.0.each {
+            return;
+        }
+        *self
+            .0
+            .cap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now() + self.0.wait;
+        *self
+            .0
+            .waited
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Duration::ZERO;
+        self.0.ran_out.store(false, Ordering::Relaxed);
+        self.0.taken.store(false, Ordering::Relaxed);
+    }
+
     /// Notes that the request takes the database, which ends any change before.
     fn taking(&self) {
         if self.0.changing.load(Ordering::Relaxed) {
@@ -192,6 +233,7 @@ pub(crate) async fn bounded<T>(
     let Some(budget) = Budget::current() else {
         return waiting.await;
     };
+    budget.renew();
     budget.taking();
     let left = budget.left();
     if left.is_zero() {
@@ -274,6 +316,32 @@ mod tests {
         assert!(!budget.ran_out());
         budget.clone().scope(bounded(waiting())).await.unwrap();
         assert_eq!(budget.left(), Duration::from_millis(100));
+    }
+
+    /// Timed work has all of `database_wait_ms` for each transaction, where a request has
+    /// it for all of them.
+    #[tokio::test(start_paused = true)]
+    async fn timed_work_has_the_whole_wait_for_each_transaction() {
+        let waiting = || async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok::<(), sqlx::Error>(())
+        };
+        let request = Budget::new(Duration::from_millis(300), Duration::from_secs(10));
+        let timed = Budget::each_transaction(Duration::from_millis(300));
+
+        for budget in [&request, &timed] {
+            budget.clone().scope(bounded(waiting())).await.unwrap();
+        }
+        let second = request.clone().scope(bounded(waiting())).await;
+        let timed_second = timed.clone().scope(bounded(waiting())).await;
+
+        assert!(matches!(second, Err(sqlx::Error::PoolTimedOut)));
+        timed_second.unwrap();
+        let out = timed
+            .clone()
+            .scope(bounded(std::future::pending::<Result<(), sqlx::Error>>()))
+            .await;
+        assert!(matches!(out, Err(sqlx::Error::PoolTimedOut)));
     }
 
     #[tokio::test(start_paused = true)]

@@ -5,7 +5,8 @@
 # the CPU a check-in took in issue #553, a copy at half a CPU serves about 400. Should copies
 # serve more than it offers, the gate fails, as they were not held at their quota: then raise
 # the offer. The fleet is kept small, so few connections are open at once, and its devices
-# check in often.
+# check in often. A webhook endpoint and a plugin receive the check-in events, so the run
+# counts what queuing them costs, and the MultiXacts their rows' FOR KEY SHARE locks make.
 name = "capacity"
 devices = 8000
 flags = 2
@@ -16,3 +17,4 @@ gap_seconds = 0
 disable_after_seconds = 30
 duration_seconds = 90
 overload = true
+receivers = true

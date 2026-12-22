@@ -34,6 +34,9 @@ pub struct Scenario {
     /// again while it is refused, and a device may end the run without the set that disables
     /// the flag; otherwise any of them fails the run.
     pub overload: bool,
+    /// Whether a webhook endpoint the harness serves and a plugin the servers run receive
+    /// the fleet's check-in events (IOF-408). The run then needs the plugin's name.
+    pub receivers: bool,
 }
 
 impl Scenario {
@@ -136,7 +139,8 @@ mod tests {
         format!(
             "name = \"t\"\ndevices = {devices}\nflags = 3\ninterval_seconds = 10\n\
              changing_share = {changing}\nreconnecting_share = 0.25\ngap_seconds = 30\n\
-             disable_after_seconds = 20\nduration_seconds = 50\noverload = false\n"
+             disable_after_seconds = 20\nduration_seconds = 50\noverload = false\n\
+             receivers = false\n"
         )
     }
 

@@ -16,6 +16,10 @@ pub struct Results {
     pub disable: Disable,
     pub server: Server,
     pub cpu: Cpu,
+    /// What the webhook endpoint and the plugin received, in a scenario with `receivers`.
+    pub received: Option<crate::receivers::Received>,
+    /// What PostgreSQL's MultiXacts cost over the run, on PostgreSQL.
+    pub multixact: Option<crate::receivers::MultiXact>,
 }
 
 #[derive(Debug, Serialize)]

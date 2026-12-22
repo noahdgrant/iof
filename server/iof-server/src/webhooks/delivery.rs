@@ -96,9 +96,9 @@ impl Dispatcher {
     /// returns when each is recorded.
     pub async fn deliver_due(self: &Arc<Self>) {
         let mut sending = JoinSet::new();
-        for due in self.due(&HashSet::new()).await {
+        for due in self.pool.timed(self.due(&HashSet::new())).await {
             let dispatcher = self.clone();
-            sending.spawn(async move { dispatcher.attempt(due).await });
+            sending.spawn(async move { dispatcher.pool.timed(dispatcher.attempt(due)).await });
         }
         sending.join_all().await;
     }
@@ -110,10 +110,11 @@ impl Dispatcher {
         let mut busy = HashMap::new();
         loop {
             let under_way: HashSet<i64> = busy.values().copied().collect();
-            for due in self.due(&under_way).await {
+            for due in self.pool.timed(self.due(&under_way)).await {
                 let dispatcher = self.clone();
                 let webhook = due.webhook;
-                let task = sending.spawn(async move { dispatcher.attempt(due).await });
+                let task = sending
+                    .spawn(async move { dispatcher.pool.timed(dispatcher.attempt(due)).await });
                 busy.insert(task.id(), webhook);
             }
             tokio::select! {
