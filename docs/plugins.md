@@ -203,7 +203,7 @@ iof schedule template create standard --step 10:86400 --step 50:86400 --step 100
 iof schedule create new-radio --schedule-template standard
 ```
 
-A schedule keeps what it copied when the schedule template is edited (`iof schedule template edit`). To give each flag its own schedule template, give the flag its **rollout**, the plugin's attachment: `iof flag attach new-radio rollout-schedules rollout --schedule-template standard`, or `iof template attach` on a [flag template](../design/templates.md) so each flag made from it has one. The plugin refuses a rollout that names no schedule template. The web UI shows it as the flag's Rollout section, and in the template's form. `iof schedule create new-radio`, with neither steps nor a schedule template, then uses the flag's. `iof schedule template for new-radio` says which schedule template that is, or why there is none, and the web UI's form to create a schedule picks it when you choose the flag. The web UI manages schedule templates on the Schedule templates page of Rollout schedules. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
+A schedule keeps what it copied when the schedule template is edited (`iof schedule template edit`). To give each flag its own schedule template, give the flag its **rollout**, the plugin's attachment: `iof flag attach new-radio rollout-schedules rollout --schedule-template standard`, or `iof template attach` on a [flag template](../design/templates.md) so each flag made from it has one. The plugin refuses a rollout that names no schedule template. The web UI's Create a schedule picks it for the flag, and shows it in a closed flag's Rollout section and the template's form. `iof schedule create new-radio`, with neither steps nor a schedule template, then uses the flag's. `iof schedule template for new-radio` says which schedule template that is, or why there is none, and the web UI's form to create a schedule picks it when you choose the flag. The web UI manages schedule templates on the Schedule templates page of Rollout schedules. To hold every flag to a schedule, register the [example decision hook](decision-hooks.md#4-example-every-flag-reaches-all-devices-through-a-rollout-schedule).
 
 ## Write your own
 
@@ -275,7 +275,7 @@ A plugin may also offer **actions**: things operators of a project ask of it, su
 ```rust
 Action::new(
     "pause",
-    "Pauses a schedule",
+    "Pauses a flag's schedule",
     Access::SettingAFlag,
     Schema::object()
         .required("flag", Schema::flag().title("Flag"))

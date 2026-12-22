@@ -2,7 +2,7 @@
  * to what setting the flag needs (IOF-236). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Combobox } from "../components/combobox.tsx";
@@ -213,6 +213,46 @@ function fromRollout(answer: ScheduleTemplateFor | undefined, chosen: string): s
     : `The flag's rollout picks the schedule template ${answer.schedule_template.name}.`;
 }
 
+/** One of a set of choices as a card: a radio button named by `label`, with a `note` under it
+ * and, where given, a `mark` beside it. */
+function Choice(props: { group: string; label: string; note: string; mark?: string; checked: boolean; disabled: boolean; onCheck: () => void }) {
+  const { group, label, note, mark, checked, disabled, onCheck } = props;
+  const [described, marked] = [useId(), useId()];
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer gap-2.5 rounded-md border border-line px-3 py-2",
+        checked && "border-primary bg-surface-muted ring-1 ring-primary",
+        disabled && "cursor-default opacity-60",
+      )}
+    >
+      <input
+        type="radio"
+        name={group}
+        aria-label={label}
+        aria-describedby={mark ? `${marked} ${described}` : described}
+        className="mt-0.5 accent-primary"
+        checked={checked}
+        disabled={disabled}
+        onChange={onCheck}
+      />
+      <span className="flex min-w-0 flex-col break-all">
+        <span className="font-medium">
+          {label}
+          {mark && (
+            <span id={marked} className="ml-1.5 rounded bg-primary px-1 text-[11px] font-semibold text-on-primary">
+              {mark}
+            </span>
+          )}
+        </span>
+        <span id={described} className="text-xs text-ink-muted">
+          {note}
+        </span>
+      </span>
+    </label>
+  );
+}
+
 /** Creates a schedule. `everywhere` is whether the person may set a flag for all devices. The
  * groups are searched for where the person `reads` them. `flag` fills in the flag it starts
  * with. */
@@ -222,17 +262,24 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
   const [groupTyped, setGroup] = useState("");
   const [plan, setPlan] = useState<Typed>(EMPTY);
   const [templateName, setTemplateName] = useState("");
+  // Whether the schedule starts from a schedule template or from steps given here, as the
+  // person chose; until they choose, a schedule template the flag's rollout picked decides.
+  const [chosenKind, setChosenKind] = useState<"template" | "custom">();
   // The flag the rollout last picked for, and what it picked, so that it picks once for each
   // flag and a later flag's rollout takes back only what an earlier one picked.
   const [rolloutPick, setRolloutPick] = useState<{ flag: string; name: string | undefined }>();
   const [flag, group] = [typed.trim(), groupTyped.trim()];
   const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
   const scheduleTemplates = useQuery({ ...scheduleTemplatesQuery(project, csrf, reads), refetchInterval: false });
-  const scheduleTemplate = scheduleTemplates.data?.schedule_templates.find(({ name }) => name === templateName);
+  const listed = scheduleTemplates.data?.schedule_templates ?? [];
+  const kind = listed.length === 0 ? "custom" : (chosenKind ?? (templateName === "" ? "custom" : "template"));
+  const scheduleTemplate = kind === "template" ? listed.find(({ name }) => name === templateName) : undefined;
   const own = planOf(plan);
-  const steps = scheduleTemplate ? scheduleTemplate.steps : (own.steps ?? []);
-  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : own.confirmed;
-  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : own.reverts;
+  // Steps typed under Custom say nothing while a schedule template is to be picked.
+  const custom = kind === "custom";
+  const steps = scheduleTemplate ? scheduleTemplate.steps : custom ? (own.steps ?? []) : [];
+  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : custom ? own.confirmed : undefined;
+  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : custom ? own.reverts : undefined;
   const drafts = plan.drafts;
   const targeted = flag !== "" && (everywhere || group !== "");
 
@@ -273,18 +320,22 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
     const name = picked.data.schedule_template?.name;
     const listed = name !== undefined && scheduleTemplates.data?.schedule_templates.some((each) => each.name === name);
     setRolloutPick({ flag: settledFlag, name: listed ? name : undefined });
-    if (listed) setTemplateName(name);
+    if (listed) {
+      setTemplateName(name);
+      setChosenKind(undefined);
+    }
   }
   // Create waits for the rollout's choice of this flag, wherever the plugin is asked for one.
   const pickHeard = !wants || scheduleTemplates.isError || picked.isError || rolloutPick?.flag === settledFlag;
   // Until then no schedule template is chosen by hand, which the rollout's choice would overwrite.
   const picking = reads && flag !== "" && (flag !== settledFlag || read.isLoading || !pickHeard);
-  const rolloutSays = flag === settledFlag ? fromRollout(picked.data, templateName) : undefined;
+  const rolloutSays = flag === settledFlag ? fromRollout(picked.data, scheduleTemplate?.name ?? "") : undefined;
+  const ours = flag === settledFlag ? picked.data?.schedule_template?.name : undefined;
   const settled = flag === settledFlag && group === settledGroup;
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
   const bar = held && barred(held);
-  const first = scheduleTemplate ? scheduleTemplate.steps[0] : stepOf(drafts[0]!);
+  const first = scheduleTemplate ? scheduleTemplate.steps[0] : custom ? stepOf(drafts[0]!) : undefined;
   const reach = useReach(flag, held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined, props);
   const now = held && shareNow(held, group);
   const lowers = !bar && first !== undefined && now !== undefined && first.percent < now;
@@ -301,7 +352,7 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
         held !== undefined &&
         pickHeard &&
         reach.isSuccess &&
-        (scheduleTemplate !== undefined || (own.steps !== undefined && confirmed !== undefined && reverts !== undefined))
+        (kind === "template" ? scheduleTemplate !== undefined : own.steps !== undefined && confirmed !== undefined && reverts !== undefined)
       }
       refused={
         (settled ? (read.error?.message ?? bar ?? picked.error?.message ?? reach.error?.message) : undefined) ??
@@ -338,27 +389,55 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
           onChange={setGroup}
         />
       </Labelled>
-      {(scheduleTemplates.data?.schedule_templates.length ?? 0) > 0 && (
-        <Labelled label="Schedule template">
-          <select className={field} disabled={picking} value={templateName} onChange={(event) => setTemplateName(event.target.value)}>
-            <option value="">None: give its steps here</option>
-            {scheduleTemplates.data!.schedule_templates.map(({ name }) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-          {asks && !pickHeard ? (
-            <span className="mt-1 block text-xs text-ink-muted">Reading the flag's schedule template</span>
-          ) : (
-            rolloutSays && <span className="mt-1 block text-xs text-ink-muted">{rolloutSays}</span>
-          )}
-        </Labelled>
+      {listed.length > 0 && (
+        <div role="radiogroup" aria-label="Starts from" className="mb-3 grid grid-cols-2 gap-2.5">
+          <Choice
+            group="starts-from"
+            label="From a schedule template"
+            note="Copy a schedule template's steps, share and revert limit."
+            checked={kind === "template"}
+            disabled={picking}
+            onCheck={() => setChosenKind("template")}
+          />
+          <Choice
+            group="starts-from"
+            label="Custom"
+            note="Give the steps, share and revert limit here."
+            checked={kind === "custom"}
+            disabled={picking}
+            onCheck={() => setChosenKind("custom")}
+          />
+        </div>
       )}
-      {scheduleTemplate ? (
+      {/* Outside the choices, so that it is no part of their names. */}
+      {listed.length > 0 &&
+        (asks && !pickHeard ? (
+          <p className="-mt-1 mb-3 text-xs text-ink-muted">Reading the flag's schedule template</p>
+        ) : (
+          rolloutSays && <p className="-mt-1 mb-3 text-xs text-ink-muted">{rolloutSays}</p>
+        ))}
+      {kind === "template" ? (
         <div className="mb-3">
-          <p>Steps: {ladder(scheduleTemplate.steps)}.</p>
-          <p className="text-xs text-ink-muted">{rule(scheduleTemplate)}. The schedule keeps these if the schedule template is edited later.</p>
+          <div role="radiogroup" aria-label="Schedule template" className="flex flex-col gap-1.5">
+            {/* The flag's own first, the one its rollout picks. */}
+            {[...listed]
+              .sort((a, b) => Number(b.name === ours) - Number(a.name === ours))
+              .map((each) => (
+                <Choice
+                  key={each.name}
+                  group="schedule-template"
+                  label={each.name}
+                  mark={each.name === ours ? "this flag's" : undefined}
+                  note={`${ladder(each.steps)} · ${rule(each)}`}
+                  checked={each.name === templateName}
+                  disabled={picking}
+                  onCheck={() => setTemplateName(each.name)}
+                />
+              ))}
+          </div>
+          <p className="mt-1 text-xs text-ink-muted">
+            {scheduleTemplate ? "The schedule keeps these if the schedule template is edited later." : "Pick the schedule template it copies."}
+          </p>
         </div>
       ) : (
         <PlanFields typed={plan} onChange={setPlan} />

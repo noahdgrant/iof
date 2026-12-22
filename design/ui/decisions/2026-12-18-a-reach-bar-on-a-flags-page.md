@@ -35,5 +35,5 @@ A flag's page showed its rules, not where the flag is on its way to being closed
 
 ## Consequences
 
-- Some changes are on the page twice. As [the palette decision](2026-12-14-command-palette.md) has it, a control that asks for a change offers it to the palette; a change the header offers is offered from there alone, and the steps only the bar has, creating, pausing and resuming a schedule, are offered from the bar.
+- Some changes are on the page twice. As [the palette decision](2026-12-14-command-palette.md) has it, a control that asks for a change offers it to the palette; a change the header offers is offered from there alone, and creating, pausing and resuming a schedule are offered from the page's Schedules section ([decision](2026-12-21-no-generic-forms-beside-a-plugins-own-controls.md)).
 - The bar reads the flag's schedules where the plugin is on, so a flag's page asks the plugin once more.

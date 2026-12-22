@@ -143,16 +143,16 @@ def roll_out_with_a_schedule_template(journey, detour=None):
     journey.confirm("Create")
     journey.follow("radio", within=main(journey))
     journey.at("radio")
-    expect(main(journey).get_by_role("region", name="Rollout")).to_contain_text("standard")
+    expect(main(journey).get_by_role("region", name="Schedules")).to_contain_text("No schedule is running for this flag.")
     if detour:
         detour(journey)
 
     journey.press("Create a schedule", within=reach(journey), opens=True)
     dialog = app.dialog()
     expect(dialog.get_by_label("Flag")).to_have_value("radio")
-    expect(dialog.get_by_label("Schedule template")).to_have_value("standard")
+    expect(dialog.get_by_role("radio", name="standard", exact=True)).to_be_checked()
     expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
-    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    expect(dialog).to_contain_text("50% for 1 day, then 100%")
     app.check("create-schedule")
     journey.confirm("Create")
 

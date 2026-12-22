@@ -256,9 +256,12 @@ def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
     health = app.region("Device health")
     expect(health).to_contain_text("Why devices reverted it: Reset 3")
 
-    # Each device reads as the counts do: why, then its firmware and hardware, then when it checked in.
-    row = app.rule("Devices that reverted it stay off").get_by_role("row").filter(has_text="sensor-3")
-    expect(row).to_contain_text(re.compile(r"sensor-3\s*Reset\s*1\.4\.0\s*rev-b\s*checked in"))
+    # Each device reads as the counts do, under a heading for each column: why, then its
+    # firmware and hardware, then when it checked in.
+    reverted = app.rule("Devices that reverted it stay off")
+    expect(reverted.get_by_role("columnheader")).to_have_text(["Device", "Why", "Firmware", "Hardware", "Last check-in", "Retry"])
+    row = reverted.get_by_role("row").filter(has_text="sensor-3")
+    expect(row).to_contain_text(re.compile(r"sensor-3\s*Reset\s*1\.4\.0\s*rev-b\s*(just now|\d+ \w+ ago|yesterday)"))
     app.button("Retry on sensor-3").click()
     app.confirms("The device takes the flag on trial again.", "Turns it on trial again for 1 device at its next check-in.")
     app.dialog().get_by_role("button", name="Retry").click()

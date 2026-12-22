@@ -247,14 +247,16 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
       {devices.length > 0 && (
         <table className="mt-3 w-full border-collapse border-t border-line text-left">
           <caption className="sr-only">{more ? `The first ${count(devices.length)} devices` : "The devices"}</caption>
-          <thead className="sr-only">
+          <thead className="border-b border-line text-xs font-medium text-ink-muted">
             <tr>
-              <th>Device</th>
-              <th>Why</th>
-              <th className="hidden sm:table-cell">Firmware</th>
-              <th className="hidden sm:table-cell">Hardware</th>
-              <th>Last check-in</th>
-              <th>Retry</th>
+              <th className="py-1.5 pr-3 font-medium">Device</th>
+              <th className="py-1.5 pr-3 font-medium">Why</th>
+              <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Firmware</th>
+              <th className="hidden py-1.5 pr-3 font-medium sm:table-cell">Hardware</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Last check-in</th>
+              <th className="py-1.5">
+                <span className="sr-only">Retry</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -275,7 +277,7 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
                   {device.hardware_revision ?? "None reported"}
                 </td>
                 <td className="py-1.5 pr-3 text-right text-xs text-ink-muted" title={utc(device.last_check_in)}>
-                  checked in {ago(device.last_check_in)}
+                  {ago(device.last_check_in)}
                 </td>
                 <td className="py-1.5 text-right">
                   {held.retry !== null ? (

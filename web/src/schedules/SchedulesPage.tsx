@@ -8,6 +8,7 @@ import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
+import { RowMenu } from "../components/row-menu.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
@@ -16,15 +17,15 @@ import { cn } from "../lib/cn.ts";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
-import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
+import { act, barred, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
-type Ask = (schedule: Schedule, move: Move) => void;
+export type Ask = (schedule: Schedule, move: Move) => void;
 
 /** Whether the person's level lets them set the schedule's flag where the schedule does. */
 const maySet = (session: Session, { group }: Schedule) => may(session, group === null ? "flags.set-all" : "flags.set");
 
 /** The schedule's steps in order, with the one it is at. */
-function Steps({ schedule }: { schedule: Schedule }) {
+export function Steps({ schedule }: { schedule: Schedule }) {
   return (
     <ol aria-label="Steps" className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
       {schedule.steps.map(({ percent, wait_seconds: wait }, at) => {
@@ -60,30 +61,36 @@ function Steps({ schedule }: { schedule: Schedule }) {
   );
 }
 
-function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
+/** Pause or Resume as a button, and Stop in the row's menu, for whoever may set the flag for
+ * whom the schedule is for. A flag that holds its schedule back, such as a frozen one, is
+ * offered no Resume, which the plugin would refuse. */
+export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
-  // A member changes only the flags they own, which the flag says.
+  // A member changes only the flags they own, and a paused schedule resumes only on a flag
+  // that may take a step, which the flag says.
   const member = session.level === "member";
-  const owned = useQuery({
+  const paused = schedule.state === "paused";
+  const flag = useQuery({
     ...flagQuery(schedule.flag, project),
-    enabled: sets && member,
+    enabled: sets && (member || paused),
   });
-  if (!sets || (member && !owned.data?.owned)) return null;
+  if (!sets || (member && !flag.data?.owned)) return null;
+  const held = !flag.data || barred(flag.data) !== undefined;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
-    <span className="flex justify-end gap-1.5">
-      {schedule.state === "running" ? (
+    <span className="flex items-center justify-end gap-1.5">
+      {schedule.state === "running" && (
         <ChangeButton offer="Pause schedule" of={of} onClick={() => ask(schedule, "pause")}>
           Pause
         </ChangeButton>
-      ) : (
+      )}
+      {paused && !held && (
         <ChangeButton offer="Resume schedule" of={of} onClick={() => ask(schedule, "resume")}>
           Resume
         </ChangeButton>
       )}
-      <ChangeButton offer="Stop schedule" of={of} variant="warning" onClick={() => ask(schedule, "stop")}>
-        Stop
-      </ChangeButton>
+      {/* The rest of the schedule's changes are behind one button, as a table row's are. */}
+      <RowMenu of={of} changes={[{ label: "Stop schedule", danger: true, onSelect: () => ask(schedule, "stop") }]} />
     </span>
   );
 }

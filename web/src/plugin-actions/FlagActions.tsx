@@ -1,10 +1,12 @@
 /** The actions of the plugins on in the project that are offered on a flag's page, each a
- * form for that flag. Nothing shows where there are none. */
+ * form for that flag. A plugin whose own pages offer its actions has its own controls on the
+ * page instead, such as a flag's schedule. Nothing shows where there are none. */
 import type { Session } from "../api/client.ts";
 import { SectionHeading } from "../components/page-heading.tsx";
 import type { Flag } from "../flags/describe.ts";
 import { ActionForm } from "./ActionForm.tsx";
 import { offered, usePluginActions } from "./actions.ts";
+import { WITH_PAGES_OF_ITS_OWN } from "./own-pages.ts";
 
 export function FlagActions({ flag, project, session }: { flag: Flag; project: string | undefined; session: Session }) {
   const read = usePluginActions(project, { enabled: session.level !== null });
@@ -12,6 +14,7 @@ export function FlagActions({ flag, project, session }: { flag: Flag; project: s
   const sets = flag.state === "active" && (session.level !== "member" || flag.owned === true);
   const plugins = read.data
     ? offered(read.data, "flag", session).flatMap(([plugin, actions]) => {
+        if (plugin in WITH_PAGES_OF_ITS_OWN) return [];
         const left = actions.filter(({ needs }) => sets || needs === "reading");
         return left.length > 0 ? [[plugin, left] as const] : [];
       })

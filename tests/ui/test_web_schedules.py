@@ -14,6 +14,18 @@ def sign_in(app, **options):
     app.sign_in(path="schedules", heading="Rollout schedules", **options)
 
 
+def starts_from(dialog, schedule_template):
+    """The card in the create form for `schedule_template`, or for Custom when it is ""."""
+    return dialog.get_by_role("radio", name=schedule_template or "Custom", exact=True)
+
+
+def choose_schedule_template(dialog, schedule_template):
+    """Starts the schedule in the create form from `schedule_template`, or from its own steps when it is ""."""
+    if schedule_template:
+        dialog.get_by_role("radio", name="From a schedule template").check()
+    starts_from(dialog, schedule_template).check()
+
+
 def fill_step(app, number, percent, wait, unit):
     row = app.dialog().get_by_role("group", name=f"Step {number}")
     row.get_by_label("Share, in percent").fill(str(percent))
@@ -96,11 +108,11 @@ def test_a_schedule_is_created_paused_resumed_and_stopped(app, schedules_on, qui
     expect(app.row("new-ui")).to_contain_text("Running")
     assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "resume"})
 
-    app.button("Stop").click()
+    app.change("new-ui", "Stop schedule")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.confirm("Stop")
     expect(app.row("new-ui")).to_contain_text("Stopped by Ada Admin")
-    for change in ["Pause", "Resume", "Stop"]:
+    for change in ["Pause", "Resume", "Actions for new-ui"]:
         expect(app.button(change)).to_have_count(0)
     assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "stop"})
     app.check("stopped")
@@ -127,12 +139,13 @@ def test_a_schedule_is_created_from_a_schedule_template(app, schedules_on):
     app.button("Create").click()
     dialog = app.dialog()
     dialog.get_by_label("Flag").fill("new-ui")
-    dialog.get_by_label("Schedule template").select_option("standard")
+    choose_schedule_template(dialog, "standard")
     # The schedule template gives the steps, the share and the revert limit, which are not typed.
     expect(dialog.get_by_role("group", name="Step 1")).to_have_count(0)
     expect(dialog.get_by_label("Must confirm")).to_have_count(0)
-    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
-    expect(dialog).to_contain_text("90% must confirm · pauses past 2 reverts. The schedule keeps these if the schedule template is edited later.")
+    expect(starts_from(dialog, "standard")).to_be_checked()
+    expect(dialog.get_by_role("radiogroup", name="Schedule template")).to_contain_text("50% for 1 day, then 100% · 90% must confirm · pauses past 2 reverts")
+    expect(dialog).to_contain_text("The schedule keeps these if the schedule template is edited later.")
     expect(dialog).to_contain_text("Sets 50% for all devices now.")
     expect(dialog).to_contain_text("It pauses itself once more than 2 devices have reverted the flag.")
     app.check("schedule-template")
@@ -146,7 +159,7 @@ def test_a_schedule_is_created_from_a_schedule_template(app, schedules_on):
     schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/stop", {"flag": "new-ui"})
     app.page.reload()
     app.button("Create").click()
-    dialog.get_by_label("Schedule template").select_option("")
+    choose_schedule_template(dialog, "")
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
 
 
@@ -173,20 +186,25 @@ def test_the_create_form_picks_the_schedule_template_the_flags_rollout_names(app
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
-    schedule_template = dialog.get_by_label("Schedule template")
-    expect(schedule_template).to_have_value("")
+    expect(starts_from(dialog, "")).to_be_checked()
     dialog.get_by_label("Flag").fill("new-ui")
-    expect(schedule_template).to_have_value("slow")
+    expect(starts_from(dialog, "slow")).to_be_checked()
     expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
-    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    # The flag's own comes first, marked as its own.
+    templates = dialog.get_by_role("radiogroup", name="Schedule template").locator("label")
+    expect(templates.first.get_by_role("radio")).to_have_accessible_name("slow")
+    expect(templates.first).to_contain_text("this flag's")
+    expect(templates.first).to_contain_text("5% for 1 hour")
+    expect(templates.nth(1)).not_to_contain_text("this flag's")
     app.check("picked")
 
     # The operator chooses another, or none.
-    schedule_template.select_option("")
+    choose_schedule_template(dialog, "")
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
     expect(dialog).to_contain_text("The flag's rollout picks the schedule template slow.")
-    schedule_template.select_option("standard")
-    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    choose_schedule_template(dialog, "standard")
+    expect(starts_from(dialog, "standard")).to_be_checked()
+    expect(dialog).to_contain_text("The flag's rollout picks the schedule template slow.")
     app.confirm("Create")
     expect(app.row("new-ui")).to_contain_text("from the schedule template standard")
 
@@ -195,7 +213,7 @@ def test_the_create_form_picks_the_schedule_template_the_flags_rollout_names(app
     app.button("Create").click()
     dialog.get_by_label("Flag").fill("radio")
     expect(dialog).to_contain_text("The flag's rollout names no schedule template.")
-    expect(schedule_template).to_have_value("")
+    expect(starts_from(dialog, "")).to_be_checked()
 
 
 def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_picked(app, schedules_on):
@@ -205,16 +223,15 @@ def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_p
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
-    schedule_template = dialog.get_by_label("Schedule template")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
-    expect(schedule_template).to_have_value("slow")
+    expect(starts_from(dialog, "slow")).to_be_checked()
 
     # Until the plugin answers for the other flag, the form holds neither schedule template nor Create.
     held = []
     app.page.route(f"**/api{ACTIONS}/schedule-template-for", lambda route: held.append(route), times=1)
     dialog.get_by_label("Flag", exact=True).fill("radio")
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
-    expect(schedule_template).to_have_value("")
+    expect(starts_from(dialog, "")).to_be_checked()
     expect(dialog).not_to_contain_text("picks this schedule template")
     fill_step(app, 1, 50, 0, "seconds")
     fill_step(app, 2, 100, 0, "seconds")
@@ -228,7 +245,7 @@ def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_p
     assert len(held) == 1
     held[0].continue_()
     expect(dialog).to_contain_text("The flag's rollout names no schedule template.")
-    expect(schedule_template).to_have_value("")
+    expect(starts_from(dialog, "")).to_be_checked()
     expect(dialog.get_by_role("button", name="Create")).to_be_enabled()
     app.confirm("Create")
     expect(app.row("radio")).not_to_contain_text("from the schedule template")
@@ -245,7 +262,7 @@ def test_a_schedule_template_for_that_fails_is_shown(app, schedules_on):
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
     expect(dialog).to_contain_text("the plugin is gone")
     # The form sends what it shows, so the operator may still create it on steps of their own.
-    expect(dialog.get_by_label("Schedule template")).to_be_enabled()
+    expect(starts_from(dialog, "")).to_be_enabled()
     fill_step(app, 1, 50, 0, "seconds")
     fill_step(app, 2, 100, 0, "seconds")
     dialog.get_by_label("Must confirm").fill("90")
@@ -276,20 +293,19 @@ def test_the_schedule_template_is_chosen_only_once_the_rollout_has_picked(app, s
     held = held_route(app, f"**/api{ACTIONS}/schedule-template-for")
     app.button("Create").click()
     dialog = app.dialog()
-    schedule_template = dialog.get_by_label("Schedule template")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
     # A late answer would overwrite a choice made meanwhile, so there is none to make.
     route = wait_held(app, held)
-    expect(schedule_template).to_be_disabled()
+    expect(starts_from(dialog, "")).to_be_disabled()
+    expect(dialog.get_by_role("radio", name="From a schedule template")).to_be_disabled()
     expect(dialog).to_contain_text("Reading the flag's schedule template")
     route.continue_()
-    expect(schedule_template).to_have_value("slow")
-    expect(schedule_template).to_be_enabled()
+    expect(starts_from(dialog, "slow")).to_be_checked()
+    expect(starts_from(dialog, "standard")).to_be_enabled()
     expect(dialog).not_to_contain_text("Reading the flag's schedule template")
-    schedule_template.select_option("standard")
-    expect(dialog).to_contain_text("Steps: 50% for 1 day, then 100%.")
+    choose_schedule_template(dialog, "standard")
     app.page.wait_for_timeout(300)
-    expect(schedule_template).to_have_value("standard")
+    expect(starts_from(dialog, "standard")).to_be_checked()
     app.confirm("Create")
     expect(app.row("new-ui")).to_contain_text("from the schedule template standard")
 
@@ -309,7 +325,7 @@ def test_create_waits_for_the_schedule_templates_to_be_read(app, schedules_on):
     route = wait_held(app, held)
     expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
     route.continue_()
-    expect(dialog.get_by_label("Schedule template")).to_have_value("slow")
+    expect(starts_from(dialog, "slow")).to_be_checked()
     expect(dialog.get_by_role("button", name="Create")).to_be_enabled()
 
 
@@ -319,12 +335,11 @@ def test_a_schedule_template_created_after_the_create_form_opened_is_picked(app,
     sign_in(app)
     app.button("Create").click()
     dialog = app.dialog()
-    expect(dialog.get_by_label("Schedule template")).to_have_value("")
+    expect(starts_from(dialog, "")).to_be_checked()
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
     rollout_names_schedule_template(schedules_on, "new-ui", "late")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
-    expect(dialog.get_by_label("Schedule template")).to_have_value("late")
-    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    expect(starts_from(dialog, "late")).to_be_checked()
     expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
 
 
@@ -333,12 +348,11 @@ def test_a_schedule_template_created_after_a_create_form_with_none_opened_is_pic
     app.button("Create").click()
     dialog = app.dialog()
     expect(dialog.get_by_role("group", name="Step 1")).to_be_visible()
-    expect(dialog.get_by_label("Schedule template")).to_have_count(0)
+    expect(dialog.get_by_role("radiogroup", name="Starts from")).to_have_count(0)
     schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "late", "steps": [{"percent": 5, "wait_seconds": 3600}]})
     rollout_names_schedule_template(schedules_on, "new-ui", "late")
     dialog.get_by_label("Flag", exact=True).fill("new-ui")
-    expect(dialog.get_by_label("Schedule template")).to_have_value("late")
-    expect(dialog).to_contain_text("Steps: 5% for 1 hour.")
+    expect(starts_from(dialog, "late")).to_be_checked()
     expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
 
 
@@ -370,14 +384,29 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     app.confirm("Create")
     expect(app.page.locator("tbody tr").filter(has_text="radio-change")).to_contain_text("Attachments: Rollout")
 
-    # A flag made from it has the rollout, and its page shows it under the plugin's title.
+    # A flag made from it has the rollout, which Create picks, and no section of the plugin's
+    # attachment while the flag is active.
     schedules_on.api("POST", "/v1/flags", {"name": "radio", "template": "radio-change"})
     app.open("flags/radio")
     app.heading("radio")
+    schedules = app.page.get_by_role("region", name="Schedules")
+    expect(schedules).to_contain_text("No schedule is running for this flag.")
+    expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
+    schedules.get_by_role("button", name="Create").click()
+    dialog = app.dialog()
+    expect(starts_from(dialog, "standard")).to_be_checked()
+    expect(dialog).to_contain_text("The flag's rollout picks this schedule template.")
+    app.check("flag-rollout")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # A closed flag takes no schedule, and its rollout is a section of its own, edited and
+    # detached there.
+    schedules_on.api("PUT", "/v1/flags/radio/state", {"state": "kept"})
+    app.page.reload()
+    app.heading("radio")
     section = app.page.get_by_role("region", name="Rollout")
     expect(section).to_contain_text("standard")
-    app.check("flag-rollout")
-
+    expect(schedules).to_have_count(0)
     app.button("Edit Rollout").click()
     dialog.get_by_role("combobox", name="Schedule template").select_option("quick")
     app.confirm("Save")
@@ -388,7 +417,6 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
         "attachment": "rollout",
         "value": {"schedule_template": "quick"},
     }
-
     app.button("Detach Rollout").click()
     app.confirm("Detach")
     expect(section).to_contain_text("Not attached.")
@@ -399,6 +427,7 @@ def test_a_template_gives_its_flags_a_rollout_which_is_edited_and_detached(app, 
     schedules_on.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": False})
     app.open("flags/radio")
     app.heading("radio")
+    section = app.page.get_by_role("region", name="Rollout")
     expect(section).to_contain_text("Plugin off")
     expect(section).to_contain_text("quick")
     expect(app.button("Edit Rollout")).to_have_count(0)
@@ -512,21 +541,22 @@ def test_people_are_offered_the_schedules_they_may_change(app, schedules_on):
     sign_in(app, person=VIEWER)
     rows = app.page.locator("tbody tr")
     expect(rows).to_have_count(2)
-    for change in ["Create", "Pause", "Stop"]:
-        expect(app.button(change)).to_have_count(0)
+    expect(app.button("Create")).to_have_count(0)
+    expect(rows.get_by_role("button")).to_have_count(0)
     app.check("viewer")
 
     # A member owns none of these, so changes none.
     app.give(VIEWER, "member")
     expect(rows).to_have_count(2)
     app.settle()
-    expect(app.button("Stop")).to_have_count(0)
+    expect(rows.get_by_role("button")).to_have_count(0)
 
     # Once they own the flag, they change both of its schedules.
     schedules_on.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
     app.settle()
     app.page.reload()
-    expect(rows.get_by_role("button", name="Stop")).to_have_count(2)
+    for of in ["new-ui", "new-ui for group lab"]:
+        expect(app.button(f"Actions for {of}")).to_be_visible()
 
 
 def test_schedules_off(app, seeded):
@@ -685,3 +715,74 @@ def test_the_reach_bar_says_where_a_running_schedule_is_and_pauses_it(app, sched
     expect(bar.get_by_role("button", name="Resume the schedule")).to_be_visible()
     expect(bar.get_by_role("button", name="Pause the schedule")).to_have_count(0)
     app.check("reach-schedule-paused")
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_on):
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    for group in [None, "lab"]:
+        schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/create", {**body, "group": group})
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    section = app.page.get_by_role("region", name="Schedules")
+    everyone, lab = section.get_by_role("listitem", name="All devices"), section.get_by_role("listitem", name="Group lab")
+    expect(everyone).to_contain_text("Running")
+    expect(lab).to_contain_text("Running")
+    # Pause is the common move; Stop is in the row's menu.
+    for each, of in [(everyone, "new-ui"), (lab, "new-ui for group lab")]:
+        expect(each.get_by_role("button")).to_have_count(2)
+        expect(each.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        expect(each.get_by_role("button", name=f"Actions for {of}")).to_be_visible()
+    # The one for all devices comes first.
+    assert section.locator("li[aria-label]").evaluate_all("rows => rows.map((row) => row.ariaLabel)") == ["All devices", "Group lab"]
+    expect(section.get_by_role("button", name="Create")).to_be_visible()
+    # The plugin's actions have no generic forms beside them.
+    expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
+    app.check("flag-schedules")
+
+    app.change("new-ui for group lab", "Stop schedule")
+    dialog = app.page.get_by_role("dialog", name="Stop the schedule of new-ui")
+    expect(dialog).to_contain_text("For the group lab")
+    app.confirm("Stop")
+    target = {"plugin": "rollout-schedules", "flag": "new-ui", "group": "lab"}
+    assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "stop"})
+    expect(lab).to_have_count(0)
+    expect(everyone).to_contain_text("Running")
+
+
+def test_a_flags_page_has_its_schedules_section_before_any_runs(app, schedules_on):
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
+    section = app.page.get_by_role("region", name="Schedules")
+    expect(section).to_contain_text("No schedule is running for this flag.")
+    expect(section.get_by_role("listitem")).to_have_count(0)
+    expect(section.get_by_role("button", name="Create")).to_be_visible()
+    expect(app.page.get_by_role("region", name="Rollout")).to_have_count(0)
+    expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
+
+
+def test_a_frozen_flags_page_offers_no_resume(app, schedules_on):
+    actions = "/v1/plugins/rollout-schedules/actions"
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    schedules_on.api("POST", f"{actions}/create", body)
+    schedules_on.api("POST", f"{actions}/pause", {"flag": "new-ui"})
+    schedules_on.api("PUT", "/v1/flags/new-ui/freeze")
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    schedule = app.page.get_by_role("region", name="Schedules").get_by_role("listitem", name="All devices")
+    expect(schedule).to_contain_text("Paused")
+    # The plugin refuses a resume while the flag is frozen, so none is offered: only the menu
+    # that holds Stop.
+    expect(schedule.get_by_role("button")).to_have_count(1)
+    expect(schedule.get_by_role("button", name="Actions for new-ui")).to_be_visible()
+
+
+def test_the_schedules_page_offers_no_resume_on_a_frozen_flag(app, schedules_on):
+    actions = "/v1/plugins/rollout-schedules/actions"
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    schedules_on.api("POST", f"{actions}/create", body)
+    schedules_on.api("POST", f"{actions}/pause", {"flag": "new-ui"})
+    schedules_on.api("PUT", "/v1/flags/new-ui/freeze")
+    sign_in(app)
+    expect(app.row("new-ui")).to_contain_text("Paused")
+    app.settle()
+    expect(app.row("new-ui").get_by_role("button")).to_have_count(1)
+    expect(app.row("new-ui").get_by_role("button", name="Actions for new-ui")).to_be_visible()
