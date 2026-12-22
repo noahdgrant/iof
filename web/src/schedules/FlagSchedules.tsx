@@ -73,7 +73,7 @@ export function FlagSchedules(props: {
           </ChangeButton>
         )}
       </div>
-      {rollout && (
+      {rollout && reads && (
         <div
           aria-label="New schedules"
           role="group"
@@ -94,8 +94,9 @@ export function FlagSchedules(props: {
               "A new schedule copies no schedule template: it is given its steps."
             )}
           </p>
-          {/* Only once the plugin has answered, so that the dialog starts from what the rollout names. */}
-          {plans && copies.isSuccess && (
+          {/* Once the plugin has answered, so that the dialog starts from what the rollout names; or
+              failed to, so that the rollout can still be changed or removed. */}
+          {plans && (copies.isSuccess || copies.isError) && (
             <ChangeButton offer="Change schedule template" of={flag.name} onClick={() => setChanging(true)}>
               Change
             </ChangeButton>
