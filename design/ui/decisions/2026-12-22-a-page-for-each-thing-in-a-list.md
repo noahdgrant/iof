@@ -6,7 +6,7 @@
 | Date | 2026-12-22 |
 | Author | Noah Grant |
 | Design | [web UI design](../../ui.md) |
-| Requirements | IOF-59, IOF-230, IOF-321 |
+| Requirements | IOF-59, IOF-230, IOF-318, IOF-321 |
 
 ## Decision
 
@@ -31,6 +31,6 @@ Some lists opened a page from a row, such as flags, devices and webhooks. Others
 
 **Filtering the change log by name.** A key's name is free for another once it is revoked, so a page would show another holder's changes. The ID does not repeat.
 
-**Writing the last use on every call.** A connector key checks in many times a second. A write at most once a minute shows when a key was last used to the minute, which a page needs, at no cost to a check-in.
+**Writing the last use on every call.** A connector key checks in many times a second, and on SQLite each write takes the database's write lock. The server keeps in memory when it last noted each key and writes at most once a minute for a key, so a check-in within the minute after costs a lookup in memory and no query. That shows when a key was last used to the minute, which a page needs.
 
 **A new permission for reading a key's or person's page.** What the pages show is what the lists they open from show, and the change log needs `change-log.read`, so the pages add no new read.

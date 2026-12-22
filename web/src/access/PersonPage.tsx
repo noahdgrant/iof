@@ -40,7 +40,8 @@ export function PersonPage() {
 
   const crumbs = <Breadcrumb to="/access" list="Access" name={person?.name ?? id} project={project} />;
   if (!session || !person) {
-    const failed = error?.message ?? (!isPending && manages ? `This project has no person ${id}.` : undefined);
+    // An ID that is not a number names nothing, and is not read.
+    const failed = error?.message ?? ((!isPending || !Number.isInteger(number)) && manages ? `This project has no person ${id}.` : undefined);
     return (
       <>
         {crumbs}
@@ -98,10 +99,10 @@ export function PersonPage() {
             memberOf.length === 0 ? (
               <span className="text-ink-muted">None</span>
             ) : (
-              <ul className="flex flex-wrap gap-x-4 gap-y-0.5">
+              <ul className="flex flex-wrap gap-x-4">
                 {memberOf.map((team) => (
                   <li key={team.id}>
-                    <Link to="/teams/$id" params={{ id: String(team.id) }} search={{ project }}>
+                    <Link to="/teams/$id" params={{ id: String(team.id) }} search={{ project }} className="inline-block py-0.5">
                       {team.name}
                     </Link>
                   </li>
@@ -118,10 +119,10 @@ export function PersonPage() {
               <span className="text-ink-muted">None</span>
             ) : (
               <>
-                <ul className="flex flex-wrap gap-x-4 gap-y-0.5">
+                <ul className="flex flex-wrap gap-x-4">
                   {flags.map(({ name }) => (
                     <li key={name}>
-                      <Link to="/flags/$name" params={{ name }} search={{ project }} className="font-mono text-xs">
+                      <Link to="/flags/$name" params={{ name }} search={{ project }} className="inline-block py-1 font-mono text-xs">
                         {name}
                       </Link>
                     </li>

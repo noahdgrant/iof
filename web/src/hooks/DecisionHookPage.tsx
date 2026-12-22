@@ -32,7 +32,7 @@ export function DecisionHookPage() {
   const [asked, setAsked] = useState<{ kind: "edit" | "delete"; hook: DecisionHook }>();
   const hook = data?.hooks.find((each) => String(each.id) === id);
 
-  const crumbs = <Breadcrumb to="/decision-hooks" list="Decision hooks" name={id} project={project} />;
+  const crumbs = <Breadcrumb to="/decision-hooks" list="Decision hooks" name={hook ? hostOf(hook.url) : id} project={project} />;
   if (!session || !hook) {
     const failed = error?.message ?? (data ? `This project has no decision hook ${id}.` : undefined);
     return (

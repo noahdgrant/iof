@@ -62,6 +62,56 @@ async fn a_key_has_no_last_use_until_it_makes_a_call_and_it_is_noted_once_a_minu
 }
 
 #[tokio::test]
+async fn a_call_within_the_minute_writes_nothing() {
+    let install = Install::new().await;
+    let (id, token) = made(&install, "bob").await;
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    // Taken away behind the server's back, the note is not written again within the
+    // minute, since the server remembers it made one and asks the database nothing.
+    sqlx::query("UPDATE api_keys SET last_used_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&install.pool)
+        .await
+        .unwrap();
+    install.advance(MINUTE / 2);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(last_used(&install, id).await, Value::Null);
+
+    install.advance(MINUTE);
+    install
+        .call(&token, "default", Method::GET, "/v1/flags", None)
+        .await;
+    assert!(last_used(&install, id).await.is_i64());
+}
+
+#[tokio::test]
+async fn a_call_its_role_does_not_allow_still_notes_a_use() {
+    let install = Install::new().await;
+    let body = json!({"name": "watcher", "kind": "operator", "role": "viewer"});
+    let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+    let (id, token) = (
+        created["id"].as_i64().unwrap(),
+        created["key"].as_str().unwrap(),
+    );
+    let (status, _) = install
+        .call(
+            token,
+            "default",
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": "lab"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // The key was checked and made a call, which its role refused: it is still in use.
+    assert!(last_used(&install, id).await.is_i64());
+}
+
+#[tokio::test]
 async fn a_refused_call_notes_no_use() {
     let install = Install::new().await;
     let (id, token) = made(&install, "bob").await;

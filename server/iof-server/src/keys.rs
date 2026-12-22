@@ -5,6 +5,9 @@
 //! the kind of key the action needs; anything else is refused. An operator key has a role
 //! in its project (`design/roles.md`); a connector key has none.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use sha2::{Digest, Sha256};
 use sqlx::AnyConnection;
 
@@ -416,18 +419,38 @@ async fn accepted(
 /// that checks devices in makes a call a second, and the write must not follow it.
 const USE_GRAIN: i64 = 60_000;
 
-/// Notes that the key with this ID made a call at `now`, unless it noted one in the last
-/// minute. A failure is left alone: a call is not refused for want of a note.
-pub async fn used(connection: &mut AnyConnection, id: i64, now: i64) {
-    let _ = sqlx::query(
-        "UPDATE api_keys SET last_used_at = $2 \
-         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)",
-    )
-    .bind(id)
-    .bind(now)
-    .bind(now - USE_GRAIN)
-    .execute(connection)
-    .await;
+/// When the server last noted each key's use, by the key's ID, so that a call within the
+/// minute after takes no write, nor the write lock SQLite holds for one. A key is noted
+/// once a minute by each server, and the database's own check keeps two servers from
+/// writing more often than that between them.
+#[derive(Clone, Default)]
+pub struct Uses(Arc<Mutex<HashMap<i64, i64>>>);
+
+impl Uses {
+    /// Notes that the key with this ID made a call at `now`, unless this server or the
+    /// database noted one in the last minute. A failure is left alone: a call is not
+    /// refused for want of a note, and the next call after the minute tries again.
+    pub async fn note(&self, connection: &mut AnyConnection, id: i64, now: i64) {
+        {
+            let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if noted
+                .get(&id)
+                .is_some_and(|at| (now - at).abs() < USE_GRAIN)
+            {
+                return;
+            }
+            noted.insert(id, now);
+        }
+        let _ = sqlx::query(
+            "UPDATE api_keys SET last_used_at = $2 \
+             WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)",
+        )
+        .bind(id)
+        .bind(now)
+        .bind(now - USE_GRAIN)
+        .execute(connection)
+        .await;
+    }
 }
 
 /// Checks `role` against the key's kind: an operator key needs one, and a connector key

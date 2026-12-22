@@ -135,6 +135,84 @@ def test_a_large_team_is_edited_without_a_long_list(app, seeded):
     dialog.get_by_role("button", name="Cancel").click()
 
 
+def test_people_are_added_and_removed_with_the_keyboard_alone(app, seeded):
+    seeded.api("POST", "/v1/teams", {"name": "firmware"})
+    # Vic signs in, so that there are two people to add.
+    app.sign_in(VIEWER)
+    app.settings()
+    app.page.get_by_role("menuitem", name="Sign out").click()
+    app.heading("Sign in")
+    sign_in(app)
+    app.open_row("firmware")
+    app.button("Edit").click()
+    dialog = app.dialog()
+    keyboard = app.page.keyboard
+    search = dialog.get_by_label("Search people")
+    search.focus()
+
+    # Adding one takes its button away, and the focus goes back to the search.
+    for typed, name in [("ada", "Ada Admin"), ("vic", "Vic Viewer")]:
+        keyboard.press("Control+A")
+        keyboard.type(typed)
+        expect(dialog.get_by_role("list", name="People found").get_by_role("listitem")).to_have_count(1)
+        keyboard.press("Tab")
+        expect(dialog.get_by_role("button", name=f"Add {name}")).to_be_focused()
+        keyboard.press("Enter")
+        expect(search).to_be_focused()
+    expect(chosen(dialog, "People")).to_have_text(["Ada Admin", "Vic Viewer"])
+    expect(dialog).to_contain_text("Members: adds 2.")
+    app.check("keyboard-members")
+
+    # Removing one moves the focus to the chip before it when it was the last, and to the
+    # search when none is left.
+    keyboard.press("Shift+Tab")
+    expect(dialog.get_by_role("button", name="Remove Vic Viewer")).to_be_focused()
+    keyboard.press("Enter")
+    expect(dialog.get_by_role("button", name="Remove Ada Admin")).to_be_focused()
+    keyboard.press("Enter")
+    expect(search).to_be_focused()
+    expect(chosen(dialog, "People")).to_have_count(0)
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_a_rename_whose_members_are_refused_says_so_and_is_saved_again(app, seeded):
+    team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
+    sign_in(app)
+    app.open_row("firmware")
+    app.button("Edit").click()
+    dialog = app.dialog()
+    dialog.get_by_label("Name").fill("radio")
+    dialog.get_by_label("Search people").fill("ada")
+    dialog.get_by_role("button", name="Add Ada Admin").click()
+
+    # The members are refused once, after the rename is made.
+    members = f"{seeded.url}/api/v1/teams/{team}/members"
+    left = [1]
+
+    def refuse_once(route):
+        if left[0]:
+            left[0] -= 1
+            route.fulfill(status=503, json={"error": "the server is busy"})
+        else:
+            route.continue_()
+
+    app.watch.expect_refusal(members, 503)
+    app.page.route(f"{members}*", refuse_once)
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_have_text("Renamed, but the members were not saved: the server is busy")
+    # The rename is read again, and is the dialog's own, no change of another's to warn of.
+    app.settle()
+    expect(dialog).not_to_contain_text("changed since")
+    app.check("members-refused")
+
+    app.confirm("Save")
+    app.heading("radio")
+    expect(app.page.get_by_role("main")).to_contain_text("Ada Admin")
+    entries = seeded.api("GET", "/v1/change-log?action=edit_team")["entries"]
+    assert len(entries) == 1, entries
+    assert app.logged("set_team_members")[1]["id"] == team
+
+
 def test_another_persons_change_to_a_team_is_shown_and_not_undone(app, seeded):
     team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "fw-devs"})["id"]
     sign_in(app)

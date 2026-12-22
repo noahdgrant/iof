@@ -438,7 +438,10 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
                 keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
                     .await;
             if let Ok(caller) = &checked {
-                keys::used(&mut connection, caller.id, (api.clock)()).await;
+                api.plugins
+                    .uses()
+                    .note(&mut connection, caller.id, (api.clock)())
+                    .await;
             }
             checked
         }
@@ -2610,7 +2613,9 @@ const PEOPLE: List = List {
 };
 
 /// Narrows a list of people or keys to the one with the request's `id`, which a page of
-/// that person or key reads by.
+/// that person or key reads by. It is called after `only_numbers` has narrowed the list to
+/// those the caller manages, which bounds the ID: one outside that set answers no row, as
+/// an ID that does not exist does, and tells nothing of another project's.
 fn only_id(asked: &mut Listing) -> Result<(), Error> {
     if let Some(id) = asked.take("id")? {
         let id: i64 = id

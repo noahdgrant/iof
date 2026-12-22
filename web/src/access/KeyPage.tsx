@@ -26,7 +26,8 @@ export function KeyPage() {
 
   const crumbs = <Breadcrumb to="/access" list="Access" name={key?.name ?? id} project={project} />;
   if (!session || !key) {
-    const failed = error?.message ?? (!isPending && manages ? `This project has no key ${id}.` : undefined);
+    // An ID that is not a number names nothing, and is not read.
+    const failed = error?.message ?? ((!isPending || !Number.isInteger(number)) && manages ? `This project has no key ${id}.` : undefined);
     return (
       <>
         {crumbs}

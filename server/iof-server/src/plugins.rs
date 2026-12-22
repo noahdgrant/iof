@@ -1622,6 +1622,8 @@ struct Inner {
     /// The check-ins that may store a field source's answer.
     calls: Calls,
     page_counts: PageCounts,
+    /// When each key's last use was noted, so that a call within the minute writes none.
+    uses: crate::keys::Uses,
     clock: Clock,
     options: Options,
     /// Each component compiled so far, by its fingerprint.
@@ -1706,6 +1708,7 @@ impl Plugins {
             reads: OnceLock::new(),
             calls: Calls::default(),
             page_counts: PageCounts::default(),
+            uses: crate::keys::Uses::default(),
             clock,
             options,
             compiled: Mutex::default(),
@@ -1755,6 +1758,11 @@ impl Plugins {
 
     pub(crate) fn clock(&self) -> &Clock {
         &self.0.clock
+    }
+
+    /// When each operator key's last use was noted.
+    pub(crate) fn uses(&self) -> &crate::keys::Uses {
+        &self.0.uses
     }
 
     pub(crate) fn options(&self) -> &Options {

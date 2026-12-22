@@ -54,6 +54,8 @@ pub struct App {
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
+    /// When each connector key's last use was noted.
+    uses: keys::Uses,
 }
 
 impl App {
@@ -70,6 +72,7 @@ impl App {
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             plugins: None,
+            uses: keys::Uses::default(),
         }
     }
 
@@ -180,7 +183,9 @@ async fn authenticate(
     let caller = keys::authenticate(&mut connection, bearer(headers), needs)
         .await
         .map_err(refused)?;
-    keys::used(&mut connection, caller.id, crate::api::system_time()).await;
+    app.uses
+        .note(&mut connection, caller.id, crate::api::system_time())
+        .await;
     let default = crate::projects::is_default(&mut connection, &caller.project)
         .await
         .map_err(|error| internal(&error.to_string()))?;

@@ -171,9 +171,10 @@ def test_a_connector_key_and_a_system_admin_key_have_no_role_to_set(app, staffed
     app.check("connector-key")
 
 
-def test_a_key_the_project_does_not_have_says_so(app, staffed):
-    app.sign_in(path="keys/99", heading="Key 99")
-    expect(app.page.get_by_role("main")).to_contain_text("This project has no key 99.")
+@pytest.mark.parametrize("id", ["99", "abc"])
+def test_a_key_the_project_does_not_have_says_so(app, staffed, id):
+    app.sign_in(path=f"keys/{id}", heading=f"Key {id}")
+    expect(app.page.get_by_role("main")).to_contain_text(f"This project has no key {id}.")
 
 
 def test_a_key_is_copied_and_lost_on_leaving(app, staffed):
@@ -230,15 +231,48 @@ def test_a_persons_role_is_set_from_their_page(app, staffed):
     assert (by, detail["role"]) == ("Ada Admin", "project_admin")
     # A project admin makes nobody a system admin, and its page has no such button.
     expect(app.button("Make system admin")).to_have_count(0)
-    # What a person does is in their page's log.
-    app.heading("Vic Viewer")
-    staffed.api("POST", "/v1/groups", {"name": "south"})
-    app.check("person-changed")
 
 
-def test_a_person_the_project_does_not_have_says_so(app, staffed):
-    app.sign_in(path="people/99", heading="Person 99")
-    expect(app.page.get_by_role("main")).to_contain_text("This project has no person 99.")
+# Makes `count` flags in the signed-in person's own session, as the pages would.
+MAKE_FLAGS = """async (count) => {
+  const { csrf } = await (await fetch("/api/session")).json();
+  for (let number = 0; number < count; number++) {
+    const name = `made-${String(number).padStart(2, "0")}`;
+    const made = await fetch("/api/v1/flags", {
+      method: "POST",
+      headers: { "X-IoF-CSRF": csrf, "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    // Read whole, so the browser counts the request as done.
+    const answer = await made.text();
+    if (!made.ok) throw new Error(answer);
+  }
+}"""
+
+
+def test_a_persons_page_shows_what_they_changed_a_page_at_a_time(app, staffed):
+    sign_in(app)
+    app.page.evaluate(MAKE_FLAGS, 51)
+    # A change of another holder's is not theirs.
+    staffed.api("POST", "/v1/flags", {"name": "by-the-seed-key"})
+    app.open(f"people/{app.id_of(ADMIN)}")
+    app.heading("Ada Admin")
+    main = app.page.get_by_role("main")
+    changes = app.page.get_by_role("table", name="Changes made")
+    expect(app.shown("Changes made")).to_have_text("50 of 51 changes")
+    expect(changes.locator("tbody tr")).to_have_count(50)
+    expect(changes).to_contain_text("made-50")
+    expect(main).not_to_contain_text("by-the-seed-key")
+    app.check("person-log")
+    app.page.get_by_role("navigation", name="Pages of changes made").get_by_role("button", name="Next").click()
+    expect(changes.locator("tbody tr")).to_have_count(1)
+    expect(changes).to_contain_text("made-00")
+
+
+@pytest.mark.parametrize("id", ["99", "abc"])
+def test_a_person_the_project_does_not_have_says_so(app, staffed, id):
+    app.sign_in(path=f"people/{id}", heading=f"Person {id}")
+    expect(app.page.get_by_role("main")).to_contain_text(f"This project has no person {id}.")
 
 
 def test_the_page_of_a_person_who_may_not_see_access_has_nothing(app, staffed):

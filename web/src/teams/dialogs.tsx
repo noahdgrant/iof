@@ -1,11 +1,11 @@
 /** The changes to a project's teams. */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { answered, operator, type Session } from "../api/client.ts";
+import { answered, operator, refusal, type Session } from "../api/client.ts";
 import { MemberPicker, type Pickable } from "../components/member-picker.tsx";
-import { ChangeDialog, type Context } from "../components/dialog.tsx";
+import { ChangeDialog, NotSent, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { changed } from "../lib/changed.ts";
 import { cn } from "../lib/cn.ts";
@@ -22,9 +22,20 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
   const [keys, setKeys] = useState(() => (team ? byHand(team, "key") : []));
   const [typedPeople, setTypedPeople] = useState("");
   const [typedKeys, setTypedKeys] = useState("");
+  // The name and provider group this dialog saved, where it saved them and then failed to
+  // save the members, so that trying again sends only the members.
+  const [saved, setSaved] = useState<{ name: string; provider_group: string | null }>();
+  const queries = useQueryClient();
   const body = { name: typed.trim(), provider_group: linked.trim() || null };
   const moved = team !== undefined && body.provider_group !== team.provider_group;
   const renamed = team !== undefined && body.name !== team.name;
+  const unsaved = (renamed || moved) && !(saved?.name === body.name && saved.provider_group === body.provider_group);
+  // The team as last read, but for the name and provider group this dialog saved itself,
+  // which are no change made by someone else.
+  const others = (of: Team) =>
+    saved && of.name === saved.name && of.provider_group === saved.provider_group
+      ? { ...of, name: team?.name ?? of.name, provider_group: team?.provider_group ?? null }
+      : of;
   // Those the old group gave and nobody added by hand.
   const leaving = moved ? team.members.filter((member) => !member.by_hand) : [];
 
@@ -46,17 +57,25 @@ export function EditTeam({ team, last, session, project, csrf, onClose }: Contex
       className="w-[min(620px,94%)]"
       label={team ? "Save" : "Create"}
       danger={leaving.length > 0 || removed > 0}
-      replaces={last && [last.name, last.provider_group, handed(last)]}
+      replaces={last && [others(last).name, others(last).provider_group, handed(last)]}
       ready={body.name !== "" && more.people !== undefined && more.keys !== undefined && (!team || renamed || moved || words !== "")}
       change={async () => {
         if (!team) return api.POST("/v1/teams", { headers, body });
         let answer: { error?: unknown; response: Response } = { response: new Response(null, { status: 204 }) };
-        if (renamed || moved) {
+        if (unsaved) {
           // Left out, the link stays as it is, whoever set it.
           answer = await api.PUT("/v1/teams/{id}", { params: { path: { id: team.id } }, headers, body: moved ? body : { name: body.name } });
+          if (!answer.response.ok) return answer;
         }
-        if (!answer.response.ok || words === "") return answer;
-        return api.PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers, body: { members } });
+        if (words === "") return answer;
+        const partly = unsaved || saved !== undefined;
+        if (unsaved) setSaved({ name: body.name, provider_group: moved ? body.provider_group : team.provider_group });
+        const set = await api.PUT("/v1/teams/{id}/members", { params: { path: { id: team.id } }, headers, body: { members } });
+        if (set.response.ok || !partly) return set;
+        // The team's page shows the part that was made, and the dialog stays to try the rest.
+        void queries.invalidateQueries();
+        const part = renamed && moved ? "Renamed and relinked" : renamed ? "Renamed" : "Relinked";
+        throw new NotSent(`${part}, but the members were not saved: ${refusal(set.response.status, set.error).message}`);
       }}
     >
       <Labelled label="Name">
@@ -156,6 +175,8 @@ function Chosen({
           onPick={onPick}
           onSearch={search}
           empty={read.isPending ? "Loading…" : kind === "person" ? "Nobody has signed in yet." : "No keys yet."}
+          searches={reads}
+          cannot={`You can't search ${kind === "person" ? "people" : "keys"}: add them by ID below.`}
         />
       )}
       {read.error && <p role="alert">{read.error.message}</p>}
