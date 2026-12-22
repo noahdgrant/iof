@@ -1288,12 +1288,14 @@ impl Plugin for Schedules {
                     Schema::object()
                         .required(
                             "schedule_templates",
-                            Schema::array(made.clone().required(
-                                "chosen_in",
-                                Schema::array(Schema::text())
-                                    .title("Chosen in")
-                                    .description("The flag templates whose rollout names it"),
-                            ))
+                            Schema::array(
+                                made.clone().required(
+                                    "chosen_in",
+                                    Schema::array(Schema::text())
+                                        .title("Chosen in")
+                                        .description("The flag templates whose rollout names it"),
+                                ),
+                            )
                             .title("Schedule templates"),
                         )
                         .property(
