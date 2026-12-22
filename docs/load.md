@@ -85,7 +85,7 @@ Every copy on PostgreSQL opens all its connections as it starts, and a copy that
 - CLI commands such as `iof-server backup`, which open connections of their own;
 - the new membership connection of a copy that rejoins the cluster, which opens before its old one ends.
 
-## The release's capacity gate
+## The capacity gate
 
 Each release also checks that copies add check-ins a second (IOF-408). It runs `server/iof-load/scenarios/capacity.toml`, which offers more check-ins than one copy serves, with a webhook endpoint and the example plugin receiving their events, on one PostgreSQL copy and on three, each on an empty database and each copy held to half a CPU (`--cpu-quota 50%`). Each copy serves on one thread, so without the quota one copy, three copies, PostgreSQL and the harness would need more CPUs than the release's runner has. Then `scripts/capacity-gate.py <one copy's results> <three copies' results>` passes only when:
 
