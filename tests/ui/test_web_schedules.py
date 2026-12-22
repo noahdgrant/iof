@@ -734,3 +734,15 @@ def test_a_frozen_flags_page_offers_no_resume(app, schedules_on):
     expect(schedule).to_contain_text("Paused")
     # The plugin refuses a resume while the flag is frozen, so none is offered.
     expect(schedule.get_by_role("button")).to_have_text(["Stop"])
+
+
+def test_the_schedules_page_offers_no_resume_on_a_frozen_flag(app, schedules_on):
+    actions = "/v1/plugins/rollout-schedules/actions"
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    schedules_on.api("POST", f"{actions}/create", body)
+    schedules_on.api("POST", f"{actions}/pause", {"flag": "new-ui"})
+    schedules_on.api("PUT", "/v1/flags/new-ui/freeze")
+    sign_in(app)
+    expect(app.row("new-ui")).to_contain_text("Paused")
+    app.settle()
+    expect(app.row("new-ui").get_by_role("button")).to_have_text(["Stop"])
