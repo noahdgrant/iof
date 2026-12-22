@@ -398,6 +398,24 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(delivered.get(timeout=WAIT_S), b"\x02")
         self.assertIn("device 'd': IoF did not answer", self.stderr.getvalue())
 
+    def test_after_a_503_with_retry_after_the_call_waits_at_least_that_long(self):
+        delivered = queue.Queue()
+        connector = self.start(
+            [(503, b"", {"Retry-After": "1", "Content-Length": "0"}),
+             (200, b'{"flag_set": "AQ=="}')],
+            lambda device_id, kind, flag_set: delivered.put(flag_set))
+        started = time.monotonic()
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        self.assertGreaterEqual(time.monotonic() - started, 1)
+        self.assertIn("device 'd': will try again in 1000 ms", self.stderr.getvalue())
+
+    def test_retry_after_is_read_only_as_whole_seconds(self):
+        self.assertEqual(iof_connector.retry_after_s({"Retry-After": " 3 "}), 3)
+        self.assertIsNone(iof_connector.retry_after_s({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
+        self.assertIsNone(iof_connector.retry_after_s({"Retry-After": "-1"}))
+        self.assertIsNone(iof_connector.retry_after_s({}))
+
     def test_call_that_fails_unexpectedly_stops_calls_and_keeps_the_report(self):
         connector = self.start([(200, b"{}")], lambda device_id, kind, flag_set: None)
         # A report that is not bytes makes building the call raise.

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.iof.connector.leshan.IofClient.Answer;
 import dev.iof.connector.leshan.IofClient.Outcome;
@@ -50,6 +51,27 @@ class IofClientTest {
         assertEquals(Outcome.ACCEPTED, answer.outcome());
         assertArrayEquals(new byte[] {1, 2}, answer.flagSet());
         assertEquals(3, iof.calls().size());
+    }
+
+    @Test
+    void after503WithRetryAfterTheNextAttemptWaitsAtLeastThatLong() {
+        iof.answer(503, "", "1");
+        iof.answer(200, "{}");
+
+        long started = System.nanoTime();
+        Answer answer = client(2).checkIn("device-1", null);
+
+        assertEquals(Outcome.ACCEPTED, answer.outcome());
+        assertEquals(2, iof.calls().size());
+        assertTrue(Duration.ofNanos(System.nanoTime() - started).compareTo(Duration.ofSeconds(1)) >= 0);
+    }
+
+    @Test
+    void retryAfterIsReadOnlyAsWholeSeconds() {
+        assertEquals(Duration.ofSeconds(3), IofClient.retryAfter(" 3 "));
+        assertEquals(Duration.ZERO, IofClient.retryAfter("Wed, 21 Oct 2026 07:28:00 GMT"));
+        assertEquals(Duration.ZERO, IofClient.retryAfter("-1"));
+        assertEquals(Duration.ZERO, IofClient.retryAfter(null));
     }
 
     @Test

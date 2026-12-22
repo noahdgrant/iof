@@ -379,6 +379,33 @@ async fn waits_double_up_to_the_cap() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn waits_at_least_as_long_as_retry_after_says() {
+    let iof = FakeIof::start_with_headers(vec![
+        Some((503, "Retry-After: 3\r\n", "")),
+        // A Retry-After shorter than the connector's own wait does not shorten it.
+        Some((503, "Retry-After: 0\r\n", "")),
+        Some((429, "Retry-After: 2\r\n", "")),
+        // One that is not a number of seconds is ignored.
+        Some((503, "Retry-After: soon\r\n", "")),
+        Some((200, "", "{}")),
+    ])
+    .await;
+    let (connector, answers) = connector_waiting(&iof.url, 10, 25);
+    connector.check_in(&id("a"), Some(vec![1])).unwrap();
+    assert_eq!(drain(connector, answers).await, []);
+    assert_eq!(
+        iof.gaps(),
+        [
+            Duration::from_secs(3),
+            Duration::from_millis(20),
+            Duration::from_secs(2),
+            Duration::from_millis(25),
+        ],
+        "the clock is Tokio's paused one, so the gaps are exact"
+    );
+}
+
 #[tokio::test]
 async fn stopped_connector_calls_iof_no_more() {
     let iof = FakeIof::start(vec![Some((503, "")); 5]).await;

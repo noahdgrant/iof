@@ -74,7 +74,7 @@ The table of answers and the four rules a connector keeps are in [Connector inte
 - **On 200,** pass the flag set, if the answer holds one, to the device while it is reachable: decode the base64 and send the bytes as they are. Don't keep a set to pass on later: the next check-in fetches the current one.
 - **On 400,** tell the device, or the adapter that plays it, that IoF refused its report, and never send that report again: it will be refused every time.
 - **On 401 or 403,** the key is wrong, revoked or not a connector key. Alert the connector's operator, and keep the reports you hold until you have a key IoF accepts.
-- **On 429, 5xx or no answer,** keep the report and try again. Wait longer after each failure, so a busy server is not made busier.
+- **On 429, 5xx or no answer,** keep the report and try again. Wait longer after each failure, and at least as many seconds as the answer's `Retry-After` gives, so a busy server is not made busier.
 - **Call even with nothing to report,** because IoF may have a set for the device.
 - **Keep the report until IoF answers 200 or 400.** Once your device server acknowledges a report, the agent counts it as delivered and does not send it again, so the connector is the only one holding it.
 - **Send one device's reports one at a time, in order,** for example from one queue per device. IoF ignores a report older than one it has already recorded. Calls for different devices can run at the same time. [Over a poor link](poor-links.md) says what IoF guarantees when the link to the device delays, repeats or loses messages.

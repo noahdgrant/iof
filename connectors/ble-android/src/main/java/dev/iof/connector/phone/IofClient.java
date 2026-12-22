@@ -58,7 +58,8 @@ final class IofClient {
 
     /**
      * Makes one check-in call, with {@code report} or with nothing ({@code null}), trying again
-     * after 429, 5xx and no answer, up to the attempts the settings give.
+     * after 429, 5xx and no answer, up to the attempts the settings give. An answer's
+     * {@code Retry-After} makes the wait before the next attempt longer, never shorter.
      */
     Answer checkIn(String deviceId, byte[] report) throws NoAnswer {
         String url = settings.iofUrl + "/connector/v1/devices/" + pathSegment(deviceId) + "/check-ins";
@@ -68,15 +69,21 @@ final class IofClient {
             if (halted != null) {
                 throw new NoAnswer("the gateway has stopped calling IoF: " + halted, false);
             }
+            long retryAfter = 0;
             try {
                 return call(url, body(deviceId, report));
             } catch (IOException e) {
                 last = e.getMessage();
                 LOG.warning("attempt " + attempt + " of " + settings.attempts + " failed: " + last);
+                if (e instanceof Refused) {
+                    retryAfter = ((Refused) e).retryAfterMillis;
+                }
             }
             if (attempt < settings.attempts) {
                 try {
-                    Thread.sleep(wait);
+                    // A server that turns a fleet away answers 503 with Retry-After, so calling
+                    // sooner would only add to what it can't serve.
+                    Thread.sleep(Math.max(wait, retryAfter));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
@@ -158,7 +165,8 @@ final class IofClient {
                         + ": the report or the device ID is larger than IoF takes", true);
             }
             if (status == 429 || status >= 500) {
-                throw new IOException("IoF answered " + status);
+                throw new Refused("IoF answered " + status,
+                        retryAfterMillis(connection.getHeaderField("Retry-After")));
             }
             halted = "IoF answered " + status + (status == 401 || status == 403
                     ? ": the connector key is wrong or revoked"
@@ -168,6 +176,28 @@ final class IofClient {
         } finally {
             connection.disconnect();
         }
+    }
+
+    /** A 429 or 5xx, worth repeating after at least its {@code Retry-After}. */
+    private static final class Refused extends IOException {
+        private static final long serialVersionUID = 1L;
+        final long retryAfterMillis;
+
+        Refused(String message, long retryAfterMillis) {
+            super(message);
+            this.retryAfterMillis = retryAfterMillis;
+        }
+    }
+
+    /**
+     * The milliseconds a {@code Retry-After} value says to wait, when it is a whole number of
+     * seconds, as IoF sends; zero for none, or for an HTTP date, which IoF never sends.
+     */
+    static long retryAfterMillis(String value) {
+        if (value == null || !value.trim().matches("[0-9]{1,15}")) {
+            return 0;
+        }
+        return Long.parseLong(value.trim()) * 1000;
     }
 
     private static byte[] read(InputStream in) throws IOException {

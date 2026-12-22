@@ -53,7 +53,7 @@ For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}`
 - **200**: it sends the device any `flag_set`. A 200 whose body is not a check-in answer is logged, and the report is not sent again.
 - **400**: it sends the device `REFUSED` and drops the report.
 - **401, 403**: it logs that the key is wrong or revoked and stops calling IoF until restarted. It keeps the reports it has not delivered, in memory.
-- **429, 5xx, no answer**: it keeps the report and calls again, waiting `--retry-ms` and then twice as long each time, up to `--retry-max-ms`, until IoF answers.
+- **429, 5xx, no answer**: it keeps the report and calls again, waiting `--retry-ms` and then twice as long each time, up to `--retry-max-ms`, until IoF answers. A wait is never shorter than the answer's `Retry-After`, in whole seconds.
 - **Any other answer**, such as 404 or a redirect: the same as 401. The protocol design does not list it, so the operator has to look.
 - **A call that fails in a way the connector does not expect**, such as an `--iof-url` with no scheme: the same as 401. It logs the error, since trying again would hide it.
 

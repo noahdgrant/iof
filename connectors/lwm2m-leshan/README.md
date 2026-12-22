@@ -23,7 +23,7 @@ You choose every value:
 
 - `objectId` is the LwM2M object ID the firmware developer chose for IoF.
 - `connectorKey` is a connector key IoF issued.
-- `timeout` is how long one call to IoF may take, and `attempts` and `firstWait` set how often a call that can pass (no answer, 429, 5xx) is tried again before the report waits for the device's next check-in.
+- `timeout` is how long one call to IoF may take, and `attempts` and `firstWait` set how often a call that can pass (no answer, 429, 5xx) is tried again before the report waits for the device's next check-in. A wait is never shorter than the answer's `Retry-After`, in whole seconds.
 - The executor runs the calls to IoF. Each can block for the timeout and its retries, so give it its own threads.
 
 Leshan knows a device by its endpoint name, so on its own the connector cannot find out any of the device's fields, and its calls leave `fields` out. To send what your systems know about a device, such as a customer's tier, give the client a `DeviceFields`, which takes the device ID and returns a map of field name to text, or `null`:

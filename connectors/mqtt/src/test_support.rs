@@ -30,6 +30,18 @@ pub struct FakeIof {
 
 impl FakeIof {
     pub async fn start(script: Vec<Option<(u16, &'static str)>>) -> FakeIof {
+        let script = script
+            .into_iter()
+            .map(|answer| answer.map(|(status, body)| (status, "", body)))
+            .collect();
+        FakeIof::start_with_headers(script).await
+    }
+
+    /// As [`FakeIof::start`], with each answer's extra header lines, such as
+    /// `"Retry-After: 3\r\n"`, between its status and its body.
+    pub async fn start_with_headers(
+        script: Vec<Option<(u16, &'static str, &'static str)>>,
+    ) -> FakeIof {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -65,9 +77,9 @@ impl FakeIof {
                     authorization,
                     body: String::from_utf8(body).unwrap(),
                 });
-                if let Some((status, body)) = answer {
+                if let Some((status, headers, body)) = answer {
                     let answer = format!(
-                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n\
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{headers}\
                          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );

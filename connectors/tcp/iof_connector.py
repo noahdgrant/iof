@@ -119,8 +119,11 @@ class Connector:
                     return
                 if outcome != "retry":
                     break
-                log(f"device {device_id!r}: will try again in {round(wait_s * 1000)} ms")
-                self._stopped.wait(wait_s)
+                # A server that turns a fleet away answers 503 with Retry-After, so calling
+                # sooner would only add to what it can't serve.
+                this_wait_s = max(wait_s, flag_set or 0)
+                log(f"device {device_id!r}: will try again in {round(this_wait_s * 1000)} ms")
+                self._stopped.wait(this_wait_s)
                 wait_s = min(wait_s * 2, self._retry_max_s)
             if outcome in ("set", "refusal"):
                 try:
@@ -135,7 +138,8 @@ class Connector:
 
     def _call(self, device_id, report):
         """Makes one check-in call. Returns ("set", bytes), ("nothing", None),
-        ("refusal", None), ("halt", None) or ("retry", None)."""
+        ("refusal", None), ("halt", None) or ("retry", the seconds the answer's
+        Retry-After gives, or None)."""
         url = (
             f"{self._iof_url}/connector/v1/devices/"
             f"{urllib.parse.quote(device_id, safe='')}/check-ins"
@@ -157,10 +161,12 @@ class Connector:
             try:
                 with self._opener.open(request, timeout=self._timeout_s) as response:
                     status, answer = response.status, response.read()
+                    after_s = retry_after_s(response.headers)
             except urllib.error.HTTPError as error:
                 # The error answer's body is read here too, so a drop while reading it is a retry.
                 with error:
                     status, answer = error.code, error.read()
+                    after_s = retry_after_s(error.headers)
         except (OSError, http.client.HTTPException) as error:
             log(f"device {device_id!r}: IoF did not answer ({error})")
             return "retry", None
@@ -180,7 +186,7 @@ class Connector:
             return "refusal", None
         if status == 429 or 500 <= status <= 599:
             log(f"device {device_id!r}: IoF answered {status}")
-            return "retry", None
+            return "retry", after_s
         # 401 and 403 mean the key is wrong or revoked. Any other answer is one the
         # protocol does not list, and repeating it would hide it. Either way the operator
         # has to act, and the reports wait for them.
@@ -209,6 +215,15 @@ class Connector:
                 f"left out ({fields!r})")
             return None
         return dict(fields)
+
+
+def retry_after_s(headers):
+    """The seconds an answer's Retry-After says to wait, when it gives a whole number of
+    them, as IoF does, or None. An HTTP date, which IoF never sends, is ignored."""
+    value = headers.get("Retry-After") if headers is not None else None
+    if value is None or not value.strip().isdigit():
+        return None
+    return int(value.strip())
 
 
 def _reason(answer):

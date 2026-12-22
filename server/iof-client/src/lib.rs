@@ -36,7 +36,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use percent_encoding::percent_decode_str;
-use reqwest::header::{CONTENT_TYPE, HeaderValue};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -2094,6 +2094,8 @@ enum Call {
 struct Failure {
     error: Error,
     retry: Retry,
+    /// How long the answer's `Retry-After` said to wait before making it again.
+    retry_after: Option<Duration>,
 }
 
 impl Failure {
@@ -2111,6 +2113,13 @@ impl Failure {
             "{what}; it may have been applied, so check before running it again"
         ))
     }
+}
+
+/// How long an answer's `Retry-After` says to wait, when it gives a whole number of
+/// seconds, as the server does. An HTTP date, which the server never sends, is ignored.
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?;
+    seconds.trim().parse().ok().map(Duration::from_secs)
 }
 
 /// Called before each retry with the error of the attempt that failed and its number.
@@ -3560,7 +3569,10 @@ impl Client {
                     if let Some(notice) = &self.on_retry {
                         notice(&failure.error, attempt);
                     }
-                    tokio::time::sleep(wait).await;
+                    // A server past what it serves answers 503 with Retry-After, so making
+                    // the call sooner would only add to that.
+                    let after = failure.retry_after.unwrap_or_default();
+                    tokio::time::sleep(wait.max(after)).await;
                     wait *= 2;
                     attempt += 1;
                 }
@@ -3597,8 +3609,10 @@ impl Client {
                 Retry::Never
             },
             error: Error::Unreachable(format!("no answer from the server: {error}")),
+            retry_after: None,
         })?;
         let status = response.status();
+        let retry_after = retry_after(response.headers());
         let text = response.text().await.map_err(|error| Failure {
             retry: if error.is_timeout() {
                 Retry::TimedOut
@@ -3606,6 +3620,7 @@ impl Client {
                 Retry::MaybeApplied
             },
             error: Error::Unreachable(format!("the server's answer broke off: {error}")),
+            retry_after: None,
         })?;
         if !status.is_success() {
             // A proxy in front of the server may answer with HTML or text, not JSON.
@@ -3627,6 +3642,7 @@ impl Client {
                     Retry::Never
                 },
                 error: Error::refused(status.as_u16(), message),
+                retry_after,
             });
         }
         Ok((status, text))

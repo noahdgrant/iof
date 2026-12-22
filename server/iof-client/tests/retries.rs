@@ -2,7 +2,8 @@
 //! safe and can't change the answer. A GET, and a preview, which only reads, is made again
 //! after any such failure. A PUT or DELETE is made again only when the server can't have
 //! applied it: no connection, a 429 or a 503. Any other POST is made once. The fake server
-//! stands in for the operator API; the wait between attempts is zero.
+//! stands in for the operator API; the wait between attempts is zero, unless an answer's
+//! `Retry-After` makes it longer.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -104,6 +105,18 @@ async fn a_5xx_is_retried_until_it_passes() {
 async fn a_429_is_retried() {
     let server = flaky("PUT", "/v1/flags/f/disable", 429, 1).await;
     assert_eq!(client(&server.uri()).disable_flag("f").await, Ok(()));
+    assert_eq!(calls(&server).await, 2);
+}
+
+#[tokio::test]
+async fn a_503_with_retry_after_is_made_again_no_sooner_than_it_says() {
+    let busy = ResponseTemplate::new(503)
+        .insert_header("Retry-After", "1")
+        .set_body_json(json!({"error": "busy"}));
+    let server = after("PUT", "/v1/flags/f/disable", busy, 1).await;
+    let started = std::time::Instant::now();
+    assert_eq!(client(&server.uri()).disable_flag("f").await, Ok(()));
+    assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!(calls(&server).await, 2);
 }
 

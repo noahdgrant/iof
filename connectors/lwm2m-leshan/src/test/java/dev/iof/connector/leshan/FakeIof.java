@@ -41,10 +41,12 @@ final class FakeIof implements AutoCloseable {
     private static final class Answer {
         final int status;
         final String body;
+        final String retryAfter;
 
-        Answer(int status, String body) {
+        Answer(int status, String body, String retryAfter) {
             this.status = status;
             this.body = body;
+            this.retryAfter = retryAfter;
         }
     }
 
@@ -64,7 +66,7 @@ final class FakeIof implements AutoCloseable {
             // and then scripts an answer scripts it for a later call, never for this one.
             Answer answer = answers.poll();
             if (answer == null) {
-                answer = new Answer(200, "{}");
+                answer = new Answer(200, "{}", null);
             }
             publish(call);
             byte[] bytes = answer.body.getBytes(StandardCharsets.UTF_8);
@@ -72,6 +74,9 @@ final class FakeIof implements AutoCloseable {
             // A fresh connection per call: a reused keep-alive connection the server is closing
             // makes a call fail with no answer, which spends an attempt the test did not script.
             exchange.getResponseHeaders().set("Connection", "close");
+            if (answer.retryAfter != null) {
+                exchange.getResponseHeaders().set("Retry-After", answer.retryAfter);
+            }
             exchange.sendResponseHeaders(answer.status, bytes.length == 0 ? -1 : bytes.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(bytes);
@@ -100,7 +105,12 @@ final class FakeIof implements AutoCloseable {
 
     /** Scripts the answer to the next call that has none yet. */
     void answer(int status, String body) {
-        answers.add(new Answer(status, body));
+        answers.add(new Answer(status, body, null));
+    }
+
+    /** Scripts the answer to the next call that has none yet, with a {@code Retry-After}. */
+    void answer(int status, String body, String retryAfter) {
+        answers.add(new Answer(status, body, retryAfter));
     }
 
     /** Waits for the next call not yet read. */

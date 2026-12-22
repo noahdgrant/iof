@@ -20,7 +20,8 @@ pub struct Settings {
     /// report the gateway gives up on stays pending on the device.
     pub attempts: u32,
     /// How long to wait before calling IoF again after 429, 5xx or no answer. Each wait
-    /// for the same check-in doubles.
+    /// for the same check-in doubles. An answer's `Retry-After` makes that wait longer,
+    /// never shorter.
     pub retry: Duration,
     /// How long to wait for IoF to answer one call.
     pub timeout: Duration,
@@ -150,15 +151,17 @@ impl Iof {
             if self.halted.load(Ordering::SeqCst) {
                 return Err(Failed::Halted("the gateway has stopped calling IoF".into()));
             }
-            match self.call(device_id, &url, report).await {
-                Ok(Some(answer)) => return Ok(answer),
-                Ok(None) => {}
+            let retry_after = match self.call(device_id, &url, report).await {
+                Ok(Called::Answer(answer)) => return Ok(answer),
+                Ok(Called::Again(retry_after)) => retry_after,
                 Err(failed) => return Err(self.settle(failed)),
-            }
+            };
             last = format!("attempt {attempt} of {}", self.settings.attempts);
             log(&format!("device {device_id:?}: {last} failed"));
             if attempt < self.settings.attempts {
-                tokio::time::sleep(wait).await;
+                // A server that turns a fleet away answers 503 with Retry-After, so calling
+                // sooner would only add to what it can't serve.
+                tokio::time::sleep(retry_after.map_or(wait, |after| after.max(wait))).await;
                 wait *= 2;
             }
         }
@@ -177,13 +180,13 @@ impl Iof {
         failed
     }
 
-    /// One call: `Ok(Some(_))` for an answer, `Ok(None)` for one worth repeating.
+    /// One call: an answer, or one worth repeating.
     async fn call(
         &self,
         device_id: &str,
         url: &str,
         report: Option<&[u8]>,
-    ) -> Result<Option<Answer>, Failed> {
+    ) -> Result<Called, Failed> {
         let mut body = serde_json::Map::new();
         if let Some(report) = report {
             body.insert("report".into(), STANDARD.encode(report).into());
@@ -203,11 +206,12 @@ impl Iof {
         let answered = match sent {
             Ok(response) => {
                 let status = response.status().as_u16();
-                response.bytes().await.map(|body| (status, body))
+                let after = retry_after(response.headers());
+                response.bytes().await.map(|body| (status, after, body))
             }
             Err(error) => Err(error),
         };
-        let (status, body) = match answered {
+        let (status, after, body) = match answered {
             Ok(answered) => answered,
             Err(error) if error.is_builder() => {
                 return Err(Failed::GaveUp(format!(
@@ -216,29 +220,29 @@ impl Iof {
             }
             Err(error) => {
                 log(&format!("IoF did not answer ({error})"));
-                return Ok(None);
+                return Ok(Called::Again(None));
             }
         };
         match status {
-            200 => Ok(Some(match flag_set(&body) {
+            200 => Ok(Called::Answer(match flag_set(&body) {
                 Some(Some(set)) => Answer::Set(set),
                 Some(None) => Answer::Nothing,
                 None => {
                     // Telling the device its report was delivered would drop it.
                     log("IoF answered 200 with a body that is not a check-in answer");
-                    return Ok(None);
+                    return Ok(Called::Again(None));
                 }
             })),
             400 => {
                 log(&format!("IoF refused the report: {}", reason(&body)));
-                Ok(Some(Answer::Refusal))
+                Ok(Called::Answer(Answer::Refusal))
             }
             413 | 414 => Err(Failed::GaveUp(format!(
                 "IoF answered {status}: the report or the device ID is larger than IoF takes"
             ))),
             429 | 500..=599 => {
                 log(&format!("IoF answered {status}"));
-                Ok(None)
+                Ok(Called::Again(after))
             }
             401 | 403 => Err(Failed::Halted(format!(
                 "IoF answered {status} ({}): the connector key is wrong or revoked",
@@ -250,6 +254,20 @@ impl Iof {
             ))),
         }
     }
+}
+
+/// What one call came to, when it is not a failure to give up on.
+enum Called {
+    Answer(Answer),
+    /// Worth making again, after at least the `Retry-After` IoF gave, if it gave one.
+    Again(Option<Duration>),
+}
+
+/// How long an answer's `Retry-After` says to wait, when it gives a whole number of
+/// seconds, as IoF does. An HTTP date, which IoF never sends, is ignored.
+fn retry_after(headers: &http::HeaderMap) -> Option<Duration> {
+    let seconds = headers.get(http::header::RETRY_AFTER)?.to_str().ok()?;
+    seconds.trim().parse().ok().map(Duration::from_secs)
 }
 
 /// The flag set in a check-in answer: `Some(None)` when it has none, `None` when the body
