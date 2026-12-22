@@ -209,7 +209,9 @@ fn check_in_of(server: &Server, device: &str) -> Request<Body> {
 
 /// IOF-409: an operator's disable sent while a fleet's check-ins wait for the database goes
 /// before them, and succeeds within its budget. In arriving order it would wait behind
-/// every check-in sent before it, until their budgets ran out: half a budget at least.
+/// every check-in sent before it, until each was served or its budget ran out, so it would
+/// be answered after all of them. How long it takes depends on the machine; which it is
+/// answered before does not.
 #[tokio::test]
 async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let server = server(None).await;
@@ -222,7 +224,10 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
         .map(|device| {
             let routes = server.routes.clone();
             let request = check_in_of(&server, &format!("d{device}"));
-            tokio::spawn(send(routes, request))
+            tokio::spawn(async move {
+                let answer = send(routes, request).await;
+                (answer, Instant::now())
+            })
         })
         .collect();
     // Every check-in is queued for a connection before the disable is sent.
@@ -236,16 +241,16 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let sent = Instant::now();
     drop(held);
     let disabled = disabling.await.unwrap();
+    let done = Instant::now();
 
     assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{disabled:?}");
-    assert!(
-        sent.elapsed() < WAIT / 2,
-        "disabled after {:?}",
-        sent.elapsed()
-    );
+    assert!(sent.elapsed() < WAIT, "disabled after {:?}", sent.elapsed());
     let mut refused = 0;
+    let mut before = 0;
+    let count = check_ins.len();
     for check_in in check_ins {
-        let answer = check_in.await.unwrap();
+        let (answer, answered) = check_in.await.unwrap();
+        before += usize::from(answered < done);
         assert!(
             matches!(
                 answer.status,
@@ -258,6 +263,10 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     // The load is past what the database serves within the budget, or the test shows
     // nothing.
     assert!(refused > 0, "no check-in was refused");
+    assert!(
+        before < count / 2,
+        "{before} of the {count} check-ins sent before the disable were answered before it"
+    );
 }
 
 /// IOF-409: a check-in whose client closes its connection while the check-in waits for the
