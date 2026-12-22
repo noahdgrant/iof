@@ -5,14 +5,14 @@
 | Status | Proposed |
 | Date | 2026-12-21 |
 | Author | Noah Grant |
-| Requirements | IOF-403 |
+| Requirements | IOF-403, IOF-230 |
 | User stories | S1, S11 |
 
 ## Decision
 
 The web UI sets a flag's attachment under the attachment's title on the flag's page, except where the flag is active and the plugin's own controls on that page stand in for it. For rollout schedules, the flag's Schedules section does: Create picks the schedule template the flag's rollout names, and a person picks another there for each schedule. The rollout itself is set from `iof` or the MCP server, from the flag template a flag is made from, and on the flag's page once the flag is closed.
 
-IOF-403 is amended in place.
+IOF-403 is amended in place. IOF-230 still holds: setting a flag's attachment is done in the web UI, on a flag template and on a closed flag. What an active flag's rollout does, picking the schedule template a new schedule copies, is done in Create for each schedule. A viewer, who may not create a schedule, sees an active flag's rollout nowhere in the web UI; `iof` and the MCP server show it.
 
 ## Context
 

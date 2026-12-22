@@ -217,7 +217,7 @@ function fromRollout(answer: ScheduleTemplateFor | undefined, chosen: string): s
  * and, where given, a `mark` beside it. */
 function Choice(props: { group: string; label: string; note: string; mark?: string; checked: boolean; disabled: boolean; onCheck: () => void }) {
   const { group, label, note, mark, checked, disabled, onCheck } = props;
-  const described = useId();
+  const [described, marked] = [useId(), useId()];
   return (
     <label
       className={cn(
@@ -230,16 +230,20 @@ function Choice(props: { group: string; label: string; note: string; mark?: stri
         type="radio"
         name={group}
         aria-label={label}
-        aria-describedby={described}
-        className="mt-0.5 accent-[var(--primary)]"
+        aria-describedby={mark ? `${marked} ${described}` : described}
+        className="mt-0.5 accent-primary"
         checked={checked}
         disabled={disabled}
         onChange={onCheck}
       />
-      <span className="flex flex-col">
+      <span className="flex min-w-0 flex-col break-all">
         <span className="font-medium">
           {label}
-          {mark && <span className="ml-1.5 rounded bg-surface-muted px-1 text-[11px] font-semibold text-ink-muted">{mark}</span>}
+          {mark && (
+            <span id={marked} className="ml-1.5 rounded bg-primary px-1 text-[11px] font-semibold text-on-primary">
+              {mark}
+            </span>
+          )}
         </span>
         <span id={described} className="text-xs text-ink-muted">
           {note}
@@ -271,9 +275,11 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
   const kind = listed.length === 0 ? "custom" : (chosenKind ?? (templateName === "" ? "custom" : "template"));
   const scheduleTemplate = kind === "template" ? listed.find(({ name }) => name === templateName) : undefined;
   const own = planOf(plan);
-  const steps = scheduleTemplate ? scheduleTemplate.steps : (own.steps ?? []);
-  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : own.confirmed;
-  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : own.reverts;
+  // Steps typed under Custom say nothing while a schedule template is to be picked.
+  const custom = kind === "custom";
+  const steps = scheduleTemplate ? scheduleTemplate.steps : custom ? (own.steps ?? []) : [];
+  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : custom ? own.confirmed : undefined;
+  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : custom ? own.reverts : undefined;
   const drafts = plan.drafts;
   const targeted = flag !== "" && (everywhere || group !== "");
 
@@ -329,7 +335,7 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
   // Another page may have read it before this one opened.
   const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
   const bar = held && barred(held);
-  const first = scheduleTemplate ? scheduleTemplate.steps[0] : stepOf(drafts[0]!);
+  const first = scheduleTemplate ? scheduleTemplate.steps[0] : custom ? stepOf(drafts[0]!) : undefined;
   const reach = useReach(flag, held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined, props);
   const now = held && shareNow(held, group);
   const lowers = !bar && first !== undefined && now !== undefined && first.percent < now;
@@ -429,7 +435,9 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
                 />
               ))}
           </div>
-          {scheduleTemplate && <p className="mt-1 text-xs text-ink-muted">The schedule keeps these if the schedule template is edited later.</p>}
+          <p className="mt-1 text-xs text-ink-muted">
+            {scheduleTemplate ? "The schedule keeps these if the schedule template is edited later." : "Pick the schedule template it copies."}
+          </p>
         </div>
       ) : (
         <PlanFields typed={plan} onChange={setPlan} />
