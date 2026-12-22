@@ -220,6 +220,37 @@ async fn starting_a_sign_in_deletes_the_expired_ones() {
     assert_eq!(rows, 1);
 }
 
+/// On PostgreSQL an expired sign-in another transaction is deleting is left to it: a new
+/// sign-in neither waits for it nor fails.
+#[tokio::test]
+async fn postgresql_a_sign_in_skips_the_expired_ones_another_is_deleting() {
+    let (_dir, _connection, pool) = migrated().await;
+    let Some(mut holder) = test_database::holder(&pool).await else {
+        return;
+    };
+    people::begin_sign_in(&pool, "s-old", "n", "v", 100, 0)
+        .await
+        .unwrap();
+    test_database::run(
+        &mut holder,
+        "BEGIN; SELECT 1 FROM sign_ins WHERE state = 's-old' FOR UPDATE",
+    )
+    .await;
+
+    let started = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        people::begin_sign_in(&pool, "s-new", "n", "v", 300, 200),
+    );
+    let taken = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        people::take_sign_in(&pool, "s-new", 200),
+    );
+
+    started.await.unwrap().unwrap();
+    assert!(taken.await.unwrap().unwrap().is_some());
+    test_database::run(&mut holder, "ROLLBACK").await;
+}
+
 // Teams linked to a provider group: IOF-179.
 
 /// Whether each member of the team 1 is there by hand and from the provider.

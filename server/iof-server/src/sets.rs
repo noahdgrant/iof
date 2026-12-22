@@ -246,7 +246,16 @@ async fn serve(
     let mut attempt = 1;
     let mut deadlocked = false;
     loop {
-        let decided = match decide(database, project, device_id, given, &mut supplying, now).await {
+        let deciding = decide(
+            database,
+            signer,
+            project,
+            device_id,
+            given,
+            &mut supplying,
+            now,
+        );
+        let decided = match deciding.await {
             // PostgreSQL finds a deadlock the order of locks missed and rolls one
             // transaction back, which tries again, once.
             Err(Failed::Deadlock(_)) if !deadlocked => {
@@ -258,7 +267,7 @@ async fn serve(
             Ok(decided) => decided,
         };
         *committed = true;
-        let Some((stored, device, pending)) = decided else {
+        let Some((stored, device, pending, signed)) = decided else {
             // The database is let go while the field source answers.
             let asking = std::mem::replace(&mut supplying, Supplying::Done);
             if let (Supplying::Asking(source, question, call), Some(plugins)) = (asking, plugins) {
@@ -267,6 +276,9 @@ async fn serve(
             }
             continue;
         };
+        if let Some(signed) = signed {
+            return Ok(Some(signed));
+        }
         let Some(pending) = pending else {
             return Ok(offered(stored, &device));
         };
@@ -398,13 +410,19 @@ impl From<ApplyError> for Failed {
     }
 }
 
-/// The decision of a check-in, as `decide` gives it.
-type Decision = Option<(Option<Stored>, Device, Option<Pending>)>;
+/// The decision of a check-in, as `decide` gives it, and the new set when it was signed
+/// and stored in the transaction that decided it.
+type Decision = Option<(Option<Stored>, Device, Option<Pending>, Option<Vec<u8>>)>;
 
 /// Applies the report and decides, in one transaction, whether the device needs a new
 /// set. Returns the stored set, the device's record, and the set to sign if one is
 /// needed, numbered. A stored set signed with a key the device does not hold is built
 /// again, so it is signed with one the device holds.
+///
+/// A set a key file signs is signed and stored in the transaction that decides it: signing
+/// with a key file is work in the copy itself, with nothing to wait for, which costs less
+/// than a second transaction. One that cannot be, as when signing fails, is left pending
+/// for the caller, as a signing service's is.
 ///
 /// While `supplying` is to ask, a project whose field source is on and that has fields a
 /// plugin sets ends the transaction once the report is applied, leaves `supplying` asking
@@ -414,6 +432,7 @@ type Decision = Option<(Option<Stored>, Device, Option<Pending>)>;
 /// was.
 async fn decide(
     database: &Pool,
+    signer: Option<&Signer>,
     project: &str,
     device_id: &str,
     given: Given<'_>,
@@ -530,11 +549,18 @@ async fn decide(
             key_ids: device.key_ids.clone(),
         })
     };
+    let mut signed_here = None;
+    if let (Some(pending), Some(signer @ Signer::File(_))) = (&pending, signer)
+        && let Ok(signed) = sign(signer, pending).await
+        && store(&mut transaction, project, pending, &signed).await?
+    {
+        signed_here = Some(signed.0);
+    }
     database::commit(transaction).await?;
     if !answer_stored {
         *supplying = Supplying::Done;
     }
-    Ok(Some((stored, device, pending)))
+    Ok(Some((stored, device, pending, signed_here)))
 }
 
 /// The next set number. On PostgreSQL it comes from the sequence `set_numbers`, which
@@ -821,7 +847,7 @@ mod tests {
         };
         let mut supplying = Supplying::Done;
         drop(connection);
-        decide(&pool, "default", "d1", given, &mut supplying, NOW)
+        decide(&pool, None, "default", "d1", given, &mut supplying, NOW)
             .await
             .unwrap();
         let mut connection = pool.raw().acquire().await.unwrap();
@@ -843,7 +869,7 @@ mod tests {
 
         let mut supplying = Supplying::Answered(answer);
         for attempt in 1..=2 {
-            decide(&pool, "default", "d1", given, &mut supplying, NOW)
+            decide(&pool, None, "default", "d1", given, &mut supplying, NOW)
                 .await
                 .unwrap();
             let values: i64 =
