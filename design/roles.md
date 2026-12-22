@@ -138,7 +138,7 @@ A team can't be deleted while it is some flag's only owner; the refusal names th
 
 Each request reads the caller's role with the key or session, so a change applies at once and there is nothing to invalidate. A role name the server does not know grants nothing.
 
-Migration `0043` (SQLite) and `0030` (PostgreSQL) give each key, person's access and plugin grant a role from its old role and limits: one limited to groups becomes a viewer, `admin` with no limit a project admin, `admin` limited to its own flags an editor, `operator` an editor, `viewer` and any custom role a viewer, and no role no role. The `install_admin` columns become `system_admin`. The `roles` table and the `groups` and `own_flags` columns are dropped. Migration `0045` (SQLite) and `0032` (PostgreSQL) then rename `level` to `role` and `member` to `editor` in each ([decision](roles/decisions/2026-12-22-roles-and-editors.md)).
+Migration `0043` (SQLite) and `0030` (PostgreSQL) give each key, person's access and plugin grant a role from its old role and limits: one limited to groups becomes a viewer, `admin` with no limit a project admin, `admin` limited to its own flags an editor, `operator` an editor, `viewer` and any custom role a viewer; one with no role keeps none. The `install_admin` columns become `system_admin`. The `roles` table and the `groups` and `own_flags` columns are dropped. Migration `0045` (SQLite) and `0032` (PostgreSQL) then rename `level` to `role` and `member` to `editor` in each ([decision](roles/decisions/2026-12-22-roles-and-editors.md)).
 
 ### Each route
 

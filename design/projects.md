@@ -87,7 +87,7 @@ A system admin is the holder of a system admin key, or a person a system admin m
 
 ### People and sign-in
 
-A person belongs to the install and has, in each project, one role or none (IOF-193, IOF-233). `GET /v1/people` lists every person who has signed in, with what each has in the project, so a project admin can give a level to someone who has none there.
+A person belongs to the install and has, in each project, one role or none (IOF-193, IOF-233). `GET /v1/people` lists every person who has signed in, with what each has in the project, so a project admin can give a role to someone who has none there.
 
 An `[[oidc.map]]` entry gains `project`, the default project, whatever its name, when left out. At each sign-in, for every project an entry names and every project where the provider gave the person access before, the first matching entry for that project sets their role there, and no match leaves them none. A role a project admin set in a project is that project's from then on, and sign-in leaves it alone. It says nothing about any other project: where a person has no access yet, the map applies. The one exception is the default project, where a person who first signed in with no map stays IoF's to set, as before. An entry for a project that does not exist grants nothing until it does. The provider never makes anyone a system admin.
 
