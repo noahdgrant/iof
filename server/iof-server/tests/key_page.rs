@@ -2,6 +2,7 @@
 //! of one holder by ID (design/ui.md, "A page for each thing in a list").
 
 use axum::http::{Method, StatusCode};
+use iof_server_test_support::database as test_database;
 use serde_json::{Value, json};
 
 // The support is shared with the tests of plugins, which use all of it.
@@ -72,7 +73,7 @@ async fn a_call_within_the_minute_writes_nothing() {
     // minute, since the server remembers it made one and asks the database nothing.
     sqlx::query("UPDATE api_keys SET last_used_at = NULL WHERE id = $1")
         .bind(id)
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     install.advance(MINUTE / 2);
@@ -101,7 +102,7 @@ async fn a_use_another_copy_of_the_server_noted_is_the_one_remembered() {
     sqlx::query("UPDATE api_keys SET last_used_at = $2 WHERE id = $1")
         .bind(id)
         .bind(theirs)
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     // This copy's call soon after writes nothing, since that note is within the minute.
@@ -126,7 +127,7 @@ async fn a_use_another_copy_of_the_server_noted_is_the_one_remembered() {
 async fn run(install: &Install, statements: &[&'static str]) {
     for statement in statements {
         sqlx::query(*statement)
-            .execute(&install.pool)
+            .execute(&mut *test_database::connection(&install.pool).await)
             .await
             .unwrap();
     }
@@ -193,7 +194,7 @@ async fn a_use_noted_ahead_of_this_servers_clock_is_held_as_now() {
     sqlx::query("UPDATE api_keys SET last_used_at = $2 WHERE id = $1")
         .bind(id)
         .bind(now + 10 * MINUTE)
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     install

@@ -143,7 +143,6 @@ async fn a_key_or_a_person_is_listed_by_its_id() {
     let server = Server::start().await;
     let key = server.key("admin", Role::ProjectAdmin).await;
     server.key("nightly", Role::Viewer).await;
-    let mut connection = server.pool.acquire().await.unwrap();
     let mut people = Vec::new();
     for name in ["Ann", "Bo"] {
         let identity = iof_server::oidc::Identity {
@@ -151,13 +150,18 @@ async fn a_key_or_a_person_is_listed_by_its_id() {
             name: name.to_owned(),
             groups: vec![],
         };
-        let id =
-            iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], 0)
-                .await
-                .unwrap();
-        people.push(id);
+        let signed_in = iof_server::people::sign_in(
+            &server.pool,
+            "https://id.example",
+            &identity,
+            &[],
+            0,
+            i64::MAX,
+        )
+        .await
+        .unwrap();
+        people.push(signed_in.person);
     }
-    drop(connection);
     let (_child, client) = server.connect(&key).await;
 
     let keys = call(&client, "listKeys", json!({"id": 2})).await;

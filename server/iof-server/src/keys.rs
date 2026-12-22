@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sha2::{Digest, Sha256};
 use sqlx::AnyConnection;
 
-use crate::database::Bit;
+use crate::database::{Bit, Pool, Turn};
 use crate::roles::Role;
 
 /// Who a key belongs to, and so what it may do.
@@ -433,7 +433,11 @@ impl Uses {
     /// not refused for want of a note, and a locked database is not asked again at every
     /// call. Where another copy wrote within the minute, its time is kept, but never one
     /// after `now`, so a copy whose clock runs ahead can't make every call here write.
-    pub async fn note(&self, connection: &mut AnyConnection, id: i64, now: i64) {
+    ///
+    /// The note is written in a transaction of its own, beside the check-ins of the key's
+    /// own project, which for a system admin key acting elsewhere is not the caller's: the
+    /// read that authenticated the call is let go first.
+    pub async fn note(&self, pool: &Pool, id: i64, now: i64) {
         {
             let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             if noted
@@ -444,6 +448,21 @@ impl Uses {
             }
             noted.insert(id, now);
         }
+        let project = match pool.reading().await {
+            Ok(mut connection) => {
+                sqlx::query_scalar::<_, String>("SELECT project FROM api_keys WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *connection)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        let Ok(Some(project)) = project else {
+            return;
+        };
+        let Ok(mut transaction) = pool.begin(Turn::Shared(&project)).await else {
+            return;
+        };
         let written = sqlx::query(
             "UPDATE api_keys SET last_used_at = $2 \
              WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)",
@@ -451,17 +470,19 @@ impl Uses {
         .bind(id)
         .bind(now)
         .bind(now - USE_GRAIN)
-        .execute(&mut *connection)
+        .execute(&mut *transaction)
         .await;
         if !matches!(written, Ok(done) if done.rows_affected() == 0) {
+            let _ = transaction.commit().await;
             return;
         }
         // Noted within the minute by another copy of the server, whose time stands.
         let theirs =
             sqlx::query_scalar::<_, Option<i64>>("SELECT last_used_at FROM api_keys WHERE id = $1")
                 .bind(id)
-                .fetch_optional(&mut *connection)
+                .fetch_optional(&mut *transaction)
                 .await;
+        let _ = transaction.commit().await;
         if let Ok(Some(Some(at))) = theirs {
             self.0
                 .lock()

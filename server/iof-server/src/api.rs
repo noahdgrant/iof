@@ -181,7 +181,7 @@ pub(crate) fn router_with(
 
 /// A plugin host with no plugin source, on these options, for routes that run no plugin.
 pub(crate) fn host_with(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Vec<Option<String>>,
@@ -469,10 +469,9 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
             let checked =
                 keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
                     .await;
+            drop(connection);
             if let Ok(caller) = &checked {
-                api.uses
-                    .note(&mut connection, caller.id, (api.clock)())
-                    .await;
+                api.uses.note(&api.pool, caller.id, (api.clock)()).await;
             }
             checked
         }
