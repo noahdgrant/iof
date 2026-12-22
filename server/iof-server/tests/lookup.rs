@@ -13,7 +13,11 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers};
 
+use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::open_sign1;
+use iof_server::config::SignerConfig;
+use iof_server::signer::Signer;
+use iof_server_test_support::database as test_database;
 
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
@@ -174,7 +178,7 @@ async fn kept(install: &Install, device: &str) -> Value {
     let value: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT value FROM plugin_storage WHERE key = $1")
             .bind(format!("device/{device}"))
-            .fetch_optional(&install.pool)
+            .fetch_optional(install.pool.raw())
             .await
             .unwrap();
     value.map_or(Value::Null, |value| serde_json::from_slice(&value).unwrap())
@@ -575,7 +579,7 @@ async fn a_busy_database_while_it_notes_no_answer_does_not_stop_the_plugin() {
     let pool = install.pool.clone();
     let holder = tokio::spawn(async move {
         came.notified().await;
-        let connection = pool.acquire().await.unwrap();
+        let connection = pool.raw().acquire().await.unwrap();
         tokio::time::sleep(Duration::from_secs(6)).await;
         drop(connection);
     });
@@ -1227,7 +1231,7 @@ async fn changed_refuses_a_device_iof_does_not_know() {
 /// Every key of the plugin's storage, with its value.
 async fn stored(install: &Install) -> Vec<(String, Vec<u8>)> {
     sqlx::query_as("SELECT key, value FROM plugin_storage ORDER BY key")
-        .fetch_all(&install.pool)
+        .fetch_all(install.pool.raw())
         .await
         .unwrap()
 }
@@ -1432,4 +1436,203 @@ async fn each_action_needs_managing_groups_in_a_project_it_is_granted() {
     }
     // Only the project admin's try asked the service, besides the check-in.
     assert_eq!(asked(&service).await.len(), 2);
+}
+
+/// A full report of `device` on firmware `firmware` declaring `flags`, as a connector
+/// decodes it.
+fn declaring(device: &str, firmware: &str, flags: &[&str]) -> Report {
+    Report {
+        version: (1, 0),
+        device_id: device.to_owned(),
+        sequence: 1,
+        take: None,
+        held_set: None,
+        full: Some(Full {
+            firmware_version: firmware.to_owned(),
+            hardware_revision: "A".to_owned(),
+            declared: flags
+                .iter()
+                .map(|name| Declared {
+                    name: (*name).to_owned(),
+                    restart: false,
+                })
+                .collect(),
+        }),
+        states: Vec::new(),
+        refusal: None,
+        key_ids: Some(vec![1]),
+        fields: None,
+    }
+}
+
+fn signer(install: &Install) -> Signer {
+    Signer::open(&SignerConfig::File {
+        path: install.dir.path().join("signing.pem"),
+        key_id: 1,
+    })
+    .unwrap()
+}
+
+/// A service whose first answer is `first` and every later one `then`.
+async fn answering_then(first: Value, then: Value) -> MockServer {
+    let service = MockServer::start().await;
+    Mock::given(matchers::any())
+        .respond_with(fields(first))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&service)
+        .await;
+    Mock::given(matchers::any())
+        .respond_with(fields(then))
+        .with_priority(2)
+        .mount(&service)
+        .await;
+    service
+}
+
+/// IOF-339, IOF-408: a check-in that PostgreSQL rolls back for a deadlock, and that tries
+/// again, still asks the field source: the attempt that failed changed nothing of what was
+/// left to do.
+#[tokio::test]
+async fn a_check_in_tried_again_after_a_deadlock_still_asks_the_field_source() {
+    let service = answering_then(json!({"channel": "beta"}), json!({"channel": "alpha"})).await;
+    let install = looked_up(&service).await;
+    let Some(mut holder) = test_database::holder(&install.pool).await else {
+        return;
+    };
+    check_in(&install, "d1").await;
+    install.advance(REFRESH_SECONDS * 1000);
+    // The next report declares `new-radio` as if for the first time, so the check-in locks
+    // its row after the device's record.
+    let sql = "UPDATE flags SET declared = 0 WHERE name = 'new-radio'";
+    test_database::run(&mut holder, sql).await;
+    let sql = "BEGIN; SELECT name FROM flags WHERE name = 'new-radio' FOR UPDATE";
+    test_database::run(&mut holder, sql).await;
+
+    let steer = async {
+        test_database::waiting_in(&mut holder, "flags", 1).await;
+        // The device's record, which the check-in holds: each waits for the other, and
+        // PostgreSQL rolls the check-in back, as the holder's check waits an hour.
+        let sql = "UPDATE devices SET last_check_in = last_check_in WHERE id = 'd1'";
+        test_database::run(&mut holder, sql).await;
+        test_database::run(&mut holder, "ROLLBACK").await;
+    };
+    let (answer, ()) = tokio::join!(check_in_with(&install, "d1", "1.0.1", "A"), steer);
+
+    assert_eq!(asked(&service).await.len(), 2);
+    assert_eq!(values(&install, "d1").await, json!({"channel": "alpha"}));
+    assert!(!lists_on(&answer));
+}
+
+/// IOF-339, IOF-408: the field source's answer is stored while the same device checks in
+/// on another copy. The answer waits for the device's record, which the other check-in
+/// holds, so neither loses what the other wrote, and the later decision's set is stored.
+#[tokio::test]
+async fn an_answer_is_stored_while_the_device_checks_in_on_another_copy() {
+    let service = answering_then(json!({"channel": "beta"}), json!({"channel": "alpha"})).await;
+    let install = looked_up(&service).await;
+    let Some(mut plugin_row) = test_database::holder(&install.pool).await else {
+        return;
+    };
+    let mut flag_row = test_database::holder(&install.pool).await.unwrap();
+    let other = install.restarted().await;
+    check_in(&install, "d1").await;
+    install.advance(REFRESH_SECONDS * 1000);
+    install.flag("other").await;
+    // The answer waits to be kept by the plugin, and the other check-in waits on the flag
+    // it declares first, holding the device's record.
+    let sql = "BEGIN; SELECT id FROM plugins WHERE name = 'lookup' FOR NO KEY UPDATE";
+    test_database::run(&mut plugin_row, sql).await;
+    let sql = "BEGIN; SELECT name FROM flags WHERE name = 'other' FOR UPDATE";
+    test_database::run(&mut flag_row, sql).await;
+    let now = install.now.load(Ordering::SeqCst);
+    let signer = signer(&other);
+
+    let asking = check_in_with(&install, "d1", "1.0.1", "A");
+    let steer = async {
+        test_database::waiting_in(&mut plugin_row, "plugins", 1).await;
+        let report = declaring("d1", "1.0.2", &["new-radio", "other"]);
+        let checking = iof_server::sets::check_in(
+            &other.pool,
+            Some(&signer),
+            "default",
+            "d1",
+            Some(&report),
+            now,
+        );
+        let held = async {
+            test_database::waiting_in(&mut flag_row, "flags", 1).await;
+            test_database::run(&mut plugin_row, "ROLLBACK").await;
+            test_database::waiting_in(&mut flag_row, "devices", 1).await;
+            test_database::run(&mut flag_row, "ROLLBACK").await;
+        };
+        let (checked, ()) = tokio::join!(checking, held);
+        checked.unwrap()
+    };
+    let (answer, other_set) = tokio::join!(asking, steer);
+
+    assert!(other_set.is_some());
+    assert_eq!(asked(&service).await.len(), 2);
+    assert_eq!(values(&install, "d1").await, json!({"channel": "alpha"}));
+    let (firmware, numbers, stored): (String, i64, i64) = sqlx::query_as(
+        "SELECT d.firmware_version, (SELECT last_value FROM set_numbers), s.number
+         FROM devices d JOIN device_sets s ON s.project = d.project AND s.device_id = d.id
+         WHERE d.id = 'd1'",
+    )
+    .fetch_one(&mut plugin_row)
+    .await
+    .unwrap();
+    assert_eq!(firmware, "1.0.2");
+    assert_eq!(stored, numbers);
+    assert!(!lists_on(&answer));
+}
+
+/// IOF-341, IOF-408: the field source's calls on two copies keep what they know at once,
+/// each waiting for the plugin's row, so the plugin's storage is never passed: one is
+/// kept, and the other is refused and asked again later.
+#[tokio::test]
+async fn field_source_calls_on_two_copies_never_pass_the_plugins_storage() {
+    let service = service(fields(json!({"channel": "beta"}))).await;
+    let install = looked_up(&service).await;
+    let Some(mut holder) = test_database::holder(&install.pool).await else {
+        return;
+    };
+    check_in(&install, "d0").await;
+    let (held, entry): (i64, i64) = sqlx::query_as(
+        "SELECT CAST(sum(octet_length(key) + octet_length(value)) AS BIGINT),
+             CAST(max(octet_length(key) + octet_length(value)) FILTER (WHERE key = 'device/d0')
+                 AS BIGINT)
+         FROM plugin_storage",
+    )
+    .fetch_one(&mut holder)
+    .await
+    .unwrap();
+    // Room for one more device's entry, not two.
+    let most = held + entry + entry / 2;
+    let mut granted = grant(&service.address().to_string());
+    granted["storage_bytes"] = json!(most);
+    install.grant("lookup", granted).await;
+    install.plugins.run_due().await;
+    let other = install.restarted().await;
+    other.plugins.run_due().await;
+    let sql = "BEGIN; SELECT id FROM plugins WHERE name = 'lookup' FOR NO KEY UPDATE";
+    test_database::run(&mut holder, sql).await;
+
+    let steer = async {
+        test_database::waiting_in(&mut holder, "plugins", 2).await;
+        test_database::run(&mut holder, "ROLLBACK").await;
+    };
+    let (one, two, ()) = tokio::join!(check_in(&install, "d1"), check_in(&other, "d2"), steer);
+
+    assert!(one.is_object() && two.is_object());
+    let (kept, total): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE key LIKE 'device/%'),
+             CAST(sum(octet_length(key) + octet_length(value)) AS BIGINT)
+         FROM plugin_storage",
+    )
+    .fetch_one(&mut holder)
+    .await
+    .unwrap();
+    assert_eq!(kept, 2);
+    assert!(total <= most, "{total} of {most}");
 }

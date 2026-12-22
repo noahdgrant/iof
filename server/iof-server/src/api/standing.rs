@@ -106,7 +106,7 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
     allowed(roles::any(&caller))?;
     let counts = roles::has(&caller, Permission::DevicesRead);
     if !counts {
-        let mut connection = api.pool.acquire().await?;
+        let mut connection = api.read().await?;
         let listed = standing::list(&mut connection, &caller.project).await?;
         return Ok(Json(json!({"standing_exclusions": listed})).into_response());
     }
@@ -175,7 +175,7 @@ async fn add(
             "a standing exclusion needs a note of why, in \"why\"".to_owned(),
         ));
     }
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let project = caller.project.clone();
     let was = standing::of_group(&mut transaction, &project, &group).await?;
@@ -205,7 +205,7 @@ async fn remove(
 ) -> Answer {
     let Path(group) = group?;
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let project = caller.project.clone();
     let Some(was) = standing::of_group(&mut transaction, &project, &group).await? else {
         return Err(not_one(&group));
@@ -375,7 +375,7 @@ impl<'a> Regrouping<'a> {
     pub(super) async fn begin(&mut self) -> Result<Transaction<'static, Any>, Error> {
         let mut transaction = match self.allowed.take() {
             Some(allowed) => allowed,
-            None => self.api.begin().await?,
+            None => self.api.begin(&self.caller).await?,
         };
         self.before = standing::held(&mut transaction, &self.caller.project).await?;
         Ok(transaction)
@@ -440,7 +440,7 @@ impl<'a> Regrouping<'a> {
             device: None,
             flag: None,
         };
-        let transaction = self.api.begin().await?;
+        let transaction = self.api.begin(&self.caller).await?;
         let (allowed, caller) = self
             .api
             .decided(transaction, &self.caller, needs, proposed)

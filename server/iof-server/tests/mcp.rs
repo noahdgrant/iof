@@ -8,12 +8,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
+use iof_server::database::Pool;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService, ServiceExt};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
@@ -34,7 +34,7 @@ type Client = RunningService<RoleClient, ()>;
 struct Server {
     _dir: tempfile::TempDir,
     url: String,
-    pool: AnyPool,
+    pool: Pool,
     /// alice, an admin of the default project.
     admin: String,
 }
@@ -77,7 +77,7 @@ impl Server {
 
     /// A new operator key of the default project.
     async fn key(&self, name: &str, role: Role) -> String {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         let kind = keys::Kind::Operator;
         keys::create(&mut connection, name, kind, Some(role), "test", 0)
             .await
@@ -114,7 +114,10 @@ impl Server {
     }
 
     async fn sql(&self, statement: &'static str) {
-        sqlx::query(statement).execute(&self.pool).await.unwrap();
+        sqlx::query(statement)
+            .execute(&mut *test_database::connection(&self.pool).await)
+            .await
+            .unwrap();
     }
 }
 
@@ -387,7 +390,7 @@ async fn a_name_stays_one_segment_of_the_path() {
 #[tokio::test]
 async fn a_request_without_a_live_operator_key_is_refused() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, connector) = keys::create(
         &mut connection,
         "lwm2m",
@@ -454,7 +457,7 @@ async fn a_request_from_a_web_page_is_refused() {
 #[tokio::test]
 async fn a_call_acts_in_the_project_it_or_the_connection_names() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -538,7 +541,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     options.sources.roots = vec![published.root.clone()];
     options.sources.forge = releases.clone();
     let server = Server::with(options).await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (root_id, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -547,11 +550,18 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         name: "bo".to_owned(),
         groups: vec![],
     };
-    let person =
-        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], 1)
-            .await
-            .unwrap();
     drop(connection);
+    let person = iof_server::people::sign_in(
+        &server.pool,
+        "https://id.example",
+        &identity,
+        &[],
+        1,
+        i64::MAX,
+    )
+    .await
+    .unwrap()
+    .person;
     server
         .sql("INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('pump-3', 1, 2)")
         .await;
@@ -1014,7 +1024,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
 #[tokio::test]
 async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -1159,7 +1169,7 @@ async fn the_lookup_plugins_actions_are_tools_a_project_admin_alone_may_call() {
         .mount(&service)
         .await;
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -1270,7 +1280,7 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
     use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -1406,7 +1416,7 @@ async fn the_guides_are_resources_and_a_plugins_is_gone_once_it_is_removed() {
 #[tokio::test]
 async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
@@ -1517,7 +1527,7 @@ async fn a_tool_sets_a_fields_choices_and_a_value_outside_them_is_refused() {
 #[tokio::test]
 async fn an_attachment_is_set_through_its_tool_and_a_refused_value_says_why() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();

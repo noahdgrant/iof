@@ -69,7 +69,7 @@ pub(super) async fn compare_fleet(
         let changed = held.changed;
         let (moves, version) = snapshots
             .read(async move |transaction| {
-                let version = super::super::last_entry(transaction).await?;
+                let version = super::super::last_entry(transaction, &caller.project).await?;
                 let view = View::read(transaction, &caller.project, &file).await?;
                 let plan = Plan::of(&view, &caller, &file, refusals)?;
                 if expected.is_some_and(|expected| expected != plan.digest) {

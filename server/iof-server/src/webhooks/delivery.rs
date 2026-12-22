@@ -14,11 +14,12 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, StatusCode, header, redirect};
-use sqlx::AnyPool;
+
 use tokio::task::JoinSet;
 
 use crate::api::Clock;
 use crate::config;
+use crate::database::{Pool, Turn};
 
 /// How long the running dispatcher waits before it looks at the queue again.
 const TICK: Duration = Duration::from_secs(1);
@@ -36,6 +37,8 @@ pub fn sign(secret: &[u8], id: &str, timestamp: i64, body: &str) -> String {
 struct Due {
     id: i64,
     webhook: i64,
+    /// The endpoint's project, whose turn recording the attempt shares.
+    project: String,
     url: String,
     secret: Vec<u8>,
     event_id: String,
@@ -51,7 +54,7 @@ struct Failure {
 }
 
 pub struct Dispatcher {
-    pool: AnyPool,
+    pool: Pool,
     client: Client,
     settings: config::Webhooks,
     clock: Clock,
@@ -66,7 +69,7 @@ fn milliseconds(duration: Duration) -> i64 {
 }
 
 impl Dispatcher {
-    pub fn new(pool: AnyPool, settings: config::Webhooks, clock: Clock) -> Result<Self, String> {
+    pub fn new(pool: Pool, settings: config::Webhooks, clock: Clock) -> Result<Self, String> {
         let client = Client::builder()
             .timeout(settings.timeout)
             // A redirect would send the signed event to a place nobody registered.
@@ -134,7 +137,7 @@ impl Dispatcher {
     async fn due(&self, busy: &HashSet<i64>) -> Vec<Due> {
         let now = (self.clock)();
         let read: Result<Vec<Due>, sqlx::Error> = async {
-            let mut connection = self.pool.acquire().await?;
+            let mut connection = self.pool.begin(Turn::Work).await?;
             sqlx::query(
                 "DELETE FROM webhook_deliveries
                  WHERE state IN ('delivered', 'failed') AND last_attempt_at <= $1",
@@ -142,8 +145,8 @@ impl Dispatcher {
             .bind(now.saturating_sub(milliseconds(self.settings.keep)))
             .execute(&mut *connection)
             .await?;
-            sqlx::query_as(
-                "SELECT d.id, d.webhook, w.url, w.secret, d.event_id, d.body, d.attempts
+            let due = sqlx::query_as(
+                "SELECT d.id, d.webhook, w.project, w.url, w.secret, d.event_id, d.body, d.attempts
                  FROM webhooks w JOIN webhook_deliveries d ON d.id =
                      (SELECT min(id) FROM webhook_deliveries
                       WHERE webhook = w.id AND state = 'pending' AND next_attempt_at <= $1)
@@ -151,7 +154,9 @@ impl Dispatcher {
             )
             .bind(now)
             .fetch_all(&mut *connection)
-            .await
+            .await;
+            connection.commit().await?;
+            due
         }
         .await;
         match read {
@@ -258,7 +263,9 @@ impl Dispatcher {
                 )
             }
         };
-        let mut connection = self.pool.acquire().await?;
+        // The endpoint's row is its project's: a delivery whose endpoint was removed
+        // meanwhile updates nothing.
+        let mut connection = self.pool.begin(Turn::Shared(&due.project)).await?;
         sqlx::query(
             "UPDATE webhook_deliveries SET state = $1, attempts = $2, next_attempt_at = $3,
                  last_attempt_at = $4, response_status = $5, error = $6
@@ -278,7 +285,7 @@ impl Dispatcher {
             .bind(due.webhook)
             .execute(&mut *connection)
             .await?;
-        Ok(())
+        connection.commit().await
     }
 }
 

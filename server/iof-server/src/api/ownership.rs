@@ -53,7 +53,7 @@ async fn add_owner(
 ) -> Answer {
     let Path((flag, kind, id)) = path?;
     needs(&caller, Permission::FlagsOwners)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
@@ -75,7 +75,7 @@ async fn remove_owner(
 ) -> Answer {
     let Path((flag, kind, id)) = path?;
     needs(&caller, Permission::FlagsOwners)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
@@ -94,7 +94,7 @@ async fn remove_owner(
 
 async fn list_teams(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed = teams::list(&mut connection, &caller.project)
         .await
         .map_err(team_error)?;
@@ -129,7 +129,7 @@ async fn create_team(
     Body(team): Body<NewTeam>,
 ) -> Answer {
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let id = teams::create(
         &mut transaction,
         &caller.project,
@@ -157,7 +157,7 @@ async fn edit_team(
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let link = match &team.provider_group {
         None => teams::Link::Keep,
         Some(None) => teams::Link::Unlink,
@@ -180,7 +180,7 @@ async fn delete_team(
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let name = teams::delete(&mut transaction, &caller.project, id)
         .await
         .map_err(team_error)?;
@@ -206,7 +206,7 @@ async fn set_members(
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     teams::set_members(&mut transaction, &caller.project, id, &members.members)
         .await
         .map_err(team_error)?;

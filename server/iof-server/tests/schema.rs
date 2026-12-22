@@ -267,9 +267,10 @@ async fn every_table_has_the_columns_in_the_design() {
     }
 }
 
+/// SQLite's: PostgreSQL numbers sets from a sequence (IOF-408).
 #[tokio::test]
 async fn set_numbering_starts_at_zero_in_one_meta_row() {
-    let (_dir, mut connection) = migrated().await;
+    let (_dir, mut connection) = migrated_sqlite().await;
 
     let rows: Vec<(i64, i64)> = sqlx::query_as("SELECT id, last_set_number FROM meta")
         .fetch_all(&mut connection)
@@ -428,7 +429,7 @@ async fn states_the_design_does_not_allow_are_refused() {
             "INSERT INTO plugin_timers (plugin, name, due_at) VALUES (9, 't', 1)",
             "FOREIGN KEY constraint failed",
         ),
-        ("INSERT INTO meta VALUES (2, 0, 0)", "id = 1"),
+        ("UPDATE meta SET id = 2", "id = 1"),
         (
             "UPDATE devices SET key_ids = 'not json'",
             "key_ids IS NULL OR json_valid(key_ids)",

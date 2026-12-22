@@ -266,7 +266,7 @@ async fn attachments_taken(
 ) -> Result<(), Error> {
     for attachment in &template.attachments {
         if held.contains(attachment) {
-            let mut connection = api.pool.acquire().await?;
+            let mut connection = api.read().await?;
             attachments::kept(&mut connection, attachment).await?;
         } else {
             attachments::checked(api, &caller.project, attachment, On::Template(name)).await?;
@@ -277,7 +277,7 @@ async fn attachments_taken(
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT name, body, created_at FROM flag_templates WHERE project = $1 ORDER BY name",
     )
@@ -299,7 +299,7 @@ async fn show(
 ) -> Answer {
     let Path(name) = name?;
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let (template, created_at) = read(&mut connection, &caller.project, &name).await?;
     let shown = shown(&mut connection, &caller, &name, template, created_at).await?;
     Ok(Json(shown).into_response())
@@ -318,7 +318,7 @@ async fn create(
     let template = given(body)?;
     attachments_taken(&api, &caller, &name, &template, &[]).await?;
     let now = (api.clock)();
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     fits(&mut transaction, &caller.project, &template).await?;
     sqlx::query(
         "INSERT INTO flag_templates (project, name, body, created_at) VALUES ($1, $2, $3, $4)",
@@ -354,12 +354,12 @@ async fn set(
     manages(&caller)?;
     let template = given(body)?;
     let (before, _) = {
-        let mut connection = api.pool.acquire().await?;
+        let mut connection = api.read().await?;
         read(&mut connection, &caller.project, &name).await?
     };
     // What the template had stays as it was, though its plugin may refuse it now.
     attachments_taken(&api, &caller, &name, &template, &before.attachments).await?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let (_, created_at) = read(&mut transaction, &caller.project, &name).await?;
     fits(&mut transaction, &caller.project, &template).await?;
     sqlx::query("UPDATE flag_templates SET body = $1 WHERE project = $2 AND name = $3")
@@ -392,7 +392,7 @@ async fn attach(
         value,
     };
     {
-        let mut connection = api.pool.acquire().await?;
+        let mut connection = api.read().await?;
         read(&mut connection, &caller.project, &name).await?;
     }
     attachments::checked(&api, &caller.project, &attachment, On::Template(&name)).await?;
@@ -440,7 +440,7 @@ async fn changed(
     name: &str,
     change: impl FnOnce(&mut Template) -> Result<(), Error>,
 ) -> Answer {
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(caller).await?;
     let (mut template, created_at) = read(&mut transaction, &caller.project, name).await?;
     change(&mut template)?;
     write(&mut transaction, &caller.project, name, &template, true, 0).await?;
@@ -459,7 +459,7 @@ async fn remove(
 ) -> Answer {
     let Path(name) = name?;
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     lock(&mut transaction, &caller.project).await?;
     let removed = sqlx::query("DELETE FROM flag_templates WHERE project = $1 AND name = $2")
         .bind(&caller.project)
@@ -531,7 +531,7 @@ struct Requirement {
 
 async fn show_required(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let required = required(&mut connection, &caller.project).await?;
     Ok(Json(json!({"required": required})).into_response())
 }
@@ -543,7 +543,7 @@ async fn set_required(
     Body(body): Body<Requirement>,
 ) -> Answer {
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     lock(&mut transaction, &caller.project).await?;
     let was = required(&mut transaction, &caller.project).await?;
     if body.required && !was && count(&mut transaction, &caller.project).await? == 0 {
@@ -773,7 +773,7 @@ pub(super) async fn create_flags(
         device: None,
         flag: None,
     };
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(caller).await?;
     let mut caller = caller.clone();
     let mut template = Template::default();
     let mut limits = given.cloned().unwrap_or_default();

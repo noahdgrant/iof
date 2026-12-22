@@ -1,6 +1,7 @@
 //! Freezing a flag, so that no new device gets it while those that have it keep it
 //! (IOF-269 to IOF-274). See `design/freezing.md`.
 
+use iof_server_test_support::database as test_database;
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -94,7 +95,7 @@ async fn last_set_has_it(install: &Install, device: &str) -> bool {
         "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = $1",
     )
     .bind(device)
-    .fetch_one(&install.pool)
+    .fetch_one(install.pool.raw())
     .await
     .unwrap();
     listed_on(&set, "radio").unwrap().is_some()
@@ -148,7 +149,7 @@ async fn logged(install: &Install, action: &str) -> Vec<Value> {
 
 async fn count(install: &Install, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql)
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap()
 }
@@ -204,7 +205,7 @@ async fn the_set_the_server_last_made_decides_who_keeps_it_and_not_what_was_repo
     // It refused the set that has the flag on, which is still the last one made for it.
     let number: i64 =
         sqlx::query_scalar("SELECT number FROM device_sets WHERE device_id = 'refused'")
-            .fetch_one(&install.pool)
+            .fetch_one(install.pool.raw())
             .await
             .unwrap();
     let mut refusing = report("refused", 2, "1.0.0");
@@ -312,7 +313,7 @@ async fn a_device_whose_agent_reads_2_1_is_judged_as_it_and_not_by_its_set() {
             sqlx::query_scalar::<_, Vec<u8>>(
                 "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = 'd'",
             )
-            .fetch_one(&pool)
+            .fetch_one(pool.raw())
             .await
             .unwrap()
         }
@@ -850,7 +851,7 @@ async fn kept(install: &Install) -> BTreeSet<String> {
 /// Stores a set with `radio` on for each of the devices d00000 to one before `count`,
 /// which the rows say have checked in.
 async fn fleet(install: &Install, count: usize) {
-    let mut transaction = install.pool.begin().await.unwrap();
+    let mut transaction = test_database::fixture(&install.pool).await;
     for chunk in (0..count).collect::<Vec<_>>().chunks(5_000) {
         let ids: Vec<String> = chunk.iter().map(|n| format!("d{n:05}")).collect();
         sqlx::query(
@@ -994,7 +995,10 @@ async fn check_ins_do_not_wait_while_a_large_freeze_is_cleared() {
          SELECT z.project, z.flag, z.number, d.id FROM frozen_flags z
          JOIN devices d ON d.project = z.project AND d.id <> 'd1'",
     ] {
-        sqlx::query(sql).execute(&install.pool).await.unwrap();
+        sqlx::query(sql)
+            .execute(&mut *test_database::connection(&install.pool).await)
+            .await
+            .unwrap();
     }
 
     install.ok(Method::DELETE, FREEZE, None).await;
@@ -1020,7 +1024,7 @@ async fn check_ins_do_not_wait_while_a_large_freeze_is_cleared() {
 #[tokio::test]
 async fn a_freeze_in_effect_is_known_to_the_planner() {
     let install = on_for(&["d1", "d2"]).await;
-    if install.pool.acquire().await.unwrap().backend_name() == "SQLite" {
+    if install.pool.raw().acquire().await.unwrap().backend_name() == "SQLite" {
         return;
     }
 
@@ -1043,7 +1047,10 @@ async fn devices_left_by_a_freeze_that_never_took_effect_are_cleared_by_a_later_
         "INSERT INTO loose_devices (number, project, device_id)
          SELECT 5, project, id FROM devices",
     ] {
-        sqlx::query(sql).execute(&install.pool).await.unwrap();
+        sqlx::query(sql)
+            .execute(&mut *test_database::connection(&install.pool).await)
+            .await
+            .unwrap();
     }
     assert_eq!(listed(&install).await["frozen"], Value::Null);
     set_one(&install, "d1", "off").await;

@@ -393,8 +393,7 @@ fn init(config: &Path, name: &str) -> Result<(), String> {
     let token = runtime()?.block_on(async {
         database::migrate(&config.database).await?;
         let pool = database::pool(&config.database).await?;
-        let mut connection = pool.acquire().await.map_err(|error| error.to_string())?;
-        keys::create_first_admin(&mut connection, name, now).await
+        keys::create_first_admin(&pool, name, now).await
     })?;
     println!("{token}");
     eprintln!("iof-server: created the admin key \"{name}\". It is shown once: store it now.");

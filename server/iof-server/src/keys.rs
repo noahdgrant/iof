@@ -532,11 +532,12 @@ pub async fn revoke(connection: &mut AnyConnection, id: i64, now: i64) -> Result
 /// while a live system admin key exists, so it works again once none is left, such as
 /// after the last one is revoked or limited.
 pub async fn create_first_admin(
-    connection: &mut AnyConnection,
+    pool: &crate::database::Pool,
     name: &str,
     now: i64,
 ) -> Result<String, String> {
-    let mut transaction = crate::database::begin_write(connection)
+    let mut transaction = pool
+        .begin(crate::database::Turn::Install)
         .await
         .map_err(|error| error.to_string())?;
     let live: i64 = sqlx::query_scalar(

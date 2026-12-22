@@ -2,7 +2,9 @@
 //! migrated, on SQLite, where the migration builds the table again, and on PostgreSQL when
 //! `IOF_TEST_POSTGRES` is set.
 
-use sqlx::{AnyPool, Row};
+use iof_server::database::Pool;
+use iof_server_test_support::database as test_database;
+use sqlx::Row;
 
 use iof_server::database::{self, Location};
 use iof_server_test_support::database::database as location;
@@ -32,7 +34,7 @@ type Row7 = (String, String, i64, String, Option<String>, String, String);
 
 /// The server's database in `HELD`'s state, as the schema before `starts_with` holds it,
 /// migrated.
-async fn upgraded(dir: &tempfile::TempDir) -> AnyPool {
+async fn upgraded(dir: &tempfile::TempDir) -> Pool {
     let location = location(dir.path());
     let mut connection = database::open(location.clone()).await.unwrap();
     let (mut before, last) = match &location {
@@ -51,12 +53,12 @@ async fn upgraded(dir: &tempfile::TempDir) -> AnyPool {
     database::pool(location).await.unwrap()
 }
 
-async fn conditions(pool: &AnyPool) -> Vec<Row7> {
+async fn conditions(pool: &Pool) -> Vec<Row7> {
     sqlx::query(
         "SELECT project, group_name, position, target, name, op, operands \
          FROM group_conditions ORDER BY group_name, position",
     )
-    .fetch_all(pool)
+    .fetch_all(pool.raw())
     .await
     .unwrap()
     .iter()
@@ -74,7 +76,7 @@ async fn conditions(pool: &AnyPool) -> Vec<Row7> {
     .collect()
 }
 
-async fn add(pool: &AnyPool, position: i64, name: &str, op: &str) -> Result<(), sqlx::Error> {
+async fn add(pool: &Pool, position: i64, name: &str, op: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO group_conditions (project, group_name, position, name, op, operands) \
          VALUES ('default', 'any-site', $1, $2, $3, '[\"x\"]')",
@@ -82,7 +84,7 @@ async fn add(pool: &AnyPool, position: i64, name: &str, op: &str) -> Result<(), 
     .bind(position)
     .bind(name)
     .bind(op)
-    .execute(pool)
+    .execute(&mut *test_database::connection(pool).await)
     .await
     .map(drop)
 }
@@ -117,7 +119,7 @@ async fn every_condition_stays_and_the_table_keeps_its_rules() {
 
     // A group's removal still takes its conditions with it.
     sqlx::query("DELETE FROM groups WHERE name = 'north'")
-        .execute(&pool)
+        .execute(&mut *test_database::connection(&pool).await)
         .await
         .unwrap();
     assert_eq!(conditions(&pool).await, any_site);
@@ -131,7 +133,7 @@ async fn every_condition_stays_and_the_table_keeps_its_rules() {
         "INSERT INTO group_conditions (project, group_name, position, name, op, operands) \
          VALUES ('default', 'any-site', 7, NULL, 'starts_with', '[\"1.\"]')",
     )
-    .execute(&pool)
+    .execute(&mut *test_database::connection(&pool).await)
     .await;
     assert!(no_field.is_err());
     assert_eq!(conditions(&pool).await.len(), 4);

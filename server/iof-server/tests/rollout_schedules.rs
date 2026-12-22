@@ -12,6 +12,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
 use iof_server::reports;
 
+use iof_server_test_support::database as test_database;
+
 // The support is shared with the tests of plugins, which use all of it.
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
@@ -93,8 +95,7 @@ async fn report(install: &Install, device: &str, states: Vec<State>) {
         fields: None,
         take: None,
     };
-    let mut connection = install.pool.acquire().await.unwrap();
-    reports::apply(&mut connection, "default", device, Some(&report), NOW)
+    reports::apply(&install.pool, "default", device, Some(&report), NOW)
         .await
         .unwrap();
 }
@@ -1247,7 +1248,7 @@ async fn stop_writing(r: &Rollout, when: &str) {
         )
     };
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-        .execute(&r.install.pool)
+        .execute(&mut *test_database::connection(&r.install.pool).await)
         .await
         .unwrap();
 }
@@ -1259,7 +1260,10 @@ async fn take_over(r: &Rollout) {
     } else {
         "DROP TRIGGER stopped"
     };
-    sqlx::raw_sql(drop).execute(&r.install.pool).await.unwrap();
+    sqlx::raw_sql(drop)
+        .execute(&mut *test_database::connection(&r.install.pool).await)
+        .await
+        .unwrap();
     r.install.enable("rollout-schedules", false).await;
     r.install.enable("rollout-schedules", true).await;
     r.install.plugins.run_due().await;
@@ -1439,7 +1443,7 @@ async fn a_schedule_and_a_schedule_template_go_on_in_their_project_under_its_new
     r.create(&[(50, 60), (100, 0)], 0, None).await;
     let generation = || async {
         let row: (i64, i64) = sqlx::query_as("SELECT generation, started FROM plugins")
-            .fetch_one(&r.install.pool)
+            .fetch_one(r.install.pool.raw())
             .await
             .unwrap();
         row

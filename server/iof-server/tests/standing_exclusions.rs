@@ -79,7 +79,7 @@ async fn gets(install: &Install, device: &str, flag: &str, first: bool) -> bool 
         "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = $1",
     )
     .bind(device)
-    .fetch_one(&install.pool)
+    .fetch_one(install.pool.raw())
     .await
     .unwrap();
     listed_on(&set, flag).unwrap().is_some()
@@ -576,7 +576,7 @@ async fn an_export_carries_the_exclusions_into_a_fresh_project_that_resolves_the
             "SELECT bytes FROM device_sets WHERE project = 'lab' AND device_id = $1",
         )
         .bind(device)
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
         assert_eq!(listed_on(&set, "radio").unwrap().is_some(), on, "{device}");
@@ -884,7 +884,7 @@ async fn a_value_a_device_reports_moves_it_out_of_an_exclusion_unasked() {
         let set: Vec<u8> = sqlx::query_scalar(
             "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = 'd1'",
         )
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
         listed_on(&set, "radio").unwrap().is_some()

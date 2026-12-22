@@ -29,7 +29,7 @@ pub(super) fn routes() -> Router<Api> {
 /// Lists the projects the caller can act in: every one for a system admin, a key's own,
 /// or those a person has a role in. A person with a role in none is refused.
 async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed: Vec<Project> = if caller.system_admin {
         projects::list(&mut connection).await?
     } else {
@@ -52,7 +52,7 @@ async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Call
 /// configuration gives it, or `null` where it gives none (IOF-190).
 async fn show_project(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let created_at: Option<i64> =
         sqlx::query_scalar("SELECT created_at FROM projects WHERE name = $1")
             .bind(&caller.project)
@@ -89,7 +89,7 @@ async fn create_project(
     Body(project): Body<NewProject>,
 ) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     let created = projects::create(&mut transaction, &project.name, (api.clock)())
         .await
         .map_err(project_error)?;
@@ -138,7 +138,7 @@ async fn rename_project(
     {
         return Err(configured("an [[oidc.map]] entry"));
     }
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     // The default project signs with [signer], so a table of its new name would give it two.
     if signing.projects.contains_key(&to) && projects::is_default(&mut transaction, &from).await? {
         return Err(Error::Conflict(format!(
@@ -170,7 +170,7 @@ async fn rename_project(
 
 async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let rows: Vec<LogRow> = sqlx::query_as(
         "SELECT id, at, by_name, by_kind, by_id, action, detail FROM install_log ORDER BY id",
     )
@@ -193,7 +193,7 @@ async fn set_system_admin(
 ) -> Answer {
     let Path(id) = id?;
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     people::set_system_admin(&mut transaction, id, asked.system_admin)
         .await
         .map_err(person_error)?;

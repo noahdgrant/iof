@@ -74,12 +74,12 @@ async fn managing(
 ) -> Result<(String, Transaction<'static, Any>), Error> {
     let Path(name) = name?;
     allowed(roles::system_admin(caller))?;
-    Ok((name, api.begin().await?))
+    Ok((name, api.begin_install().await?))
 }
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let mut installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
     signers(&api, &mut connection, &mut installed).await?;
     Ok(Json(json!({"plugins": installed})).into_response())
@@ -92,7 +92,7 @@ async fn show(
 ) -> Answer {
     let Path(name) = name?;
     allowed(roles::system_admin(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let mut installed = plugins::show(&mut connection, &name)
         .await
         .map_err(plugin_error)?;
@@ -175,7 +175,7 @@ async fn install(
         )
         .await
         .map_err(plugin_error)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     let mut installed = plugins::install(
         &mut transaction,
         actor(&caller),
@@ -212,7 +212,7 @@ async fn upgrade(
         .fetch_update(&name, asked.publisher.as_deref())
         .await
         .map_err(plugin_error)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     plugins::update(
         &mut transaction,
         actor(&caller),
@@ -233,7 +233,7 @@ async fn upgrade(
 
 async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed = publishers::list(&mut connection, api.plugins.sources())
         .await
         .map_err(plugin_error)?;
@@ -246,7 +246,7 @@ async fn add_publisher(
     Body(entry): Body<Entry>,
 ) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin_install().await?;
     let added = publishers::add(
         &mut transaction,
         api.plugins.sources(),
@@ -393,7 +393,7 @@ async fn set_settings(
 /// needs what it says it needs.
 async fn list_actions(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
     let actions: Vec<Value> = installed
         .into_iter()
@@ -422,7 +422,7 @@ async fn act(
     Body(body): Body<Value>,
 ) -> Answer {
     let Path((name, action)) = path?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.read().await?;
     let plugin = plugins::show(&mut transaction, &name)
         .await
         .map_err(plugin_error)?;
@@ -516,7 +516,7 @@ async fn act(
         .map_err(Error::Conflict)?;
     let answer = answer.map_err(Error::BadRequest)?;
     if let Some(detail) = target {
-        let mut transaction = api.begin().await?;
+        let mut transaction = api.begin(&caller).await?;
         api.log(&mut transaction, &caller, "plugin_action", detail)
             .await?;
         transaction.commit().await?;

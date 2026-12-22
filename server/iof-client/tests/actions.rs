@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 
 use iof_client::{
     ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook, DeclaringVersion,
@@ -38,7 +38,7 @@ struct Server {
     _dir: tempfile::TempDir,
     url: String,
     key: String,
-    pool: AnyPool,
+    pool: Pool,
     client: Client,
 }
 
@@ -49,7 +49,7 @@ impl Server {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::fixture(&pool).await;
         let (_, key) = keys::create(
             &mut connection,
             "alice",
@@ -60,6 +60,7 @@ impl Server {
         )
         .await
         .unwrap();
+        connection.commit().await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = api::router(pool.clone(), false, Arc::new(|| NOW), Vec::new());
@@ -78,7 +79,7 @@ impl Server {
     async fn device(&self, id: &str) {
         sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES ($1, 1, 2)")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *test_database::connection(&self.pool).await)
             .await
             .unwrap();
     }
@@ -90,10 +91,17 @@ impl Server {
             name: name.to_owned(),
             groups: vec![],
         };
-        let mut connection = self.pool.acquire().await.unwrap();
-        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
-            .await
-            .unwrap()
+        iof_server::people::sign_in(
+            &self.pool,
+            "https://id.example",
+            &identity,
+            &[],
+            NOW,
+            i64::MAX,
+        )
+        .await
+        .unwrap()
+        .person
     }
 
     /// The JSON the server answers a request with, read without the client.
@@ -125,7 +133,7 @@ impl Server {
                  protocol_major = 1, protocol_minor = 0, key_ids = '[4]', held_set = 8,
                  declared_flags = '[[\"dark-mode\", true]]' WHERE id = 'pump-3'",
         )
-        .execute(&self.pool)
+        .execute(&mut *test_database::connection(&self.pool).await)
         .await
         .unwrap();
         sqlx::query(
@@ -133,7 +141,7 @@ impl Server {
                  (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
              VALUES ('pump-3', 'dark-mode', 'reverted', 1, 'reset', 4)",
         )
-        .execute(&self.pool)
+        .execute(&mut *test_database::connection(&self.pool).await)
         .await
         .unwrap();
         sqlx::query(
@@ -141,7 +149,7 @@ impl Server {
              VALUES ('pump-3', 9, $1, $1, 4, 'too_large')",
         )
         .bind(vec![0u8])
-        .execute(&self.pool)
+        .execute(&mut *test_database::connection(&self.pool).await)
         .await
         .unwrap();
         self.client
@@ -809,7 +817,7 @@ async fn close_reopen_and_delete_a_declared_flag() {
         "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
              declared_flags) VALUES ('d1', 0, 0, '1.0.0', '[[\"dark-mode\", false]]')",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     let state = async || client.flags().await.unwrap().flags[0].state;
@@ -855,7 +863,7 @@ async fn stale_flags_sends_each_criterion() {
         sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
             .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
             .bind(name)
-            .execute(&server.pool)
+            .execute(&mut *test_database::connection(&server.pool).await)
             .await
             .unwrap();
     }
@@ -866,7 +874,7 @@ async fn stale_flags_sends_each_criterion() {
              VALUES ($1, 0, 0, '1.0.0', '[[\"on-most\", false], [\"on-few\", false]]')",
         )
         .bind(format!("d{device}"))
-        .execute(&server.pool)
+        .execute(&mut *test_database::connection(&server.pool).await)
         .await
         .unwrap();
     }
@@ -881,7 +889,7 @@ async fn stale_flags_sends_each_criterion() {
         )
         .bind(device)
         .bind(flag)
-        .execute(&server.pool)
+        .execute(&mut *test_database::connection(&server.pool).await)
         .await
         .unwrap();
     }
@@ -1017,7 +1025,7 @@ async fn standing_exclusions_are_previewed_added_listed_and_removed_through_the_
     sqlx::query(
         "UPDATE devices SET declared_flags = '[[\"dark-mode\",false],[\"night-mode\",false]]'",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     client
@@ -1504,14 +1512,14 @@ async fn devices_device_request_report_and_remove_device() {
              protocol_major = 1, protocol_minor = 2, key_ids = '[1, 2]', held_set = 7,
              declared_flags = '[[\"dark-mode\", false], [\"legacy\", true]]'",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number)
          VALUES ('sensor-17', 'dark-mode', 'reverted', 'failure', 3)",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     let mut device = Device {
@@ -1753,7 +1761,7 @@ async fn flag_and_flag_status_read_one_flag_and_its_devices() {
         .unwrap();
     server.device("sensor-17").await;
     sqlx::query("UPDATE devices SET declared_flags = '[[\"night-mode\",false]]'")
-        .execute(&server.pool)
+        .execute(&mut *test_database::connection(&server.pool).await)
         .await
         .unwrap();
 
@@ -2199,10 +2207,11 @@ async fn teams_are_made_renamed_given_members_listed_and_removed() {
 impl Server {
     /// A new system admin key named `name`.
     async fn admin(&self, name: &str) -> String {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::fixture(&self.pool).await;
         let (_, token) = keys::create_system_admin(&mut connection, name, "test", 0)
             .await
             .unwrap();
+        connection.commit().await.unwrap();
         token
     }
 
@@ -2862,11 +2871,11 @@ async fn a_prefix_condition_is_set_and_read_through_the_client() {
 async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::fixture(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", NOW)
         .await
         .unwrap();
-    drop(connection);
+    connection.commit().await.unwrap();
     let admin = client(&server.url, &root);
     let refused = server.client.plugins().await.unwrap_err();
     assert_eq!(refused.status(), Some(403));
@@ -2941,11 +2950,11 @@ async fn publishers_are_trusted_and_removed_and_a_source_is_refused_through_the_
     use iof_client::{RemovedPublisher, publisher_fingerprint};
 
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::fixture(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", NOW)
         .await
         .unwrap();
-    drop(connection);
+    connection.commit().await.unwrap();
     let admin = client(&server.url, &root);
     let key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
     let fingerprint = publisher_fingerprint(key).unwrap();
@@ -2996,7 +3005,10 @@ async fn a_reported_fields_source_and_time_are_shown() {
         "INSERT INTO device_fields (project, device_id, name, value, set_at)
          VALUES ('default', 'd1', 'channel', 'beta', 7), ('default', 'd1', 'site', 'oslo', 9)",
     ] {
-        sqlx::query(statement).execute(&server.pool).await.unwrap();
+        sqlx::query(statement)
+            .execute(&mut *test_database::connection(&server.pool).await)
+            .await
+            .unwrap();
     }
 
     let device = server.client.device("d1").await.unwrap();
@@ -3098,7 +3110,7 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
         "INSERT INTO device_fields (project, device_id, name, value, set_at) \
          VALUES ('default', 'd1', 'channel', 'beta', 5)",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     let device = client.device("d1").await.unwrap();
@@ -3171,7 +3183,7 @@ async fn a_field_that_makes_groups_is_marked_listed_and_its_groups_removed_throu
         "INSERT INTO groups (name, created_at, project, made_by) \
          VALUES ('site=oslo', 1, 'default', 'site')",
     )
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     let groups = client.groups().await.unwrap().groups;
@@ -3433,14 +3445,17 @@ async fn each_device_filter_narrows_the_list() {
              (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
          VALUES ('d-reverted', 'dark-mode', 'reverted', 0, 'reset', 1)",
     ] {
-        sqlx::query(statement).execute(&server.pool).await.unwrap();
+        sqlx::query(statement)
+            .execute(&mut *test_database::connection(&server.pool).await)
+            .await
+            .unwrap();
     }
     sqlx::query(
         "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
          VALUES ('d-refused', 1, $1, $1, 1, 'signature')",
     )
     .bind(vec![0_u8; 32])
-    .execute(&server.pool)
+    .execute(&mut *test_database::connection(&server.pool).await)
     .await
     .unwrap();
     client.create_group("lab").await.unwrap();

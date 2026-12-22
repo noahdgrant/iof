@@ -15,6 +15,8 @@ use iof_server::reports;
 use iof_server::sets::check_in;
 use iof_server::signer::Signer;
 
+use iof_server_test_support::database as test_database;
+
 // The support is shared with the tests of plugins, which use all of it.
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
@@ -61,8 +63,7 @@ fn full(device: &str, firmware: &str, flags: &[&str], on: &[&str]) -> Report {
 
 async fn device(install: &Install, id: &str, firmware: &str, flags: &[&str], on: &[&str]) {
     let report = full(id, firmware, flags, on);
-    let mut connection = install.pool.acquire().await.unwrap();
-    reports::apply(&mut connection, "default", id, Some(&report), NOW)
+    reports::apply(&install.pool, "default", id, Some(&report), NOW)
         .await
         .unwrap();
 }
@@ -347,14 +348,43 @@ async fn sent(install: &Install, now: i64, report: Option<&Report>) -> Vec<u8> {
         .await
         .unwrap()
         .expect("a set");
-    open_sign1(&message).1
+    let payload = open_sign1(&message).1;
+    let mut decoder = minicbor::Decoder::new(&payload);
+    decoder.map().unwrap();
+    for _ in 0..2 {
+        decoder.skip().unwrap();
+        decoder.skip().unwrap();
+    }
+    decoder.skip().unwrap();
+    let number = decoder.u64().unwrap();
+    NUMBERS.with_borrow_mut(|numbers| numbers.push((now, number)));
+    payload
 }
 
-fn set(number: i64, flags: &[&str], full_report: bool) -> FlagSet {
+thread_local! {
+    /// When each set `sent` gave was built, and its number.
+    static NUMBERS: std::cell::RefCell<Vec<(i64, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The number of the set built at `at`: on SQLite the time, on PostgreSQL the next of its
+/// sequence (IOF-408), as `sent` recorded it.
+fn n(at: i64) -> u64 {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_none() {
+        return at as u64;
+    }
+    NUMBERS.with_borrow(|numbers| {
+        let found = numbers.iter().rev().find(|(built, _)| *built == at);
+        found
+            .unwrap_or_else(|| panic!("no set was built at {at}"))
+            .1
+    })
+}
+
+fn set(at: i64, flags: &[&str], full_report: bool) -> FlagSet {
     FlagSet {
         protocol: Protocol::V1,
         device_id: "d1".to_owned(),
-        number: number as u64,
+        number: n(at),
         flags: flags
             .iter()
             .map(|name| Flag {
@@ -386,20 +416,22 @@ async fn a_set_lists_a_flag_closed_as_kept_on_and_leaves_out_one_closed_as_dropp
     );
 
     moved(&install, "radio", "kept").await;
+    let got = sent(&install, NOW + 1, None).await;
     let mut kept = set(NOW + 1, &["radio"], false);
     kept.flags[0].limits = vec![Limit::Range {
         min: Version::parse("1.0.0"),
         max: None,
     }];
-    assert_eq!(sent(&install, NOW + 1, None).await, encode(&kept));
+    assert_eq!(got, encode(&kept));
 
     // Disabled, it is listed so; dropped, it is not listed, disabled or not.
     install
         .ok(Method::PUT, "/v1/flags/radio/disable", None)
         .await;
+    let got = sent(&install, NOW + 2, None).await;
     let mut disabled = set(NOW + 2, &[], false);
     disabled.disabled = vec!["radio".to_owned()];
-    assert_eq!(sent(&install, NOW + 2, None).await, encode(&disabled));
+    assert_eq!(got, encode(&disabled));
     moved(&install, "radio", "active").await;
     moved(&install, "radio", "dropped").await;
     assert_eq!(
@@ -418,8 +450,7 @@ async fn reporting(install: &Install, id: &str, firmware: &str, state: FlagState
     report.states[0].state = state;
     report.states[0].revert_reason = reverted.then_some(RevertReason::Reset);
     report.states[0].revert_number = reverted.then_some(1);
-    let mut connection = install.pool.acquire().await.unwrap();
-    reports::apply(&mut connection, "default", id, Some(&report), NOW)
+    reports::apply(&install.pool, "default", id, Some(&report), NOW)
         .await
         .unwrap();
 }
@@ -772,7 +803,7 @@ async fn hooks_decide_on_closing_as_kept_and_reopening_a_dropped_flag_and_on_no_
     // One closed as kept is reopened with every hook denying.
     install.flag("stays").await;
     sqlx::query("UPDATE flags SET state = 'kept' WHERE name = 'stays'")
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     moved(&install, "stays", "active").await;
@@ -879,7 +910,7 @@ async fn deleting_a_declared_flag_needs_force_and_its_name_is_never_used_again()
         "INSERT INTO devices (id, first_check_in, last_check_in, declared_flags)
          VALUES ('bare', 0, 0, '[[\"radio\", false]]')",
     )
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
 
@@ -957,8 +988,7 @@ async fn a_name_stays_taken_whichever_way_a_device_once_declared_the_flag() {
         report
     };
     let apply = async |report: &Report| {
-        let mut connection = install.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, "default", "d1", Some(report), NOW)
+        reports::apply(&install.pool, "default", "d1", Some(report), NOW)
             .await
             .unwrap();
     };
@@ -1038,8 +1068,7 @@ async fn a_report_that_arrives_as_the_flag_is_deleted_leaves_its_name_taken() {
         gone.sequence = 2;
         let path = format!("/v1/flags/{flag}?force=true");
         let report = async {
-            let mut connection = install.pool.acquire().await.unwrap();
-            reports::apply(&mut connection, "default", &device_id, Some(&gone), NOW)
+            reports::apply(&install.pool, "default", &device_id, Some(&gone), NOW)
                 .await
                 .unwrap();
         };

@@ -22,7 +22,7 @@ use iof_server::{api, database, keys};
 struct Server {
     _dir: tempfile::TempDir,
     url: String,
-    pool: sqlx::AnyPool,
+    pool: iof_server::database::Pool,
 }
 
 impl Server {
@@ -43,12 +43,13 @@ impl Server {
     }
 
     async fn key(&self, name: &str, role: Role) -> String {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::fixture(&self.pool).await;
         let kind = keys::Kind::Operator;
-        keys::create(&mut connection, name, kind, Some(role), "test", 0)
+        let (_, key) = keys::create(&mut connection, name, kind, Some(role), "test", 0)
             .await
-            .unwrap()
-            .1
+            .unwrap();
+        connection.commit().await.unwrap();
+        key
     }
 
     fn iof(&self, key: &str) -> Command {
@@ -159,11 +160,11 @@ async fn a_refused_call_answers_the_apis_refusal() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_acts_in_the_tools_project_else_iof_project() {
     let server = Server::start().await;
-    let mut connection = server.pool.acquire().await.unwrap();
+    let mut connection = test_database::fixture(&server.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 0)
         .await
         .unwrap();
-    drop(connection);
+    connection.commit().await.unwrap();
     for name in ["pump", "sensor"] {
         server.client(&root).create_project(name).await.unwrap();
     }

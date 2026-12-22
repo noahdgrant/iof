@@ -371,7 +371,7 @@ pub(super) async fn edit_field(
     let Path((target, name)) = path?;
     defines(&caller)?;
     let project = caller.project.clone();
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let (before, after) = edited(&mut transaction, &project, (target, &name), edit).await?;
     if before == after {
         return no_content();

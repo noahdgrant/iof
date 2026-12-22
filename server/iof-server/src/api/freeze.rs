@@ -70,7 +70,7 @@ async fn freeze(
 ) -> Answer {
     let Path(name) = name?;
     let project = caller.project.clone();
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     if let Some(current) = may_freeze(&mut transaction, &caller, &name).await? {
         let devices = freezes::count(&mut transaction, &project, &name, current).await?;
         return Ok(Json(json!({"devices": devices})).into_response());
@@ -80,7 +80,7 @@ async fn freeze(
 
     let written = write(&api, &caller, &name, freeze).await;
     if written.is_err() {
-        let mut transaction = api.begin().await?;
+        let mut transaction = api.begin(&caller).await?;
         freezes::abandon(&mut transaction, freeze).await?;
         transaction.commit().await?;
     }
@@ -102,13 +102,15 @@ async fn write(api: &Api, caller: &Caller, name: &str, freeze: i64) -> Result<i6
                 freezes::slice(transaction, &project, &flag, &from).await
             })
             .await?;
-        let mut transaction = api.begin().await?;
+        let mut transaction = api.begin(caller).await?;
         freezes::add(&mut transaction, &caller.project, name, freeze, &slice.on).await?;
         transaction.commit().await?;
         after = slice.next;
     }
 
-    let mut transaction = api.begin().await?;
+    // Outside the step's transaction, so its lock on the table ends with it.
+    freezes::sample(&api.pool).await?;
+    let mut transaction = api.begin(caller).await?;
     // Both may have changed while the devices were written.
     let caller = api.current(&mut transaction, caller).await?;
     if let Some(current) = may_freeze(&mut transaction, &caller, name).await? {
@@ -156,14 +158,14 @@ async fn unfreeze(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let needs = may_unfreeze(&mut transaction, &caller, &name).await?;
     let detail = json!({"flag": name});
     let asking = Proposed::new(&name, "unfreeze_flag", detail.clone(), Change::Unfreeze);
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
         .await?;
-    freezes::end(&mut transaction, &caller.project, &name).await?;
+    freezes::end(&mut transaction, &caller.project, &name, (api.clock)()).await?;
     api.log(&mut transaction, &caller, "unfreeze_flag", detail)
         .await?;
     transaction.commit().await?;

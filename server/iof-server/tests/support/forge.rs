@@ -1,12 +1,13 @@
 //! A forge made for the test, whose releases are published on the local HTTPS source.
 
+use iof_server_test_support::database as test_database;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use iof_server::database::Pool;
 use iof_server::plugins::forge::{Asset, Forge, Listing, Release, Repository};
 use iof_server::plugins::source::Settings;
-use sqlx::AnyPool;
 
 use super::source::{Source, sha256};
 
@@ -15,7 +16,7 @@ pub struct FakeForge {
     releases: Mutex<HashMap<String, Vec<Release>>>,
     listed: AtomicUsize,
     /// A statement run while the releases are listed, as another admin's change would be.
-    meanwhile: Mutex<Option<(AnyPool, &'static str)>>,
+    meanwhile: Mutex<Option<(Pool, &'static str)>>,
 }
 
 /// One plugin of a release.
@@ -69,7 +70,7 @@ impl FakeForge {
         }
     }
 
-    pub fn meanwhile(&self, pool: AnyPool, statement: &'static str) {
+    pub fn meanwhile(&self, pool: Pool, statement: &'static str) {
         *self.meanwhile.lock().unwrap() = Some((pool, statement));
     }
 
@@ -87,7 +88,10 @@ impl Forge for FakeForge {
         let meanwhile = self.meanwhile.lock().unwrap().take();
         Box::pin(async move {
             if let Some((pool, statement)) = meanwhile {
-                sqlx::query(statement).execute(&pool).await.unwrap();
+                sqlx::query(statement)
+                    .execute(&mut *test_database::connection(&pool).await)
+                    .await
+                    .unwrap();
             }
             found.ok_or_else(|| format!("unreachable: there is no public repository {key}"))
         })

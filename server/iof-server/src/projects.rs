@@ -137,7 +137,7 @@ pub async fn rename(connection: &mut AnyConnection, from: &str, to: &str) -> Res
     if exists(connection, to).await? {
         return Err(Error::NameInUse(to.to_owned()));
     }
-    let sqlite = connection.backend_name() == "SQLite";
+    let sqlite = !crate::database::is_postgres(connection);
     let (defer, tables) = if sqlite {
         (
             "PRAGMA defer_foreign_keys = ON",

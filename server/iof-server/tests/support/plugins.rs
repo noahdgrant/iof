@@ -12,8 +12,8 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::vectors;
@@ -152,7 +152,7 @@ pub const TIMEOUT: u64 = 60_000;
 
 pub struct Install {
     pub dir: Arc<tempfile::TempDir>,
-    pub pool: AnyPool,
+    pub pool: Pool,
     pub plugins: Plugins,
     /// The operator API, the check-in call and the MCP server.
     pub router: Router,
@@ -194,7 +194,7 @@ impl Install {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::fixture(&pool).await;
         let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
@@ -203,7 +203,7 @@ impl Install {
                 .await
                 .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
-        drop(connection);
+        connection.commit().await.unwrap();
         let key = dir.path().join("signing.pem");
         std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -213,7 +213,7 @@ impl Install {
 
     fn serve(
         dir: Arc<tempfile::TempDir>,
-        pool: AnyPool,
+        pool: Pool,
         options: Options,
         root: String,
         connector: String,

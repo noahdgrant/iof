@@ -179,7 +179,7 @@ pub(super) fn defines(caller: &Caller) -> Result<(), Error> {
 /// Every definition, by what carries it.
 async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let names =
         "SELECT name FROM field_definitions WHERE project = $1 AND target = $2 ORDER BY name";
     let mut listed = serde_json::Map::new();
@@ -658,7 +658,7 @@ async fn create_field(
 ) -> Answer {
     defines(&caller)?;
     let field = body.checked().map_err(Error::BadRequest)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     field
         .write(&mut transaction, &caller.project, (api.clock)())
         .await?;
@@ -770,7 +770,7 @@ async fn delete_field(
     let Path((target, name)) = path?;
     defines(&caller)?;
     let on = target.as_str();
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     defined(&mut transaction, &caller.project, target, &name).await?;
     let (values, groups): (&str, Vec<String>) = match target {
         Target::Device => (
@@ -1007,7 +1007,7 @@ async fn set_flag_fields(
 ) -> Answer {
     let Path(name) = name?;
     needs(&caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_own(&mut transaction, &caller, &name).await?;
     fitting(&mut transaction, &caller.project, Target::Flag, &new.fields).await?;
     sqlx::query("DELETE FROM flag_fields WHERE project = $1 AND flag = $2")

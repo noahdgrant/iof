@@ -124,10 +124,16 @@ fn payload(body: &str) -> Vec<u8> {
     open_sign1(&BASE64.decode(set).unwrap()).1
 }
 
-/// The number of a set: the uint after key 2 of its payload, 0x1b and eight bytes.
+/// The number of a set: the uint after key 2 of its payload.
 fn number(payload: &[u8]) -> u64 {
-    let at = payload.windows(2).position(|w| w == [0x02, 0x1b]).unwrap() + 2;
-    u64::from_be_bytes(payload[at..at + 8].try_into().unwrap())
+    let mut payload = minicbor::Decoder::new(payload);
+    payload.map().unwrap();
+    for key in 0..2 {
+        assert_eq!(payload.u8().unwrap(), key);
+        payload.skip().unwrap();
+    }
+    assert_eq!(payload.u8().unwrap(), 2);
+    payload.u64().unwrap()
 }
 
 /// A CBOR text string of fewer than 24 bytes.

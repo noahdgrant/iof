@@ -154,6 +154,32 @@ async fn make_one(
         return Ok(Outcome::Taken);
     }
     if let Some(max) = max {
+        // The field's definition, held to the end, so check-ins that would each make one of
+        // its groups count them one at a time and none makes one past `max`. The other
+        // check-ins' `FOR KEY SHARE` on it, through their values, does not stop it.
+        let lock = format!(
+            "SELECT name FROM field_definitions
+             WHERE project = $1 AND target = 'device' AND name = $2{}",
+            crate::database::for_no_key_update(connection)
+        );
+        sqlx::query(sqlx::AssertSqlSafe(lock))
+            .bind(project)
+            .bind(field)
+            .execute(&mut *connection)
+            .await?;
+        // Looked for again: the check-in it waited for may have made this very group,
+        // which is then there, not one past the cap.
+        let found: Option<Option<String>> =
+            sqlx::query_scalar("SELECT made_by FROM groups WHERE project = $1 AND name = $2")
+                .bind(project)
+                .bind(group)
+                .fetch_optional(&mut *connection)
+                .await?;
+        match found {
+            Some(Some(made_by)) if made_by == field => return Ok(Outcome::There),
+            Some(_) => return Ok(Outcome::Taken),
+            None => {}
+        }
         let made: i64 =
             sqlx::query_scalar("SELECT count(*) FROM groups WHERE project = $1 AND made_by = $2")
                 .bind(project)

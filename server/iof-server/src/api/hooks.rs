@@ -740,7 +740,7 @@ impl Api {
             }
         }
 
-        let mut transaction = self.begin().await?;
+        let mut transaction = self.begin(caller).await?;
         if !denied.is_empty() {
             for record in denied {
                 self.log(&mut transaction, caller, "deny_change", record)
@@ -871,7 +871,7 @@ fn recorded(id: i64, registration: &Registration) -> Value {
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     manages(&caller)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed = decision_hooks::list(&mut connection, &caller.project)
         .await
         .map_err(hook_error)?;
@@ -896,7 +896,7 @@ async fn create(
     Body(registration): Body<Registration>,
 ) -> Answer {
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let created = decision_hooks::create(
         &mut transaction,
         &caller.project,
@@ -921,7 +921,7 @@ async fn update(
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     decision_hooks::update(
         &mut transaction,
         &caller.project,
@@ -945,7 +945,7 @@ async fn remove(
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let url = decision_hooks::remove(&mut transaction, &caller.project, id)
         .await
         .map_err(hook_error)?;

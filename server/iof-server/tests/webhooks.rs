@@ -13,8 +13,8 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tokio::io::AsyncReadExt;
 use tower::ServiceExt;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
@@ -38,7 +38,7 @@ const START: i64 = 1_764_633_600_000;
 /// deliveries kept for an hour, and http endpoints allowed for the receivers here.
 struct Install {
     _dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     clock: Arc<AtomicI64>,
     router: Router,
     dispatcher: Arc<Dispatcher>,
@@ -65,7 +65,7 @@ impl Install {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
@@ -112,7 +112,7 @@ impl Install {
 
     /// Registers an endpoint of `project` and returns its ID and secret.
     async fn endpoint(&self, project: &str, url: &str, events: &[&str]) -> (i64, String) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         let events: Vec<String> = events.iter().map(|event| (*event).to_owned()).collect();
         let registration = Registration { allow_http: true };
         let created = webhooks::create(&mut connection, project, url, &events, registration, START)
@@ -132,9 +132,8 @@ impl Install {
     }
 
     async fn report(&self, report: Report) {
-        let mut connection = self.pool.acquire().await.unwrap();
         let device = report.device_id.clone();
-        reports::apply(&mut connection, "default", &device, Some(&report), START)
+        reports::apply(&self.pool, "default", &device, Some(&report), START)
             .await
             .unwrap();
     }
@@ -392,7 +391,7 @@ async fn a_plugins_events_reach_the_endpoints_that_chose_plugin_events() {
     install
         .endpoint("default", &disabled.uri(), &["flag.disabled"])
         .await;
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     webhooks::emit(
         &mut connection,
         "default",
@@ -558,7 +557,7 @@ async fn a_refused_set_makes_one_event_for_each_new_refusal() {
          VALUES ('d1', 7, $1, $1, 1)",
     )
     .bind(vec![0u8])
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     let refusing = |sequence, set, reason| Report {
@@ -598,12 +597,10 @@ async fn a_device_s_first_check_in_makes_one_event_and_again_once_it_is_removed(
     install
         .endpoint("default", &new.uri(), &["device.first_check_in"])
         .await;
-    let mut connection = install.pool.acquire().await.unwrap();
     // A check-in without a report records the device as well.
-    reports::apply(&mut connection, "default", "d2", None, START)
+    reports::apply(&install.pool, "default", "d2", None, START)
         .await
         .unwrap();
-    drop(connection);
 
     install.report(report(1, true, vec![])).await;
     install.report(report(2, false, vec![])).await;
@@ -643,7 +640,7 @@ async fn a_reset_device_s_refusal_makes_one_event() {
          VALUES ('d1', 7, $1, $1, 1)",
     )
     .bind(vec![0u8])
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     // Asks for a full report, which is when an older report's refusal is taken.
@@ -858,7 +855,7 @@ async fn changing_a_failing_endpoint_ends_its_hold() {
     install.flag("default", "dark-mode").await;
     install.at(0).await;
 
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     let events = ["flag.created".to_owned()];
     let registration = Registration { allow_http: true };
     webhooks::update(
@@ -880,9 +877,9 @@ async fn changing_a_failing_endpoint_ends_its_hold() {
 }
 
 /// Makes saving the result of any delivery to the endpoint `id` fail, as a full disk would.
-async fn refuse_records(pool: &AnyPool, id: i64) {
+async fn refuse_records(pool: &Pool, id: i64) {
     // The two databases write a trigger differently.
-    let trigger = if pool.connect_options().database_url.scheme() == "sqlite" {
+    let trigger = if pool.raw().connect_options().database_url.scheme() == "sqlite" {
         format!(
             "CREATE TRIGGER full_disk BEFORE UPDATE ON webhook_deliveries WHEN OLD.webhook = {id}
              BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
@@ -896,7 +893,7 @@ async fn refuse_records(pool: &AnyPool, id: i64) {
         )
     };
     sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
-        .execute(pool)
+        .execute(&mut *test_database::connection(pool).await)
         .await
         .unwrap();
 }
@@ -999,7 +996,7 @@ async fn the_latest_hundred_deliveries_are_listed_newest_first() {
     let (id, _) = install
         .endpoint("default", "http://127.0.0.1:1", &["plugin"])
         .await;
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     for number in 0..101 {
         let event = format!("plugin.n{number}");
         webhooks::emit(&mut connection, "default", &event, json!({}), START)
@@ -1089,7 +1086,7 @@ async fn a_silent_endpoint_delays_no_change_check_in_or_other_endpoint() {
     install
         .endpoint("default", &healthy.url, &["flag.disabled"])
         .await;
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     let (_, connector) = keys::create(
         &mut connection,
         "lwm2m",

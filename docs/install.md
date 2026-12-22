@@ -226,7 +226,7 @@ Plugins add to what the server does. It runs each in a sandbox, with only what y
 
 ## Import and export
 
-`iof import` sets up flags, groups, settings and field values from one file, and `iof export` writes one. A file travels in one request, so `max_body_bytes` must be at least its size and `request_timeout_seconds` enough to apply it. Check-ins wait while it is applied. The [import guide](import.md) describes the format and how to [split a large fleet](import.md#a-large-fleet).
+`iof import` sets up flags, groups, settings and field values from one file, and `iof export` writes one. A file travels in one request, so `max_body_bytes` must be at least its size and `request_timeout_seconds` enough to apply it. Check-ins wait while it is applied: on PostgreSQL, only those of its project. The [import guide](import.md) describes the format and how to [split a large fleet](import.md#a-large-fleet).
 
 ## AI agents
 
@@ -299,7 +299,7 @@ One copy at a time sends webhooks and runs plugins' timers, and another takes ov
 
 Copies may start at once: they join and apply their files one at a time. A copy that cannot reach PostgreSQL because it is down, restarting or full tries again, waiting longer each time: for a limited number of attempts as it starts, and for as long as that lasts once it serves. Any other failure, such as a refused password, stops it, so run each copy under something that restarts it.
 
-Set `tcp_keepalives_idle` and `tcp_keepalives_interval` on PostgreSQL, so that it notices a copy cut off from it soon: by default it can take very long. The copies take the database in turn, so more copies do not make the database do more work at once.
+Set `tcp_keepalives_idle` and `tcp_keepalives_interval` on PostgreSQL, so that it notices a copy cut off from it soon: by default it can take very long. Check-ins of one project share its turn, so a check-in on one copy no longer waits for check-ins on the others: only for one of the same device, for a change of its project, and for the requests ahead of it on its own copy. A change in a project waits for the check-ins of that project under way, and they wait for it; a change to the install, such as to a plugin or a project's name, waits for everything under way.
 
 ## Back up and upgrade
 

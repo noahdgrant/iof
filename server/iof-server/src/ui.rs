@@ -19,7 +19,8 @@ use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, Uri, header};
 use axum::response::Response;
 use sha2::{Digest, Sha256};
-use sqlx::AnyPool;
+
+use crate::database::Pool;
 
 use crate::api::Clock;
 use crate::config::Oidc;
@@ -111,7 +112,7 @@ impl SignIn {
 
 #[derive(Clone)]
 struct Ui {
-    pool: AnyPool,
+    pool: Pool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
     plugins: Plugins,
@@ -119,12 +120,7 @@ struct Ui {
 
 /// The host the application's calls are served with: the one sign-in was given, or one of
 /// their own.
-fn host(
-    pool: &AnyPool,
-    restore_on_enable: bool,
-    clock: &Clock,
-    sign_in: Option<&SignIn>,
-) -> Plugins {
+fn host(pool: &Pool, restore_on_enable: bool, clock: &Clock, sign_in: Option<&SignIn>) -> Plugins {
     if let Some(plugins) = sign_in.and_then(|sign_in| sign_in.plugins.clone()) {
         return plugins;
     }
@@ -154,7 +150,7 @@ pub fn app_router(files: &'static [app::File], not_for_production: bool) -> Rout
 
 /// The UI's routes. Without `sign_in`, the application's sign-in page says sign-in is off.
 pub fn router(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
@@ -251,7 +247,8 @@ impl Ui {
     /// names.
     async fn find_session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Unanswered> {
         let token = cookie_value(headers, SESSION).ok_or(Unanswered::SignedOut)?;
-        let mut connection = self.pool.acquire().await.map_err(failed)?;
+        // It only reads, at one moment, with no turn.
+        let mut connection = self.pool.read().await.map_err(failed)?;
         let default = projects::default_name(&mut connection)
             .await
             .map_err(failed)?;

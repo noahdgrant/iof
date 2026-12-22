@@ -266,7 +266,7 @@ pub(super) async fn write_state(
     state: &str,
     now: i64,
 ) -> Result<(), Error> {
-    freezes::end(transaction, project, flag).await?;
+    freezes::end(transaction, project, flag, now).await?;
     sqlx::query("UPDATE flags SET state = $1, state_since = $2 WHERE project = $3 AND name = $4")
         .bind(state)
         .bind(now)
@@ -286,7 +286,7 @@ async fn set_state(
 ) -> Answer {
     let Path(name) = name?;
     let to = asked.state;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let (needs, moved) = may_move(&mut transaction, &caller, &name, to).await?;
     let asking = match moved {
         Moved::Nowhere => return no_content(),

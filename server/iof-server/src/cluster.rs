@@ -1,6 +1,10 @@
 //! A copy's membership of an install on PostgreSQL: it joins with the install's signing
 //! choice, and one member at a time owns the timed work. See "Several copies" in the
 //! server design.
+//!
+//! It holds a connection of its own, not one of the serving pool's: its session-level
+//! locks (joining, serving, owning the timed work) last as long as the connection, so
+//! they cannot be taken on a connection the pool hands from request to request.
 
 use std::time::Duration;
 
@@ -29,6 +33,11 @@ pub(crate) async fn join(url: &str, signers: &Signers) -> Result<Member, String>
     let mut connection = postgres::connect(url).await?;
     postgres::lock(&mut connection, JOINING).await?;
     postgres::apply_migrations(&mut connection).await?;
+    // Named once its migrations are applied, which write with every copy stopped, so the
+    // tests' check of turns checks what it writes as it joins.
+    postgres::name_serving(&mut connection)
+        .await
+        .map_err(cannot_join)?;
     let alone = postgres::try_lock(&mut connection, SERVING).await?;
     choose(&mut connection, signers.identities(), alone).await?;
     if alone {
@@ -62,8 +71,13 @@ async fn choose(
     alone: bool,
 ) -> Result<(), String> {
     let failed = |error: sqlx::Error| format!("cannot read the signing choice: {error}");
+    // Read under the joining lock. A copy that agrees with the install writes nothing, and
+    // takes no turn of the install's: one that writes takes it alone first.
     let mut transaction = connection.begin().await.map_err(failed)?;
     if alone {
+        postgres::take_install(&mut *transaction)
+            .await
+            .map_err(failed)?;
         sqlx::query("DELETE FROM signers")
             .execute(&mut *transaction)
             .await
@@ -114,6 +128,9 @@ async fn choose(
             Some(_) => {}
             // A new key ID is a rotation, one copy at a time.
             None => {
+                postgres::take_install(&mut *transaction)
+                    .await
+                    .map_err(failed)?;
                 sqlx::query(
                     "INSERT INTO signers (project, key_id, kind, public) VALUES ($1, $2, $3, $4)",
                 )

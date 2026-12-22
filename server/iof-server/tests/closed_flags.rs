@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use iof_server::database::Pool;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_server::database::{self, Location};
+use iof_server_test_support::database as test_database;
 use iof_server_test_support::database::database as location;
 
 /// The last migration of each directory before the states changed.
@@ -45,7 +46,7 @@ INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, role,
 
 /// The server on a database in `HELD`'s state, as the schema before the change holds it,
 /// migrated.
-async fn upgraded(dir: &tempfile::TempDir) -> AnyPool {
+async fn upgraded(dir: &tempfile::TempDir) -> Pool {
     let location = location(dir.path());
     let mut connection = database::open(location.clone()).await.unwrap();
     let token = hex::encode(Sha256::digest(b"token"));
@@ -73,7 +74,7 @@ async fn upgraded(dir: &tempfile::TempDir) -> AnyPool {
     database::pool(location).await.unwrap()
 }
 
-async fn call(pool: &AnyPool, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
+async fn call(pool: &Pool, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
     let router = iof_server::api::router(pool.clone(), false, Arc::new(|| 5), Vec::new());
     let request = Request::builder()
         .method(method)
@@ -90,7 +91,7 @@ async fn call(pool: &AnyPool, method: Method, path: &str, body: Value) -> (Statu
     (status, serde_json::from_slice(&bytes).unwrap_or_default())
 }
 
-async fn get(pool: &AnyPool, path: &str) -> Value {
+async fn get(pool: &Pool, path: &str) -> Value {
     let (status, answer) = call(pool, Method::GET, path, Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{path}: {answer}");
     answer
@@ -170,10 +171,7 @@ async fn the_change_log_keeps_the_states_it_was_written_with() {
 async fn a_flag_from_before_keeps_its_name_when_it_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let pool = upgraded(&dir).await;
-    sqlx::query("DELETE FROM devices")
-        .execute(&pool)
-        .await
-        .unwrap();
+    test_database::write(&pool, "DELETE FROM devices").await;
 
     let (status, answer) = call(&pool, Method::DELETE, "/v1/flags/a-new", Value::Null).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");

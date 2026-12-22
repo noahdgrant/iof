@@ -10,8 +10,8 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::vectors;
@@ -47,7 +47,7 @@ fn report(device: &str) -> String {
 
 struct Fleet {
     dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     /// The key of the admin "alice".
     alice: String,
     /// A connector's key, named "gateway".
@@ -61,7 +61,7 @@ impl Fleet {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let admin = Role::ProjectAdmin;
         let (_, alice) = keys::create(
             &mut connection,

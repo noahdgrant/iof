@@ -16,13 +16,13 @@
 use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
-use sqlx::{AnyConnection, AnyPool, Row};
+use sqlx::{AnyConnection, Row};
 
 use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
-use crate::database::Bit;
+use crate::database::{Bit, Pool, Turn, for_no_key_update, is_deadlock, is_postgres};
 use crate::field_source::{self, Answer, Call};
 use crate::made_groups::{self, Through};
 use crate::must_know;
@@ -44,7 +44,9 @@ impl From<ApplyError> for CheckInError {
     fn from(error: ApplyError) -> Self {
         match error {
             ApplyError::Invalid(message) => Self::Invalid(message),
-            ApplyError::Database(message) => Self::Database(message),
+            ApplyError::Database(message) | ApplyError::Deadlock(message) => {
+                Self::Database(message)
+            }
         }
     }
 }
@@ -137,7 +139,7 @@ struct Pending {
 /// as if nothing had changed; the change waits for a later check-in. The failure is
 /// written on stderr. A number reserved for the set that was not built is skipped.
 pub async fn check_in(
-    database: &AnyPool,
+    database: &Pool,
     signer: Option<&Signer>,
     project: &str,
     device_id: &str,
@@ -164,7 +166,7 @@ pub async fn check_in(
 /// drops the answer. No answer keeps the device's values (IOF-342).
 #[allow(clippy::too_many_arguments)]
 pub async fn check_in_with_fields(
-    database: &AnyPool,
+    database: &Pool,
     plugins: Option<&Plugins>,
     signer: Option<&Signer>,
     project: &str,
@@ -179,23 +181,24 @@ pub async fn check_in_with_fields(
         None => Supplying::Done,
     };
     let mut attempt = 1;
+    let mut deadlocked = false;
     loop {
-        let decided = {
-            let mut connection = acquire(database).await?;
-            let given = Given {
-                report,
-                fields,
-                through,
-            };
-            decide(
-                &mut connection,
-                project,
-                device_id,
-                given,
-                &mut supplying,
-                now,
-            )
-            .await?
+        let given = Given {
+            report,
+            fields,
+            through,
+        };
+        let decided = match decide(database, project, device_id, given, &mut supplying, now).await {
+            // PostgreSQL finds a deadlock the order of locks missed and rolls one
+            // transaction back, which tries again, once.
+            Err(Failed::Deadlock(_)) if !deadlocked => {
+                database.deadlocked();
+                deadlocked = true;
+                continue;
+            }
+            Err(Failed::Deadlock(error)) => return Err(CheckInError::Database(error)),
+            Err(Failed::Other(error)) => return Err(error),
+            Ok(decided) => decided,
         };
         let Some((stored, device, pending)) = decided else {
             // The database is let go while the field source answers.
@@ -223,11 +226,12 @@ pub async fn check_in_with_fields(
                 return Ok(offered(stored, &device));
             }
         };
-        let mut connection = acquire(database).await?;
-        if store(&mut connection, project, &pending, &signed).await? {
+        let mut transaction = database.begin(Turn::Shared(project)).await?;
+        if store(&mut transaction, project, &pending, &signed).await? {
+            transaction.commit().await?;
             return Ok(Some(signed.0));
         }
-        let stored = self::stored(&mut connection, project, device_id).await?;
+        let stored = self::stored(&mut transaction, project, device_id).await?;
         let overtaken = stored
             .as_ref()
             .is_some_and(|stored| stored.number > pending.set.number as i64);
@@ -238,9 +242,10 @@ pub async fn check_in_with_fields(
             continue;
         }
         // Another check-in decided later and stored its set: offer that one.
-        let device = reports::device(&mut connection, project, device_id)
+        let device = reports::device(&mut transaction, project, device_id)
             .await
             .map_err(CheckInError::Database)?;
+        transaction.commit().await?;
         return Ok(device.and_then(|device| offered(stored, &device)));
     }
 }
@@ -275,8 +280,8 @@ async fn apply(
     device_id: &str,
     given: Given<'_>,
     now: i64,
-) -> Result<(), CheckInError> {
-    reports::apply(connection, project, device_id, given.report, now).await?;
+) -> Result<(), Failed> {
+    reports::apply_in(connection, project, device_id, given.report, now).await?;
     if let Some(fields) = given.fields {
         connector_fields::apply(connection, project, device_id, fields, now).await?;
     }
@@ -287,14 +292,41 @@ async fn apply(
 /// device gets the set stored for it before, and a new one at a later check-in.
 const ATTEMPTS: u32 = 5;
 
-async fn acquire(
-    database: &AnyPool,
-) -> Result<sqlx::pool::PoolConnection<sqlx::Any>, CheckInError> {
-    database
-        .acquire()
-        .await
-        .map_err(|error| CheckInError::Database(error.to_string()))
+/// Why a check-in's transaction failed: a deadlock, which is tried again once, or
+/// anything else.
+#[derive(Debug)]
+enum Failed {
+    Deadlock(String),
+    Other(CheckInError),
 }
+
+impl From<sqlx::Error> for Failed {
+    fn from(error: sqlx::Error) -> Self {
+        if is_deadlock(&error) {
+            Self::Deadlock(error.to_string())
+        } else {
+            Self::Other(error.into())
+        }
+    }
+}
+
+impl From<CheckInError> for Failed {
+    fn from(error: CheckInError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<ApplyError> for Failed {
+    fn from(error: ApplyError) -> Self {
+        match error {
+            ApplyError::Deadlock(error) => Self::Deadlock(error),
+            error => Self::Other(error.into()),
+        }
+    }
+}
+
+/// The decision of a check-in, as `decide` gives it.
+type Decision = Option<(Option<Stored>, Device, Option<Pending>)>;
 
 /// Applies the report and decides, in one transaction, whether the device needs a new
 /// set. Returns the stored set, the device's record, and the set to sign if one is
@@ -303,22 +335,27 @@ async fn acquire(
 ///
 /// While `supplying` is to ask, a project whose field source is on and that has fields a
 /// plugin sets ends the transaction once the report is applied, leaves `supplying` asking
-/// that source and returns `None` (IOF-339), in the same transaction that finds it has none. Once it answered, the answer
-/// is stored in place of applying the report again, unless the device was removed since,
-/// which drops it for this attempt and every later one.
+/// that source and returns `None` (IOF-339). Once it answered, the answer is stored in
+/// place of applying the report again, unless the device was removed since, which drops
+/// it for this attempt and every later one. An attempt that fails leaves `supplying` as it
+/// was.
 async fn decide(
-    connection: &mut AnyConnection,
+    database: &Pool,
     project: &str,
     device_id: &str,
     given: Given<'_>,
     supplying: &mut Supplying,
     now: i64,
-) -> Result<Option<(Option<Stored>, Device, Option<Pending>)>, CheckInError> {
-    // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
-    // set number and issue the same one.
-    let mut transaction = crate::database::begin_write(connection).await?;
-    match std::mem::replace(supplying, Supplying::Done) {
-        Supplying::Ask(call) => {
+) -> Result<Decision, Failed> {
+    // The project's turn, shared with its other check-ins. The first statement of `apply`
+    // updates the device's record, which holds it against a second check-in of the device
+    // until this one ends.
+    let mut transaction = database.begin(Turn::Shared(project)).await?;
+    // `supplying` changes only once the transaction has committed, so an attempt that
+    // fails, such as one PostgreSQL rolls back for a deadlock, leaves it for the next.
+    let mut answer_stored = false;
+    match &*supplying {
+        Supplying::Ask(_) => {
             apply(&mut transaction, project, device_id, given, now).await?;
             if let Some((source, fields)) =
                 field_source::of_project(&mut transaction, project).await?
@@ -326,23 +363,30 @@ async fn decide(
                 let question =
                     field_source::question(&mut transaction, project, device_id, &fields).await?;
                 transaction.commit().await?;
-                *supplying = Supplying::Asking(source, question, call);
+                if let Supplying::Ask(call) = std::mem::replace(supplying, Supplying::Done) {
+                    *supplying = Supplying::Asking(source, question, call);
+                }
                 return Ok(None);
             }
         }
         // The report and the connector's values were applied before the field source was
         // asked. A device removed since starts again, and the answer about it is dropped.
         Supplying::Answered(answer) => {
-            let since: Option<i64> = sqlx::query_scalar(
-                "SELECT first_check_in FROM devices WHERE project = $1 AND id = $2",
-            )
-            .bind(project)
-            .bind(device_id)
-            .fetch_optional(&mut *transaction)
-            .await?;
+            // The record first, held until the end, as a check-in's first statement holds
+            // it: the answer reads and writes back what a second answer for the device
+            // could write at once.
+            let sql = format!(
+                "SELECT first_check_in FROM devices WHERE project = $1 AND id = $2{}",
+                for_no_key_update(&transaction)
+            );
+            let since: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(project)
+                .bind(device_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
             if since == Some(answer.since) {
-                field_source::store(&mut transaction, project, device_id, &answer, now).await?;
-                *supplying = Supplying::Answered(answer);
+                field_source::store(&mut transaction, project, device_id, answer, now).await?;
+                answer_stored = true;
             } else {
                 apply(&mut transaction, project, device_id, given, now).await?;
             }
@@ -401,15 +445,11 @@ async fn decide(
     let pending = if unchanged {
         None
     } else {
-        let last: i64 = sqlx::query_scalar("SELECT last_set_number FROM meta")
-            .fetch_one(&mut *transaction)
-            .await?;
-        // Numbers only increase, and keep rising after a restore while the clock is right.
-        let number = (last + 1).max(now);
-        sqlx::query("UPDATE meta SET last_set_number = $1")
-            .bind(number)
-            .execute(&mut *transaction)
-            .await?;
+        // Taken while the device's record and the project's turn are held, so a later
+        // decision for the device has a higher number, and a freeze, which takes the
+        // project's turn alone, falls between the numbers of the sets decided before and
+        // after it.
+        let number = next_number(&mut transaction, now).await?;
         set.number = number as u64;
         Some(Pending {
             set,
@@ -418,7 +458,34 @@ async fn decide(
         })
     };
     transaction.commit().await?;
+    if !answer_stored {
+        *supplying = Supplying::Done;
+    }
     Ok(Some((stored, device, pending)))
+}
+
+/// The next set number. On PostgreSQL it comes from the sequence `set_numbers`, which
+/// hands numbers out without a lock until commit, one at a time, so they rise in the order
+/// they are taken on every connection of every copy. On SQLite, whose one writer takes them
+/// in turn, from `meta`, floored by the clock so that they keep rising after a restore.
+pub(crate) async fn next_number(
+    connection: &mut AnyConnection,
+    now: i64,
+) -> Result<i64, sqlx::Error> {
+    if is_postgres(connection) {
+        return sqlx::query_scalar("SELECT nextval('set_numbers')")
+            .fetch_one(connection)
+            .await;
+    }
+    let last: i64 = sqlx::query_scalar("SELECT last_set_number FROM meta")
+        .fetch_one(&mut *connection)
+        .await?;
+    let number = (last + 1).max(now);
+    sqlx::query("UPDATE meta SET last_set_number = $1")
+        .bind(number)
+        .execute(connection)
+        .await?;
+    Ok(number)
 }
 
 /// Picks the key and signs `pending`, giving the COSE_Sign1 message and the key ID.
@@ -442,25 +509,32 @@ async fn store(
     pending: &Pending,
     (bytes, key): &(Vec<u8>, i64),
 ) -> Result<bool, CheckInError> {
-    // Sets are decided one at a time, so the higher number is the later decision and its
-    // content is at least as new: it wins whichever signature comes back first.
-    let done = sqlx::query(
+    // A device's sets are decided one at a time, so the higher number is the later decision
+    // and its content is at least as new: it wins whichever signature comes back first. What
+    // a freeze makes outdated is the project's on PostgreSQL, and the install's on SQLite.
+    let outdated = if is_postgres(connection) {
+        "projects WHERE name = $6 AND"
+    } else {
+        "meta WHERE"
+    };
+    let sql = format!(
         "INSERT INTO device_sets
              (device_id, number, content_hash, bytes, key_id, refusal_reason, project)
-         SELECT $1, $2, $3, $4, $5, NULL, $6 FROM meta WHERE $2 > outdated_through
+         SELECT $1, $2, $3, $4, $5, NULL, $6 FROM {outdated} $2 > outdated_through
          ON CONFLICT (project, device_id) DO UPDATE SET number = excluded.number,
              content_hash = excluded.content_hash, bytes = excluded.bytes,
              key_id = excluded.key_id, refusal_reason = NULL
-         WHERE excluded.number > device_sets.number",
-    )
-    .bind(&pending.set.device_id)
-    .bind(pending.set.number as i64)
-    .bind(&pending.hash)
-    .bind(bytes)
-    .bind(key)
-    .bind(project)
-    .execute(connection)
-    .await?;
+         WHERE excluded.number > device_sets.number"
+    );
+    let done = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(&pending.set.device_id)
+        .bind(pending.set.number as i64)
+        .bind(&pending.hash)
+        .bind(bytes)
+        .bind(key)
+        .bind(project)
+        .execute(connection)
+        .await?;
     Ok(done.rows_affected() == 1)
 }
 
@@ -645,7 +719,7 @@ mod tests {
         let path = dir.path().join("iof.db");
         crate::database::migrate(path.as_path()).await.unwrap();
         let pool = crate::database::pool(path.as_path()).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = pool.raw().acquire().await.unwrap();
         let grant = FieldSourceGrant {
             timeout_ms: 1000,
             max_concurrent: 1,
@@ -673,9 +747,11 @@ mod tests {
             through: Through::UNNAMED,
         };
         let mut supplying = Supplying::Done;
-        decide(&mut connection, "default", "d1", given, &mut supplying, NOW)
+        drop(connection);
+        decide(&pool, "default", "d1", given, &mut supplying, NOW)
             .await
             .unwrap();
+        let mut connection = pool.raw().acquire().await.unwrap();
         let source = crate::plugins::field_source(&mut connection, "default")
             .await
             .unwrap()
@@ -690,15 +766,16 @@ mod tests {
             .execute(&mut *connection)
             .await
             .unwrap();
+        drop(connection);
 
         let mut supplying = Supplying::Answered(answer);
         for attempt in 1..=2 {
-            decide(&mut connection, "default", "d1", given, &mut supplying, NOW)
+            decide(&pool, "default", "d1", given, &mut supplying, NOW)
                 .await
                 .unwrap();
             let values: i64 =
                 sqlx::query_scalar("SELECT COUNT(*) FROM device_fields WHERE device_id = 'd1'")
-                    .fetch_one(&mut *connection)
+                    .fetch_one(pool.raw())
                     .await
                     .unwrap();
             assert_eq!(values, 0, "attempt {attempt}");

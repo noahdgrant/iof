@@ -116,7 +116,7 @@ async fn dry_run(name: &str, file: &str) {
     let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
-    let mut connection = pool.acquire().await.unwrap();
+    let mut connection = test_database::fixture(&pool).await;
     let (_, key) = keys::create(
         &mut connection,
         "alice",
@@ -127,7 +127,7 @@ async fn dry_run(name: &str, file: &str) {
     )
     .await
     .unwrap();
-    drop(connection);
+    connection.commit().await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let router = api::router(pool, false, Arc::new(|| NOW), Vec::new());

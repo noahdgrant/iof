@@ -2,6 +2,7 @@
 //! `design/plugins.md`. The plugins are those of `server/plugins` and `support/text.wat`.
 
 use axum::http::{Method, StatusCode};
+use iof_server_test_support::database as test_database;
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
@@ -800,7 +801,7 @@ emit default step nonsense";
         .collect();
     assert_eq!(types, ["flag.created", "plugin.sender.step"]);
     let queued: Vec<String> = sqlx::query_scalar("SELECT type FROM webhook_deliveries")
-        .fetch_all(&install.pool)
+        .fetch_all(install.pool.raw())
         .await
         .unwrap();
     assert_eq!(queued, ["plugin.sender.step"]);
@@ -863,7 +864,7 @@ async fn a_plugin_that_crashes_loops_or_fills_its_memory_is_stopped_and_check_in
     // A failure makes no change (IOF-203).
     assert_eq!(install.log("/v1/change-log").await, before);
     let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_events")
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
     assert_eq!(waiting, 0);
@@ -1368,7 +1369,7 @@ set k v";
     assert_eq!(flags["flags"].as_array().unwrap().len(), 1, "{flags}");
     assert_eq!(flags["flags"][0]["settings"]["all_devices"], Value::Null);
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_storage")
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
     assert_eq!(stored, 0);
@@ -1734,7 +1735,7 @@ async fn rename(install: &Install, from: &str, to: &str) {
 /// What tells whether the plugin was started again.
 async fn generation(install: &Install) -> (i64, i64) {
     sqlx::query_as("SELECT generation, started FROM plugins")
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap()
 }
@@ -1868,7 +1869,7 @@ projects";
     assert!(ran[1].starts_with("201 "), "{ran:?}");
     assert_eq!(ran[2..], ["ok", "ok", "lab"]);
     let delivered: Vec<String> = sqlx::query_scalar("SELECT body FROM webhook_deliveries")
-        .fetch_all(&install.pool)
+        .fetch_all(install.pool.raw())
         .await
         .unwrap();
     assert_eq!(delivered.len(), 1, "{delivered:?}");
@@ -1888,7 +1889,7 @@ projects";
     assert!(names.contains(&"after"), "{flags}");
     let held: Option<String> =
         sqlx::query_scalar("SELECT project FROM plugin_storage WHERE key = 'k'")
-            .fetch_one(&install.pool)
+            .fetch_one(install.pool.raw())
             .await
             .unwrap();
     assert_eq!(held.as_deref(), Some("prod"));
@@ -1998,7 +1999,7 @@ async fn the_actions_of_the_plugins_on_in_a_project_are_listed_for_its_operators
     assert!(listed(install.root.clone(), "lab").await.is_empty());
     let none = key(&install, "nan", "viewer").await;
     sqlx::query("UPDATE api_keys SET role = NULL WHERE name = 'nan'")
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     let (status, answer) = install
@@ -2237,7 +2238,7 @@ async fn an_action_that_says_it_changes_nothing_and_tries_to_is_refused_and_chan
     );
     // What the plugin says of itself is not kept after such an action.
     sqlx::query("UPDATE plugins SET status = '[]' WHERE name = 'watch'")
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;

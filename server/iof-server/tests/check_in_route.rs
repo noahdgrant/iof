@@ -283,10 +283,7 @@ async fn nothing_is_returned_once_the_device_holds_its_set() {
             &format!(r#"{{"report": "{full}"}}"#),
         )
         .await;
-    let set = flag_set(&first);
-    // The set number is the uint after key 2 of the payload: 0x1b and eight bytes.
-    let at = set.windows(2).position(|w| w == [0x02, 0x1b]).unwrap() + 2;
-    let number = u64::from_be_bytes(set[at..at + 8].try_into().unwrap());
+    let number = number(&flag_set(&first));
     // A changes-only report from "d": version [1, 0], sequence 2, holding `number`.
     let mut report = vec![
         0xa4, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61, b'd', 0x02, 0x02, 0x03, 0x1b,
@@ -434,10 +431,21 @@ async fn a_set_signed_after_another_was_stored_is_dropped() {
     assert_eq!(flag_set(&body), flag_set(&stored));
 }
 
-/// The number of a set: the uint after key 2 of its payload, 0x1b and eight bytes.
+/// The number of a set: the uint after key 2 of the payload of its COSE_Sign1 message.
 fn number(set: &[u8]) -> u64 {
-    let at = set.windows(2).position(|w| w == [0x02, 0x1b]).unwrap() + 2;
-    u64::from_be_bytes(set[at..at + 8].try_into().unwrap())
+    let mut message = minicbor::Decoder::new(set);
+    message.tag().unwrap();
+    message.array().unwrap();
+    message.bytes().unwrap();
+    message.skip().unwrap();
+    let mut payload = minicbor::Decoder::new(message.bytes().unwrap());
+    payload.map().unwrap();
+    for key in 0..2 {
+        assert_eq!(payload.u8().unwrap(), key);
+        payload.skip().unwrap();
+    }
+    assert_eq!(payload.u8().unwrap(), 2);
+    payload.u64().unwrap()
 }
 
 /// A body carrying a changes-only report from "d": version [1, 0], `sequence`, holding

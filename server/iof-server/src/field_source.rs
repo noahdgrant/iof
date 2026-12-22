@@ -201,7 +201,7 @@ pub(crate) async fn store(
         return Ok(());
     }
     let Some(values) = values else {
-        if connection.backend_name() == "SQLite" && !answer.call.follows_one_under_way() {
+        if !crate::database::is_postgres(connection) && !answer.call.follows_one_under_way() {
             return Ok(());
         }
         sqlx::query("UPDATE devices SET supply_started_at = $1 WHERE project = $2 AND id = $3")

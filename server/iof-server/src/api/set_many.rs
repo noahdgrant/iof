@@ -207,7 +207,7 @@ async fn set(
 ) -> Answer {
     let begun = Instant::now();
     let (scope, id) = setting.target()?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let plan = planned(&mut transaction, &caller, &setting).await?;
     let text = setting.value.stored();
     let mut asking = Vec::with_capacity(plan.changed.len());

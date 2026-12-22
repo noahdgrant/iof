@@ -100,7 +100,7 @@ pub(super) async fn checked(
         value,
     } = attachment;
     let plugin = {
-        let mut connection = api.pool.acquire().await?;
+        let mut connection = api.read().await?;
         plugins::show(&mut connection, name).await.ok()
     };
     let declared = plugin
@@ -312,7 +312,7 @@ pub(super) async fn replace(
 /// the project may read it.
 async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let installed = installed(&mut connection).await?;
     let declared: Vec<Value> = installed
         .iter()
@@ -337,7 +337,7 @@ async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Call
 /// values: `flags.create`, on owned flags only for an editor.
 async fn may_attach(api: &Api, caller: &Caller, flag: &str) -> Result<(), Error> {
     needs(caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(caller).await?;
     may_own(&mut transaction, caller, flag).await
 }
 
@@ -358,7 +358,7 @@ async fn set(
         value,
     };
     checked(&api, &caller.project, &attachment, On::Flag(&flag)).await?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_own(&mut transaction, &caller, &flag).await?;
     replace(&mut transaction, &caller.project, &flag, &attachment).await?;
     let detail = json!({"flag": flag, "plugin": attachment.plugin,
@@ -377,7 +377,7 @@ async fn remove(
 ) -> Answer {
     let Path((flag, plugin, name)) = path?;
     needs(&caller, Permission::FlagsCreate)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_own(&mut transaction, &caller, &flag).await?;
     let removed = sqlx::query(
         "DELETE FROM flag_attachments WHERE project = $1 AND flag = $2 AND plugin = $3 \

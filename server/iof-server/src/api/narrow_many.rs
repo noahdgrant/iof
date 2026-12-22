@@ -279,7 +279,7 @@ async fn narrow(
     Extension(caller): Extension<Caller>,
     Body(narrowing): Body<Narrowing>,
 ) -> Answer {
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let narrowed = planned(&mut transaction, &caller, &narrowing).await?;
     for one in &narrowed {
         write_limits(&mut transaction, &caller.project, &one.flag, &one.after).await?;

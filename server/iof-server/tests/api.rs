@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use iof_server::database::Pool;
+use iof_server::database::locks::{INSTALL, LOCKS, PROJECTS};
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
@@ -33,7 +34,7 @@ const START: i64 = 1_764_633_600_000;
 
 struct Api {
     _dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     clock: Arc<AtomicI64>,
     restore_on_enable: bool,
     /// The key of the operator "alice".
@@ -50,7 +51,7 @@ impl Api {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",
@@ -75,7 +76,7 @@ impl Api {
     /// running, so the database file is whole and a plain copy of it is a copy of the data.
     async fn copy(&self) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let url = &self.pool.connect_options().database_url;
+        let url = &self.pool.raw().connect_options().database_url;
         let source = match url.scheme() {
             "sqlite" => test_database::database(self._dir.path()),
             _ => database::Location::Postgres(url.to_string()),
@@ -228,8 +229,7 @@ impl Api {
             fields: None,
             take: None,
         };
-        let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, "default", id, Some(&report), START)
+        reports::apply(&self.pool, "default", id, Some(&report), START)
             .await
             .unwrap();
     }
@@ -279,16 +279,17 @@ impl Api {
             name: name.to_owned(),
             groups: vec![provider_group.to_owned()],
         };
-        let mut connection = self.pool.acquire().await.unwrap();
         people::sign_in(
-            &mut connection,
+            &self.pool,
             "https://id.example",
             &identity,
             &map,
             START,
+            i64::MAX,
         )
         .await
         .unwrap()
+        .person
     }
 
     /// Calls the API as `caller`, the way the web UI calls it for a signed-in person.
@@ -326,10 +327,10 @@ impl Api {
 
     /// The session caller of the person with this ID.
     async fn session_of(&self, person: i64) -> Caller {
-        let mut connection = self.pool.acquire().await.unwrap();
-        let token = people::open_session(&mut connection, person, START + 1000)
+        let token = people::open_session(&self.pool, person, START + 1000)
             .await
             .unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         people::session(&mut connection, &token, START)
             .await
             .unwrap()
@@ -1141,11 +1142,9 @@ async fn only_a_confirmed_flag_is_shown_as_confirmed_by_its_condition() {
             fields: None,
             take: None,
         };
-        let mut connection = api.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, "default", "d1", Some(&report), START)
+        reports::apply(&api.pool, "default", "d1", Some(&report), START)
             .await
             .unwrap();
-        drop(connection);
         let flag = api.flag_on_device("d1", "soaked").await;
         shown.push(flag["confirmed_by_condition"].clone());
     }
@@ -1949,7 +1948,7 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
     for (letter, name) in CALLERS {
         let body = match letter {
             'S' => {
-                let mut connection = api.pool.acquire().await.unwrap();
+                let mut connection = test_database::connection(&api.pool).await;
                 let (_, token) = keys::create_system_admin(&mut connection, name, "test", START)
                     .await
                     .unwrap();
@@ -3522,7 +3521,7 @@ async fn a_key_with_no_role_is_refused_until_a_project_admin_gives_it_one() {
     let (id, token) = (old["id"].as_i64().unwrap(), old["key"].as_str().unwrap());
     sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
         .bind(id)
-        .execute(&api.pool)
+        .execute(&mut *test_database::connection(&api.pool).await)
         .await
         .unwrap();
     api.create_flag("new-radio").await;
@@ -4190,7 +4189,7 @@ async fn one_flag_says_how_many_devices_each_of_its_groups_holds() {
         "INSERT INTO devices (id, first_check_in, last_check_in)
          VALUES ('d1', 1, 1), ('d2', 1, 1), ('d3', 1, 1)",
     )
-    .execute(&api.pool)
+    .execute(&mut *test_database::connection(&api.pool).await)
     .await
     .unwrap();
     let file = json!({
@@ -4247,8 +4246,17 @@ async fn reads_of_the_whole_fleet_take_no_turn_of_the_database() {
             .unwrap_or_else(|_| panic!("{path} waits for the turn"))
     };
 
-    // A change under way, not yet committed.
-    let mut turn = api.pool.begin().await.unwrap();
+    // A change of the project under way, not yet committed, holding its turn on PostgreSQL.
+    let mut turn = if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        let begin = format!(
+            "BEGIN READ WRITE; SELECT pg_advisory_xact_lock_shared({LOCKS}, {INSTALL}); \
+             SELECT pg_advisory_xact_lock({PROJECTS}, hashtext('default'))"
+        );
+        let raw = api.pool.raw();
+        raw.begin_with(sqlx::AssertSqlSafe(begin)).await.unwrap()
+    } else {
+        api.pool.raw().begin().await.unwrap()
+    };
     sqlx::query("DELETE FROM devices")
         .execute(&mut *turn)
         .await
@@ -4679,7 +4687,7 @@ async fn a_nul_in_a_flags_name_spoils_no_count() {
 #[tokio::test]
 async fn the_flag_list_counts_a_fleet_of_several_slices_once_each() {
     let api = mixed_fleet().await;
-    let mut transaction = api.pool.begin().await.unwrap();
+    let mut transaction = test_database::fixture(&api.pool).await;
     for number in 0..10_100 {
         sqlx::query(
             "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
@@ -4800,7 +4808,7 @@ async fn an_import_is_found_by_its_flags_without_reading_its_entry() {
     let (status, answer) = api.call(Method::POST, "/v1/import", Some(file)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     sqlx::query("UPDATE change_log SET detail = '{}' WHERE action = 'import'")
-        .execute(&api.pool)
+        .execute(&mut *test_database::connection(&api.pool).await)
         .await
         .unwrap();
 
@@ -4869,7 +4877,7 @@ async fn a_key_with_no_role_reaches_no_route_a_viewer_may_call() {
     let (id, token) = fixture.key("none", json!({"role": "viewer"})).await;
     sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
         .bind(id)
-        .execute(&fixture.pool)
+        .execute(&mut *test_database::connection(&fixture.pool).await)
         .await
         .unwrap();
     let mut wrong = Vec::new();
@@ -5865,7 +5873,7 @@ async fn listed_fleet() -> Api {
          VALUES ('d4', 1, $1, $1, 1, 'signature', 'default')",
     )
     .bind(vec![0_u8; 32])
-    .execute(&api.pool)
+    .execute(&mut *test_database::connection(&api.pool).await)
     .await
     .unwrap();
     api.expect(
@@ -6414,7 +6422,10 @@ async fn every_sort_of_every_list_orders_by_its_own_column() {
         // Each entry's time runs against its ID's place: 2, 0, 1, 2, 0, and so on.
         "UPDATE change_log SET at = (id + 1) % 3 * 100 + id",
     ] {
-        sqlx::query(statement).execute(&api.pool).await.unwrap();
+        sqlx::query(statement)
+            .execute(&mut *test_database::connection(&api.pool).await)
+            .await
+            .unwrap();
     }
 
     type Sorts<'a> = &'a [(&'a str, [&'a str; 3])];
@@ -6661,7 +6672,7 @@ impl Api {
             shown.push(self.expect(Method::GET, path, None, StatusCode::OK).await);
         }
         let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM retries")
-            .fetch_one(&self.pool)
+            .fetch_one(self.pool.raw())
             .await
             .unwrap();
         shown.push(json!(retries));

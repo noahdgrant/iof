@@ -34,10 +34,10 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Any, AnyPool, Transaction};
+use sqlx::{Any, Transaction};
 
 use crate::conditions;
-use crate::database::{self, Bit};
+use crate::database::{self, Bit, Pool, Turn};
 use crate::decision_hooks::{self, Change};
 use crate::freezes;
 use crate::keys::{self, Caller, Kind};
@@ -101,7 +101,7 @@ pub fn system_time() -> i64 {
 
 #[derive(Clone)]
 struct Api {
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Arc<[Option<String>]>,
@@ -117,7 +117,7 @@ struct Api {
 /// The operator API's routes, each behind the operator key check. `mapped_projects` is the
 /// project of each `[[oidc.map]]` entry, since a project an entry names can't be renamed.
 pub fn router(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Vec<Option<String>>,
@@ -137,7 +137,7 @@ pub fn router(
 
 /// As [`router`], with what may be registered as a decision hook and how one is asked.
 pub fn router_deciding(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Vec<Option<String>>,
@@ -158,7 +158,7 @@ pub fn router_deciding(
 /// As [`router`], with what may be registered as a webhook and as a decision hook, and
 /// what `GET /v1/project` says of each project's signer.
 pub(crate) fn router_with(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Vec<Option<String>>,
@@ -191,7 +191,7 @@ pub fn router_hosting(plugins: &Plugins) -> Router {
 /// key's, so the UI can do nothing the API can't. The caller already stands in one project,
 /// so the project header is not read.
 pub fn router_as(
-    pool: AnyPool,
+    pool: Pool,
     restore_on_enable: bool,
     clock: Clock,
     mapped_projects: Vec<Option<String>>,
@@ -432,7 +432,7 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         },
         _ => None,
     };
-    let checked = match api.pool.acquire().await {
+    let checked = match api.pool.reading().await {
         Ok(mut connection) => {
             keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref()).await
         }
@@ -473,8 +473,24 @@ impl Api {
         }
     }
 
-    async fn begin(&self) -> Result<Transaction<'static, Any>, Error> {
-        Ok(self.pool.begin().await?)
+    /// Begins a change in the caller's project, which takes the project's turn alone.
+    async fn begin(&self, caller: &Caller) -> Result<Transaction<'static, Any>, Error> {
+        self.begin_in(&caller.project).await
+    }
+
+    /// Begins a change in `project`, which takes its turn alone.
+    async fn begin_in(&self, project: &str) -> Result<Transaction<'static, Any>, Error> {
+        Ok(self.pool.begin(Turn::Change(project)).await?)
+    }
+
+    /// Begins a change to the install, which takes the install's turn alone.
+    async fn begin_install(&self) -> Result<Transaction<'static, Any>, Error> {
+        Ok(self.pool.begin(Turn::Install).await?)
+    }
+
+    /// Begins what only reads, at one moment, with no turn.
+    async fn read(&self) -> Result<Transaction<'static, Any>, Error> {
+        Ok(self.pool.read().await?)
     }
 
     /// Queues the event of a change to a flag, if it has one, inside the change's
@@ -890,7 +906,7 @@ async fn delete_flag(
 ) -> Answer {
     let Path(name) = name?;
     let Query(asked) = asked.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let versions = lifecycle::may_delete(&mut transaction, &caller, &name, asked.force).await?;
     let devices: u64 = versions.values().sum();
     let now = (api.clock)();
@@ -918,11 +934,11 @@ async fn list_flags(
         Some("false") | None => false,
         Some(_) => return Err(Error::BadRequest("counts is true or false".to_owned())),
     };
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let page = asked.page(&mut connection).await?;
     let mut flags = listed(&mut connection, &caller, &page).await?;
     if counted {
-        let version = last_entry(&mut connection).await?;
+        let version = last_entry(&mut connection, &caller.project).await?;
         // Its turn of the database ends here: counting reads the whole fleet.
         drop(connection);
         status::add_counts(&api, &caller, version, &mut flags).await?;
@@ -930,9 +946,18 @@ async fn list_flags(
     Ok(Json(page.answer("flags", flags)).into_response())
 }
 
-/// The newest entry of the change log, of any project.
-async fn last_entry(connection: &mut sqlx::AnyConnection) -> Result<i64, sqlx::Error> {
-    let last: Option<i64> = sqlx::query_scalar("SELECT max(id) FROM change_log")
+/// The newest entry of `project`'s change log.
+///
+/// The project's own, not the install's: only its changes write the entries a count
+/// depends on, and each takes the project's turn alone, so each commits before the next is
+/// given its ID. Another project's later ID, committed first, would hide one of this
+/// project's still committing.
+async fn last_entry(
+    connection: &mut sqlx::AnyConnection,
+    project: &str,
+) -> Result<i64, sqlx::Error> {
+    let last: Option<i64> = sqlx::query_scalar("SELECT max(id) FROM change_log WHERE project = $1")
+        .bind(project)
         .fetch_one(connection)
         .await?;
     Ok(last.unwrap_or(0))
@@ -1281,7 +1306,7 @@ async fn set_limits(
     Body(limits): Body<Limits>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let needs = may_limit(&mut transaction, &caller, &name, &limits).await?;
     let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
     let change = hooks::limits_change(&mut transaction, &caller.project, &name, &limits).await?;
@@ -1439,7 +1464,7 @@ async fn set(
     scope_id: &str,
     value: SettingValue,
 ) -> Answer {
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(caller).await?;
     let needs = may_set(&mut transaction, caller, flag, scope, scope_id, value).await?;
     let text = value.stored();
     let text = text.as_deref();
@@ -1547,7 +1572,7 @@ async fn disable(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     may_disable(&mut transaction, &caller, &name).await?;
     write_disabled(&mut transaction, &caller, &name, (api.clock)()).await?;
     api.log(
@@ -1598,7 +1623,7 @@ async fn enable(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let needs = may_enable(&mut transaction, &caller, &name).await?;
     // The state can't change while the hooks decide: the change is then refused.
     let state = lifecycle::state_of(&mut transaction, &caller.project, &name).await?;
@@ -1615,7 +1640,8 @@ async fn enable(
         .execute(&mut *transaction)
         .await?;
     // The devices a freeze keeps are who gets the flag as much as its settings are.
-    let unfrozen = !keeps && freezes::end(&mut transaction, &caller.project, &name).await?;
+    let unfrozen =
+        !keeps && freezes::end(&mut transaction, &caller.project, &name, (api.clock)()).await?;
     let cleared = if keeps {
         0
     } else {
@@ -1673,7 +1699,7 @@ async fn retry(
     Body(asked): Body<NewRetry>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let device = asked.device.as_deref();
     let needs = may_retry(&mut transaction, &caller, &name, device).await?;
     let asking = json!({"flag": name, "device": asked.device});
@@ -1730,7 +1756,7 @@ async fn create_group(
     needs(&caller, Permission::GroupsManage)?;
     named("group", &group.name)?;
     let now = (api.clock)();
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     write_group(&mut transaction, &caller.project, &group.name, now).await?;
     let created = json!({"name": group.name, "created_at": now});
     api.log(&mut transaction, &caller, "create_group", created.clone())
@@ -1752,7 +1778,7 @@ async fn delete_group(
 ) -> Answer {
     let Path(group) = group?;
     needs(&caller, Permission::GroupsManage)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let flags: Vec<String> = sqlx::query_scalar(
         "SELECT flag FROM settings WHERE project = $1 AND scope = 'group' AND scope_id = $2 \
@@ -1814,7 +1840,7 @@ async fn list_groups(
     let mut asked = Listing::new(GROUPS, parameters(given)?);
     let project = asked.bind(caller.project.as_str());
     asked.only(format!("t.project = {project}"));
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let page = asked.page(&mut connection).await?;
     let groups: Vec<(String, i64, Bit, Option<String>)> = sqlx::query_as(
         "SELECT name, created_at, match_any, made_by FROM groups WHERE project = $1 \
@@ -2050,7 +2076,7 @@ async fn list_group_devices(
     let project = asked.bind(caller.project.as_str());
     let name = asked.bind(group.as_str());
     asked.only(format!("t.project = {project} AND t.group_name = {name}"));
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let found: Option<String> =
         sqlx::query_scalar("SELECT name FROM groups WHERE project = $1 AND name = $2")
             .bind(&caller.project)
@@ -2283,7 +2309,7 @@ async fn list_devices(
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let given = parameters(given)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let asked = devices_asked(&caller, given)?;
     let page = asked.page(&mut connection).await?;
     let mut devices = Vec::with_capacity(page.ids.len());
@@ -2308,7 +2334,7 @@ async fn show_device(
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::DevicesRead)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let device = read_device(&mut connection, &caller.project, &id).await?;
     Ok(Json(view(&mut connection, &caller.project, &device).await?).into_response())
 }
@@ -2327,7 +2353,7 @@ async fn delete_device(
         device: Some(&id),
         flag: None,
     };
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     needs.access(&caller)?;
     // Removing the device removes its own settings, which can turn a flag on (IOF-221).
     let asking = hooks::unmasked(&mut transaction, &caller.project, &id).await?;
@@ -2378,7 +2404,7 @@ async fn request_report(
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::DevicesRequestReport)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let asked =
         sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = $1 AND id = $2")
             .bind(&caller.project)
@@ -2432,7 +2458,7 @@ fn key_error(error: keys::Error) -> Error {
 /// another project is not there, and a system admin key is managed only by a system admin.
 async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<keys::Reach, Error> {
     allowed(roles::permission(caller, Permission::KeysManage))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let key = keys::reach(&mut connection, id).await.map_err(key_error)?;
     if key.system_admin {
         allowed(roles::system_admin(caller))?;
@@ -2449,7 +2475,7 @@ async fn create_key(
     Body(key): Body<NewKey>,
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::KeysManage))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let (id, token) = keys::create_in(
         &mut transaction,
         &caller.project,
@@ -2499,7 +2525,7 @@ async fn list_keys(
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::KeysManage))?;
     let mut asked = Listing::new(KEYS, parameters(given)?);
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed: Vec<keys::Listed> =
         keys::list(&mut connection, &caller.project, caller.system_admin)
             .await
@@ -2526,7 +2552,7 @@ async fn set_key_access(
     if manages(&api, &caller, id).await?.system_admin {
         return Err(key_error(keys::Error::SystemAccess));
     }
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     keys::set_access(&mut transaction, id, access.role)
         .await
         .map_err(key_error)?;
@@ -2556,7 +2582,12 @@ async fn revoke_key(
     } else {
         manages(&api, &caller, id).await?.system_admin
     };
-    let mut transaction = api.begin().await?;
+    // A system admin's key is the install's, and its revoking is in the install's log.
+    let mut transaction = if system_admin {
+        api.begin_install().await?
+    } else {
+        api.begin(&caller).await?
+    };
     keys::revoke(&mut transaction, id, (api.clock)())
         .await
         .map_err(key_error)?;
@@ -2610,7 +2641,7 @@ async fn list_people(
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
     let mut asked = Listing::new(PEOPLE, parameters(given)?);
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed: Vec<people::Listed> = people::list(&mut connection, &caller.project)
         .await
         .map_err(person_error)?;
@@ -2631,7 +2662,7 @@ async fn set_person_access(
 ) -> Answer {
     let Path(id) = id?;
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     people::set_access(&mut transaction, &caller.project, id, access.role)
         .await
         .map_err(person_error)?;
@@ -2701,7 +2732,7 @@ async fn change_log(
         .find(|(name, _)| name == "flag")
         .map(|(_, flag)| flag.clone());
     let asked = changes_asked(&caller.project, given)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let page = asked.page(&mut connection).await?;
     let ids: Vec<String> = page
         .ids

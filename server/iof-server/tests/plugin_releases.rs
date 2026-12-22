@@ -2,6 +2,7 @@
 //! IOF-311, IOF-313). See `design/plugin-sources/v1.md`. The forge is a fake one, its
 //! assets are on a local HTTPS server, and the keys are made for each test.
 
+use iof_server_test_support::database as test_database;
 use std::sync::{Arc, OnceLock};
 
 use axum::http::{Method, StatusCode};
@@ -317,7 +318,7 @@ async fn an_update_takes_the_highest_version_and_keeps_what_the_admin_set() {
         .await;
     sqlx::query("INSERT INTO plugin_storage (plugin, key, value) SELECT id, 'k', $1 FROM plugins")
         .bind(b"v".to_vec())
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     let before = install.show("probe").await;
@@ -339,7 +340,7 @@ async fn an_update_takes_the_highest_version_and_keeps_what_the_admin_set() {
         before["declared"]["call_timeout_ms"]
     );
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_storage")
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
     assert_eq!(stored, 1);

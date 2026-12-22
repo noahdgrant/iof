@@ -1,14 +1,16 @@
 //! Upgrading a data file from before projects moves everything in it into the default
 //! project (IOF-192). See "Upgrading" in `design/projects.md`.
 
+use iof_server_test_support::database as test_database;
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use iof_server::database::Pool;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{AnyConnection, AnyPool};
+use sqlx::AnyConnection;
 use tower::ServiceExt;
 
 use iof_server::config::Mapping;
@@ -110,7 +112,7 @@ async fn key(
     .unwrap();
 }
 
-async fn get(pool: &AnyPool, path: &str) -> Value {
+async fn get(pool: &Pool, path: &str) -> Value {
     let router = api::router(pool.clone(), false, Arc::new(|| 5), Vec::new());
     let request = Request::get(path)
         .header("authorization", "Bearer token-of-boss")
@@ -133,7 +135,7 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
 
     let pool = database::pool(&path).await.unwrap();
     let broken: Vec<(String,)> = sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check")
-        .fetch_all(&pool)
+        .fetch_all(pool.raw())
         .await
         .unwrap();
     assert_eq!(broken, []);
@@ -172,7 +174,7 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
         json!({"projects": [{"name": "default", "created_at": 0, "default": true}]})
     );
 
-    let mut connection = pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&pool).await;
     // The set a device holds is kept, so nothing is signed again.
     let set: (String, i64, Vec<u8>) =
         sqlx::query_as("SELECT project, number, bytes FROM device_sets")
@@ -246,9 +248,11 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
         name: "Vic".to_owned(),
         groups: vec!["staff".to_owned()],
     };
-    people::sign_in(&mut connection, "i", &identity, &map, 6)
+    drop(connection);
+    people::sign_in(&pool, "i", &identity, &map, 6, i64::MAX)
         .await
         .unwrap();
+    let mut connection = test_database::connection(&pool).await;
     for (project, role) in [("default", Role::Viewer), ("lab", Role::Editor)] {
         let vic = people::session_in(&mut connection, "vics-session", project, 7)
             .await

@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use iof_server::database::Pool;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_server::database::{self, Location};
@@ -68,7 +68,7 @@ async fn earlier(location: &Location) {
         .unwrap();
 }
 
-async fn get(pool: &AnyPool, path: &str) -> Value {
+async fn get(pool: &Pool, path: &str) -> Value {
     let router = iof_server::api::router(pool.clone(), false, Arc::new(|| 5), Vec::new());
     let request = Request::get(path)
         .header("authorization", "Bearer token")
