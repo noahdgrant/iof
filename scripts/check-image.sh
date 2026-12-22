@@ -36,7 +36,7 @@ mkdir "$work/etc" "$work/data"
 chmod 755 "$work" "$work/etc"
 docker run --rm --user "$(id -u):$(id -g)" -v "$work/etc:/etc/iof" "$image" \
   configure /etc/iof/iof.toml --listen 0.0.0.0:8080 --database /var/lib/iof/iof.db \
-  --insecure-http --max-body-bytes 65536 --request-timeout-seconds 10 \
+  --insecure-http --max-body-bytes 65536 --request-timeout-seconds 10 --database-wait-ms 3000 \
   --rate-limit-requests 100 --rate-limit-window-seconds 1 --key-id 1 \
   >"$work/public-key" 2>"$work/configure" ||
   fail "iof-server configure failed in the image: $(cat "$work/configure")"

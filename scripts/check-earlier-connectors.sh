@@ -35,10 +35,29 @@ fi
 # server just built.
 cargo build --locked --bin iof-server --manifest-path server/Cargo.toml \
   --target-dir "$PWD/server/target"
-server="$PWD/server/target/debug/iof-server"
+built="$PWD/server/target/debug/iof-server"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# A release's tests write the configuration they serve with, which lacks the keys a later
+# server requires. They run the server through this, which adds to the file each such key
+# it lacks, at its top, before any table: database_wait_ms, a third of the request timeout.
+server="$work/iof-server"
+cat >"$server" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+config="\${2:-}"
+if [ -f "\$config" ] && ! grep -q '^database_wait_ms' "\$config"; then
+  seconds="\$(sed -n 's/^request_timeout_seconds *= *\([0-9]*\).*/\1/p' "\$config")"
+  { printf 'database_wait_ms = %s\n' "\$(( \${seconds:-3} * 1000 / 3 ))"; cat "\$config"; } >"\$config.new"
+  # Written over, so the file keeps its permissions.
+  cat "\$config.new" >"\$config"
+  rm "\$config.new"
+fi
+exec "$built" "\$@"
+EOF
+chmod +x "$server"
 # One target directory for every release, so dependencies they share build once.
 export CARGO_TARGET_DIR="$work/target"
 

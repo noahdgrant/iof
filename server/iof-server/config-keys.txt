@@ -1,4 +1,5 @@
 database
+database_wait_ms
 decision_hooks
 insecure_http
 listen

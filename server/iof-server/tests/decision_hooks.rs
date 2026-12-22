@@ -235,6 +235,35 @@ async fn a_hook_that_allows_lets_the_change_take_effect() {
     );
 }
 
+/// Only waits for the database use up `database_wait_ms`: a change whose hook answers
+/// after it, within the request timeout, still takes effect.
+#[tokio::test]
+async fn a_change_whose_hook_answers_after_the_database_wait_still_takes_effect() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"allow": true}))
+                .set_delay(Duration::from_millis(900)),
+        )
+        .mount(&server)
+        .await;
+    install.hook(&server.uri(), 5000, "deny").await;
+    let wait = Duration::from_millis(300);
+    let install = Install {
+        router: iof_server::server::refusing(install.router.clone(), wait, Duration::from_secs(30)),
+        dir: install.dir.clone(),
+        root: install.root.clone(),
+    };
+
+    let (status, answer) = install.set("all", "on").await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!(install.radio().await["settings"]["all_devices"], "on");
+}
+
 #[tokio::test]
 async fn a_denial_refuses_the_change_and_shows_and_records_the_reason() {
     let install = Install::new().await;

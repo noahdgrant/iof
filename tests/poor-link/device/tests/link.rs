@@ -61,7 +61,7 @@ impl Server {
             &config,
             format!(
                 "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\ninsecure_http = true\n\
-                 max_body_bytes = 65536\nrequest_timeout_seconds = 30\n\
+                 max_body_bytes = 65536\nrequest_timeout_seconds = 30\ndatabase_wait_ms = 10000\n\
                  rate_limit_requests = 100000\nrate_limit_window_seconds = 60\n\n\
                  [signer]\nkind = \"file\"\npath = \"{}\"\nkey_id = 1\n",
                 dir.path().join("iof.db").display(),

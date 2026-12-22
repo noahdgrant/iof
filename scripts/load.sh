@@ -59,7 +59,7 @@ max_body_bytes=$((65536 + 256 * flags))
 # peer's requests, is one the fleet never reaches.
 {
   printf 'listen = "127.0.0.1:0"\ninsecure_http = true\nmax_body_bytes = %s\n' "$max_body_bytes"
-  printf 'request_timeout_seconds = 60\nrate_limit_requests = 1000000000\nrate_limit_window_seconds = 1\n'
+  printf 'request_timeout_seconds = 60\ndatabase_wait_ms = 20000\nrate_limit_requests = 1000000000\nrate_limit_window_seconds = 1\n'
   if [ "$database" = sqlite ]; then
     printf 'database = "%s"\n' "$work/iof.db"
   else

@@ -66,7 +66,7 @@ const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id 
 
 /// Keys every valid file needs that these tests do not vary.
 const SERVING: &str = "listen = \"127.0.0.1:0\"\ninsecure_http = true\n\
-                       request_timeout_seconds = 30\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n";
+                       request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n";
 
 const VALID: &str = "database = \"{database}\"\nmax_body_bytes = 65536\n";
 

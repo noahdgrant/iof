@@ -30,6 +30,10 @@ pub struct Config {
     /// How long the server waits for a request's headers, and for a route to answer,
     /// before it gives up on the request. The operator sets it; there is no default.
     pub request_timeout: Duration,
+    /// How long a request may wait for the database in all, before it is answered 503, or
+    /// a check-in that has committed 200 with no set: above 0 and under `request_timeout`.
+    /// The operator sets it; there is no default.
+    pub database_wait: Duration,
     /// How many requests the server answers in each window from each peer (an IPv4
     /// address or an IPv6 /64).
     /// The operator sets it; there is no default.
@@ -223,6 +227,7 @@ struct File {
     postgres: Option<PostgresTable>,
     max_body_bytes: usize,
     request_timeout_seconds: NonZeroU64,
+    database_wait_ms: NonZeroU64,
     rate_limit_requests: NonZeroU64,
     rate_limit_window_seconds: NonZeroU64,
     tls_cert: Option<PathBuf>,
@@ -335,11 +340,22 @@ impl Config {
                 ));
             }
         };
+        let request_timeout = Duration::from_secs(file.request_timeout_seconds.get());
+        let database_wait = Duration::from_millis(file.database_wait_ms.get());
+        if database_wait >= request_timeout {
+            return Err(format!(
+                "{path} sets database_wait_ms to {}, which must be under request_timeout_seconds \
+                 ({} ms)",
+                file.database_wait_ms,
+                request_timeout.as_millis()
+            ));
+        }
         Ok(Self {
             listen: file.listen,
             database,
             max_body_bytes: file.max_body_bytes,
-            request_timeout: Duration::from_secs(file.request_timeout_seconds.get()),
+            request_timeout,
+            database_wait,
             rate_limit: RateLimit {
                 requests: file.rate_limit_requests.get(),
                 window: Duration::from_secs(file.rate_limit_window_seconds.get()),

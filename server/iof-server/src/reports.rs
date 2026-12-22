@@ -49,6 +49,8 @@ impl From<sqlx::Error> for ApplyError {
         if crate::database::is_deadlock(&error) {
             Self::Deadlock(error.to_string())
         } else {
+            // A wait that ran out is noted in the request's budget, which answers for it.
+            crate::database::ran_out(&error);
             Self::Database(error.to_string())
         }
     }

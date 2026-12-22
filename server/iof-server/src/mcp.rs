@@ -14,6 +14,8 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use tower::ServiceExt;
 
 use crate::api::PROJECT_HEADER;
+use crate::database::Budget;
+use crate::server::within;
 
 /// The operator API's routes, called in this process.
 #[derive(Clone)]
@@ -32,11 +34,10 @@ impl InProcess {
 
 impl Backend for InProcess {
     async fn call(&self, call: Call, mcp: &iof_mcp::Request) -> Result<Answer, String> {
-        let headers = mcp
+        let parts = mcp
             .get::<request::Parts>()
-            .map(|parts| &parts.headers)
             .ok_or("the call came with no HTTP request")?;
-        let mut forwarded = caller_headers(headers);
+        let mut forwarded = caller_headers(&parts.headers);
         if let Some(project) = &call.project {
             let project = HeaderValue::from_str(project)
                 .map_err(|_| format!("{project:?} cannot be sent as a project name"))?;
@@ -52,7 +53,12 @@ impl Backend for InProcess {
             }
             None => Body::empty(),
         };
-        let response = self.send(request_to(&call, forwarded, body)?).await;
+        let request = request_to(&call, forwarded, body)?;
+        // MCP serves the call on a task of its own, so the request's budget comes along.
+        let response = match parts.extensions.get::<Budget>() {
+            Some(budget) => within(budget.clone(), self.send(request)).await,
+            None => self.send(request).await,
+        };
         let status = response.status().as_u16();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await

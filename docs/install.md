@@ -69,7 +69,7 @@ sudo iof-server configure /etc/iof/iof.toml \
   --listen 0.0.0.0:8443 \
   --database /var/lib/iof/iof.db \
   --tls-cert /etc/iof/tls-cert.pem --tls-key /etc/iof/tls-key.pem \
-  --max-body-bytes 65536 --request-timeout-seconds 30 \
+  --max-body-bytes 65536 --request-timeout-seconds 30 --database-wait-ms 10000 \
   --rate-limit-requests 600 --rate-limit-window-seconds 60 \
   --key-id 1
 sudo chown iof:iof /etc/iof/signing-key.pem
@@ -89,6 +89,7 @@ The firmware developer builds the public key into the firmware, with the key ID:
 | `--tls-cert`, `--tls-key` | `tls_cert`, `tls_key` | The certificate chain and private key, in PEM, which step 4 installs. Without them, give `--insecure-http`, and the server serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
 | `--max-body-bytes` | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
 | `--request-timeout-seconds` | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
+| `--database-wait-ms` | `database_wait_ms` | How long a request may wait for the database in all, in milliseconds: for connections, turns and rows, and a check-in's second transaction. Time with decision hooks, a signer, a field source or a plugin, which have their own timeouts, doesn't count. Above 0 and under `request_timeout_seconds`. A request that waits longer, or past nine tenths of `request_timeout_seconds`, is refused with 503 and a `Retry-After` of a random number of seconds between this, rounded up, and twice that, and nothing of it is kept. An operator request that may already have applied part of its work is answered 500 instead, saying so: check before sending it again. A check-in whose report was already applied gets no set (`200 {}`), and the current one at its next check-in. Set it under how long your connectors wait for an answer, so a server past what it can serve refuses at once instead of answering late. |
 | `--rate-limit-requests`, `--rate-limit-window-seconds` | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
 | `--key-id` | `[signer]` `key_id` | The ID the firmware knows the signing key by. |
 
@@ -332,7 +333,7 @@ sudo docker run --rm -v /etc/iof:/etc/iof "$IMAGE" configure /etc/iof/iof.toml \
   --listen 0.0.0.0:8443 \
   --database /var/lib/iof/iof.db \
   --tls-cert /etc/iof/tls-cert.pem --tls-key /etc/iof/tls-key.pem \
-  --max-body-bytes 65536 --request-timeout-seconds 30 \
+  --max-body-bytes 65536 --request-timeout-seconds 30 --database-wait-ms 10000 \
   --rate-limit-requests 600 --rate-limit-window-seconds 60 \
   --key-id 1
 sudo docker run --rm -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof "$IMAGE" init /etc/iof/iof.toml alice

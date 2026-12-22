@@ -42,6 +42,7 @@ pub struct Settings {
     pub transport: Transport,
     pub max_body_bytes: u64,
     pub request_timeout_seconds: NonZeroU64,
+    pub database_wait_ms: NonZeroU64,
     pub rate_limit_requests: NonZeroU64,
     pub rate_limit_window_seconds: NonZeroU64,
     /// The file the private key goes in.
@@ -171,10 +172,11 @@ fn render(settings: &Settings) -> Result<String, String> {
     };
     let mut text = format!(
         "listen = \"{}\"\nmax_body_bytes = {}\nrequest_timeout_seconds = {}\n\
-         rate_limit_requests = {}\nrate_limit_window_seconds = {}\n",
+         database_wait_ms = {}\nrate_limit_requests = {}\nrate_limit_window_seconds = {}\n",
         settings.listen,
         settings.max_body_bytes,
         settings.request_timeout_seconds,
+        settings.database_wait_ms,
         settings.rate_limit_requests,
         settings.rate_limit_window_seconds,
     );

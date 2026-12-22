@@ -82,6 +82,7 @@ database = {quoted(str(directory / "iof.db"))}
 # Above the size of a plugin.
 max_body_bytes = 1048576
 request_timeout_seconds = 30
+database_wait_ms = 10000
 rate_limit_requests = 100000
 rate_limit_window_seconds = 60
 tls_cert = {quoted(str(directory / "tls.pem"))}
