@@ -16,12 +16,15 @@ import { cn } from "../lib/cn.ts";
 import { useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import {
+  above,
   act,
   barred,
   confirmedBy,
   draftOf,
+  duration,
   ladder,
   limitOf,
+  lowering,
   pausesOn,
   placeOf,
   resumes,
@@ -34,6 +37,7 @@ import {
   UNITS,
   type Draft,
   type Create,
+  type Edit,
   type Schedule,
   type ScheduleTemplate,
   type ScheduleTemplateFor,
@@ -81,6 +85,16 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
       <p>{says(schedule)}</p>
     </ChangeDialog>
   );
+}
+
+/** A change of a schedule: one of its moves, or an edit of its plan. */
+export type Change = Move | "edit";
+
+/** The dialog of a change of `schedule`. An edit offers the schedule templates where the person
+ * `reads` them. */
+export function ChangeSchedule(props: Context & { schedule: Schedule; change: Change; reads: boolean }) {
+  const { change, ...rest } = props;
+  return change === "edit" ? <EditSchedule {...rest} /> : <MoveSchedule {...rest} move={change} />;
 }
 
 const BLANK: Draft = { percent: "", wait: "", unit: "hours" };
@@ -156,25 +170,27 @@ export function planOf({ drafts, share, limit }: Typed) {
   return { steps: steps.length === drafts.length ? steps : undefined, confirmed: shareOf(share), reverts: limitOf(limit) };
 }
 
-/** The boxes of a plan's steps, its share that must confirm and its revert limit. */
-export function PlanFields({ typed, onChange }: { typed: Typed; onChange: (typed: Typed) => void }) {
+/** The boxes of a plan's steps, its share that must confirm and its revert limit. The steps
+ * are numbered from `first`, and there are at least `fewest` of them. */
+export function PlanFields(props: { typed: Typed; onChange: (typed: Typed) => void; first?: number; fewest?: number; legend?: string }) {
+  const { typed, onChange, first = 1, fewest = 1, legend = "Steps" } = props;
   const { drafts, share, limit } = typed;
   const setDrafts = (changed: Draft[]) => onChange({ ...typed, drafts: changed });
   return (
     <>
       <fieldset className="mb-3">
-        <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
+        <legend className="mb-1 text-xs text-ink-muted">{legend}</legend>
         {drafts.map((draft, at) => (
           <StepRow
             // Rows hold nothing of their own, so their place tells them apart.
             key={at}
             draft={draft}
-            number={at + 1}
+            number={first + at}
             onChange={(changed) => setDrafts(drafts.map((each, index) => (index === at ? changed : each)))}
-            onRemove={drafts.length > 1 ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
+            onRemove={drafts.length > fewest ? () => setDrafts(drafts.filter((_, index) => index !== at)) : undefined}
           />
         ))}
-        <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)!.unit }])}>Add step</Button>
+        <Button onClick={() => setDrafts([...drafts, { ...BLANK, unit: drafts.at(-1)?.unit ?? BLANK.unit }])}>Add step</Button>
       </fieldset>
       <div className="flex flex-wrap gap-x-5">
         <Labelled label="Must confirm before the next step, in percent" className="flex-1 basis-40">
@@ -530,6 +546,206 @@ export function RemoveScheduleTemplate({ scheduleTemplate, project, csrf, onClos
       change={() => act(project, csrf, "schedule-template-delete", { name: scheduleTemplate.name })}
     >
       <p>A new schedule can no longer name it. A schedule created from it goes on with the steps it was created with.</p>
+    </ChangeDialog>
+  );
+}
+
+/** The parts of a schedule an edit replaces, which the dialog watches while it is open. */
+const planOfSchedule = ({ step, steps, confirmed_percent, revert_limit, schedule_template }: Schedule) => ({
+  step,
+  steps,
+  confirmed_percent,
+  revert_limit,
+  schedule_template,
+});
+
+/** Edits a running or paused schedule from its current step on (IOF-410). The steps taken and the
+ * current step's percent are shown and kept; the current step's wait, the later steps, the share
+ * that must confirm and the revert limit can change, or a schedule template's steps above the
+ * current one take the later steps' place. The schedule templates are offered where the person
+ * `reads` them. */
+export function EditSchedule(props: Context & { schedule: Schedule; reads: boolean }) {
+  const { schedule, project, csrf } = props;
+  // The schedule as it is now: the edit names its step, and is refused once it has moved on.
+  const listed = useQuery({
+    queryKey: ["schedules", project],
+    queryFn: () => answered(act<{ schedules: Schedule[] }>(project, csrf, "list", {})),
+  });
+  const last = listed.data?.schedules.find(({ flag, group }) => flag === schedule.flag && group === schedule.group) ?? schedule;
+  const [from, setFrom] = useState(schedule);
+  const [times, setTimes] = useState(0);
+  return (
+    <EditForm
+      key={times}
+      {...props}
+      schedule={from}
+      last={last}
+      onReload={() => {
+        setFrom(last);
+        setTimes(times + 1);
+      }}
+    />
+  );
+}
+
+function EditForm(props: Context & { schedule: Schedule; last: Schedule; reads: boolean; onReload: () => void }) {
+  const { schedule, last, reads, onReload, project, csrf, onClose } = props;
+  const { flag, group, step, steps: held, state } = schedule;
+  const current = held[step - 1]!;
+  const [wait, setWait] = useState<Draft>(() => draftOf(current));
+  const [plan, setPlan] = useState<Typed>(() => ({
+    drafts: held.slice(step).map(draftOf),
+    share: String(schedule.confirmed_percent),
+    limit: schedule.revert_limit === null ? "" : String(schedule.revert_limit),
+  }));
+  const [templateName, setTemplateName] = useState("");
+  // An edit starts from the schedule's own plan, as Custom, until the person picks otherwise.
+  const [kind, setKind] = useState<"template" | "custom">("custom");
+  const scheduleTemplates = useQuery({ ...scheduleTemplatesQuery(project, csrf, reads), refetchInterval: false });
+  const listed = scheduleTemplates.data?.schedule_templates ?? [];
+  const fromTemplate = kind === "template" && listed.length > 0;
+  const scheduleTemplate = fromTemplate ? listed.find(({ name }) => name === templateName) : undefined;
+  const own = planOf(plan);
+  const waited = stepOf({ ...wait, percent: String(current.percent) });
+  const later = scheduleTemplate ? above(scheduleTemplate, current.percent) : fromTemplate ? undefined : own.steps;
+  // A schedule template keeps the current step as it is.
+  const kept = fromTemplate ? current : waited;
+  const steps = kept && later ? [...held.slice(0, step - 1), kept, ...later] : undefined;
+  const confirmed = scheduleTemplate ? scheduleTemplate.confirmed_percent : fromTemplate ? undefined : own.confirmed;
+  const reverts = scheduleTemplate ? scheduleTemplate.revert_limit : fromTemplate ? undefined : own.reverts;
+  const nothingAbove = scheduleTemplate !== undefined && later?.length === 0;
+  const lowers = steps ? lowering(steps, step) : [];
+  return (
+    <ChangeDialog
+      title={`Edit the schedule of ${flag}`}
+      project={project}
+      onClose={onClose}
+      className="w-[min(560px,94%)]"
+      label="Save"
+      ready={steps !== undefined && !nothingAbove && confirmed !== undefined && reverts !== undefined}
+      refused={
+        nothingAbove
+          ? `The schedule template ${scheduleTemplate.name} has no step above the current step's ${current.percent}%, so it gives no later step.`
+          : scheduleTemplates.error?.message
+      }
+      replaces={planOfSchedule(last)}
+      onReload={onReload}
+      change={() => {
+        const target = { flag, step, ...(group === null ? {} : { group }) };
+        const body: Edit = scheduleTemplate
+          ? { ...target, schedule_template: scheduleTemplate.name }
+          : { ...target, steps: steps!, confirmed_percent: confirmed!, ...(reverts === null || reverts === undefined ? {} : { revert_limit: reverts }) };
+        return act(project, csrf, "edit", body);
+      }}
+    >
+      <p className="mb-1 font-medium">
+        For {targetOf(group)}, at {placeOf(schedule)}
+      </p>
+      <p className="mb-3">
+        It sets nothing now, and {state === "running" ? "goes on running" : "stays paused"}. The steps taken and the current step's share stay as they are.
+      </p>
+      <ol aria-label="Steps taken and the current one" className="mb-3 flex flex-col gap-1">
+        {held.slice(0, step - 1).map(({ percent, wait_seconds: seconds }, at) => (
+          <li key={at} className="flex items-center gap-1.5 text-ink-muted">
+            <span aria-hidden="true" className="w-4 text-xs tabular-nums">
+              {at + 1}
+            </span>
+            Step {at + 1}: {percent}%, then waited {duration(seconds)}. Taken.
+          </li>
+        ))}
+        <li>
+          <div role="group" aria-label={`Step ${step}, the current one`} className="flex flex-wrap items-center gap-1.5">
+            <span aria-hidden="true" className="w-4 text-xs text-ink-muted tabular-nums">
+              {step}
+            </span>
+            <span className="font-medium">{current.percent}%</span>
+            {fromTemplate ? (
+              <span className="text-ink-muted">then waits {duration(current.wait_seconds)}, as it does now</span>
+            ) : (
+              <>
+                <span className="text-ink-muted">then wait</span>
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="Wait"
+                  className={cn(inline, "w-20")}
+                  value={wait.wait}
+                  onChange={(event) => setWait({ ...wait, wait: event.target.value })}
+                />
+                <select aria-label="Unit" className={inline} value={wait.unit} onChange={(event) => setWait({ ...wait, unit: event.target.value as Unit })}>
+                  {Object.keys(UNITS).map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+          </div>
+        </li>
+      </ol>
+      {!fromTemplate && <p className="mb-3 text-xs text-ink-muted">The time the current step has waited counts toward its wait.</p>}
+      {listed.length > 0 && (
+        <div role="radiogroup" aria-label="Later steps from" className="mb-3 grid grid-cols-2 gap-2.5">
+          <Choice
+            group="later-steps-from"
+            label="From a schedule template"
+            note={`Copy a schedule template's steps above ${current.percent}%, share and revert limit.`}
+            checked={fromTemplate}
+            disabled={false}
+            onCheck={() => setKind("template")}
+          />
+          <Choice
+            group="later-steps-from"
+            label="Custom"
+            note="Give the later steps, share and revert limit here."
+            checked={!fromTemplate}
+            disabled={false}
+            onCheck={() => setKind("custom")}
+          />
+        </div>
+      )}
+      {fromTemplate ? (
+        <div className="mb-3">
+          <div role="radiogroup" aria-label="Schedule template" className="flex flex-col gap-1.5">
+            {listed.map((each) => {
+              const taken = above(each, current.percent);
+              return (
+                <Choice
+                  key={each.name}
+                  group="schedule-template"
+                  label={each.name}
+                  note={`${taken.length > 0 ? `Later steps: ${ladder(taken)}` : `No step above ${current.percent}%`} · ${rule(each)}`}
+                  checked={each.name === templateName}
+                  disabled={false}
+                  onCheck={() => setTemplateName(each.name)}
+                />
+              );
+            })}
+          </div>
+          <p className="mt-1 text-xs text-ink-muted">
+            {scheduleTemplate
+              ? `Its steps at or below ${current.percent}% are left out, and the current step keeps its wait.`
+              : "Pick the schedule template whose later steps it copies."}
+          </p>
+        </div>
+      ) : (
+        <PlanFields typed={plan} onChange={setPlan} first={step + 1} fewest={0} legend="Later steps" />
+      )}
+      <div className="flex min-h-5 flex-col gap-1" aria-live="polite">
+        {steps &&
+          lowers.map((number) => (
+            <p key={number} className="text-warn">
+              Step {number} sets {steps[number - 1]!.percent}%, below the {current.percent}% of the current step, so devices that have the flag on lose it when
+              it is taken.
+            </p>
+          ))}
+      </div>
+      <p className="mt-2 text-xs text-ink-muted">
+        {steps && steps.length > step && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
+        {steps && steps.length === step && `It is done once the current step's wait is over and ${confirmedBy(confirmed)}. `}
+        {reverts !== undefined && pausesOn(reverts)}
+      </p>
     </ChangeDialog>
   );
 }

@@ -1,5 +1,7 @@
 """The rollout schedules page of the web application (design/rollout-schedules.md), and the
 rollout the plugin attaches to flags and flag templates (IOF-403)."""
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -108,7 +110,11 @@ def test_a_schedule_is_created_paused_resumed_and_stopped(app, schedules_on, qui
     expect(app.row("new-ui")).to_contain_text("Running")
     assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "resume"})
 
-    app.change("new-ui", "Stop schedule")
+    # Stop is in the row's menu, after Edit, and marked as a change that ends something.
+    app.button("Actions for new-ui").click()
+    expect(app.page.get_by_role("menuitem")).to_have_text(["Edit schedule", "Stop schedule"])
+    expect(app.page.get_by_role("menuitem", name="Stop schedule")).to_have_class(re.compile(r"\btext-crit\b"))
+    app.page.get_by_role("menuitem", name="Stop schedule").click()
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.confirm("Stop")
     expect(app.row("new-ui")).to_contain_text("Stopped by Ada Admin")
@@ -171,6 +177,108 @@ STANDARD = {
     "confirmed_percent": 90,
     "revert_limit": 2,
 }
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_a_schedule_is_edited_from_its_current_step(app, schedules_on, quick):
+    """IOF-410: the steps taken and the current step's percent are shown and kept, and the rest
+    can change."""
+    steps = [{"percent": 10, "wait_seconds": 1}, {"percent": 50, "wait_seconds": 3600}, {"percent": 100, "wait_seconds": 0}]
+    schedules_on.api("POST", f"{ACTIONS}/create", {"flag": "new-ui", "steps": steps, "confirmed_percent": 0, "revert_limit": 2})
+    sign_in(app)
+    quick(app, "Step 2 of 3")
+
+    app.change("new-ui", "Edit schedule")
+    dialog = app.dialog()
+    expect(dialog).to_contain_text("For all devices, at step 2 of 3 (50%)")
+    expect(dialog).to_contain_text("It sets nothing now, and goes on running.")
+    expect(dialog).to_contain_text("Step 1: 10%, then waited 1 second. Taken.")
+    current = dialog.get_by_role("group", name="Step 2, the current one")
+    expect(current).to_contain_text("50%")
+    expect(current.get_by_label("Share, in percent")).to_have_count(0)
+    expect(current.get_by_label("Wait")).to_have_value("1")
+    expect(current.get_by_label("Unit")).to_have_value("hours")
+    expect(dialog.get_by_role("group", name="Step 3")).to_be_visible()
+    expect(dialog.get_by_label("Must confirm")).to_have_value("0")
+    expect(dialog.get_by_label("Pause when more devices")).to_have_value("2")
+
+    current.get_by_label("Wait").fill("30")
+    current.get_by_label("Unit").select_option("minutes")
+    fill_step(app, 3, 20, 1, "hours")
+    # A later step may lower the share, as at create, and the dialog says so.
+    expect(dialog).to_contain_text("Step 3 sets 20%, below the 50% of the current step, so devices that have the flag on lose it when it is taken.")
+    dialog.get_by_role("button", name="Add step").click()
+    fill_step(app, 4, 100, 0, "seconds")
+    dialog.get_by_label("Pause when more devices").fill("")
+    expect(dialog).to_contain_text("it never pauses itself because devices revert the flag")
+    app.check("edit")
+    app.confirm("Save")
+
+    expect(app.row("new-ui")).to_contain_text("Running")
+    expect(app.row("new-ui")).to_contain_text("Step 2 of 4, which waits 30 minutes")
+    expect(app.row("new-ui")).to_contain_text("0% must confirm · no revert limit")
+    held = schedules_on.api("POST", f"{ACTIONS}/list", {})["schedules"][0]
+    assert held["steps"] == [steps[0], {"percent": 50, "wait_seconds": 1800}, {"percent": 20, "wait_seconds": 3600}, {"percent": 100, "wait_seconds": 0}]
+    assert held["revert_limit"] is None
+    target = {"plugin": "rollout-schedules", "flag": "new-ui", "group": None}
+    assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "edit"})
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_an_edit_copies_a_schedule_templates_later_steps_and_a_paused_schedule_stays_paused(app, schedules_on):
+    schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", {**STANDARD, "name": "low", "steps": [{"percent": 25, "wait_seconds": 0}]})
+    schedules_on.api("POST", f"{ACTIONS}/schedule-template-create", STANDARD)
+    schedules_on.api("POST", f"{ACTIONS}/create", {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 3600}], "confirmed_percent": 0})
+    schedules_on.api("POST", f"{ACTIONS}/pause", {"flag": "new-ui"})
+    sign_in(app)
+    expect(app.row("new-ui")).to_contain_text("Paused")
+
+    app.change("new-ui", "Edit schedule")
+    dialog = app.dialog()
+    expect(dialog).to_contain_text("It sets nothing now, and stays paused.")
+    # It starts from the schedule's own plan, and a schedule template is picked from cards that
+    # say what each would give from the current step on.
+    expect(starts_from(dialog, "")).to_be_checked()
+    dialog.get_by_role("radio", name="From a schedule template").check()
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    templates = dialog.get_by_role("radiogroup", name="Schedule template")
+    expect(templates).to_contain_text("No step above 25% · 90% must confirm · pauses past 2 reverts")
+    expect(templates).to_contain_text("Later steps: 50% for 1 day, then 100% · 90% must confirm · pauses past 2 reverts")
+    # A schedule template with no step above the current one gives no later step.
+    starts_from(dialog, "low").check()
+    expect(dialog.get_by_role("alert")).to_contain_text("The schedule template low has no step above the current step's 25%")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    starts_from(dialog, "standard").check()
+    expect(dialog).to_contain_text("Its steps at or below 25% are left out, and the current step keeps its wait.")
+    expect(dialog.get_by_role("group", name="Step 1, the current one")).to_contain_text("then waits 1 hour, as it does now")
+    app.check("edit-schedule-template")
+    app.confirm("Save")
+
+    expect(app.row("new-ui")).to_contain_text("Paused")
+    expect(app.row("new-ui")).to_contain_text("90% must confirm · pauses past 2 reverts · from the schedule template standard")
+    held = schedules_on.api("POST", f"{ACTIONS}/list", {})["schedules"][0]
+    assert held["steps"] == [{"percent": 25, "wait_seconds": 3600}, *STANDARD["steps"]]
+
+
+def test_an_edit_dialog_says_when_the_schedule_changed_under_it(app, schedules_on):
+    steps = [{"percent": 10, "wait_seconds": 3600}, {"percent": 50, "wait_seconds": 0}]
+    schedules_on.api("POST", f"{ACTIONS}/create", {"flag": "new-ui", "steps": steps, "confirmed_percent": 0})
+    sign_in(app)
+    app.change("new-ui", "Edit schedule")
+    dialog = app.dialog()
+    expect(dialog.get_by_role("group", name="Step 2")).to_be_visible()
+
+    # Someone else gives it another later step while the dialog is open.
+    edited = [steps[0], {"percent": 75, "wait_seconds": 0}]
+    schedules_on.api("POST", f"{ACTIONS}/edit", {"flag": "new-ui", "step": 1, "steps": edited, "confirmed_percent": 0})
+    # The page reads the schedules again, as it does when its tab is shown.
+    with app.page.expect_response(lambda answer: answer.url.endswith("/actions/list")):
+        app.page.evaluate("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
+    expect(dialog.get_by_role("status")).to_contain_text("This has changed since you opened it.")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_role("button", name="Reload").click()
+    expect(dialog.get_by_role("group", name="Step 2").get_by_label("Share, in percent")).to_have_value("75")
+    expect(dialog.get_by_role("button", name="Save")).to_be_enabled()
 
 
 def rollout_names_schedule_template(server, flag, schedule_template):
@@ -551,12 +659,14 @@ def test_people_are_offered_the_schedules_they_may_change(app, schedules_on):
     app.settle()
     expect(rows.get_by_role("button")).to_have_count(0)
 
-    # Once they own the flag, they change both of its schedules.
+    # Once they own the flag, they change both of its schedules, and edit them.
     schedules_on.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
     app.settle()
     app.page.reload()
     for of in ["new-ui", "new-ui for group lab"]:
         expect(app.button(f"Actions for {of}")).to_be_visible()
+    app.button("Actions for new-ui for group lab").click()
+    expect(app.page.get_by_role("menuitem")).to_have_text(["Edit schedule", "Stop schedule"])
 
 
 def test_schedules_off(app, seeded):

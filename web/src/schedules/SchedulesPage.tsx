@@ -16,10 +16,10 @@ import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
+import { ChangeSchedule, CreateSchedule, type Change } from "./dialogs.tsx";
 import { act, barred, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
-export type Ask = (schedule: Schedule, move: Move) => void;
+export type Ask = (schedule: Schedule, change: Change) => void;
 
 /** Whether the person's level lets them set the schedule's flag where the schedule does. */
 const maySet = (session: Session, { group }: Schedule) => may(session, group === null ? "flags.set-all" : "flags.set");
@@ -61,7 +61,7 @@ export function Steps({ schedule }: { schedule: Schedule }) {
   );
 }
 
-/** Pause or Resume as a button, and Stop in the row's menu, for whoever may set the flag for
+/** Pause or Resume as a button, and Edit and Stop in the row's menu, for whoever may set the flag for
  * whom the schedule is for. A flag that holds its schedule back, such as a frozen one, is
  * offered no Resume, which the plugin would refuse. */
 export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
@@ -90,7 +90,13 @@ export function Moves({ schedule, session, project, ask }: { schedule: Schedule;
         </ChangeButton>
       )}
       {/* The rest of the schedule's changes are behind one button, as a table row's are. */}
-      <RowMenu of={of} changes={[{ label: "Stop schedule", danger: true, onSelect: () => ask(schedule, "stop") }]} />
+      <RowMenu
+        of={of}
+        changes={[
+          { label: "Edit schedule", onSelect: () => ask(schedule, "edit") },
+          { label: "Stop schedule", danger: true, onSelect: () => ask(schedule, "stop") },
+        ]}
+      />
     </span>
   );
 }
@@ -188,7 +194,7 @@ function List({ session, project, ask }: { session: Session; project: string | u
 export function SchedulesPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const [asked, setAsked] = useState<"create" | { schedule: Schedule; move: Move }>();
+  const [asked, setAsked] = useState<"create" | { schedule: Schedule; change: Change }>();
   const reads = may(session, "devices.read");
   const on = session?.schedules ?? false;
   if (!session) return <PageHeader title="Rollout schedules" />;
@@ -213,9 +219,10 @@ export function SchedulesPage() {
         )}
       </PageHeader>
       {!on && <p>Rollout schedules are not on in this project. A system admin turns on their plugin.</p>}
-      {on && (reads ? <List session={session} project={project} ask={(schedule, move) => setAsked({ schedule, move })} /> : <p>You can't see schedules.</p>)}
+      {on &&
+        (reads ? <List session={session} project={project} ask={(schedule, change) => setAsked({ schedule, change })} /> : <p>You can't see schedules.</p>)}
       {asked === "create" && <CreateSchedule {...context} everywhere={everywhere} reads={reads} />}
-      {typeof asked === "object" && <MoveSchedule {...context} {...asked} />}
+      {typeof asked === "object" && <ChangeSchedule {...context} {...asked} reads={reads} />}
     </>
   );
 }

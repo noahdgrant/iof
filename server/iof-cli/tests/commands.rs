@@ -3212,6 +3212,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         actions,
         [
             "create",
+            "edit",
             "pause",
             "resume",
             "stop",
@@ -3261,6 +3262,73 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
     assert_eq!(paused["state"], "paused");
     let resumed = answer(server.iof(&["schedule", "resume", "new_ui"]));
     assert_eq!(resumed["state"], "running");
+    // An edit names the step it was made at. What it does not give stays as it is, and the
+    // steps taken and the current step's percent stay whatever it gives (IOF-410).
+    let edited = answer(server.iof(&[
+        "schedule",
+        "edit",
+        "new_ui",
+        "1",
+        "--wait",
+        "120",
+        "--step",
+        "50:600",
+        "--step",
+        "100:0",
+        "--confirmed",
+        "80",
+    ]));
+    assert_eq!(
+        edited["steps"],
+        json!([{"percent": 5, "wait_seconds": 120}, {"percent": 50, "wait_seconds": 600},
+               {"percent": 100, "wait_seconds": 0}])
+    );
+    assert_eq!(
+        (
+            &edited["state"],
+            &edited["confirmed_percent"],
+            &edited["revert_limit"]
+        ),
+        (&json!("running"), &json!(80), &json!(2))
+    );
+    let ended = answer(server.iof(&[
+        "schedule",
+        "edit",
+        "new_ui",
+        "1",
+        "--no-later-steps",
+        "--no-revert-limit",
+    ]));
+    assert_eq!(
+        (
+            &ended["steps"],
+            &ended["confirmed_percent"],
+            &ended["revert_limit"]
+        ),
+        (
+            &json!([{"percent": 5, "wait_seconds": 120}]),
+            &json!(80),
+            &Value::Null
+        )
+    );
+    let stale = server.iof(&["schedule", "edit", "new_ui", "2", "--wait", "1"]);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(
+        stderr(&stale).contains("the edit was made at step 2, and the schedule is at step 1"),
+        "{}",
+        stderr(&stale)
+    );
+    let both = server.iof(&[
+        "schedule",
+        "edit",
+        "new_ui",
+        "1",
+        "--schedule-template",
+        "standard",
+        "--wait",
+        "1",
+    ]);
+    assert_eq!(both.status.code(), Some(2), "{}", stderr(&both));
     let stopped = answer(server.iof(&["schedule", "stop", "new_ui"]));
     assert_eq!(stopped["reason"], "stopped by alice");
     let over = server.iof(&["schedule", "pause", "new_ui"]);

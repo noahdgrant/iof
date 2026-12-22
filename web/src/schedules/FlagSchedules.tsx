@@ -1,6 +1,7 @@
 /** A flag's rollout schedules on its page (design/ui.md, "A flag's page"): each running or
  * paused schedule, one for all devices and one for each group, with its steps and why it
- * waits, and Pause or Resume, and Stop, as the Rollout schedules page has them; and Create.
+ * waits, and Pause or Resume, and Edit and Stop, as the Rollout schedules page has them; and
+ * Create.
  * The schedule template a new one starts from is picked in Create. */
 import { useQuery } from "@tanstack/react-query";
 

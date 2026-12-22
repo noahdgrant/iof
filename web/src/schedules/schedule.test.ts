@@ -1,12 +1,14 @@
 import { expect, it } from "vitest";
 
 import {
+  above,
   barred,
   draftOf,
   duration,
   ladder,
   limitOf,
   liveFirst,
+  lowering,
   pausesOn,
   resumes,
   rule,
@@ -93,4 +95,17 @@ it("shows a schedule template's step as a form holds it, the wait in its largest
   expect(draftOf({ percent: 50, wait_seconds: 5400 })).toEqual({ percent: "50", wait: "90", unit: "minutes" });
   expect(draftOf({ percent: 100, wait_seconds: 0 })).toEqual({ percent: "100", wait: "0", unit: "seconds" });
   expect(stepOf(draftOf({ percent: 25, wait_seconds: 7200 }))).toEqual({ percent: 25, wait_seconds: 7200 });
+});
+
+it("copies a schedule template's steps above the current step's percent into an edit", () => {
+  const steps = [10, 25, 50, 100].map((percent) => ({ percent, wait_seconds: 60 }));
+  expect(above({ steps }, 25).map(({ percent }) => percent)).toEqual([50, 100]);
+  expect(above({ steps }, 100)).toEqual([]);
+});
+
+it("names the later steps that lower the share from the current step's", () => {
+  const steps = [10, 50, 5, 50, 20, 100].map((percent) => ({ percent, wait_seconds: 0 }));
+  // At step 2, of 50%: step 1 is taken, and steps 3 and 5 set less.
+  expect(lowering(steps, 2)).toEqual([3, 5]);
+  expect(lowering(steps, 6)).toEqual([]);
 });

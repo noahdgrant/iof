@@ -137,7 +137,7 @@ const hooksOf = ({ hooks = [] }: Detail): Phrase =>
 
 const reasons = ({ hooks = [] }: Detail) => [...new Set(hooks.map(({ reason }) => reason).filter(Boolean))].join("; ");
 
-const SCHEDULE: Record<string, string> = { create: "created", pause: "paused", resume: "resumed", stop: "stopped" };
+const SCHEDULE: Record<string, string> = { create: "created", edit: "edited", pause: "paused", resume: "resumed", stop: "stopped" };
 
 /** What the plugin's actions that name no flag did to its schedule templates. */
 const SCHEDULE_TEMPLATE: Record<string, string> = {

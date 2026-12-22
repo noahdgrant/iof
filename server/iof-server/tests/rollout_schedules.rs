@@ -556,6 +556,328 @@ async fn a_schedule_is_refused_what_is_not_a_schedule() {
     assert_eq!(r.setting().await, Value::Null);
 }
 
+// Editing a schedule: IOF-410.
+
+/// Steps as the plugin takes them, from (percent, wait in seconds).
+fn steps_of(steps: &[(u64, u64)]) -> Value {
+    steps
+        .iter()
+        .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
+        .collect()
+}
+
+/// An edit by hand of the schedule for all devices, made at `step`.
+fn edit_at(step: u64, steps: &[(u64, u64)], confirmed_percent: u64, limit: Option<u64>) -> Value {
+    let mut body = json!({"flag": FLAG, "step": step, "steps": steps_of(steps),
+                          "confirmed_percent": confirmed_percent});
+    if let Some(limit) = limit {
+        body["revert_limit"] = json!(limit);
+    }
+    body
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_time_already_waited_and_sets_nothing_at_once() {
+    let r = rollout().await;
+    r.create(&[(10, 3600), (50, 0)], 0, None).await;
+    r.pass(10 * MINUTE).await;
+
+    // The current step's wait goes from an hour to twenty minutes, and a step is added.
+    let edited = r
+        .ok(
+            "edit",
+            edit_at(1, &[(10, 1200), (40, 0), (100, 0)], 0, None),
+        )
+        .await;
+    assert_eq!(edited["state"], "running");
+    assert_eq!(edited["step"], 1);
+    assert_eq!(edited["steps"], steps_of(&[(10, 1200), (40, 0), (100, 0)]));
+    assert_eq!(r.setting().await, "10%");
+
+    // The ten minutes waited count toward the twenty.
+    r.pass(9 * MINUTE).await;
+    assert_eq!(r.setting().await, "10%");
+    r.pass(MINUTE + LOOK).await;
+    assert_eq!(r.setting().await, "40%");
+    assert_eq!(r.schedule().await["step"], 2);
+}
+
+#[tokio::test]
+async fn an_edit_that_keeps_the_wait_waits_it_out_from_when_the_step_was_applied() {
+    let r = rollout().await;
+    r.create(&[(10, 3600), (50, 0)], 0, None).await;
+    r.pass(30 * MINUTE).await;
+    r.ok("edit", edit_at(1, &[(10, 3600), (25, 0)], 0, None))
+        .await;
+    r.pass(29 * MINUTE).await;
+    assert_eq!(r.setting().await, "10%");
+    r.pass(MINUTE).await;
+    assert_eq!(r.setting().await, "25%");
+}
+
+#[tokio::test]
+async fn a_wait_shortened_below_the_time_waited_moves_on_at_the_next_look() {
+    let r = rollout().await;
+    r.create(&[(10, 3600), (50, 0)], 0, None).await;
+    r.pass(10 * MINUTE).await;
+    r.ok("edit", edit_at(1, &[(10, 300), (50, 0)], 0, None))
+        .await;
+    assert_eq!(r.setting().await, "10%");
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "50%");
+}
+
+#[tokio::test]
+async fn an_edit_keeps_a_paused_schedule_paused_and_changes_its_share_and_limit() {
+    let r = rollout().await;
+    r.create(&[(10, 0), (50, 0)], 100, Some(3)).await;
+    r.on_flag("pause").await;
+    // A later step may lower the share, as at create.
+    let edited = r
+        .ok("edit", edit_at(1, &[(10, 0), (5, 0), (50, 0)], 0, None))
+        .await;
+    assert_eq!(edited["state"], "paused");
+    assert_eq!(edited["reason"], "paused by oli");
+    assert_eq!(
+        (&edited["confirmed_percent"], &edited["revert_limit"]),
+        (&json!(0), &Value::Null)
+    );
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "10%");
+    r.on_flag("resume").await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "5%");
+}
+
+#[tokio::test]
+async fn an_edit_made_at_a_step_the_schedule_has_moved_on_from_is_refused() {
+    let r = rollout().await;
+    r.create(&[(10, 0), (50, 3600), (100, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.schedule().await["step"], 2);
+
+    let stale = r
+        .refused(
+            "edit",
+            edit_at(1, &[(10, 60), (50, 3600), (100, 0)], 0, None),
+        )
+        .await;
+    assert!(
+        stale.contains("the edit was made at step 1, and the schedule is at step 2 of 3 (50%)"),
+        "{stale}"
+    );
+    assert_eq!(
+        r.schedule().await["steps"],
+        steps_of(&[(10, 0), (50, 3600), (100, 0)])
+    );
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_steps_taken_and_the_current_steps_percent() {
+    let r = rollout().await;
+    r.create(&[(10, 0), (50, 3600), (100, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    let step = |percent: u64| json!({"percent": percent, "wait_seconds": 1});
+    for (body, says) in [
+        (
+            edit_at(2, &[(10, 5), (50, 3600), (100, 0)], 0, None),
+            "step 1 was taken already",
+        ),
+        (
+            edit_at(2, &[(20, 0), (50, 3600), (100, 0)], 0, None),
+            "step 1 was taken already",
+        ),
+        (
+            edit_at(2, &[(10, 0), (60, 3600), (100, 0)], 0, None),
+            "the current step, step 2, sets 50%",
+        ),
+        (edit_at(2, &[(10, 0)], 0, None), "the schedule is at step 2"),
+        (
+            edit_at(2, &[(10, 0), (50, 0), (101, 0)], 0, None),
+            "0 to 100",
+        ),
+        (
+            edit_at(2, &[(10, 0), (50, 0)], 101, None),
+            "confirmed_percent is 0 to 100",
+        ),
+        (
+            json!({"flag": FLAG, "step": 2, "steps": [step(10), step(50)]}),
+            "confirmed_percent",
+        ),
+        (json!({"flag": FLAG, "step": 2}), "an edit gives steps"),
+        (
+            json!({"flag": FLAG, "step": 2, "schedule_template": "standard",
+                   "confirmed_percent": 1}),
+            "gives no steps, confirmed_percent or revert_limit",
+        ),
+    ] {
+        let refused = r.refused("edit", body.clone()).await;
+        assert!(refused.contains(says), "{body}: {refused}");
+    }
+    let schedule = r.schedule().await;
+    assert_eq!(
+        schedule["steps"],
+        steps_of(&[(10, 0), (50, 3600), (100, 0)])
+    );
+    assert_eq!(r.setting().await, "50%");
+}
+
+#[tokio::test]
+async fn a_schedule_that_is_over_or_not_there_is_refused_an_edit() {
+    let r = rollout().await;
+    let missing = r.refused("edit", edit_at(1, &[(10, 0)], 0, None)).await;
+    assert!(missing.contains("there is no schedule"), "{missing}");
+
+    r.create(&[(10, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.state().await, "done");
+    let done = r
+        .refused("edit", edit_at(1, &[(10, 0), (50, 0)], 0, None))
+        .await;
+    assert!(done.contains("the schedule is over"), "{done}");
+
+    r.create(&[(10, 3600)], 0, None).await;
+    r.on_flag("stop").await;
+    let stopped = r
+        .refused("edit", edit_at(1, &[(10, 0), (50, 0)], 0, None))
+        .await;
+    assert!(stopped.contains("the schedule is over"), "{stopped}");
+}
+
+#[tokio::test]
+async fn an_edit_copies_a_schedule_templates_steps_above_the_current_one_and_its_name() {
+    let r = rollout().await;
+    let standard = json!({
+        "name": "standard",
+        "steps": steps_of(&[(10, 86400), (50, 86400), (100, 0)]),
+        "confirmed_percent": 90,
+        "revert_limit": 2,
+    });
+    r.ok("schedule-template-create", standard).await;
+    r.create(&[(5, 0), (25, 3600), (40, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "25%");
+
+    let edited = r
+        .ok(
+            "edit",
+            json!({"flag": FLAG, "step": 2, "schedule_template": "standard"}),
+        )
+        .await;
+    assert_eq!(
+        edited["steps"],
+        steps_of(&[(5, 0), (25, 3600), (50, 86400), (100, 0)])
+    );
+    assert_eq!(
+        (
+            &edited["confirmed_percent"],
+            &edited["revert_limit"],
+            &edited["schedule_template"]
+        ),
+        (&json!(90), &json!(2), &json!("standard"))
+    );
+    assert_eq!(edited["step"], 2);
+    assert_eq!(r.setting().await, "25%");
+
+    // An edit by hand clears the name, since the plan is no longer the schedule template's.
+    let by_hand = r
+        .ok(
+            "edit",
+            edit_at(2, &[(5, 0), (25, 3600), (50, 86400), (100, 0)], 90, Some(2)),
+        )
+        .await;
+    assert_eq!(by_hand["schedule_template"], Value::Null);
+
+    // A schedule template with no step above the current one leaves nothing to take.
+    let low = json!({"name": "low", "steps": steps_of(&[(10, 0), (25, 0)]),
+                     "confirmed_percent": 0});
+    r.ok("schedule-template-create", low).await;
+    let none_above = r
+        .refused(
+            "edit",
+            json!({"flag": FLAG, "step": 2, "schedule_template": "low"}),
+        )
+        .await;
+    assert!(
+        none_above
+            .contains("the schedule template \"low\" has no step above the current step's 25%"),
+        "{none_above}"
+    );
+    let gone = r
+        .refused(
+            "edit",
+            json!({"flag": FLAG, "step": 2, "schedule_template": "fast"}),
+        )
+        .await;
+    assert!(
+        gone.contains("no schedule template is named \"fast\""),
+        "{gone}"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_is_the_operators_in_the_change_log_and_tells_the_old_and_new_plan() {
+    let r = rollout().await;
+    let listener = json!({"projects": ["default"], "events": ["plugin"], "storage_bytes": 65536});
+    r.install.probe("listener", listener, json!({})).await;
+    r.create(&[(10, 3600), (50, 0)], 90, Some(2)).await;
+    r.ok("edit", edit_at(1, &[(10, 60), (100, 0)], 80, None))
+        .await;
+    r.install.plugins.run_due().await;
+
+    let log = r.install.log("/v1/change-log").await;
+    let (by, kind, _, detail) = log
+        .iter()
+        .find(|(_, _, action, detail)| action == "plugin_action" && detail["action"] == "edit")
+        .unwrap_or_else(|| panic!("{log:?}"));
+    assert_eq!((by.as_str(), kind.as_str()), ("oli", "key"));
+    assert_eq!(
+        *detail,
+        json!({"plugin": "rollout-schedules", "action": "edit", "flag": FLAG, "group": null})
+    );
+
+    let heard = r.install.status("listener", "events").await.unwrap();
+    let edited = heard
+        .lines()
+        .find(|line| line.starts_with("plugin.rollout-schedules.edited "))
+        .unwrap_or_else(|| panic!("{heard}"));
+    let data: Value = serde_json::from_str(edited.splitn(3, ' ').nth(2).unwrap()).unwrap();
+    assert_eq!(data["by"], "oli");
+    assert_eq!(
+        data["old"],
+        json!({"steps": steps_of(&[(10, 3600), (50, 0)]), "confirmed_percent": 90,
+               "revert_limit": 2, "schedule_template": null})
+    );
+    assert_eq!(
+        data["new"],
+        json!({"steps": steps_of(&[(10, 60), (100, 0)]), "confirmed_percent": 80,
+               "revert_limit": null, "schedule_template": null})
+    );
+    assert_eq!((&data["step"], &data["steps"]), (&json!(1), &json!(2)));
+}
+
+#[tokio::test]
+async fn editing_a_schedule_needs_what_creating_it_needs() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    r.create(&[(10, 3600), (50, 0)], 0, None).await;
+    let viewer = key(&r.install, "eve", "viewer").await;
+    let member = key(&r.install, "owen", "member").await;
+    let body = edit_at(1, &[(10, 60), (50, 0)], 0, None);
+    for token in [&viewer, &member] {
+        let (status, answer) = r.act(token, "edit", body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    }
+    let (status, _) = r.act(&r.install.connector, "edit", body).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        r.schedule().await["steps"],
+        steps_of(&[(10, 3600), (50, 0)])
+    );
+}
+
 // Disabling a flag: IOF-214.
 
 #[tokio::test]
@@ -1617,6 +1939,7 @@ async fn the_actions_say_create_and_schedule_template_and_the_old_names_are_gone
         named,
         [
             "create",
+            "edit",
             "list",
             "pause",
             "resume",

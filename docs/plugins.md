@@ -189,12 +189,13 @@ Anyone who may set the flag can then create a schedule, with the level they have
 ```sh
 iof schedule create new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
 iof schedule list
+iof schedule edit new-radio 2 --wait 1800 --step 100:0
 iof schedule pause new-radio
 iof schedule resume new-radio
 iof schedule stop new-radio
 ```
 
-A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
+A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. `iof schedule edit` changes a running or paused schedule from the step you name, the one `list` shows it at, and is refused once the schedule has moved on: `--step` gives the steps after the current one, `--wait` the current step's wait, counting the time it has waited, `--no-later-steps` ends the schedule at the current step, and `--confirmed`, `--revert-limit` and `--no-revert-limit` change the share and the limit. What you don't give stays. The steps taken and the current step's percent never change, so an edit sets nothing at once, and `edit new-radio 2 --schedule-template standard` takes a schedule template's share, limit and steps above the current percent. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
 
 A schedule template keeps a project's standard steps, share and revert limit under a name. A project admin manages them, and a new schedule copies one:
 

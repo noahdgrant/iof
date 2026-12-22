@@ -422,9 +422,10 @@ def test_a_schedule_is_paused_resumed_and_stopped(app, schedules_on):
     expect(app.choices("On this page")).to_have_text(["Create schedule"])
     app.press("Escape")
     expect(app.page.locator("dialog")).to_have_count(0)
-    for change, action in [("Pause", "pause"), ("Resume", "resume"), ("Stop", "stop")]:
+    # Edit and Stop are in the row's menu, which the palette offers as it does a button.
+    for change, button, action in [("Pause", "Pause", "pause"), ("Resume", "Resume", "resume"), ("Edit", "Save", "edit"), ("Stop", "Stop", "stop")]:
         app.ask(change, f"{change} schedule new-ui for group lab")
-        app.make(change)
+        app.make(button)
         app.made("plugin_action", {"flag": "new-ui", "group": "lab", "action": action})
         app.settle()
 
