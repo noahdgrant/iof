@@ -1,7 +1,7 @@
 /** What the plugins on in the project attach to a flag, each a section under the title its
  * plugin declares, and attaching, editing and detaching one (design/plugins.md,
- * "Attachments"). Nothing shows where no plugin declares one and the flag has none, nor for a
- * plugin on with pages of its own, whose own section shows it. */
+ * "Attachments"). Nothing shows where no plugin declares one and the flag has none, nor, on an
+ * active flag, for a plugin on with pages of its own, whose own section shows it. */
 import { useMemo, useState } from "react";
 
 import { operator, type Session } from "../api/client.ts";
@@ -21,9 +21,10 @@ export function FlagAttachments({ flag, project, session, changes }: { flag: Fla
   const declared = useDeclaredAttachments(project, { enabled: session.level !== null });
   const [asked, setAsked] = useState<{ offered: Offered; change: "edit" | "detach" }>();
   if (declared.isError) return <p role="alert">{declared.error.message}</p>;
-  // A plugin with pages of its own shows what it keeps with the flag in its own section, such
-  // as rollout schedules' in Schedules, while it is on.
-  const offered = offeredOf(declared.data ?? [], flag.attachments ?? []).filter((each) => !(each.on && each.plugin in WITH_PAGES_OF_ITS_OWN));
+  // A plugin with pages of its own shows what it keeps with an active flag in its own section,
+  // such as rollout schedules' in Schedules, while it is on.
+  const own = (each: Offered) => each.on && flag.state === "active" && each.plugin in WITH_PAGES_OF_ITS_OWN;
+  const offered = offeredOf(declared.data ?? [], flag.attachments ?? []).filter((each) => !own(each));
   if (offered.length === 0) return null;
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   return (
