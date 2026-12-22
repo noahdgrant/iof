@@ -112,6 +112,8 @@ struct Api {
     /// after a wait. `None` for the routes a key calls.
     session: Option<Arc<str>>,
     plugins: Plugins,
+    /// When each operator key's last use was noted, as the server's other routes share it.
+    uses: keys::Uses,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_projects` is the
@@ -166,6 +168,27 @@ pub(crate) fn router_with(
     decision_hooks: decision_hooks::Settings,
     signing: Signings,
 ) -> Router {
+    router_hosting(&host_with(
+        pool,
+        restore_on_enable,
+        clock,
+        mapped_projects,
+        webhooks,
+        decision_hooks,
+        signing,
+    ))
+}
+
+/// A plugin host with no plugin source, on these options, for routes that run no plugin.
+pub(crate) fn host_with(
+    pool: AnyPool,
+    restore_on_enable: bool,
+    clock: Clock,
+    mapped_projects: Vec<Option<String>>,
+    webhooks: Option<Registration>,
+    decision_hooks: decision_hooks::Settings,
+    signing: Signings,
+) -> Plugins {
     let options = Options {
         restore_on_enable,
         mapped_projects,
@@ -174,13 +197,22 @@ pub(crate) fn router_with(
         sources: Default::default(),
         signing,
     };
-    router_hosting(&Plugins::new(pool, clock, options))
+    Plugins::new(pool, clock, options)
 }
 
 /// As [`router`], on the database, clock and options of the plugin host `plugins`, which
 /// these routes manage and whose decision hooks they ask.
 pub fn router_hosting(plugins: &Plugins) -> Router {
-    let api = Api::of(plugins, None);
+    router_noting(plugins, keys::Uses::default())
+}
+
+/// As [`router_hosting`], noting each key's use in `uses`, which the server's other routes
+/// share.
+pub(crate) fn router_noting(plugins: &Plugins, uses: keys::Uses) -> Router {
+    let api = Api {
+        uses,
+        ..Api::of(plugins, None)
+    };
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
         .with_state(api)
@@ -434,7 +466,15 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
     };
     let checked = match api.pool.reading().await {
         Ok(mut connection) => {
-            keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref()).await
+            let checked =
+                keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
+                    .await;
+            if let Ok(caller) = &checked {
+                api.uses
+                    .note(&mut connection, caller.id, (api.clock)())
+                    .await;
+            }
+            checked
         }
         Err(error) => Err(keys::Error::Database(error.to_string())),
     };
@@ -470,6 +510,7 @@ impl Api {
             hooks: options.decision_hooks,
             session: session.map(Arc::from),
             plugins: plugins.clone(),
+            uses: keys::Uses::default(),
         }
     }
 
@@ -2536,6 +2577,7 @@ async fn list_keys(
         let not = if revoked { "NOT " } else { "" };
         asked.only(format!("t.revoked_at IS {not}NULL"));
     }
+    only_id(&mut asked)?;
     let page = asked.page(&mut connection).await?;
     let listed = page.of(listed, |key| Key::Number(key.id));
     Ok(Json(page.answer("keys", listed)).into_response())
@@ -2633,6 +2675,21 @@ const PEOPLE: List = List {
     searched: &["t.name", "t.subject"],
 };
 
+/// Narrows a list of people or keys to the one with the request's `id`, which a page of
+/// that person or key reads by. It is called after `only_numbers` has narrowed the list to
+/// those the caller manages, which bounds the ID: one outside that set answers no row, as
+/// an ID that does not exist does, and tells nothing of another project's.
+fn only_id(asked: &mut Listing) -> Result<(), Error> {
+    if let Some(id) = asked.take("id")? {
+        let id: i64 = id
+            .parse()
+            .map_err(|_| Error::BadRequest("id is a whole number".to_owned()))?;
+        let id = asked.bind(Key::Number(id));
+        asked.only(format!("t.id = {id}"));
+    }
+    Ok(())
+}
+
 /// Lists every person, with the role each has in the project.
 async fn list_people(
     State(api): State<Api>,
@@ -2647,6 +2704,7 @@ async fn list_people(
         .map_err(person_error)?;
     let managed: Vec<i64> = listed.iter().map(|person| person.id).collect();
     asked.only_numbers("t.id", &managed);
+    only_id(&mut asked)?;
     let page = asked.page(&mut connection).await?;
     let listed = page.of(listed, |person| Key::Number(person.id));
     Ok(Json(page.answer("people", listed)).into_response())
@@ -2713,6 +2771,28 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
         if let Some(value) = list.take(parameter)? {
             let value = list.bind(value.as_str());
             list.only(format!("{column} = {value}"));
+        }
+    }
+    // The holder by ID, which a name can't say: a revoked key's name is free for another.
+    match (list.take("by_kind")?, list.take("by_id")?) {
+        (None, None) => {}
+        (Some(kind), Some(id)) => {
+            if !["key", "person", "plugin"].contains(&kind.as_str()) {
+                return Err(Error::BadRequest(
+                    "by_kind is key, person or plugin".to_owned(),
+                ));
+            }
+            let id: i64 = id
+                .parse()
+                .map_err(|_| Error::BadRequest("by_id is a whole number".to_owned()))?;
+            let kind = list.bind(kind.as_str());
+            let id = list.bind(Key::Number(id));
+            list.only(format!("t.by_kind = {kind} AND t.by_id = {id}"));
+        }
+        _ => {
+            return Err(Error::BadRequest(
+                "by_kind and by_id are given together".to_owned(),
+            ));
         }
     }
     Ok(list)

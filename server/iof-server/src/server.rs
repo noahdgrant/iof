@@ -53,6 +53,9 @@ pub struct App {
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
+    /// When each key's last use was noted: a connector key's by the check-in call, and an
+    /// operator key's by the operator API's routes.
+    uses: keys::Uses,
 }
 
 impl App {
@@ -69,6 +72,7 @@ impl App {
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             plugins: None,
+            uses: keys::Uses::default(),
         }
     }
 
@@ -113,15 +117,18 @@ impl App {
 /// each of them (IOF-120). Enabling a flag follows `restore_on_enable`.
 pub fn routes(app: Arc<App>, restore_on_enable: bool) -> Router {
     let operator = match &app.plugins {
-        Some(plugins) => crate::api::router_hosting(plugins),
-        None => crate::api::router_with(
-            app.database.clone(),
-            restore_on_enable,
-            Arc::new(crate::api::system_time),
-            app.mapped_projects.clone(),
-            app.webhooks,
-            app.decision_hooks,
-            app.signers.signing(),
+        Some(plugins) => crate::api::router_noting(plugins, app.uses.clone()),
+        None => crate::api::router_noting(
+            &crate::api::host_with(
+                app.database.clone(),
+                restore_on_enable,
+                Arc::new(crate::api::system_time),
+                app.mapped_projects.clone(),
+                app.webhooks,
+                app.decision_hooks,
+                app.signers.signing(),
+            ),
+            app.uses.clone(),
         ),
     };
     Router::new()
@@ -179,6 +186,9 @@ async fn authenticate(
     let caller = keys::authenticate(&mut connection, bearer(headers), needs)
         .await
         .map_err(refused)?;
+    app.uses
+        .note(&mut connection, caller.id, crate::api::system_time())
+        .await;
     let default = crate::projects::is_default(&mut connection, &caller.project)
         .await
         .map_err(|error| internal(&error.to_string()))?;

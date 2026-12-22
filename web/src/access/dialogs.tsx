@@ -1,6 +1,7 @@
 /** The changes to who may do what: a person's or a key's role, making and revoking keys,
  * and who is a system admin. */
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { answered, operator, type Role, type Session } from "../api/client.ts";
@@ -49,7 +50,7 @@ export function RoleChoice({ role, onPick }: { role: Role | undefined; onPick: (
 
 /** The role `holder` has now, which its row may no longer be on the page to say. */
 function useLast(kind: "person" | "key", holder: Holder & { id: number; name: string }, project: string | undefined) {
-  const query = { q: holder.name };
+  const query = { id: holder.id };
   const { data } = useQuery({
     queryKey: ["access", project, kind, holder.id],
     gcTime: 0,
@@ -141,6 +142,7 @@ export function CreateKey({ project, csrf, onClose, onMade }: Asked & { onMade: 
 }
 
 export function RevokeKey({ revoked, project, csrf, onClose }: Asked & { revoked: Key }) {
+  const navigate = useNavigate();
   return (
     <ChangeDialog
       title={`Revoke ${revoked.name}`}
@@ -149,6 +151,8 @@ export function RevokeKey({ revoked, project, csrf, onClose }: Asked & { revoked
       label="Revoke"
       danger
       change={() => operator(project).DELETE("/v1/keys/{id}", { params: { path: { id: revoked.id } }, headers: { "X-IoF-CSRF": csrf } })}
+      // A revoked key is no longer listed, so the list takes the place of its page.
+      goTo={() => navigate({ to: "/access", search: { project } })}
     >
       <p>
         Every request that uses it is refused from now on, and it can't be restored.

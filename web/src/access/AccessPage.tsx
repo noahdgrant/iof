@@ -1,30 +1,24 @@
 /** Who may do what in the project: the people who sign in and the live keys, each a list
  * searched, sorted and paged by the server (IOF-318). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useState, type ReactNode } from "react";
 
-import { answered, operator, type Session } from "../api/client.ts";
+import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { RoleBadge } from "../components/role-badge.tsx";
-import { RowMenu, type RowChange } from "../components/row-menu.tsx";
 import { ShownOnce } from "../components/secret.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { shownRole, type Holder, type Key, type Person } from "./describe.ts";
-import { CreateKey, RevokeKey, SetAccess, SetSystemAdmin } from "./dialogs.tsx";
+import { CreateKey } from "./dialogs.tsx";
 import { keysQuery, keysSearch, peopleQuery, peopleSearch, type KeysSearch, type PeopleSearch } from "./search.ts";
 
-type Ask =
-  | { kind: "person"; person: Person }
-  | { kind: "system-admin"; person: Person }
-  | { kind: "key"; operatorKey: Key }
-  | { kind: "revoke"; revoked: Key }
-  | { kind: "create" }
-  | { kind: "made"; name: string; key: string };
+type Ask = { kind: "create" } | { kind: "made"; name: string; key: string };
 
 const Line = ({ children }: { children: string }) => (
   <span className="block truncate" title={children}>
@@ -32,10 +26,24 @@ const Line = ({ children }: { children: string }) => (
   </span>
 );
 
-/** Its name, over the ID that `iof` and a team's members name it by. */
-const Named = ({ name, id, title = name }: { name: string; id: number; title?: string }) => (
+/** Its name, which opens its page, over the ID that `iof` and a team's members name it by. */
+const Named = ({
+  to,
+  name,
+  id,
+  project,
+  title = name,
+}: {
+  to: "/people/$id" | "/keys/$id";
+  name: string;
+  id: number;
+  project: string | undefined;
+  title?: string;
+}) => (
   <div className="min-w-0" title={title}>
-    <span className="block truncate font-semibold">{name}</span>
+    <Link to={to} params={{ id: String(id) }} search={{ project }} className="block truncate font-semibold text-primary no-underline hover:underline">
+      {name}
+    </Link>
     <span className="block text-xs text-ink-muted">ID {id}</span>
   </div>
 );
@@ -50,15 +58,17 @@ const RoleOf = ({ holder }: { holder: Holder & { kind?: Key["kind"] } }) => (
 const roles = <Row extends Holder & { kind?: Key["kind"] }>() =>
   createColumnHelper<Features, Row>().display({ id: "role", header: "Role", cell: ({ row: { original } }) => <RoleOf holder={original} /> });
 
-const WIDTHS = { role: "20%", from: "18%", last_sign_in: "16%", created_by: "20%", created_at: "16%", changes: "52px" };
+const WIDTHS = { role: "20%", from: "18%", last_sign_in: "16%", created_by: "20%", created_at: "16%" };
 
 const person = createColumnHelper<Features, Person>();
 
-const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
+const peopleColumns = (project: string | undefined) =>
   person.columns([
     person.accessor("name", {
       header: "Person",
-      cell: ({ row: { original } }) => <Named name={original.name} id={original.id} title={`${original.subject} at ${original.issuer}`} />,
+      cell: ({ row: { original } }) => (
+        <Named to="/people/$id" name={original.name} id={original.id} project={project} title={`${original.subject} at ${original.issuer}`} />
+      ),
     }),
     roles<Person>(),
     person.display({
@@ -72,45 +82,19 @@ const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
       header: "Last sign-in",
       cell: ({ row: { original } }) => <Ago at={original.last_sign_in} />,
     }),
-    person.display({
-      id: "changes",
-      header: () => <span className="sr-only">Changes</span>,
-      cell: ({ row: { original } }) => {
-        const changes: RowChange[] = [];
-        // The role of a system admin is not set in a project.
-        if (!original.system_admin) changes.push({ label: "Set access", onSelect: () => ask({ kind: "person", person: original }) });
-        if (session.system_admin) {
-          changes.push({
-            label: original.system_admin ? "Remove system admin" : "Make system admin",
-            danger: original.system_admin,
-            onSelect: () => ask({ kind: "system-admin", person: original }),
-          });
-        }
-        return <RowMenu of={original.name} changes={changes} />;
-      },
-    }),
   ]);
 
 const key = createColumnHelper<Features, Key>();
 
-const keyColumns = (ask: (asked: Ask) => void) =>
+const keyColumns = (project: string | undefined) =>
   key.columns([
-    key.accessor("name", { header: "Key", cell: ({ row: { original } }) => <Named name={original.name} id={original.id} /> }),
+    key.accessor("name", {
+      header: "Key",
+      cell: ({ row: { original } }) => <Named to="/keys/$id" name={original.name} id={original.id} project={project} />,
+    }),
     roles<Key>(),
     key.accessor("created_by", { header: "Created by", cell: ({ row: { original } }) => <Line>{original.created_by}</Line> }),
     key.accessor("created_at", { header: "Created", cell: ({ row: { original } }) => <Ago at={original.created_at} /> }),
-    key.display({
-      id: "changes",
-      header: () => <span className="sr-only">Changes</span>,
-      cell: ({ row: { original } }) => {
-        const changes: RowChange[] = [{ label: "Revoke", danger: true, onSelect: () => ask({ kind: "revoke", revoked: original }) }];
-        // A connector key and a system admin key have no role to set.
-        if (original.kind === "operator" && !original.system_admin) {
-          changes.unshift({ label: "Set access", onSelect: () => ask({ kind: "key", operatorKey: original }) });
-        }
-        return <RowMenu of={original.name} changes={changes} />;
-      },
-    }),
   ]);
 
 async function readPeople(search: PeopleSearch) {
@@ -123,7 +107,7 @@ async function readKeys(search: KeysSearch) {
   return { rows: read.keys, total: read.total ?? read.keys.length, next: read.next_cursor };
 }
 
-function People({ session, ask }: { session: Session; ask: (asked: Ask) => void }) {
+function People() {
   const list = useList(peopleSearch);
   const { search } = list;
   const page = useQuery({
@@ -143,7 +127,7 @@ function People({ session, ask }: { session: Session; ask: (asked: Ask) => void 
           name="People"
           page={page.data}
           stale={page.isPlaceholderData}
-          columns={peopleColumns(session, ask)}
+          columns={peopleColumns(search.project)}
           rowKey={({ id }) => String(id)}
           widths={WIDTHS}
           sorts={{ name: "name", last_sign_in: "last_sign_in" }}
@@ -157,7 +141,7 @@ function People({ session, ask }: { session: Session; ask: (asked: Ask) => void 
   );
 }
 
-function Keys({ ask, children }: { ask: (asked: Ask) => void; children: ReactNode }) {
+function Keys({ children }: { children: ReactNode }) {
   const list = useList(keysSearch, "keys");
   const { search } = list;
   const page = useQuery({
@@ -182,7 +166,7 @@ function Keys({ ask, children }: { ask: (asked: Ask) => void; children: ReactNod
           name="Keys"
           page={page.data}
           stale={page.isPlaceholderData}
-          columns={keyColumns(ask)}
+          columns={keyColumns(search.project)}
           rowKey={({ id }) => String(id)}
           widths={WIDTHS}
           sorts={{ name: "name", created_at: "created_at" }}
@@ -207,19 +191,15 @@ export function AccessPage() {
   return (
     <>
       <PageHeader title="Access" />
-      {people && <People session={session} ask={setAsked} />}
+      {people && <People />}
       {keys && (
-        <Keys ask={setAsked}>
+        <Keys>
           <ChangeButton offer="Create key" variant="primary" onClick={() => setAsked({ kind: "create" })}>
             Create
           </ChangeButton>
         </Keys>
       )}
       {!people && !keys && <p>You can't see who has access.</p>}
-      {asked?.kind === "person" && <SetAccess {...context} person={asked.person} />}
-      {asked?.kind === "key" && <SetAccess {...context} operatorKey={asked.operatorKey} />}
-      {asked?.kind === "system-admin" && <SetSystemAdmin {...context} person={asked.person} />}
-      {asked?.kind === "revoke" && <RevokeKey {...context} revoked={asked.revoked} />}
       {asked?.kind === "create" && <CreateKey {...context} onMade={({ name, key }) => setAsked({ kind: "made", name, key })} />}
       {asked?.kind === "made" && <ShownOnce label={`Key ${asked.name}`} value={asked.key} onClose={context.onClose} />}
     </>

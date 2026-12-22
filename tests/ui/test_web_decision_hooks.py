@@ -15,7 +15,7 @@ def sign_in(app, **options):
 
 
 @pytest.mark.changes("POST /v1/decision-hooks", "PUT /v1/decision-hooks/{id}", "DELETE /v1/decision-hooks/{id}")
-def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
+def test_a_decision_hook_is_registered_opened_changed_and_removed(app, seeded):
     sign_in(app)
     main = app.page.get_by_role("main")
     expect(main).to_contain_text("No decision hooks yet.")
@@ -58,8 +58,16 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     by, detail = app.logged("create_decision_hook")
     assert (by, detail["timeout_ms"], detail["on_no_answer"]) == ("Ada Admin", 2000, "deny")
     app.check("hooks")
+    # A row has no menu of changes: its page has them.
+    expect(app.page.get_by_role("button", name=f"Actions for {URL}")).to_have_count(0)
 
-    app.change(URL, "Edit")
+    app.open_row(URL, "decide.example.net/iof")
+    facts = app.page.get_by_role("main")
+    expect(facts).to_contain_text("2,000 ms")
+    expect(facts).to_contain_text("Refuse the change")
+    expect(facts).to_contain_text("Turning a flag off, lowering its percentage, or narrowing its limits")
+    app.check("hook-page")
+    app.button("Edit").click()
     expect(dialog.get_by_label("URL")).to_have_value(URL)
     expect(timeout).to_have_value("2000")
     expect(rule).to_have_value("deny")
@@ -67,16 +75,18 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     rule.select_option("allow")
     app.check("edit")
     app.confirm("Save")
-    expect(row).to_contain_text("500 msAllow the change")
+    expect(facts).to_contain_text("500 ms")
+    expect(facts).to_contain_text("Allow the change")
     by, detail = app.logged("edit_decision_hook")
     assert (by, detail["timeout_ms"], detail["on_no_answer"]) == ("Ada Admin", 500, "allow")
 
-    app.change(URL, "Delete")
+    app.button("Delete").click()
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.check("remove")
     app.confirm("Delete")
+    # Its page is gone with it, so the list takes its place.
+    app.heading("Decision hooks")
     expect(main).to_contain_text("No decision hooks yet.")
-    expect(app.page.get_by_role("heading", name="Decision hooks", exact=True)).to_be_focused()
     assert app.logged("delete_decision_hook")[0] == "Ada Admin"
 
 
@@ -87,7 +97,8 @@ def test_the_form_says_that_the_hook_changed_meanwhile(app, seeded):
         seeded.api("POST", "/v1/decision-hooks", {**hook, "url": url})
     sign_in(app)
     dialog = app.dialog()
-    app.change(URL, "Edit")
+    app.open_row(URL, "decide.example.net/iof")
+    app.button("Edit").click()
     dialog.get_by_label("URL").fill("https://decide.example.net/new")
     app.settle()
     expect(dialog).not_to_contain_text("changed since")
@@ -98,14 +109,14 @@ def test_the_form_says_that_the_hook_changed_meanwhile(app, seeded):
     dialog.get_by_role("button", name="Cancel").click()
 
     # Opened again, it starts from the hook as it is now.
-    app.change(URL, "Edit")
+    app.button("Edit").click()
     expect(dialog.get_by_label("How long")).to_have_value("500")
     dialog.get_by_role("button", name="Cancel").click()
 
-    app.change(URL, "Delete")
+    app.button("Delete").click()
     app.confirm("Delete")
+    app.heading("Decision hooks")
     expect(app.row(other)).to_be_visible()
-    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 
 
 def test_a_change_a_hook_refuses_says_why_in_its_confirmation(app, seeded):
@@ -135,4 +146,15 @@ def test_only_a_project_admin_is_offered_decision_hooks(app, seeded):
         expect(main).to_contain_text("Only the project's admins")
         expect(main.get_by_role("button")).to_have_count(0)
         expect(app.page.get_by_role("link", name="Decision hooks")).to_have_count(0)
+        # Nor is its page, which holds nothing of the hook.
+        app.open("decision-hooks/1")
+        app.heading("Decision hook 1")
+        expect(main).to_contain_text("Only the project's admins")
+        expect(main).not_to_contain_text(URL)
+        expect(main.get_by_role("button")).to_have_count(0)
     app.check("not-an-admin")
+
+
+def test_a_decision_hook_the_project_does_not_have_says_so(app, seeded):
+    app.sign_in(path="decision-hooks/99", heading="Decision hook 99")
+    expect(app.page.get_by_role("main")).to_contain_text("This project has no decision hook 99.")

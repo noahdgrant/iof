@@ -5,6 +5,9 @@
 //! the kind of key the action needs; anything else is refused. An operator key has a role
 //! in its project (`design/roles.md`); a connector key has none.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use sha2::{Digest, Sha256};
 use sqlx::AnyConnection;
 
@@ -109,6 +112,8 @@ pub struct Listed {
     pub created_by: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
+    /// When the key last made a call, to the minute, or `None` before its first.
+    pub last_used_at: Option<i64>,
     /// Left out of the JSON for a key of one project.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub system_admin: bool,
@@ -410,6 +415,62 @@ async fn accepted(
     })
 }
 
+/// How long a key's last use stands before a call writes a new one, in milliseconds. A key
+/// that checks devices in makes a call a second or more, and the write must not follow it.
+const USE_GRAIN: i64 = 60_000;
+
+/// When each key's last use stands noted, by the key's ID, as this server last wrote or
+/// read it, so that a call within the minute after takes no query, nor the write lock SQLite
+/// holds for one. Where another copy of the server noted the use first, the time it wrote is
+/// remembered, so the note is never more than a minute old however many copies run.
+#[derive(Clone, Default)]
+pub struct Uses(Arc<Mutex<HashMap<i64, i64>>>);
+
+impl Uses {
+    /// Notes that the key with this ID made a call at `now`, unless its use was noted in the
+    /// last minute. The time is taken before the write, so that calls at once write it once
+    /// between them, and a write that fails is tried again only after the minute: a call is
+    /// not refused for want of a note, and a locked database is not asked again at every
+    /// call. Where another copy wrote within the minute, its time is kept, but never one
+    /// after `now`, so a copy whose clock runs ahead can't make every call here write.
+    pub async fn note(&self, connection: &mut AnyConnection, id: i64, now: i64) {
+        {
+            let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if noted
+                .get(&id)
+                .is_some_and(|at| (now - at).abs() < USE_GRAIN)
+            {
+                return;
+            }
+            noted.insert(id, now);
+        }
+        let written = sqlx::query(
+            "UPDATE api_keys SET last_used_at = $2 \
+             WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= $3)",
+        )
+        .bind(id)
+        .bind(now)
+        .bind(now - USE_GRAIN)
+        .execute(&mut *connection)
+        .await;
+        if !matches!(written, Ok(done) if done.rows_affected() == 0) {
+            return;
+        }
+        // Noted within the minute by another copy of the server, whose time stands.
+        let theirs =
+            sqlx::query_scalar::<_, Option<i64>>("SELECT last_used_at FROM api_keys WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *connection)
+                .await;
+        if let Ok(Some(Some(at))) = theirs {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id, at.min(now));
+        }
+    }
+}
+
 /// Checks `role` against the key's kind: an operator key needs one, and a connector key
 /// takes none.
 fn stored(kind: Kind, role: Option<Role>) -> Result<Option<Role>, Error> {
@@ -436,10 +497,12 @@ pub async fn list(
         String,
         i64,
         Option<i64>,
+        Option<i64>,
         Bit,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, kind, role, created_by, created_at, revoked_at, system_admin \
+        "SELECT id, name, kind, role, created_by, created_at, revoked_at, last_used_at, \
+         system_admin \
          FROM api_keys \
          WHERE (system_admin = 0 AND project = $1) OR (system_admin = 1 AND $2) ORDER BY id",
     )
@@ -451,7 +514,17 @@ pub async fn list(
     Ok(rows
         .into_iter()
         .map(
-            |(id, name, kind, role, created_by, created_at, revoked_at, system_admin)| Listed {
+            |(
+                id,
+                name,
+                kind,
+                role,
+                created_by,
+                created_at,
+                revoked_at,
+                last_used_at,
+                system_admin,
+            )| Listed {
                 system_admin: system_admin.0,
                 id,
                 name,
@@ -464,6 +537,7 @@ pub async fn list(
                 created_by,
                 created_at,
                 revoked_at,
+                last_used_at,
             },
         )
         .collect())

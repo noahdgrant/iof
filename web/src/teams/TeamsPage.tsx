@@ -1,22 +1,20 @@
 /** The project's teams, whose members own the flags a team owns (design/roles.md). */
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { RowMenu } from "../components/row-menu.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useTeams } from "../lib/reads.ts";
-import { DeleteTeam, EditTeam, SetMembers } from "./dialogs.tsx";
+import { EditTeam } from "./dialogs.tsx";
 import type { Team } from "./members.ts";
-
-type Ask = { kind: "create" } | { kind: "edit" | "members" | "delete"; team: Team };
 
 /** The members a row names before the rest are on request. */
 const NAMED = 12;
 
-function Members({ members }: { members: Team["members"] }) {
+export function Members({ members }: { members: Team["members"] }) {
   const people = members.filter(({ kind }) => kind === "person");
   const names = [...people, ...members.filter(({ kind }) => kind === "key")].map((member) => (
     <li key={`${member.kind}:${member.id}`} title={`${member.kind} ${member.id}`}>
@@ -44,16 +42,14 @@ export function TeamsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
   const { data, error } = useTeams(project);
-  const [asked, setAsked] = useState<Ask>();
+  const [creating, setCreating] = useState(false);
   if (!session) return <PageHeader title="Teams" />;
   const manages = may(session, "teams.manage");
-  const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
-  const last = asked && "team" in asked ? data?.teams.find(({ id }) => id === asked.team.id) : undefined;
   return (
     <>
       <PageHeader title="Teams">
         {manages && (
-          <ChangeButton offer="Create team" variant="primary" onClick={() => setAsked({ kind: "create" })}>
+          <ChangeButton offer="Create team" variant="primary" onClick={() => setCreating(true)}>
             Create
           </ChangeButton>
         )}
@@ -70,27 +66,27 @@ export function TeamsPage() {
                 <col width="24%" />
                 <col width="22%" />
                 <col />
-                {manages && <col width="52px" />}
               </colgroup>
               <thead>
                 <tr>
                   <TableHead scope="col">Team</TableHead>
                   <TableHead scope="col">Provider group</TableHead>
                   <TableHead scope="col">Members</TableHead>
-                  {manages && (
-                    <TableHead scope="col">
-                      <span className="sr-only">Changes</span>
-                    </TableHead>
-                  )}
                 </tr>
               </thead>
               <tbody>
                 {data.teams.map((team) => (
                   <tr key={team.id} className="hover:bg-surface-hover">
                     <TableCell>
-                      <span className="block truncate font-semibold" title={team.name}>
+                      <Link
+                        to="/teams/$id"
+                        params={{ id: String(team.id) }}
+                        search={{ project }}
+                        title={team.name}
+                        className="block truncate font-semibold text-primary no-underline hover:underline"
+                      >
                         {team.name}
-                      </span>
+                      </Link>
                       <span className="text-xs text-ink-muted">ID {team.id}</span>
                     </TableCell>
                     <TableCell className="truncate" title={team.provider_group ?? undefined}>
@@ -99,18 +95,6 @@ export function TeamsPage() {
                     <TableCell>
                       <Members members={team.members} />
                     </TableCell>
-                    {manages && (
-                      <TableCell>
-                        <RowMenu
-                          of={team.name}
-                          changes={[
-                            { label: "Set members", onSelect: () => setAsked({ kind: "members", team }) },
-                            { label: "Edit", onSelect: () => setAsked({ kind: "edit", team }) },
-                            { label: "Delete", danger: true, onSelect: () => setAsked({ kind: "delete", team }) },
-                          ]}
-                        />
-                      </TableCell>
-                    )}
                   </tr>
                 ))}
               </tbody>
@@ -118,10 +102,7 @@ export function TeamsPage() {
           )}
         </div>
       )}
-      {asked?.kind === "create" && <EditTeam {...context} />}
-      {asked?.kind === "edit" && <EditTeam {...context} team={asked.team} last={last} />}
-      {asked?.kind === "members" && <SetMembers {...context} session={session} team={asked.team} last={last} />}
-      {asked?.kind === "delete" && <DeleteTeam {...context} team={asked.team} />}
+      {creating && <EditTeam project={project} csrf={session.csrf} session={session} onClose={() => setCreating(false)} />}
     </>
   );
 }

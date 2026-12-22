@@ -19,10 +19,10 @@ use iof_client::{
     Groups, Health, ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept,
     KeptOff, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits, ListedTemplateSettings,
     ManySetting, Member, MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer,
-    Owner, Page, Party, PartyKind, People, Person, PluginFieldSource, PluginGrant, PluginHook,
-    Preview, Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts,
-    RevertsOf, Role, Rollout, Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag,
-    StaleCriteria, StaleFlag, StandingChange, StandingExclusion, StandingExclusions,
+    Owner, Page, Party, PartyKind, People, Person, PersonQuery, PluginFieldSource, PluginGrant,
+    PluginHook, Preview, Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons,
+    RevertedCounts, RevertsOf, Role, Rollout, Rollouts, Scope, SetFlag, Setting, Settings,
+    SkippedFlag, StaleCriteria, StaleFlag, StandingChange, StandingExclusion, StandingExclusions,
     StandingPreview, Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings,
     Templates, Webhook,
 };
@@ -1849,6 +1849,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
             created_by: "alice".to_owned(),
             created_at: NOW,
             revoked_at: None,
+            last_used_at: None,
             system_admin: false,
         }
     );
@@ -3579,20 +3580,41 @@ async fn find_groups_keys_people_and_changes_send_their_page() {
     let mut live = KeyQuery {
         page: first("ALI", "name"),
         revoked: Some(false),
+        id: None,
     };
     let keys = client.find_keys(&live).await.unwrap();
     assert_eq!(keys.list.keys[0].name, "alice");
     assert_eq!(keys.total, Some(1));
     live.revoked = Some(true);
     assert_eq!(client.find_keys(&live).await.unwrap().total, Some(0));
-    let people = client.find_people(&first("o", "name")).await.unwrap();
+    let people = PersonQuery {
+        page: first("o", "name"),
+        id: None,
+    };
+    let people = client.find_people(&people).await.unwrap();
     assert_eq!(people.list.people[0].name, "Bo");
     assert_eq!(people.total, Some(1));
+    // One key or one person, by its ID, for a page of its own.
+    let alice = keys.list.keys[0].id;
+    let one = KeyQuery {
+        id: Some(alice),
+        ..KeyQuery::default()
+    };
+    let one = client.find_keys(&one).await.unwrap().list.keys;
+    assert_eq!(one.iter().map(|key| key.id).collect::<Vec<_>>(), [alice]);
+    let bo = people.list.people[0].id;
+    let one = PersonQuery {
+        id: Some(bo),
+        ..PersonQuery::default()
+    };
+    let one = client.find_people(&one).await.unwrap().list.people;
+    assert_eq!(one.iter().map(|person| person.id).collect::<Vec<_>>(), [bo]);
     let changes = client
         .find_change_log(&ChangeLogQuery {
             page: first("lab", "-id"),
             flag: None,
             by: Some("alice".to_owned()),
+            by_holder: None,
             action: Some("create_group".to_owned()),
         })
         .await
@@ -3608,4 +3630,21 @@ async fn find_groups_keys_people_and_changes_send_their_page() {
         .await
         .unwrap();
     assert_eq!(changes.list.entries.len(), 1);
+
+    // One holder, by its kind and ID, which a name does not say.
+    let by_alice = changes.list.entries[0].by_id.unwrap();
+    let held = client
+        .find_change_log(&ChangeLogQuery {
+            by_holder: Some(("key".to_owned(), by_alice)),
+            ..ChangeLogQuery::default()
+        })
+        .await
+        .unwrap();
+    assert!(!held.list.entries.is_empty());
+    assert!(
+        held.list
+            .entries
+            .iter()
+            .all(|entry| entry.by_id == Some(by_alice))
+    );
 }

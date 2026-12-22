@@ -93,6 +93,10 @@ def test_the_page_shows_how_the_project_ships_flags_part_by_part(app, schedules_
     plugin = row(app, "Approval", 'The decision hook of the plugin "gate"')
     expect(plugin).to_contain_text("Granted to the project as a decision hook")
     expect(plugin).to_contain_text("Allow the change")
+    # A hook opens its page, and the plugin granted as one has none.
+    hook = row(app, "Approval", "https://review.example.net/iof").get_by_role("link", name="https://review.example.net/iof")
+    expect(hook).to_have_attribute("href", "/decision-hooks/1")
+    expect(plugin.get_by_role("link")).to_have_count(0)
     expect(approval.get_by_role("list", name="Asked first")).to_contain_text("Removing a standing exclusion")
     expect(approval.get_by_role("list", name="Never asked: these only move devices toward off, or grant access")).to_contain_text(
         "Adding a standing exclusion"

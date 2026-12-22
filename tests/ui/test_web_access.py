@@ -27,7 +27,7 @@ def colour(app, row, role):
 
 
 def names(app, table):
-    return app.page.get_by_role("table", name=table).locator("tbody tr td:first-child span:first-child")
+    return app.page.get_by_role("table", name=table).locator("tbody tr td:first-child a")
 
 
 def test_people_and_keys_are_searched_sorted_and_paged_apart(app, staffed):
@@ -108,27 +108,80 @@ def test_a_key_is_made_shown_once_given_a_role_and_revoked(app, staffed):
     assert app.logged("create_key")[1]["role"] == "viewer"
     expect(app.row("nightly")).to_contain_text("ViewerAda Admin")
 
-    app.change("nightly", "Set access")
+    # A row has no menu of changes: its page has them.
+    expect(app.page.get_by_role("button", name="Actions for nightly")).to_have_count(0)
+    app.open_row("nightly")
+    main = app.page.get_by_role("main")
+    # The key has been used, to read the devices, and has changed nothing.
+    expect(main).to_contain_text("Last usedjust now")
+    expect(main).to_contain_text("Nothing yet.")
+    app.check("key-page")
+
+    app.button("Set access").click()
     expect(role(dialog, "Viewer")).to_be_checked()
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     role(dialog, "Editor").check()
     app.check("key-role")
     app.confirm("Save")
-    expect(app.row("nightly")).to_contain_text("EditorAda Admin")
+    expect(main).to_contain_text("RoleEditor")
     by, detail = app.logged("set_key_access")
     assert (by, detail["role"]) == ("Ada Admin", "editor")
     assert "groups" not in detail
-    # Closing the dialog leaves the keyboard where it was.
-    expect(app.button("Actions for nightly")).to_be_focused()
 
-    app.change("nightly", "Revoke")
+    app.button("Revoke").click()
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     app.check("revoke")
     app.confirm("Revoke")
+    # A revoked key is no longer listed, so the list takes the place of its page.
+    app.heading("Access")
     expect(app.row("nightly")).to_have_count(0)
     assert app.logged("revoke_key")[0] == "Ada Admin"
-    # The row is gone, so the keyboard goes on from its table.
-    expect(app.page.get_by_role("region").filter(has=app.page.get_by_role("table", name="Keys"))).to_be_focused()
+
+
+def test_a_keys_page_says_when_it_was_used_and_what_it_changed(app, staffed):
+    made = staffed.api("POST", "/v1/keys", {"name": "builder", "kind": "operator", "role": "editor"})
+    sign_in(app)
+    app.open_row("builder")
+    main = app.page.get_by_role("main")
+    expect(main).to_contain_text("Last usedNever")
+
+    # What the key does is in the page's log, and when it did it is the key's last use.
+    for number in range(51):
+        staffed.api("POST", "/v1/flags", {"name": f"made-{number:02}"}, key=made["key"])
+    staffed.api("POST", "/v1/flags", {"name": "by-ada"})
+    app.settle()
+    app.page.reload()
+    app.heading("builder")
+    expect(main).to_contain_text("Last usedjust now")
+    changes = app.page.get_by_role("table", name="Changes made")
+    expect(app.shown("Changes made")).to_have_text("50 of 51 changes")
+    expect(changes.locator("tbody tr")).to_have_count(50)
+    expect(main).not_to_contain_text("by-ada")
+    app.page.get_by_role("navigation", name="Pages of changes made").get_by_role("button", name="Next").click()
+    expect(changes.locator("tbody tr")).to_have_count(1)
+    app.check("key-log")
+
+
+def test_the_page_of_a_key_for_one_who_may_not_see_access_says_so(app, staffed):
+    app.sign_in(VIEWER, path="keys/1", heading="Key 1")
+    expect(app.page.get_by_role("main")).to_contain_text("You can't see who has access.")
+    expect(app.page.get_by_role("main").get_by_role("button")).to_have_count(0)
+    app.check("key-viewer")
+
+
+def test_a_connector_key_and_a_system_admin_key_have_no_role_to_set(app, staffed):
+    sign_in(app)
+    app.open_row("gateway")
+    expect(app.page.get_by_role("main")).to_contain_text("RoleConnector")
+    expect(app.button("Set access")).to_have_count(0)
+    expect(app.button("Revoke")).to_be_visible()
+    app.check("connector-key")
+
+
+@pytest.mark.parametrize("id", ["99", "abc"])
+def test_a_key_the_project_does_not_have_says_so(app, staffed, id):
+    app.sign_in(path=f"keys/{id}", heading=f"Key {id}")
+    expect(app.page.get_by_role("main")).to_contain_text(f"This project has no key {id}.")
 
 
 def test_a_key_is_copied_and_lost_on_leaving(app, staffed):
@@ -155,22 +208,84 @@ def test_a_key_is_copied_and_lost_on_leaving(app, staffed):
 
 
 @pytest.mark.changes("PUT /v1/people/{id}/access")
-def test_a_persons_role_is_set(app, staffed):
+def test_a_persons_role_is_set_from_their_page(app, staffed):
+    vic = app.id_of(VIEWER)
+    team = staffed.api("POST", "/v1/teams", {"name": "firmware"})["id"]
+    staffed.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "person", "id": vic}]})
+    staffed.api("PUT", f"/v1/flags/fast-boot/owners/person/{vic}")
     sign_in(app)
+    # A row has no menu of changes: its page has them.
+    expect(app.page.get_by_role("button", name="Actions for Vic Viewer")).to_have_count(0)
+    app.open_row("Vic Viewer")
+    main = app.page.get_by_role("main")
+    expect(main).to_contain_text("RoleViewer")
+    expect(main).to_contain_text("Access fromIdentity provider")
+    expect(main).to_contain_text("TeamsfirmwareFlags they ownfast-boot")
+    expect(main).to_contain_text("Nothing yet.")
+    app.check("person-page")
+
     dialog = app.dialog()
-    app.change("Vic Viewer", "Set access")
+    app.button("Set access").click()
     expect(dialog).to_contain_text("Their access comes from the identity provider.")
     expect(role(dialog, "Viewer")).to_be_checked()
     role(dialog, "Project admin").check()
     app.check("person-access")
     app.confirm("Save")
 
-    expect(app.row("Vic Viewer")).to_contain_text("Project adminIoF")
+    expect(main).to_contain_text("RoleProject admin")
+    expect(main).to_contain_text("Access fromIoF")
     by, detail = app.logged("set_person_access")
     assert (by, detail["role"]) == ("Ada Admin", "project_admin")
-    # A project admin makes nobody a system admin.
-    app.button("Actions for Vic Viewer").click()
-    expect(app.page.get_by_role("menuitem")).to_have_text(["Set access"])
+    # A project admin makes nobody a system admin, and its page has no such button.
+    expect(app.button("Make system admin")).to_have_count(0)
+
+
+# Makes `count` flags in the signed-in person's own session, as the pages would.
+MAKE_FLAGS = """async (count) => {
+  const { csrf } = await (await fetch("/api/session")).json();
+  for (let number = 0; number < count; number++) {
+    const name = `made-${String(number).padStart(2, "0")}`;
+    const made = await fetch("/api/v1/flags", {
+      method: "POST",
+      headers: { "X-IoF-CSRF": csrf, "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    // Read whole, so the browser counts the request as done.
+    const answer = await made.text();
+    if (!made.ok) throw new Error(answer);
+  }
+}"""
+
+
+def test_a_persons_page_shows_what_they_changed_a_page_at_a_time(app, staffed):
+    sign_in(app)
+    app.page.evaluate(MAKE_FLAGS, 51)
+    # A change of another holder's is not theirs.
+    staffed.api("POST", "/v1/flags", {"name": "by-the-seed-key"})
+    app.open(f"people/{app.id_of(ADMIN)}")
+    app.heading("Ada Admin")
+    main = app.page.get_by_role("main")
+    changes = app.page.get_by_role("table", name="Changes made")
+    expect(app.shown("Changes made")).to_have_text("50 of 51 changes")
+    expect(changes.locator("tbody tr")).to_have_count(50)
+    expect(changes).to_contain_text("made-50")
+    expect(main).not_to_contain_text("by-the-seed-key")
+    app.check("person-log")
+    app.page.get_by_role("navigation", name="Pages of changes made").get_by_role("button", name="Next").click()
+    expect(changes.locator("tbody tr")).to_have_count(1)
+    expect(changes).to_contain_text("made-00")
+
+
+@pytest.mark.parametrize("id", ["99", "abc"])
+def test_a_person_the_project_does_not_have_says_so(app, staffed, id):
+    app.sign_in(path=f"people/{id}", heading=f"Person {id}")
+    expect(app.page.get_by_role("main")).to_contain_text(f"This project has no person {id}.")
+
+
+def test_the_page_of_a_person_who_may_not_see_access_has_nothing(app, staffed):
+    app.sign_in(VIEWER, path="people/1", heading="Person 1")
+    expect(app.page.get_by_role("main")).to_contain_text("You can't see who has access.")
+    expect(app.page.get_by_role("main").get_by_role("button")).to_have_count(0)
 
 
 def test_a_persons_role_is_shown_in_each_project(app, staffed):
@@ -215,30 +330,28 @@ def test_a_system_admin_makes_people_system_admins(app, staffed):
     assert colour(app, "Ada Admin", "System admin") not in [*others, "rgba(0, 0, 0, 0)"], others
     # A system admin is offered the fourth role, a person's own setting, beside the
     # project's three.
-    app.button("Actions for Vic Viewer").click()
-    expect(app.page.get_by_role("menuitem")).to_have_text(["Set access", "Make system admin"])
-    # An open menu hides the rest of the page from screen readers and holds the focus, so
-    # the rule that says the hidden page must hold no focusable control is left out here.
-    expect(app.page.locator("[role=menu]:focus, [role=menu] :focus")).to_have_count(1)
-    app.check("system-admin-offered", without=["aria-hidden-focus"])
-    app.page.get_by_role("menuitem", name="Make system admin", exact=True).click()
+    app.open_row("Vic Viewer")
+    expect(app.button("Set access")).to_be_visible()
+    app.check("system-admin-offered")
+    app.button("Make system admin").click()
     expect(app.dialog()).to_be_visible()
     app.check("system-admin")
     app.confirm("Make system admin")
-    expect(app.row("Vic Viewer")).to_contain_text("System admin")
+    expect(app.page.get_by_role("main")).to_contain_text("RoleSystem admin")
     vic = app.id_of(VIEWER)
     by, action, detail = last()
     assert (by, action, detail["id"], detail["system_admin"]) == ("Ada Admin", "set_system_admin", vic, True)
 
     # Their role is not set in a project.
-    app.button("Actions for Vic Viewer").click()
-    expect(app.page.get_by_role("menuitem")).to_have_text(["Remove system admin"])
-    app.page.get_by_role("menuitem").click()
+    expect(app.button("Set access")).to_have_count(0)
+    app.button("Remove system admin").click()
     app.confirm("Remove")
-    expect(app.row("Vic Viewer")).to_contain_text("Viewer")
+    expect(app.page.get_by_role("main")).to_contain_text("RoleViewer")
     assert (last()[2]["id"], last()[2]["system_admin"]) == (vic, False)
 
     # A system admin makes no system admin key either: a person is made one instead.
+    app.open("access")
+    app.heading("Access")
     app.button("Create").click()
     expect(app.dialog().get_by_label("Kind").get_by_role("option")).to_have_text(["Operator", "Connector"])
     app.check("system-admin-key-kinds")
@@ -282,7 +395,8 @@ def test_a_new_key_is_shown_though_the_session_cannot_be_read_again(app, staffed
 
 def test_access_changed_while_it_is_edited_is_said(app, staffed):
     sign_in(app)
-    app.change("Vic Viewer", "Set access")
+    app.open_row("Vic Viewer")
+    app.button("Set access").click()
     dialog = app.dialog()
     role(dialog, "Editor").check()
     expect(dialog).not_to_contain_text("changed since")

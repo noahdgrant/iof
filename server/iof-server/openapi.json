@@ -4180,6 +4180,15 @@
                 "false"
               ]
             }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Only the one with this ID, for a page of its own.",
+            "schema": {
+              "type": "integer"
+            }
           }
         ]
       }
@@ -4383,6 +4392,29 @@
             "description": "Entries of this action, such as disable_flag.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "by_kind",
+            "in": "query",
+            "required": false,
+            "description": "Entries of changes made by this kind of holder: key, person or plugin. Given with by_id, and told apart from `by` by being the holder's ID, which a revoked key's name is not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "key",
+                "person",
+                "plugin"
+              ]
+            }
+          },
+          {
+            "name": "by_id",
+            "in": "query",
+            "required": false,
+            "description": "Entries of changes made by the holder with this ID of the kind by_kind names. Given with by_kind.",
+            "schema": {
+              "type": "integer"
             }
           }
         ]
@@ -4593,6 +4625,15 @@
                 "last_sign_in",
                 "-last_sign_in"
               ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Only the one with this ID, for a page of its own.",
+            "schema": {
+              "type": "integer"
             }
           }
         ]
@@ -11382,7 +11423,8 @@
           "role",
           "created_by",
           "created_at",
-          "revoked_at"
+          "revoked_at",
+          "last_used_at"
         ],
         "properties": {
           "id": {
@@ -11427,6 +11469,17 @@
           "system_admin": {
             "type": "boolean",
             "description": "Present, and true, for a system admin, who is a project admin in every project"
+          },
+          "last_used_at": {
+            "description": "When the key last made a call, in Unix milliseconds, noted at most once a minute; null before its first",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

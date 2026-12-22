@@ -3459,6 +3459,7 @@ async fn the_key_list_shows_each_keys_role() {
             "created_by": "alice",
             "created_at": START,
             "revoked_at": null,
+            "last_used_at": null,
         })
     );
     assert_eq!(

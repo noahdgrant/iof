@@ -4279,6 +4279,14 @@ fn group_key_and_person_lists_search_sort_and_page() {
         );
         assert_eq!(server.ok(&args)["total"], 2, "{noun}");
     }
+    // One key or one person, by its ID.
+    for (noun, list, id, name) in [
+        ("key", "keys", "2", "ci-a"),
+        ("person", "people", "2", "Bo"),
+    ] {
+        let found = printed_column(&server.ok(&[noun, "list", "--id", id]), list, "name");
+        assert_eq!(found, [json!(name)], "{noun}");
+    }
     server.ok(&["key", "revoke", "2", "--yes"]);
     let cases: &[(&[&str], &str)] = &[
         (&["--revoked"], "ci-a"),
@@ -4307,6 +4315,7 @@ fn change_log_show_searches_filters_sorts_and_pages() {
         ),
         (&["--action", "create_group"], &["create_group"]),
         (&["--by", "nobody"], &[]),
+        (&["--by-kind", "key", "--by-id", "999999"], &[]),
         (&["--search", "lab"], &["create_group"]),
         (&["--limit", "1"], &["create_flag"]),
     ];
@@ -4327,6 +4336,18 @@ fn change_log_show_searches_filters_sorts_and_pages() {
             vec![json!("create_flag")]
         ]
     );
+}
+
+#[test]
+fn a_holder_of_the_change_log_is_given_by_kind_and_id_together() {
+    let server = Server::start();
+
+    for options in [&["--by-kind", "key"][..], &["--by-id", "1"]] {
+        let output = server.iof(&[&["change-log", "show"], options].concat());
+
+        assert_eq!(output.status.code(), Some(2), "{options:?}");
+        assert!(stderr(&output).contains("required"), "{}", stderr(&output));
+    }
 }
 
 #[test]
