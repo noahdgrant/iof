@@ -199,8 +199,8 @@ fn check_in_of(server: &Server, device: &str) -> Request<Body> {
 }
 
 /// IOF-409: an operator's disable sent while a fleet's check-ins wait for the database goes
-/// before them, and succeeds within its budget, where in arriving order it would wait
-/// behind every check-in and be refused.
+/// before them, and succeeds within its budget. In arriving order it would wait behind
+/// every check-in sent before it, until their budgets ran out: half a budget at least.
 #[tokio::test]
 async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let server = server(None).await;
@@ -229,7 +229,11 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let disabled = disabling.await.unwrap();
 
     assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{disabled:?}");
-    assert!(sent.elapsed() < WAIT, "disabled after {:?}", sent.elapsed());
+    assert!(
+        sent.elapsed() < WAIT / 2,
+        "disabled after {:?}",
+        sent.elapsed()
+    );
     let mut refused = 0;
     for check_in in check_ins {
         let answer = check_in.await.unwrap();

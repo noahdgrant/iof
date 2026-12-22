@@ -47,7 +47,7 @@ scripts/load.sh server/target/release my-fleet.toml sqlite.json sqlite
 scripts/load.sh server/target/release my-fleet.toml postgres.json postgres postgres://user:password@host/iof_load 3
 ```
 
-The servers sign with the shared test key in `protocol/vectors`, so never point it at a database you use. The harness runs on the same machine as the servers, which it reads `/proc` of, and takes some of its CPU.
+The servers sign with the shared test key in `protocol/vectors`, so never point it at a database you use. On PostgreSQL each copy holds 8 connections for requests (`[postgres] connections`), so 3 × 8 + 6 = 30 connections in all: the database's `max_connections` has to cover that for every copy, beside its reserved connections. The harness runs on the same machine as the servers, which it reads `/proc` of, and takes some of its CPU.
 
 To run it against servers you started yourself, give `iof-load run` each copy's URL and process ID, an operator key that may create keys, flags and groups, and where the database is:
 
