@@ -83,8 +83,9 @@ impl Snapshots {
         T: Send + 'static,
         E: From<sqlx::Error> + Send + 'static,
     {
-        // Its turn comes first, so a read that waits for it keeps no thread.
-        let mut transaction = self.0.begin().await?;
+        // Its turn comes first, so a read that waits for it keeps no thread. Within a
+        // request, the wait draws on its budget.
+        let mut transaction = super::budget::bounded(self.0.begin()).await?;
         // Dropped with this call, which `unwanted` then sees.
         let (_wanted, unwanted) = oneshot::channel::<()>();
         let runtime = Handle::current();

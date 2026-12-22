@@ -909,11 +909,13 @@ async fn a_signature_refusal_naming_a_held_key_signs_nothing_again() {
     assert_eq!(served, Some(sent));
 }
 
-/// When no set can be signed, the report is still recorded and the stored set is served.
+/// When no set can be signed, the report is still recorded and no set is served: the
+/// stored one is from before the change, which here turns a flag on, and could as well be
+/// from before a disable.
 #[tokio::test]
-async fn a_signer_failure_serves_the_stored_set() {
+async fn a_signer_failure_serves_no_set() {
     let mut setup = setup().await;
-    let first = setup.check_in(None, T).await.unwrap();
+    setup.check_in(None, T).await.unwrap();
     setup
         .run(
             "INSERT INTO flags (name, created_at) VALUES ('a', 1);
@@ -925,7 +927,7 @@ async fn a_signer_failure_serves_the_stored_set() {
 
     let served = setup.check_in(Some(&full(1, None)), T + 1000).await;
 
-    assert_eq!(served, Some(first));
+    assert_eq!(served, None);
     let device = iof_server::reports::device(
         &mut setup.database.raw().acquire().await.unwrap(),
         "default",

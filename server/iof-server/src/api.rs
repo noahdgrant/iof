@@ -388,6 +388,8 @@ fn allowed(check: Result<(), String>) -> Result<(), Error> {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
+        // A wait that ran out is noted in the request's budget, so the edge answers 503.
+        crate::database::ran_out(&error);
         Error::Internal(format!("database error: {error}"))
     }
 }

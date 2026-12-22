@@ -215,6 +215,7 @@ database = "$dir/iof.db"
 insecure_http = true
 max_body_bytes = 65536
 request_timeout_seconds = 30
+database_wait_ms = 10000
 rate_limit_requests = 10000
 rate_limit_window_seconds = 60
 

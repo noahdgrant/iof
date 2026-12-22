@@ -31,7 +31,7 @@ fn load_signer(signer: &str) -> Result<Config, String> {
 const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
 
 const BASE: &str = "listen = \"127.0.0.1:8443\"\ndatabase = \"iof.db\"\nmax_body_bytes = 65536\n\
-                    request_timeout_seconds = 30\nrate_limit_requests = 600\n\
+                    request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 600\n\
                     rate_limit_window_seconds = 60\n";
 
 #[test]
@@ -48,6 +48,7 @@ fn a_certificate_and_key_serve_https() {
             database: iof_server::database::Location::Sqlite(PathBuf::from("iof.db")),
             max_body_bytes: 65536,
             request_timeout: Duration::from_secs(30),
+            database_wait: Duration::from_millis(10_000),
             rate_limit: RateLimit {
                 requests: 600,
                 window: Duration::from_secs(60),
@@ -148,6 +149,7 @@ fn listen_has_no_default() {
 fn the_edge_limits_have_no_default() {
     for key in [
         "request_timeout_seconds",
+        "database_wait_ms",
         "rate_limit_requests",
         "rate_limit_window_seconds",
     ] {
@@ -163,10 +165,28 @@ fn the_edge_limits_have_no_default() {
     }
 }
 
+/// A request answered at its timeout could not be refused within its wait.
+#[test]
+fn a_database_wait_not_under_the_request_timeout_is_refused() {
+    let body = format!("{BASE}insecure_http = true\n")
+        .replace("database_wait_ms = 10000", "database_wait_ms = 30000");
+
+    let error = load(&body).unwrap_err();
+
+    assert!(
+        error.ends_with(
+            "sets database_wait_ms to 30000, which must be under request_timeout_seconds \
+             (30000 ms)"
+        ),
+        "{error}"
+    );
+}
+
 #[test]
 fn an_edge_limit_of_zero_is_refused() {
     for key in [
         "request_timeout_seconds",
+        "database_wait_ms",
         "rate_limit_requests",
         "rate_limit_window_seconds",
     ] {

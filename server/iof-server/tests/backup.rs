@@ -27,7 +27,7 @@ impl Workspace {
         let path = self.path("iof.toml");
         let body = format!(
             "listen = \"127.0.0.1:0\"\ninsecure_http = true\ndatabase = \"{}\"\n\
-             max_body_bytes = 65536\nrequest_timeout_seconds = 30\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n\
+             max_body_bytes = 65536\nrequest_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n\
              [signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n",
             self.path("iof.db").display()
         );

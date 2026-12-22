@@ -4,6 +4,7 @@
 //! Migrations only go forward: a released file in `migrations/` or `migrations-postgres/`
 //! is never edited, and a change to the schema is a new file in each.
 
+mod budget;
 mod collation;
 mod copy;
 pub(crate) mod postgres;
@@ -19,10 +20,12 @@ use std::time::Duration;
 
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sqlx::any::{AnyConnectOptions, AnyPoolOptions, AnyTypeInfo, AnyTypeInfoKind, AnyValueRef};
-use sqlx::pool::PoolConnection;
+use sqlx::pool::{MaybePoolConnection, PoolConnection};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
+pub use budget::Budget;
+pub(crate) use budget::{Uncommitted, commit, ran_out};
 pub use copy::move_to_postgres;
 
 /// The keys of the advisory locks of turns on PostgreSQL, and what a serving connection
@@ -217,27 +220,65 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// Begins a transaction that writes, taking `turn`.
+    /// Begins a transaction that writes, taking `turn`. Within a request, the wait for a
+    /// connection and for the turn draws on its [`Budget`].
     pub(crate) async fn begin(
         &self,
         turn: Turn<'_>,
     ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
-        if self.postgres {
-            let beginning = postgres::beginning(turn).map_err(sqlx::Error::Protocol)?;
-            self.pool.begin_with(sqlx::AssertSqlSafe(beginning)).await
-        } else {
-            self.pool.begin_with("BEGIN IMMEDIATE").await
+        let postgres = self.postgres;
+        let begun = self
+            .begin_with(|timeouts| {
+                if postgres {
+                    postgres::beginning(turn, timeouts)
+                } else {
+                    Ok("BEGIN IMMEDIATE".to_owned())
+                }
+            })
+            .await?;
+        if matches!(turn, Turn::Change(_) | Turn::Install)
+            && let Some(budget) = Budget::current()
+        {
+            budget.changing();
         }
+        Ok(begun)
     }
 
     /// Begins a transaction that only reads, and takes no turn. On PostgreSQL it reads one
     /// moment, as check-ins commit between its statements.
     pub(crate) async fn read(&self) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
-        if self.postgres {
-            self.pool.begin_with(postgres::READING).await
-        } else {
-            self.pool.begin().await
-        }
+        let postgres = self.postgres;
+        self.begin_with(|timeouts| {
+            Ok(if postgres {
+                postgres::reading(timeouts)
+            } else {
+                "BEGIN".to_owned()
+            })
+        })
+        .await
+    }
+
+    /// Begins a transaction on a connection taken within the request's budget, with the
+    /// statements `beginning` gives. On PostgreSQL they are given what bounds each lock
+    /// wait and statement by what is left of the budget once the connection is taken, to
+    /// set in the round trip that begins the transaction, so the wait for its turn is
+    /// bounded too.
+    async fn begin_with(
+        &self,
+        beginning: impl FnOnce(Option<String>) -> Result<String, String>,
+    ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        let connection = self.reading().await?;
+        let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
+        let beginning = beginning(timeouts).map_err(sqlx::Error::Protocol)?;
+        let statement = sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(beginning));
+        Transaction::begin(
+            MaybePoolConnection::PoolConnection(connection),
+            Some(statement),
+        )
+        .await
+        .inspect_err(|error| {
+            ran_out(error);
+        })
     }
 
     /// A connection for a few statements that only read, outside a transaction, where one
@@ -245,9 +286,9 @@ impl Pool {
     /// authentication, or what a change checks before it begins, or `ANALYZE`. Nothing
     /// writes on it: on PostgreSQL a serving connection is read-only outside a transaction
     /// begun READ WRITE, so a write fails, and the tests' check of turns fails one on
-    /// SQLite's too.
+    /// SQLite's too. Within a request, the wait for it draws on its [`Budget`].
     pub(crate) async fn reading(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
-        self.pool.acquire().await
+        budget::bounded(self.pool.acquire()).await
     }
 
     /// Begins a transaction that applies what a copy is configured with. It reads first,

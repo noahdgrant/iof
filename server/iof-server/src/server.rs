@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -31,7 +32,7 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::cluster;
 use crate::config::{Config, RateLimit, Transport};
-use crate::database::{Location, Pool};
+use crate::database::{Budget, Location, Pool};
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::made_groups::Through;
@@ -255,6 +256,10 @@ async fn check_in(
         Ok(Some(set)) => Json(json!({ "flag_set": BASE64.encode(set) })).into_response(),
         Ok(None) => Json(json!({})).into_response(),
         Err(CheckInError::Invalid(message)) => bad(message),
+        Err(CheckInError::OutOfTime) => match Budget::current() {
+            Some(budget) => busy(&budget),
+            None => internal("a check-in ran out of time outside a request"),
+        },
         Err(CheckInError::Database(message)) => internal(&format!(
             "check-in from device {device_id:?} of project {project:?} failed: {message}"
         )),
@@ -289,10 +294,12 @@ fn now() -> Option<i64> {
 /// - a line on stderr with the peer, method, path and status;
 /// - the rate limit, which answers 429 once a peer has used its window's requests;
 /// - the request timeout, which answers 408 when a route takes longer;
-/// - the body limit, which answers 413 to a body over `max_body_bytes`.
+/// - the body limit, which answers 413 to a body over `max_body_bytes`;
+/// - the database budget, which answers 503 to a request whose wait for the database ran
+///   out ([`refusing`]).
 fn router(routes: Router, config: &Config) -> Router {
     let limiter = Arc::new(Limiter::new(config.rate_limit));
-    routes
+    refusing(routes, config.database_wait, config.request_timeout)
         .layer(RequestBodyLimitLayer::new(config.max_body_bytes))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -300,6 +307,61 @@ fn router(routes: Router, config: &Config) -> Router {
         ))
         .layer(middleware::from_fn_with_state(limiter, rate_limit))
         .layer(middleware::from_fn(log))
+}
+
+/// Gives each request of `routes` a [`Budget`] as it arrives: `wait` for the database in
+/// all, and no wait past nine tenths of `request_timeout`. Every wait for the database on
+/// the request's task draws on it, and the request rides with it in its extensions, so
+/// MCP, which calls the operator API on a task of its own, takes it along.
+///
+/// A request whose wait ran out is answered where its route failed: 503 with `Retry-After`
+/// while nothing of it can have committed, as its transaction under way, if any, is rolled
+/// back; 500 saying it may be partly applied once a change of it may have. A check-in that
+/// has committed is answered by its route, 200 with no set.
+pub fn refusing(routes: Router, wait: Duration, request_timeout: Duration) -> Router {
+    routes.layer(middleware::from_fn(
+        move |mut request: Request, next: Next| {
+            let budget = Budget::new(wait, request_timeout);
+            request.extensions_mut().insert(budget.clone());
+            within(budget, next.run(request))
+        },
+    ))
+}
+
+/// Runs `serving`, a request's answer, within `budget`, and answers 503 in place of a
+/// failure where its wait for the database ran out.
+pub(crate) async fn within(budget: Budget, serving: impl Future<Output = Response>) -> Response {
+    let response = budget.clone().scope(serving).await;
+    if response.status() != StatusCode::INTERNAL_SERVER_ERROR || !budget.ran_out() {
+        response
+    } else if budget.may_have_committed() {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the server ran out of time for the database after part of the request may have \
+             been applied: it may be partly applied, so check before sending it again",
+        )
+    } else {
+        busy(&budget)
+    }
+}
+
+/// The answer to a request the database could not serve within its budget: 503, and
+/// `Retry-After` a whole number of seconds drawn evenly from `s` to `2s`, where `s` is the
+/// budget rounded up to whole seconds, so a fleet refused in one moment does not come back
+/// in one moment.
+fn busy(budget: &Budget) -> Response {
+    let wait = budget.wait();
+    let least = (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1);
+    // A fixed wait, should the system have no random bytes to give.
+    let spread = getrandom::u64().map_or(0, |random| random % (least + 1));
+    let mut response = error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the server is busy: try again after Retry-After seconds",
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, (least + spread).into());
+    response
 }
 
 /// Writes one line per request. The query is left out, so nothing in it reaches the log.
@@ -680,8 +742,6 @@ fn tls(cert: &Path, key: &Path) -> Result<RustlsConfig, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use axum::body::Body;
     use axum::routing::get;
     use tower::ServiceExt;
@@ -694,6 +754,7 @@ mod tests {
             database: Location::Sqlite("iof.db".into()),
             max_body_bytes: 100,
             request_timeout: timeout,
+            database_wait: timeout / 2,
             rate_limit: limit,
             transport: Transport::Http,
             signer: crate::config::SignerConfig::File {
@@ -740,6 +801,88 @@ mod tests {
         let response = edge.oneshot(request("/slow")).await.unwrap();
 
         assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    }
+
+    /// `Retry-After` is drawn from the wait rounded up to whole seconds, `s`, to `2s`, so
+    /// a fleet refused in one moment comes back over `s` seconds.
+    #[test]
+    fn retry_after_falls_evenly_from_the_wait_to_twice_it() {
+        let budget = Budget::new(Duration::from_millis(2_500), Duration::from_secs(30));
+
+        let seconds: std::collections::BTreeSet<u64> = (0..200)
+            .map(|_| {
+                let response = busy(&budget);
+                assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+                let value = &response.headers()[header::RETRY_AFTER];
+                value.to_str().unwrap().parse().unwrap()
+            })
+            .collect();
+
+        assert_eq!(seconds, (3..=6).collect());
+    }
+
+    /// A route that fails once its wait for the database ran out is refused, and one that
+    /// fails for any other reason is not.
+    #[tokio::test]
+    async fn only_a_failure_whose_wait_ran_out_is_answered_503() {
+        let failing = |ran_out: bool| {
+            Router::new().route(
+                "/",
+                get(move || async move {
+                    if ran_out {
+                        Budget::current().unwrap().run_out();
+                    }
+                    StatusCode::INTERNAL_SERVER_ERROR
+                }),
+            )
+        };
+        let wait = Duration::from_secs(1);
+        let timeout = Duration::from_secs(30);
+
+        let out = refusing(failing(true), wait, timeout).oneshot(request("/"));
+        let fault = refusing(failing(false), wait, timeout).oneshot(request("/"));
+
+        let out = out.await.unwrap();
+        assert_eq!(out.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(out.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            fault.await.unwrap().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    /// A request of two transactions whose change committed before its second ran out is
+    /// answered 500, saying it may be partly applied: a 503 says nothing was applied.
+    #[tokio::test]
+    async fn a_request_that_runs_out_after_a_change_committed_is_answered_500() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        crate::database::migrate(&path).await.unwrap();
+        let pool = crate::database::pool(&path).await.unwrap();
+        let routes = Router::new().route(
+            "/",
+            get(move || async move {
+                let change = pool.begin(crate::database::Turn::Change("default")).await;
+                change.unwrap().commit().await.unwrap();
+                // Another request takes the one connection before the second transaction.
+                let _held = pool.raw().acquire().await.unwrap();
+                match pool.read().await {
+                    Ok(_) => StatusCode::OK,
+                    Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+                }
+            }),
+        );
+        let edge = refusing(routes, Duration::from_millis(200), Duration::from_secs(30));
+
+        let response = edge.oneshot(request("/")).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!response.headers().contains_key(header::RETRY_AFTER));
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("it may be partly applied"), "{body}");
     }
 
     const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));

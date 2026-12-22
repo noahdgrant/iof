@@ -22,7 +22,9 @@ use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
-use crate::database::{Bit, Pool, Turn, for_no_key_update, is_deadlock, is_postgres};
+use crate::database::{
+    self, Bit, Budget, Pool, Turn, Uncommitted, for_no_key_update, is_deadlock, is_postgres,
+};
 use crate::field_source::{self, Answer, Call};
 use crate::made_groups::{self, Through};
 use crate::must_know;
@@ -37,6 +39,9 @@ pub enum CheckInError {
     /// The report can never be applied, such as one naming another device. The connector
     /// drops it.
     Invalid(String),
+    /// Its wait for the database ran out before anything of it committed, so nothing of
+    /// it was kept: answered 503 with `Retry-After`.
+    OutOfTime,
     Database(String),
 }
 
@@ -135,9 +140,15 @@ struct Pending {
 /// `signer` is the project's own, since no two projects share a key (IOF-190). A project
 /// with none configured builds no set, and its devices keep their flags.
 ///
-/// When the signer fails, the report is still recorded and the last set built is served
-/// as if nothing had changed; the change waits for a later check-in. The failure is
-/// written on stderr. A number reserved for the set that was not built is skipped.
+/// When the signer fails, the report is still recorded and no set is served: the stored
+/// one may be from before the change, such as a disable. The change waits for a later
+/// check-in. The failure is written on stderr. A number reserved for the set that was not
+/// built is skipped.
+///
+/// Within a request's budget, a check-in whose wait for the database runs out before
+/// anything of it committed fails as [`CheckInError::OutOfTime`], and one that runs out
+/// after, or whose `COMMIT` may have committed, gets no set: the device keeps the set it
+/// holds and gets the current one at its next check-in (IOF-15, IOF-409).
 pub async fn check_in(
     database: &Pool,
     signer: Option<&Signer>,
@@ -176,6 +187,58 @@ pub async fn check_in_with_fields(
     through: Through<'_>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
+    let mut committed = false;
+    let served = serve(
+        database,
+        plugins,
+        signer,
+        (project, device_id),
+        Given {
+            report,
+            fields,
+            through,
+        },
+        now,
+        &mut committed,
+    )
+    .await;
+    let ran_out = || Budget::current().is_some_and(|budget| budget.ran_out());
+    if let Err(Failed::Deadlock(error)) = &served {
+        eprintln!(
+            "iof-server: the check-in of device {device_id:?} of project {project:?} deadlocked \
+             twice: {error}"
+        );
+    }
+    match served {
+        Err(Failed::MayHaveCommitted(error)) => {
+            eprintln!(
+                "iof-server: the check-in of device {device_id:?} of project {project:?} may \
+                 have committed, and gets no set: {error}"
+            );
+            Ok(None)
+        }
+        Err(Failed::Other(CheckInError::Invalid(message))) => Err(CheckInError::Invalid(message)),
+        // A second deadlock is answered as a wait that ran out.
+        Err(Failed::OutOfTime | Failed::Deadlock(_)) if committed => Ok(None),
+        Err(_) if committed && ran_out() => Ok(None),
+        Err(Failed::OutOfTime | Failed::Deadlock(_)) => Err(CheckInError::OutOfTime),
+        Err(_) if ran_out() => Err(CheckInError::OutOfTime),
+        Err(Failed::Other(error)) => Err(error),
+        Ok(served) => Ok(served),
+    }
+}
+
+/// Serves a check-in as `check_in_with_fields` says, noting in `committed` once a
+/// transaction of it has committed.
+async fn serve(
+    database: &Pool,
+    plugins: Option<&Plugins>,
+    signer: Option<&Signer>,
+    (project, device_id): (&str, &str),
+    given: Given<'_>,
+    now: i64,
+    committed: &mut bool,
+) -> Result<Option<Vec<u8>>, Failed> {
     let mut supplying = match plugins {
         Some(plugins) => Supplying::Ask(plugins.calls().begin(device_id, now)),
         None => Supplying::Done,
@@ -183,11 +246,6 @@ pub async fn check_in_with_fields(
     let mut attempt = 1;
     let mut deadlocked = false;
     loop {
-        let given = Given {
-            report,
-            fields,
-            through,
-        };
         let decided = match decide(database, project, device_id, given, &mut supplying, now).await {
             // PostgreSQL finds a deadlock the order of locks missed and rolls one
             // transaction back, which tries again, once.
@@ -196,10 +254,10 @@ pub async fn check_in_with_fields(
                 deadlocked = true;
                 continue;
             }
-            Err(Failed::Deadlock(error)) => return Err(CheckInError::Database(error)),
-            Err(Failed::Other(error)) => return Err(error),
+            Err(error) => return Err(error),
             Ok(decided) => decided,
         };
+        *committed = true;
         let Some((stored, device, pending)) = decided else {
             // The database is let go while the field source answers.
             let asking = std::mem::replace(&mut supplying, Supplying::Done);
@@ -223,12 +281,13 @@ pub async fn check_in_with_fields(
                     "iof-server: cannot build a flag set for device {device_id:?} of project \
                      {project:?}: {error}"
                 );
-                return Ok(offered(stored, &device));
+                // The stored set is not current: it may be from before a disable.
+                return Ok(None);
             }
         };
         let mut transaction = database.begin(Turn::Shared(project)).await?;
         if store(&mut transaction, project, &pending, &signed).await? {
-            transaction.commit().await?;
+            database::commit(transaction).await?;
             return Ok(Some(signed.0));
         }
         let stored = self::stored(&mut transaction, project, device_id).await?;
@@ -245,7 +304,7 @@ pub async fn check_in_with_fields(
         let device = reports::device(&mut transaction, project, device_id)
             .await
             .map_err(CheckInError::Database)?;
-        transaction.commit().await?;
+        database::commit(transaction).await?;
         return Ok(device.and_then(|device| offered(stored, &device)));
     }
 }
@@ -292,11 +351,13 @@ async fn apply(
 /// device gets the set stored for it before, and a new one at a later check-in.
 const ATTEMPTS: u32 = 5;
 
-/// Why a check-in's transaction failed: a deadlock, which is tried again once, or
-/// anything else.
+/// Why a check-in's transaction failed: a deadlock, which is tried again once, a wait
+/// that ran out, a `COMMIT` that may have committed, or anything else.
 #[derive(Debug)]
 enum Failed {
     Deadlock(String),
+    OutOfTime,
+    MayHaveCommitted(String),
     Other(CheckInError),
 }
 
@@ -304,8 +365,20 @@ impl From<sqlx::Error> for Failed {
     fn from(error: sqlx::Error) -> Self {
         if is_deadlock(&error) {
             Self::Deadlock(error.to_string())
+        } else if database::ran_out(&error) {
+            Self::OutOfTime
         } else {
             Self::Other(error.into())
+        }
+    }
+}
+
+impl From<Uncommitted> for Failed {
+    fn from(error: Uncommitted) -> Self {
+        match error {
+            Uncommitted::OutOfTime => Self::OutOfTime,
+            Uncommitted::Unknown(error) => Self::MayHaveCommitted(error.to_string()),
+            Uncommitted::Failed(error) => error.into(),
         }
     }
 }
@@ -362,7 +435,7 @@ async fn decide(
             {
                 let question =
                     field_source::question(&mut transaction, project, device_id, &fields).await?;
-                transaction.commit().await?;
+                database::commit(transaction).await?;
                 if let Supplying::Ask(call) = std::mem::replace(supplying, Supplying::Done) {
                     *supplying = Supplying::Asking(source, question, call);
                 }
@@ -457,7 +530,7 @@ async fn decide(
             key_ids: device.key_ids.clone(),
         })
     };
-    transaction.commit().await?;
+    database::commit(transaction).await?;
     if !answer_stored {
         *supplying = Supplying::Done;
     }

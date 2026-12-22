@@ -45,7 +45,7 @@ fn config(dir: &Path) -> PathBuf {
     let path = dir.join("iof.toml");
     let body = format!(
         "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = 65536\n\
-         request_timeout_seconds = 60\nrate_limit_requests = 100000\n\
+         request_timeout_seconds = 60\ndatabase_wait_ms = 20000\nrate_limit_requests = 100000\n\
          rate_limit_window_seconds = 60\ninsecure_http = true\n\
          [signer]\nkind = \"file\"\npath = \"{}\"\nkey_id = 1\n",
         dir.join("iof.db").display(),

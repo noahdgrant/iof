@@ -35,7 +35,7 @@ impl Workspace {
     fn config(&self, extra: &str) -> PathBuf {
         self.config_with_edge(
             extra,
-            "request_timeout_seconds = 30\nrate_limit_requests = 1000\n\
+            "request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 1000\n\
              rate_limit_window_seconds = 60\n",
         )
     }
@@ -565,7 +565,7 @@ fn requests_over_the_rate_limit_are_refused() {
     let workspace = Workspace::new();
     let config = workspace.config_with_edge(
         "insecure_http = true\n",
-        "request_timeout_seconds = 30\nrate_limit_requests = 2\n\
+        "request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 2\n\
          rate_limit_window_seconds = 3600\n",
     );
     let mut server = start(&config, "http");
@@ -601,7 +601,7 @@ fn a_request_that_stalls_is_cut_off() {
     let workspace = Workspace::new();
     let config = workspace.config_with_edge(
         "insecure_http = true\n",
-        "request_timeout_seconds = 1\nrate_limit_requests = 1000\n\
+        "request_timeout_seconds = 1\ndatabase_wait_ms = 500\nrate_limit_requests = 1000\n\
          rate_limit_window_seconds = 60\n",
     );
     let server = start(&config, "http");
@@ -634,7 +634,7 @@ fn a_tls_handshake_that_stalls_is_cut_off() {
     let (keys, _) = workspace.certificate();
     let config = workspace.config_with_edge(
         &keys,
-        "request_timeout_seconds = 1\nrate_limit_requests = 1000\n\
+        "request_timeout_seconds = 1\ndatabase_wait_ms = 500\nrate_limit_requests = 1000\n\
          rate_limit_window_seconds = 60\n",
     );
     let server = start(&config, "https");
@@ -895,7 +895,7 @@ fn the_server_sends_what_is_queued_and_warns_once_webhooks_are_turned_off() {
     assert_eq!(status_line(&refused), "HTTP/1.1 409 Conflict");
 }
 
-const HOOKS_EDGE: &str = "request_timeout_seconds = 30\nrate_limit_requests = 1000\n\
+const HOOKS_EDGE: &str = "request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 1000\n\
                           rate_limit_window_seconds = 60\n";
 
 /// `[decision_hooks]` and the request timeout reach both the API and the web UI of a

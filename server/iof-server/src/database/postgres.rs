@@ -90,11 +90,11 @@ pub(super) fn serving(pool: AnyPoolOptions, idle: Option<Duration>) -> AnyPoolOp
     })
 }
 
-/// The statement that begins a transaction and takes `turn`, in one round trip. The
-/// project's name is written in as a literal and its key computed by PostgreSQL, as the
-/// tests' check computes it. A name that is not a project's, which could hold a quote, is
-/// refused.
-pub(super) fn beginning(turn: super::Turn<'_>) -> Result<String, String> {
+/// The statements that begin a transaction and take `turn`, in one round trip, with
+/// `timeouts` between the two, so they bound the wait for the turn. The project's name is
+/// written in as a literal and its key computed by PostgreSQL, as the tests' check
+/// computes it. A name that is not a project's, which could hold a quote, is refused.
+pub(super) fn beginning(turn: super::Turn<'_>, timeouts: Option<String>) -> Result<String, String> {
     use super::Turn;
     let install = |how: &str| format!("SELECT pg_advisory_xact_lock{how}({LOCKS}, {INSTALL})");
     let project = |how: &str, name: &str| {
@@ -111,15 +111,24 @@ pub(super) fn beginning(turn: super::Turn<'_>) -> Result<String, String> {
         Turn::Shared(name) => vec![install("_shared"), project("_shared", name)?],
         Turn::Work => vec![install("_shared")],
     };
-    Ok(format!("BEGIN READ WRITE; {}", turns.join("; ")))
+    let statements = std::iter::once("BEGIN READ WRITE".to_owned())
+        .chain(timeouts)
+        .chain(turns);
+    Ok(statements.collect::<Vec<_>>().join("; "))
 }
 
 /// The statement that begins a copy's transaction that applies what it is configured with,
 /// which reads first and writes once it has taken the install's turn alone.
 pub(super) const APPLYING: &str = "BEGIN READ WRITE";
 
-/// The statement that begins a transaction that only reads, at one moment.
-pub(super) const READING: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+/// The statements that begin a transaction that only reads, at one moment, with
+/// `timeouts` after.
+pub(super) fn reading(timeouts: Option<String>) -> String {
+    std::iter::once("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY".to_owned())
+        .chain(timeouts)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
 
 /// Takes the install's turn alone in the transaction under way on `connection`, of either
 /// driver: one that applies what a copy is configured with, or a copy's that joins, once

@@ -163,6 +163,10 @@ struct ConfigureFlags {
     /// How long the server waits for a request, from the TLS handshake to its answer.
     #[arg(long)]
     request_timeout_seconds: Option<NonZeroU64>,
+    /// How long a request may wait for the database in all, under
+    /// --request-timeout-seconds (database_wait_ms).
+    #[arg(long)]
+    database_wait_ms: Option<NonZeroU64>,
     /// How many requests each peer may make in each window.
     #[arg(long)]
     rate_limit_requests: Option<NonZeroU64>,
@@ -203,6 +207,7 @@ impl ConfigureFlags {
             self.request_timeout_seconds.is_some(),
             "--request-timeout-seconds",
         );
+        need(self.database_wait_ms.is_some(), "--database-wait-ms");
         need(self.rate_limit_requests.is_some(), "--rate-limit-requests");
         need(
             self.rate_limit_window_seconds.is_some(),
@@ -214,6 +219,7 @@ impl ConfigureFlags {
             Some(database),
             Some(max_body_bytes),
             Some(request_timeout_seconds),
+            Some(database_wait_ms),
             Some(rate_limit_requests),
             Some(rate_limit_window_seconds),
             Some(key_id),
@@ -223,6 +229,7 @@ impl ConfigureFlags {
             database,
             self.max_body_bytes,
             self.request_timeout_seconds,
+            self.database_wait_ms,
             self.rate_limit_requests,
             self.rate_limit_window_seconds,
             self.key_id,
@@ -250,6 +257,7 @@ impl ConfigureFlags {
             transport,
             max_body_bytes,
             request_timeout_seconds,
+            database_wait_ms,
             rate_limit_requests,
             rate_limit_window_seconds,
             signing_key,
