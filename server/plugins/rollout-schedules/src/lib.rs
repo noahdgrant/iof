@@ -1198,9 +1198,10 @@ impl Plugin for Schedules {
             actions: vec![
                 Action::new(
                     "create",
-                    "Gives a flag's percentage rollout a schedule: either steps, \
-                     confirmed_percent and an optional revert_limit, or a schedule template, or neither, \
-                     for the schedule template the flag's rollout names",
+                    "Starts a schedule for a flag's percentage rollout. Give its steps, \
+                     confirmed_percent and an optional revert_limit, or a schedule template to \
+                     copy them from; with neither, it uses the schedule template the flag's \
+                     rollout names",
                     Access::SettingAFlag,
                     of_flag()
                         .property("steps", steps.clone())
@@ -1216,7 +1217,7 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "pause",
-                    "Pauses a schedule",
+                    "Pauses a flag's schedule, which holds the rollout at its current step",
                     Access::SettingAFlag,
                     of_flag(),
                 )
@@ -1224,7 +1225,7 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "resume",
-                    "Resumes a paused schedule from the flag as it is now",
+                    "Resumes a flag's paused schedule, from the rollout as it is now",
                     Access::SettingAFlag,
                     of_flag(),
                 )
@@ -1232,7 +1233,7 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "stop",
-                    "Stops a schedule for good",
+                    "Stops a flag's schedule for good: it can't be resumed, and a new one can be created",
                     Access::SettingAFlag,
                     of_flag(),
                 )
@@ -1240,7 +1241,7 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "list",
-                    "Lists the project's schedules, with each one's step and why it waits",
+                    "Lists the project's schedules, with each one's current step and what it is waiting for",
                     Access::Reading,
                     Schema::object(),
                 )
@@ -1251,28 +1252,28 @@ impl Plugin for Schedules {
                 .changes_nothing(),
                 Action::new(
                     "schedule-template-create",
-                    "Creates a schedule template. Names no flag, so it needs setting any flag for all devices",
+                    "Creates a schedule template that schedules can copy their steps from. It names no flag, so it needs permission to set any flag for all devices",
                     Access::SettingAFlag,
                     made.clone(),
                 )
                 .answers(made.clone()),
                 Action::new(
                     "schedule-template-edit",
-                    "Edits a schedule template, which changes no schedule created from it",
+                    "Edits a schedule template. Schedules already created from it don't change",
                     Access::SettingAFlag,
                     schedule_template(known("Name").into()),
                 )
                 .answers(made.clone()),
                 Action::new(
                     "schedule-template-delete",
-                    "Deletes a schedule template, which stops no schedule created from it",
+                    "Deletes a schedule template. Schedules already created from it keep running",
                     Access::SettingAFlag,
                     Schema::object().required("name", known("Name")),
                 )
                 .answers(Schema::object().required("name", Schema::text().title("Name"))),
                 Action::new(
                     "schedule-template-list",
-                    "Lists the project's schedule templates",
+                    "Lists the project's schedule templates, with the flag templates whose rollout uses each",
                     Access::Reading,
                     Schema::object(),
                 )
@@ -1308,8 +1309,9 @@ impl Plugin for Schedules {
                 .changes_nothing(),
                 Action::new(
                     "schedule-template-for",
-                    "Says which schedule template a create of the flag with neither steps nor a schedule template would \
-                     use, from the flag's rollout, or why none",
+                    "Shows the schedule template a new schedule for the flag would copy when \
+                     given no steps and no template: the one the flag's rollout names. If there \
+                     is none, it says why",
                     Access::Reading,
                     Schema::object().required("flag", Schema::flag().title("Flag")),
                 )
