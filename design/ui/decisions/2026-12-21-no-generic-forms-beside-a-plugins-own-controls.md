@@ -10,9 +10,9 @@
 
 ## Decision
 
-A plugin whose own pages offer its actions, such as rollout schedules, gets no Plugin actions section on a flag's page, as it gets no generic place in the project. The page's own controls offer what its actions do on a flag. For rollout schedules, those are the reach bar and a new Schedules section below the flag's settings. The section lists each of the flag's running and paused schedules, for all devices and for each group, as the Rollout schedules page does, with Pause or Resume, and Stop, for each, and Create for another group.
+A plugin whose own pages offer its actions, such as rollout schedules, gets no Plugin actions section on a flag's page, as it gets no generic place in the project. The page's own controls offer what its actions do on a flag. For rollout schedules, those are the reach bar and a new Schedules section below the flag's settings. The section lists each of the flag's running and paused schedules, for all devices and for each group, as the Rollout schedules page does, with Pause or Resume, and Stop, for each, and Create for another schedule, such as one for a group. A frozen flag's paused schedule is offered no Resume, which the plugin refuses.
 
-This reverses "The forms for its actions offered on a flag stay on the flag's page" in [Plugin actions where the plugin is](2026-12-18-plugin-actions-where-the-plugin-is.md).
+This reverses "The generic forms of its actions offered on a flag stay on the flag's page" in [A plugin's project actions where the plugin is](2026-12-18-plugin-actions-where-the-plugin-is.md). The bar now offers only creating a schedule to the palette: the section offers each schedule's Pause, Resume and Stop, named with whom it is for, so the palette lists each once. This changes what [A reach bar on a flag's page](2026-12-18-a-reach-bar-on-a-flags-page.md) offers from the bar.
 
 ## Context
 

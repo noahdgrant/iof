@@ -60,7 +60,21 @@ export function Steps({ schedule }: { schedule: Schedule }) {
   );
 }
 
-export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
+/** Pause or Resume, and Stop, for whoever may set the flag for whom the schedule is for. A
+ * `held` flag, such as a frozen one, is offered no Resume, which the plugin would refuse. */
+export function Moves({
+  schedule,
+  session,
+  project,
+  ask,
+  held = false,
+}: {
+  schedule: Schedule;
+  session: Session;
+  project: string | undefined;
+  ask: Ask;
+  held?: boolean;
+}) {
   const sets = maySet(session, schedule);
   // A member changes only the flags they own, which the flag says.
   const member = session.level === "member";
@@ -72,11 +86,12 @@ export function Moves({ schedule, session, project, ask }: { schedule: Schedule;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
     <span className="flex justify-end gap-1.5">
-      {schedule.state === "running" ? (
+      {schedule.state === "running" && (
         <ChangeButton offer="Pause schedule" of={of} onClick={() => ask(schedule, "pause")}>
           Pause
         </ChangeButton>
-      ) : (
+      )}
+      {schedule.state === "paused" && !held && (
         <ChangeButton offer="Resume schedule" of={of} onClick={() => ask(schedule, "resume")}>
           Resume
         </ChangeButton>

@@ -1225,7 +1225,8 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "resume",
-                    "Resumes a flag's paused schedule from the flag's settings as they are now, waiting the step's time again",
+                    "Resumes a flag's paused schedule from the flag's settings as they are now, \
+                     waiting the step's time again",
                     Access::SettingAFlag,
                     of_flag(),
                 )
@@ -1233,7 +1234,8 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "stop",
-                    "Stops a flag's schedule for good: it can't be resumed, and a new one can be created",
+                    "Stops a flag's schedule for good: it can't be resumed, and a new one can be \
+                     created",
                     Access::SettingAFlag,
                     of_flag(),
                 )
@@ -1241,7 +1243,8 @@ impl Plugin for Schedules {
                 .answers(schedule.clone()),
                 Action::new(
                     "list",
-                    "Lists the project's schedules, with each one's current step and what it is waiting for",
+                    "Lists the project's schedules, with each one's current step and what it is \
+                     waiting for",
                     Access::Reading,
                     Schema::object(),
                 )
@@ -1252,7 +1255,8 @@ impl Plugin for Schedules {
                 .changes_nothing(),
                 Action::new(
                     "schedule-template-create",
-                    "Creates a schedule template that schedules can copy their steps from. It names no flag, so it needs permission to set any flag for all devices",
+                    "Creates a schedule template that schedules can copy their steps from. It \
+                     names no flag, so it needs permission to set any flag for all devices",
                     Access::SettingAFlag,
                     made.clone(),
                 )
@@ -1266,14 +1270,17 @@ impl Plugin for Schedules {
                 .answers(made.clone()),
                 Action::new(
                     "schedule-template-delete",
-                    "Deletes a schedule template. Schedules already created from it go on as they were",
+                    "Deletes a schedule template. Schedules already created from it go on as they \
+                     were",
                     Access::SettingAFlag,
                     Schema::object().required("name", known("Name")),
                 )
                 .answers(Schema::object().required("name", Schema::text().title("Name"))),
                 Action::new(
                     "schedule-template-list",
-                    "Lists the project's schedule templates, with the flag templates whose rollout names each, and under missing any name a rollout gives that is no longer there",
+                    "Lists the project's schedule templates, with the flag templates whose \
+                     rollout names each, and under missing any name a rollout gives that is no \
+                     longer there",
                     Access::Reading,
                     Schema::object(),
                 )

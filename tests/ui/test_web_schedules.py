@@ -719,3 +719,16 @@ def test_a_flags_page_has_no_schedules_section_without_a_live_schedule(app, sche
     expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
     expect(app.page.get_by_role("region", name="Schedules")).to_have_count(0)
     expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
+
+
+def test_a_frozen_flags_page_offers_no_resume(app, schedules_on):
+    actions = "/v1/plugins/rollout-schedules/actions"
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    schedules_on.api("POST", f"{actions}/create", body)
+    schedules_on.api("POST", f"{actions}/pause", {"flag": "new-ui"})
+    schedules_on.api("PUT", "/v1/flags/new-ui/freeze")
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    schedule = app.page.get_by_role("region", name="Schedules").get_by_role("listitem", name="All devices")
+    expect(schedule).to_contain_text("Paused")
+    # The plugin refuses a resume while the flag is frozen, so none is offered.
+    expect(schedule.get_by_role("button")).to_have_text(["Stop"])

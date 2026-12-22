@@ -275,7 +275,7 @@ A plugin may also offer **actions**: things operators of a project ask of it, su
 ```rust
 Action::new(
     "pause",
-    "Pauses a schedule",
+    "Pauses a flag's schedule",
     Access::SettingAFlag,
     Schema::object()
         .required("flag", Schema::flag().title("Flag"))

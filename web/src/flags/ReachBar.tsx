@@ -130,13 +130,12 @@ function StageItem(props: { stage: Stage; at: number; current: number; tone: Ton
   );
 }
 
-/** The steps only the bar offers, which it offers to the palette too, as the schedules page
- * names them (design/ui/decisions/2026-12-14-command-palette.md). The others are the
- * header's or a rule's, which offer them already. */
+/** The step only the bar offers, which it offers to the palette too, as the schedules page
+ * names it (design/ui/decisions/2026-12-14-command-palette.md). The others are the header's,
+ * a rule's or, for pausing and resuming a schedule, the Schedules section's, which names whom
+ * each schedule is for, and they offer them already. */
 const OFFERS: Partial<Record<Step["id"], string>> = {
   "create-schedule": "Create schedule",
-  "pause-schedule": "Pause schedule",
-  "resume-schedule": "Resume schedule",
 };
 
 function StepButton({ step, flag, primary, onStep }: { step: Step; flag: Flag; primary: boolean; onStep: (step: Step) => void }) {
