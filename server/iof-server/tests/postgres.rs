@@ -25,6 +25,7 @@ use iof_protocol::flag_set::to_be_signed;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::{self, open_sign1};
 use iof_server::config::SignerConfig;
+use iof_server::database::locks::{LOCKS, PLUGINS};
 use iof_server::database::{self, Location};
 use iof_server::sets::check_in as library_check_in;
 use iof_server::signer::{Credential, ServiceSigner, Signer};
@@ -243,13 +244,23 @@ async fn check_in(server: &Server, connector: &str, report: Option<&[u8]>) -> Op
 
 /// A changes-only report from "d": version [1, 0], `sequence`, holding the set `set`.
 fn holding(sequence: u8, set: &[u8]) -> Vec<u8> {
-    // The set number is the uint after key 2 of the payload: 0x1b and eight bytes.
-    let at = set.windows(2).position(|w| w == [0x02, 0x1b]).unwrap() + 2;
     let mut report = vec![
         0xa4, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61, b'd', 0x02, sequence, 0x03, 0x1b,
     ];
-    report.extend(&set[at..at + 8]);
+    report.extend(number(&open_sign1(set).1).to_be_bytes());
     report
+}
+
+/// The number of a set: the uint after key 2 of its payload.
+fn number(payload: &[u8]) -> u64 {
+    let mut payload = minicbor::Decoder::new(payload);
+    payload.map().unwrap();
+    for key in 0..2 {
+        assert_eq!(payload.u8().unwrap(), key);
+        payload.skip().unwrap();
+    }
+    assert_eq!(payload.u8().unwrap(), 2);
+    payload.u64().unwrap()
 }
 
 /// Asks until `found` says so.
@@ -470,7 +481,7 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
 
     // While a plugin's turn is taken, as by another copy's call, no copy calls it.
     let mut turn = database::open(&install.database).await.unwrap();
-    let theirs = "pg_advisory_lock(4804423, (SELECT CAST(id AS integer) FROM plugins))";
+    let theirs = format!("pg_advisory_lock({PLUGINS}, (SELECT CAST(id AS integer) FROM plugins))");
     sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {theirs}")))
         .execute(&mut turn)
         .await
@@ -791,8 +802,10 @@ const POSTGRES_CATALOG: &[&str] = &[
 ];
 
 /// The two migration directories make one schema. `signers` and
-/// `plugin_settings_held` are PostgreSQL's alone. What
-/// each `CHECK` refuses is tried on both in `schema.rs`.
+/// `plugin_settings_held` are PostgreSQL's alone, and so is where it keeps set numbers
+/// (IOF-408): a sequence, a project's `outdated_through` and a loose freeze's `began_at`
+/// in place of SQLite's two in `meta`. What each `CHECK` refuses is tried on both in
+/// `schema.rs`.
 #[tokio::test]
 async fn both_backends_have_the_same_tables_columns_and_keys() {
     if !postgres() {
@@ -803,8 +816,18 @@ async fn both_backends_have_the_same_tables_columns_and_keys() {
     let path = install.path("iof.db");
     database::migrate(&path).await.unwrap();
 
-    let sqlite = schema(&Location::Sqlite(path), SQLITE_CATALOG).await;
-    let postgres = schema(&install.database, POSTGRES_CATALOG).await;
+    let mut sqlite = schema(&Location::Sqlite(path), SQLITE_CATALOG).await;
+    let mut postgres = schema(&install.database, POSTGRES_CATALOG).await;
+    let sqlite_alone = [
+        "meta column last_set_number not null",
+        "meta column outdated_through not null",
+    ];
+    let postgres_alone = [
+        "loose_freezes column began_at not null",
+        "projects column outdated_through not null",
+    ];
+    sqlite.retain(|line| !sqlite_alone.contains(&line.as_str()));
+    postgres.retain(|line| !postgres_alone.contains(&line.as_str()));
 
     assert_eq!(postgres, sqlite);
 }
@@ -825,10 +848,11 @@ async fn end_every_connection(connection: &mut AnyConnection) {
 async fn holders(connection: &mut AnyConnection, key: i64) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM pg_locks
-         WHERE locktype = 'advisory' AND classid = 4804422 AND objid = $1 AND granted
+         WHERE locktype = 'advisory' AND classid = $2 AND objid = $1 AND granted
              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     )
     .bind(key)
+    .bind(i64::from(LOCKS))
     .fetch_one(connection)
     .await
     .unwrap()
@@ -943,9 +967,7 @@ fn accepted(set: &[u8]) -> u64 {
             &Signature::from_slice(&signature).unwrap(),
         )
         .unwrap();
-    // The uint after key 2 of the payload: 0x1b and eight bytes.
-    let at = set.windows(2).position(|w| w == [0x02, 0x1b]).unwrap() + 2;
-    u64::from_be_bytes(set[at..at + 8].try_into().unwrap())
+    number(&payload)
 }
 
 /// IOF-245: with each choice of signing, each of three copies signs a set, and disabling a flag is
@@ -1003,7 +1025,8 @@ async fn each_copy_signs_with_a_key_file_and_with_a_signing_service() {
             key_ids: Some(vec![1]),
             take: None,
         };
-        let check_in = async |copy: &(sqlx::AnyPool, Signer), report: Option<&Report>| {
+        let check_in = async |copy: &(iof_server::database::Pool, Signer),
+                              report: Option<&Report>| {
             library_check_in(
                 &copy.0,
                 Some(&copy.1),
@@ -1340,6 +1363,21 @@ async fn contents(path: &Path) -> Vec<String> {
     rows
 }
 
+/// `rows` of [`contents`] but `meta`'s, and where `meta` says set numbers stand: the last
+/// given, and the last a freeze made outdated.
+fn numbered(mut rows: Vec<String>) -> (Vec<String>, (i64, i64)) {
+    let at = rows
+        .iter()
+        .position(|row| row.starts_with("meta: "))
+        .unwrap();
+    let meta = rows.remove(at);
+    let values: Vec<i64> = meta["meta: ".len()..]
+        .split(',')
+        .map(|value| value.parse().unwrap())
+        .collect();
+    (rows, (values[1], values[2]))
+}
+
 async fn sqlite_install(install: &Install) -> PathBuf {
     let path = install.path("iof.db");
     database::migrate(&path).await.unwrap();
@@ -1357,6 +1395,7 @@ async fn move_takes_an_install_to_postgresql_whole() {
     let config = install.plain_config();
     let sqlite = sqlite_install(&install).await;
     let before = std::fs::read(&sqlite).unwrap();
+    let started = iof_server::api::system_time();
 
     let moved = command(&["move", text(&config), text(&sqlite)]);
 
@@ -1368,7 +1407,13 @@ async fn move_takes_an_install_to_postgresql_whole() {
     );
     let backup = install.path("backup.db");
     database::backup(&install.database, &backup).await.unwrap();
-    assert_eq!(contents(&backup).await, contents(&sqlite).await);
+    let (moved_rows, moved_numbers) = numbered(contents(&backup).await);
+    let (rows, numbers) = numbered(contents(&sqlite).await);
+    assert_eq!(moved_rows, rows);
+    // Set numbers go on from the greater of the file's last and the clock (IOF-408).
+    assert_eq!(numbers, (9, 0));
+    assert!(moved_numbers.0 >= started, "{moved_numbers:?}");
+    assert_eq!(moved_numbers.1, 0);
     // A removed team's ID is never given to another, after the move either.
     execute(
         &install.database,
@@ -1550,7 +1595,13 @@ async fn restore_reads_back_what_was_backed_up() {
     assert!(restored.status.success(), "{}", stderr(&restored));
     let after = install.path("after.db");
     database::backup(&install.database, &after).await.unwrap();
-    assert_eq!(contents(&after).await, contents(&backup).await);
+    let (restored_rows, restored_numbers) = numbered(contents(&after).await);
+    let (rows, numbers) = numbered(contents(&backup).await);
+    assert_eq!(restored_rows, rows);
+    assert!(
+        restored_numbers >= numbers,
+        "{restored_numbers:?} {numbers:?}"
+    );
     assert!(!install.path("backup.db.partial").exists());
 }
 
@@ -1568,26 +1619,6 @@ async fn a_backup_of_a_database_that_is_not_there_leaves_nothing() {
 
     assert!(failed.unwrap_err().contains("(PostgreSQL)"));
     assert!(!backup.exists() && !install.path("backup.db.partial").exists());
-}
-
-/// IOF-243: the copies take the database in turn.
-#[tokio::test]
-async fn a_second_copy_waits_for_its_turn() {
-    if !postgres() {
-        return;
-    }
-    let install = Install::new();
-    database::migrate(&install.database).await.unwrap();
-    let one = database::pool(&install.database).await.unwrap();
-    let two = database::pool(&install.database).await.unwrap();
-    let held = one.acquire().await.unwrap();
-
-    let waiting = tokio::time::timeout(Duration::from_secs(1), two.acquire()).await;
-    drop(held);
-    let after = tokio::time::timeout(PATIENCE, two.acquire()).await;
-
-    assert!(waiting.is_err(), "the second took the database meanwhile");
-    assert!(after.unwrap().is_ok());
 }
 
 #[tokio::test]

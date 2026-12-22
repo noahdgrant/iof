@@ -266,7 +266,7 @@ async fn import(
         }
         asked.extend(more);
     }
-    let transaction = api.begin().await?;
+    let transaction = api.begin(&caller).await?;
     let (mut transaction, caller) = match permissions {
         None => (transaction, caller),
         Some(permissions) => {
@@ -334,6 +334,9 @@ async fn import(
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
     transaction.commit().await?;
+    // A freeze it wrote is sampled once its transaction has ended, which a lock on the
+    // table would outlast.
+    freezes::sample(&api.pool).await?;
     api.clear_freezes();
     Ok(Json(plan.shown()).into_response())
 }

@@ -11,8 +11,8 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::flag_set::flag_id;
@@ -28,7 +28,7 @@ const NOW: i64 = 1_764_633_600_000;
 
 struct Fleet {
     dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     /// The key of the admin "alice".
     alice: String,
 }
@@ -40,7 +40,7 @@ impl Fleet {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",
@@ -832,7 +832,7 @@ async fn a_removed_device_loses_its_values_and_a_deleted_flag_its_own() {
 #[tokio::test]
 async fn fields_of_one_project_are_unseen_in_another() {
     let fleet = Fleet::new().await;
-    let mut connection = fleet.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&fleet.pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", NOW)
         .await
         .unwrap();
@@ -854,7 +854,7 @@ async fn fields_of_one_project_are_unseen_in_another() {
         "INSERT INTO devices (id, first_check_in, last_check_in, project) \
          VALUES ('d1', 1, 1, 'lab')",
     )
-    .execute(&fleet.pool)
+    .execute(&mut *test_database::connection(&fleet.pool).await)
     .await
     .unwrap();
     let in_lab =
@@ -903,7 +903,7 @@ impl Fleet {
         sqlx::query("UPDATE devices SET firmware_version = $1 WHERE id = $2")
             .bind(version)
             .bind(device)
-            .execute(&self.pool)
+            .execute(&mut *test_database::connection(&self.pool).await)
             .await
             .unwrap();
     }
@@ -1098,7 +1098,7 @@ async fn version_conditions_compare_dotted_numbers_then_pre_releases() {
         fleet.device_fields(device, json!({"modem": version})).await;
     }
     sqlx::query("UPDATE devices SET firmware_version = NULL WHERE id = 'd9'")
-        .execute(&fleet.pool)
+        .execute(&mut *test_database::connection(&fleet.pool).await)
         .await
         .unwrap();
 
@@ -2032,7 +2032,7 @@ async fn an_operator_value_set_again_keeps_its_time_and_a_changed_one_takes_a_ne
     // As though it was set before the server's clock reads now.
     sqlx::query("UPDATE device_fields SET set_at = $1")
         .bind(NOW - 5)
-        .execute(&fleet.pool)
+        .execute(&mut *test_database::connection(&fleet.pool).await)
         .await
         .unwrap();
 

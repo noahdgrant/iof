@@ -150,6 +150,7 @@ async fn into_postgres(url: &str, mut from: Staged, replace: bool) -> Result<(),
     for (table, kept) in NUMBERED {
         number_from(&mut from.connection, &mut transaction, table, *kept).await?;
     }
+    let last = numbers_into_postgres(&mut from.connection, &mut transaction).await?;
     // The signing choice is the running install's, which the next copy to start records.
     sqlx::query("DELETE FROM signers")
         .execute(&mut *transaction)
@@ -157,6 +158,13 @@ async fn into_postgres(url: &str, mut from: Staged, replace: bool) -> Result<(),
         .map_err(failed)?;
     // What was copied in is the install's, so a copy has to share its plugin settings.
     sqlx::query(crate::plugins::HOLD_SETTINGS)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
+    // Last: a sequence is not rolled back with the transaction, so it is set only once
+    // everything else is in.
+    sqlx::query("SELECT setval('set_numbers', $1)")
+        .bind(last)
         .execute(&mut *transaction)
         .await
         .map_err(failed)?;
@@ -214,6 +222,7 @@ async fn write_backup(url: &str, path: &Path) -> Result<(), String> {
         .map_err(failed)?;
     let mut transaction = to.begin().await.map_err(failed)?;
     copy(&mut snapshot, &mut transaction).await?;
+    numbers_into_sqlite(&mut snapshot, &mut transaction).await?;
     for (table, kept) in NUMBERED {
         if !kept {
             continue;
@@ -243,15 +252,25 @@ async fn write_backup(url: &str, path: &Path) -> Result<(), String> {
     to.close().await.map_err(failed)
 }
 
-/// Makes `to` hold the rows `from` does, in every table, and no others.
+/// Columns PostgreSQL alone has, which a backup leaves out: it keeps where set numbers stand
+/// in a sequence, what a freeze made outdated by project, and when a loose freeze began
+/// apart from its number (IOF-408).
+const POSTGRES_ALONE: &[(&str, &str)] = &[
+    ("loose_freezes", "began_at"),
+    ("projects", "outdated_through"),
+];
+
+/// Makes `to` hold the rows `from` does, in every table, and no others. `meta` is left as
+/// each backend's migrations made it, and where set numbers stand is copied apart.
 async fn copy(from: &mut AnyConnection, to: &mut AnyConnection) -> Result<(), String> {
-    for table in TABLES.iter().rev() {
+    let tables = || TABLES.iter().filter(|table| **table != "meta");
+    for table in tables().rev() {
         sqlx::query(AssertSqlSafe(format!("DELETE FROM {table}")))
             .execute(&mut *to)
             .await
             .map_err(failed)?;
     }
-    for table in TABLES {
+    for table in tables() {
         let rows = sqlx::query(AssertSqlSafe(format!("SELECT * FROM {table}")))
             .fetch_all(&mut *from)
             .await
@@ -262,6 +281,77 @@ async fn copy(from: &mut AnyConnection, to: &mut AnyConnection) -> Result<(), St
                 .map_err(|why| format!("cannot write {table}: {why}"))?;
         }
     }
+    Ok(())
+}
+
+/// How far ahead of the clock a backup's last set number may be, in milliseconds. A SQLite
+/// server floors each number by the clock and runs ahead of it only by building more than
+/// one set a millisecond, and a PostgreSQL install starts its sequence at the clock when it
+/// is made and again at each move or restore, so 30 days ahead is billions of sets past it: a backup that far ahead holds a clock or a file
+/// that went wrong. Restoring it would put every later number past it for good, as a device
+/// takes only a higher number than the one it holds, so it is refused.
+const AHEAD: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// What a freeze made outdated in each project and when each loose freeze began, from
+/// `from`, a SQLite file, put in the PostgreSQL database `to`, and the number its sequence
+/// is to be set to: the greater of the backup's last number and the clock, so numbers keep
+/// rising whatever the backup's age. A last number more than [`AHEAD`] of the clock is
+/// refused.
+///
+/// A freeze that never took effect is taken to have begun at its number. A SQLite server
+/// numbers it at least the time it began; one from a backup of PostgreSQL, whose numbers
+/// come from its sequence, can be far earlier, so the freeze may be cleared at once, which
+/// is harmless: with every copy stopped, nobody is writing it any more.
+async fn numbers_into_postgres(
+    from: &mut AnyConnection,
+    to: &mut AnyConnection,
+) -> Result<i64, String> {
+    let (last, outdated): (i64, i64) =
+        sqlx::query_as("SELECT last_set_number, outdated_through FROM meta")
+            .fetch_one(&mut *from)
+            .await
+            .map_err(failed)?;
+    let now = crate::api::system_time();
+    if last > now.saturating_add(AHEAD) {
+        return Err(format!(
+            "its last set number, {last}, is more than 30 days of milliseconds ahead of this \
+             machine's clock, {now}, and every later set would be numbered past it for good. \
+             Check this machine's clock first and set it right if it is behind. If it is \
+             right, the clock of the server the backup was taken from ran fast: restore an \
+             earlier backup taken before it did, or wait until this clock passes {last}"
+        ));
+    }
+    sqlx::query("UPDATE projects SET outdated_through = $1")
+        .bind(outdated)
+        .execute(&mut *to)
+        .await
+        .map_err(failed)?;
+    sqlx::query("UPDATE loose_freezes SET began_at = number")
+        .execute(&mut *to)
+        .await
+        .map_err(failed)?;
+    Ok(last.max(now).max(1))
+}
+
+/// Where the set numbers of `from`, a PostgreSQL snapshot, stand, put in the SQLite file
+/// `to`: its sequence's last number, and the most any project's freeze made outdated.
+async fn numbers_into_sqlite(
+    from: &mut AnyConnection,
+    to: &mut AnyConnection,
+) -> Result<(), String> {
+    let (last, outdated): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT last_value FROM set_numbers),
+             (SELECT coalesce(max(outdated_through), 0) FROM projects)",
+    )
+    .fetch_one(&mut *from)
+    .await
+    .map_err(failed)?;
+    sqlx::query("UPDATE meta SET last_set_number = $1, outdated_through = $2")
+        .bind(last)
+        .bind(outdated)
+        .execute(to)
+        .await
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -278,6 +368,9 @@ async fn insert(to: &mut AnyConnection, table: &str, row: &AnyRow) -> Result<(),
     let mut values = Vec::new();
     for (index, column) in row.columns().iter().enumerate() {
         use sqlx::Column;
+        if POSTGRES_ALONE.contains(&(table, column.name())) {
+            continue;
+        }
         // The name is the source file's, so it is quoted: it is only ever read as a name.
         names.push(format!("\"{}\"", column.name().replace('"', "\"\"")));
         let raw = row.try_get_raw(index).map_err(failed)?;

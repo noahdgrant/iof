@@ -13,14 +13,23 @@ use std::fmt;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sqlx::any::{AnyConnectOptions, AnyPoolOptions, AnyTypeInfo, AnyTypeInfoKind, AnyValueRef};
+use sqlx::pool::PoolConnection;
 use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, ValueRef};
+use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
 pub use copy::move_to_postgres;
+
+/// The keys of the advisory locks of turns on PostgreSQL, and what a serving connection
+/// calls its session, from which the tests' check of turns is written.
+pub mod locks {
+    pub use super::postgres::{APPLICATION, INSTALL, LOCKS, PLUGINS, PROJECTS};
+}
 #[cfg(test)]
 pub(crate) use snapshots::tests::opened;
 pub(crate) use snapshots::{Snapshots, short_reads};
@@ -155,38 +164,256 @@ pub async fn open(location: impl Into<Location>) -> Result<AnyConnection, String
         .map_err(|error| format!("cannot open the database {location}: {}", reason(error)))
 }
 
-/// Opens the database for serving: one connection, which every request takes in turn but
-/// for the long reads, which `Snapshots` does, and those of plugins' calls, `short_reads`.
+/// Opens the database for serving: one connection, which the requests of a copy take in
+/// turn but for the long reads, which `Snapshots` does, and those of plugins' calls,
+/// `short_reads`.
 ///
 /// SQLite has one writer at a time, so a second connection would only wait for the first
-/// or fail as busy. On PostgreSQL the connection holds the install's data lock while a
-/// request has it, so the requests of every copy take it in turn, as those of one do.
-pub async fn pool(location: impl Into<Location>) -> Result<AnyPool, String> {
+/// or fail as busy. On PostgreSQL each transaction takes its turn as it begins: see
+/// [`Turn`].
+pub async fn pool(location: impl Into<Location>) -> Result<Pool, String> {
     serving_pool(location.into(), None).await
 }
 
-/// As `pool`. `idle` is how long PostgreSQL leaves the connection with nothing to do
-/// before it ends it, so a copy that stopped answering while it held the data lock frees
-/// it. The server calls nothing outside while it has the connection.
+/// As `pool`. `idle` is how long PostgreSQL leaves a transaction with nothing to do before
+/// it ends its connection, so a copy that stopped answering in one frees its turns. The
+/// server calls nothing outside while it is in a transaction.
 pub(crate) async fn serving_pool(
     location: Location,
     idle: Option<Duration>,
-) -> Result<AnyPool, String> {
+) -> Result<Pool, String> {
     drivers();
     let url = location.url(true)?;
     let failed =
         |error: sqlx::Error| format!("cannot open the database {location}: {}", reason(error));
     let options = AnyConnectOptions::from_str(&url).map_err(failed)?;
     let pool = AnyPoolOptions::new().max_connections(1);
-    let pool = match location {
-        Location::Sqlite(_) => pool,
-        Location::Postgres(_) => postgres::taking_turns(pool, idle),
+    let postgres = matches!(location, Location::Postgres(_));
+    let pool = if postgres {
+        postgres::serving(pool, idle)
+    } else {
+        pool
     };
-    // Not `connect_with`: it puts its first connection back without `after_release`,
-    // which would leave the data lock taken. This one goes back as a request's does.
-    let pool = pool.connect_lazy_with(options);
-    drop(pool.acquire().await.map_err(failed)?);
-    Ok(pool)
+    let pool = pool.connect_with(options).await.map_err(failed)?;
+    Ok(Pool {
+        pool,
+        postgres,
+        deadlocks: Arc::default(),
+    })
+}
+
+/// The database a copy serves from. It gives no connection that writes but in a
+/// transaction that has taken its turn, so a path cannot write without one by forgetting
+/// it: [`Pool::begin`] names the turn, [`Pool::read`] and [`Pool::reading`] only read, which
+/// PostgreSQL enforces, and [`Pool::applying`] writes only once it has taken the install's
+/// turn, which its type enforces.
+#[derive(Clone)]
+pub struct Pool {
+    pool: AnyPool,
+    postgres: bool,
+    /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
+    /// locks should leave at none.
+    deadlocks: Arc<AtomicU64>,
+}
+
+impl Pool {
+    /// Begins a transaction that writes, taking `turn`.
+    pub(crate) async fn begin(
+        &self,
+        turn: Turn<'_>,
+    ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        if self.postgres {
+            let beginning = postgres::beginning(turn).map_err(sqlx::Error::Protocol)?;
+            self.pool.begin_with(sqlx::AssertSqlSafe(beginning)).await
+        } else {
+            self.pool.begin_with("BEGIN IMMEDIATE").await
+        }
+    }
+
+    /// Begins a transaction that only reads, and takes no turn. On PostgreSQL it reads one
+    /// moment, as check-ins commit between its statements.
+    pub(crate) async fn read(&self) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        if self.postgres {
+            self.pool.begin_with(postgres::READING).await
+        } else {
+            self.pool.begin().await
+        }
+    }
+
+    /// A connection for a few statements that only read, outside a transaction, where one
+    /// round trip more for a transaction would cost every request: a caller's
+    /// authentication, or what a change checks before it begins, or `ANALYZE`. Nothing
+    /// writes on it: on PostgreSQL a serving connection is read-only outside a transaction
+    /// begun READ WRITE, so a write fails, and the tests' check of turns fails one on
+    /// SQLite's too.
+    pub(crate) async fn reading(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
+        self.pool.acquire().await
+    }
+
+    /// Begins a transaction that applies what a copy is configured with. It reads first,
+    /// and gives a transaction that writes only once [`Applying::take_install`] has taken
+    /// the install's turn alone: a copy that agrees with the install stalls no other as it
+    /// starts.
+    pub(crate) async fn applying(&self) -> Result<Applying, sqlx::Error> {
+        let transaction = if self.postgres {
+            self.pool.begin_with(postgres::APPLYING).await?
+        } else {
+            self.pool.begin_with("BEGIN IMMEDIATE").await?
+        };
+        Ok(Applying {
+            transaction,
+            postgres: self.postgres,
+        })
+    }
+
+    /// Whether the database is PostgreSQL's.
+    pub(crate) fn is_postgres(&self) -> bool {
+        self.postgres
+    }
+
+    /// What its connections are opened with, for the pools beside it that only read.
+    pub(crate) fn connect_options(&self) -> AnyConnectOptions {
+        self.pool.connect_options().as_ref().clone()
+    }
+
+    /// Closes its connections, waiting for those in use to come back.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    /// The pool itself, for a test's fixtures and checks, which the tests' check of turns
+    /// leaves alone only on a connection of the test's own or under the install's turn
+    /// alone. Not built into the server.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn raw(&self) -> &AnyPool {
+        &self.pool
+    }
+
+    /// A connection of the pool's own for a unit test's fixtures, taken out of the pool,
+    /// that writes outside a transaction as a serving connection does not.
+    #[cfg(test)]
+    pub(crate) async fn writing(&self) -> AnyConnection {
+        let mut connection = self.pool.acquire().await.unwrap().detach();
+        if self.postgres {
+            sqlx::raw_sql("SET default_transaction_read_only = off")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+        }
+        connection
+    }
+
+    /// Counts a check-in rolled back for a deadlock, to be tried again.
+    pub(crate) fn deadlocked(&self) {
+        self.deadlocks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many check-ins on this pool were rolled back for a deadlock. Not built into the
+    /// server.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn deadlocks(&self) -> u64 {
+        self.deadlocks.load(Ordering::Relaxed)
+    }
+}
+
+impl fmt::Debug for Pool {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(if self.postgres {
+            "Pool(PostgreSQL)"
+        } else {
+            "Pool(SQLite)"
+        })
+    }
+}
+
+/// A transaction of [`Pool::applying`]: it only reads until it takes the install's turn.
+pub(crate) struct Applying {
+    transaction: Transaction<'static, sqlx::Any>,
+    postgres: bool,
+}
+
+impl Applying {
+    /// What it reads to see whether the copy has anything to apply. The transaction is
+    /// begun READ WRITE, as PostgreSQL makes none writable once it has read, so only this
+    /// type and the tests' check of turns keep it to reading until [`Self::take_install`].
+    pub(crate) fn reading(&mut self) -> &mut AnyConnection {
+        &mut self.transaction
+    }
+
+    /// Takes the install's turn alone, and gives the transaction to write in. What the copy
+    /// compared before is read again in it, as another copy may have applied it meanwhile.
+    pub(crate) async fn take_install(
+        mut self,
+    ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        if self.postgres {
+            postgres::take_install(&mut *self.transaction).await?;
+        }
+        Ok(self.transaction)
+    }
+}
+
+/// What a transaction that writes is for, which says the turn it takes on PostgreSQL. See
+/// "Turns by project" in the server design's decision on turns by project.
+///
+/// Two levels of turn, each taken shared or alone, for the transaction: the install's,
+/// and a project's. Check-ins of one project share their project's turn, so they run at
+/// once on every copy, and wait only for a change of their project, which takes it alone.
+/// Every transaction that writes takes the install's turn, shared but for a change to the
+/// install. They are taken in that order, then rows, so none waits in a circle.
+///
+/// On SQLite there is one writer, so a transaction that writes takes the write lock as it
+/// begins, whatever it is for, and that is the turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn<'a> {
+    /// A change to the install: projects, plugins, publishers, system admin keys and
+    /// signers. The install's turn alone.
+    Install,
+    /// A change in the project: the operator's, the web UI's, MCP's or a plugin's call, a
+    /// step of a freeze, an import. The install's turn shared and the project's alone.
+    Change(&'a str),
+    /// What runs beside the project's check-ins and waits only for a change of it: a
+    /// check-in's transaction, a sign-in's for the project whose access and teams it syncs,
+    /// and a webhook delivery's record. Both turns shared: what these do to each other row
+    /// locks keep right.
+    Shared(&'a str),
+    /// Work kept right by a lock or a row of its own, beside check-ins: timed work under
+    /// the owner's lock, a plugin's row and storage, sessions and sign-ins. The install's
+    /// turn shared.
+    Work,
+}
+
+/// Whether `connection` is to PostgreSQL, whose SQL differs from SQLite's in places.
+pub(crate) fn is_postgres(connection: &AnyConnection) -> bool {
+    connection.backend_name() == "PostgreSQL"
+}
+
+/// The clause that locks the rows a `SELECT` reads until its transaction ends, as an
+/// `UPDATE` of a column that is not a key would, on PostgreSQL. On SQLite the one writer
+/// already keeps them.
+pub(crate) fn for_no_key_update(connection: &AnyConnection) -> &'static str {
+    if is_postgres(connection) {
+        " FOR NO KEY UPDATE"
+    } else {
+        ""
+    }
+}
+
+/// Whether a failure is PostgreSQL rolling back one of two transactions that waited for
+/// each other.
+pub(crate) fn is_deadlock(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .is_some_and(|code| code == "40P01")
+}
+
+/// Whether a failure is PostgreSQL giving up on a lock or a statement that ran out of time:
+/// `lock_timeout` or `statement_timeout`.
+pub(crate) fn is_out_of_time(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .is_some_and(|code| code == "55P03" || code == "57014")
 }
 
 /// The condition that holds `group_name` of the view `group_members` to the names in the
@@ -200,23 +427,10 @@ pub(crate) fn of_groups(connection: &AnyConnection, parameter: &str) -> String {
 /// given to PostgreSQL as an array, as [`of_groups`] does.
 pub(crate) fn in_list(connection: &AnyConnection, column: &str, parameter: &str) -> String {
     let names = format!("(SELECT value FROM json_each({parameter}))");
-    if connection.backend_name() == "PostgreSQL" {
+    if is_postgres(connection) {
         format!("{column} = ANY(ARRAY{names})")
     } else {
         format!("{column} IN {names}")
-    }
-}
-
-/// Begins a transaction that will write. On SQLite it takes the write lock at once, so
-/// two cannot both read what only one may change. On PostgreSQL the connection's data
-/// lock already does that.
-pub(crate) async fn begin_write(
-    connection: &mut AnyConnection,
-) -> Result<sqlx::Transaction<'_, sqlx::Any>, sqlx::Error> {
-    if connection.backend_name() == "SQLite" {
-        connection.begin_with("BEGIN IMMEDIATE").await
-    } else {
-        connection.begin().await
     }
 }
 
@@ -527,9 +741,9 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
 mod tests {
     use super::*;
 
-    /// A copy that stops answering while it holds the data lock does not hold it for good.
+    /// A copy that stops answering in a transaction does not hold its turn for good.
     #[tokio::test]
-    async fn postgresql_ends_a_holder_that_does_nothing_and_the_next_gets_its_turn() {
+    async fn postgresql_ends_a_transaction_that_does_nothing_and_the_next_gets_its_turn() {
         // The tests that need a PostgreSQL run when this is set. Nothing is written, so
         // the server's own database serves.
         let Ok(server) = std::env::var("IOF_TEST_POSTGRES") else {
@@ -538,12 +752,31 @@ mod tests {
         let location = Location::Postgres(format!("{}/postgres", server.trim_end_matches('/')));
         let idle = Some(Duration::from_millis(500));
         let hung = serving_pool(location.clone(), idle).await.unwrap();
-        let held = hung.acquire().await.unwrap();
+        let held = hung.begin(Turn::Install).await.unwrap();
 
-        let next = pool(&location);
-        let next = tokio::time::timeout(Duration::from_secs(60), next).await;
+        let next = pool(&location).await.unwrap();
+        let next = tokio::time::timeout(Duration::from_secs(60), next.begin(Turn::Install));
 
-        next.unwrap().unwrap().acquire().await.unwrap();
+        next.await.unwrap().unwrap();
         drop(held);
+    }
+
+    /// A connection between transactions holds no turn, so a copy idle between requests
+    /// stops no other.
+    #[tokio::test]
+    async fn postgresql_a_turn_ends_with_its_transaction() {
+        let Ok(server) = std::env::var("IOF_TEST_POSTGRES") else {
+            return;
+        };
+        let location = Location::Postgres(format!("{}/postgres", server.trim_end_matches('/')));
+        let one = pool(&location).await.unwrap();
+        let two = pool(&location).await.unwrap();
+        let first = one.begin(Turn::Change("p")).await.unwrap();
+        first.commit().await.unwrap();
+        let _idle = one.reading().await.unwrap();
+
+        let next = tokio::time::timeout(Duration::from_secs(5), two.begin(Turn::Install));
+
+        next.await.unwrap().unwrap();
     }
 }

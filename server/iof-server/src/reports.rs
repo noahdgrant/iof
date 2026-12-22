@@ -7,14 +7,14 @@
 //! factory reset, still has the flag left out of its set (IOF-30). Only the end of a
 //! retry for that revert clears it.
 
-use crate::database::Bit;
+use crate::database::{Bit, Pool, Turn};
 use crate::freezes;
 use crate::webhooks;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use sqlx::any::AnyRow;
-use sqlx::{Acquire, AnyConnection, AssertSqlSafe, Row};
+use sqlx::{AnyConnection, AssertSqlSafe, Connection, Row};
 
 mod events;
 
@@ -40,11 +40,17 @@ pub enum ApplyError {
     /// drops it.
     Invalid(String),
     Database(String),
+    /// PostgreSQL rolled the transaction back, as it and another waited for each other.
+    Deadlock(String),
 }
 
 impl From<sqlx::Error> for ApplyError {
     fn from(error: sqlx::Error) -> Self {
-        Self::Database(error.to_string())
+        if crate::database::is_deadlock(&error) {
+            Self::Deadlock(error.to_string())
+        } else {
+            Self::Database(error.to_string())
+        }
     }
 }
 
@@ -105,7 +111,21 @@ pub struct DeviceFlag {
 /// number, or comes from a device with no full report on file, is applied and IoF asks
 /// for a full report; so does a check-in without a report from a device with no record.
 pub async fn apply(
-    connection: &mut AnyConnection,
+    database: &Pool,
+    project: &str,
+    device_id: &str,
+    report: Option<&Report>,
+    now: i64,
+) -> Result<Outcome, ApplyError> {
+    let mut transaction = database.begin(Turn::Shared(project)).await?;
+    let outcome = apply_in(&mut transaction, project, device_id, report, now).await?;
+    transaction.commit().await?;
+    Ok(outcome)
+}
+
+/// As [`apply`], in `transaction`, a check-in's, which it leaves to commit.
+pub(crate) async fn apply_in(
+    transaction: &mut AnyConnection,
     project: &str,
     device_id: &str,
     report: Option<&Report>,
@@ -119,7 +139,8 @@ pub async fn apply(
             report.device_id
         )));
     }
-    let mut transaction = connection.begin().await?;
+    // A savepoint of the check-in's transaction.
+    let mut transaction = Connection::begin(&mut *transaction).await?;
     if !record_check_in(&mut transaction, project, device_id, now).await? {
         let data = json!({"device": device_id});
         webhooks::emit(
@@ -290,8 +311,26 @@ async fn keep_declared(
         .iter()
         .map(|flag| flag.name.as_str())
         .collect();
-    mark_declared(connection, project, &json!(names).to_string()).await?;
-    mark_declared_by(connection, project, device_id).await?;
+    let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+    names.extend(declared_by(connection, project, device_id).await?);
+    // The rows of both lists in one statement, in the order of their names, so two
+    // check-ins whose lists overlap lock them in one order and neither waits for the other
+    // in a circle. Rows already marked are not locked, which is nearly all after the first
+    // report.
+    let sql = format!(
+        "SELECT name FROM flags
+         WHERE project = $1 AND declared = 0 AND name IN (SELECT value FROM json_each($2))
+         ORDER BY name{}",
+        crate::database::for_no_key_update(connection)
+    );
+    let unmarked: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(project)
+        .bind(json!(names).to_string())
+        .fetch_all(&mut *connection)
+        .await?;
+    if !unmarked.is_empty() {
+        mark_declared(connection, project, &json!(unmarked).to_string()).await?;
+    }
     Ok(())
 }
 
@@ -301,6 +340,19 @@ pub(crate) async fn mark_declared_by(
     project: &str,
     device_id: &str,
 ) -> Result<(), sqlx::Error> {
+    let names = declared_by(connection, project, device_id).await?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    mark_declared(connection, project, &json!(names).to_string()).await
+}
+
+/// The names of the flags `device_id` declares now.
+async fn declared_by(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
     let stored: Option<Option<String>> =
         sqlx::query_scalar("SELECT declared_flags FROM devices WHERE project = $1 AND id = $2")
             .bind(project)
@@ -308,12 +360,11 @@ pub(crate) async fn mark_declared_by(
             .fetch_optional(&mut *connection)
             .await?;
     let Some(stored) = stored.flatten() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let declared: Vec<(String, bool)> =
         serde_json::from_str(&stored).expect("declared flags are JSON");
-    let names: Vec<String> = declared.into_iter().map(|(name, _)| name).collect();
-    mark_declared(connection, project, &json!(names).to_string()).await
+    Ok(declared.into_iter().map(|(name, _)| name).collect())
 }
 
 /// Marks the flags of `names`, a JSON list, as declared by a device.

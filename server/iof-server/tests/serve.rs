@@ -971,27 +971,27 @@ fn admin_session(database: &Path) -> String {
         .unwrap()
         .block_on(async {
             let mut connection = iof_server::database::open(database).await.unwrap();
+            let pool = iof_server::database::pool(database).await.unwrap();
             let identity = iof_server::oidc::Identity {
                 subject: "sub-ada".to_owned(),
                 name: "Ada".to_owned(),
                 groups: Vec::new(),
             };
             let now = iof_server::api::system_time();
-            let person = iof_server::people::sign_in(
-                &mut connection,
+            let signed_in = iof_server::people::sign_in(
+                &pool,
                 "https://id.example",
                 &identity,
                 &[],
                 now,
+                now + 3_600_000,
             )
             .await
             .unwrap();
-            iof_server::people::set_system_admin(&mut connection, person, true)
+            iof_server::people::set_system_admin(&mut connection, signed_in.person, true)
                 .await
                 .unwrap();
-            iof_server::people::open_session(&mut connection, person, now + 3_600_000)
-                .await
-                .unwrap()
+            signed_in.token
         })
 }
 

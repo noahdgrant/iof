@@ -21,6 +21,11 @@ include = [
     "/iof-publisher.pub",
 ]
 
+[features]
+# What only tests use: the serving pool itself, for what a test writes to start from and
+# reads to check. Never built into the server.
+fixtures = []
+
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json", "form", "query"] }
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }

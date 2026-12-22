@@ -24,7 +24,7 @@ const NOW: i64 = 1_764_633_600_000;
 
 struct Install {
     _dir: tempfile::TempDir,
-    pool: sqlx::AnyPool,
+    pool: iof_server::database::Pool,
     router: Router,
     root: String,
     clock: Arc<AtomicI64>,
@@ -36,7 +36,7 @@ impl Install {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();

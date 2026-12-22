@@ -145,7 +145,7 @@ pub(super) mod tests {
     const PATIENCE: Duration = Duration::from_secs(60);
 
     /// The pool requests take in turn, on a migrated database, and the snapshots of it.
-    pub(crate) async fn opened() -> (tempfile::TempDir, AnyPool, Snapshots) {
+    pub(crate) async fn opened() -> (tempfile::TempDir, super::super::Pool, Snapshots) {
         let dir = tempfile::tempdir().unwrap();
         let location = match std::env::var("IOF_TEST_POSTGRES") {
             Err(_) => Location::Sqlite(dir.path().join("iof.db")),
@@ -164,7 +164,7 @@ pub(super) mod tests {
         };
         migrate(&location).await.unwrap();
         let pool = pool(&location).await.unwrap();
-        let snapshots = Snapshots::of(pool.connect_options().as_ref().clone());
+        let snapshots = Snapshots::of(pool.connect_options());
         (dir, pool, snapshots)
     }
 
@@ -176,10 +176,10 @@ pub(super) mod tests {
             .await
     }
 
-    async fn add_flag(pool: &AnyPool, name: &str) {
+    async fn add_flag(pool: &super::super::Pool, name: &str) {
         sqlx::query("INSERT INTO flags (name, created_at) VALUES ($1, 1)")
             .bind(name)
-            .execute(pool)
+            .execute(&mut pool.writing().await)
             .await
             .unwrap();
     }
@@ -188,8 +188,8 @@ pub(super) mod tests {
     /// the read works on it.
     #[tokio::test]
     async fn a_change_is_made_while_a_read_goes_on_and_the_read_stays_in_its_moment() {
-        let (_dir, pool, snapshots) = opened().await;
-        add_flag(&pool, "before").await;
+        let (_dir, served, snapshots) = opened().await;
+        add_flag(&served, "before").await;
         let (begun, has_begun) = oneshot::channel();
         let (changed, has_changed) = mpsc::channel();
         let reading = snapshots.read(async move |transaction| {
@@ -201,7 +201,7 @@ pub(super) mod tests {
         });
         let changing = async {
             has_begun.await.unwrap();
-            add_flag(&pool, "during").await;
+            add_flag(&served, "during").await;
             changed.send(()).unwrap();
         };
 
@@ -220,7 +220,8 @@ pub(super) mod tests {
         if std::env::var_os("IOF_TEST_POSTGRES").is_none() {
             return;
         }
-        let (_dir, pool, snapshots) = opened().await;
+        let (_dir, served, snapshots) = opened().await;
+        let pool = served.raw().clone();
         const JIT: &str = "SELECT current_setting('jit')";
         let served: String = sqlx::query_scalar(JIT).fetch_one(&pool).await.unwrap();
 
@@ -251,7 +252,8 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn a_read_nobody_waits_for_stops_and_the_next_gets_its_turn() {
-        let (_dir, _pool, snapshots) = opened().await;
+        let (_dir, served, snapshots) = opened().await;
+        let _pool = served.raw().clone();
         let endless = snapshots.read(async |transaction| {
             flags(transaction).await?;
             std::future::pending::<Result<(), sqlx::Error>>().await
@@ -266,7 +268,8 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn a_snapshot_cannot_write() {
-        let (_dir, _pool, snapshots) = opened().await;
+        let (_dir, served, snapshots) = opened().await;
+        let _pool = served.raw().clone();
 
         let written = snapshots
             .read(async |transaction| {
@@ -285,12 +288,13 @@ pub(super) mod tests {
     /// its log over by itself.
     #[tokio::test]
     async fn the_write_ahead_log_stays_small_while_reads_follow_each_other() {
-        let (dir, pool, snapshots) = opened().await;
+        let (dir, served, snapshots) = opened().await;
+        let pool = served.raw().clone();
         // PostgreSQL has no such log.
         if !dir.path().join("iof.db").exists() {
             return;
         }
-        add_flag(&pool, "f").await;
+        add_flag(&served, "f").await;
         let log = dir.path().join("iof.db-wal");
         let written = std::cell::Cell::new(false);
         let reader = async || {
@@ -329,13 +333,14 @@ pub(super) mod tests {
     /// busy server, while changes are made.
     #[tokio::test]
     async fn the_write_ahead_log_stays_small_while_short_reads_follow_each_other() {
-        let (dir, pool, _snapshots) = opened().await;
+        let (dir, served, _snapshots) = opened().await;
+        let pool = served.raw().clone();
         // PostgreSQL has no such log.
         if !dir.path().join("iof.db").exists() {
             return;
         }
-        let reads = short_reads(pool.connect_options().as_ref().clone());
-        add_flag(&pool, "f").await;
+        let reads = short_reads(served.connect_options());
+        add_flag(&served, "f").await;
         let log = dir.path().join("iof.db-wal");
         let written = std::cell::Cell::new(false);
         let reader = async || {
@@ -369,11 +374,10 @@ pub(super) mod tests {
     /// lock of the data.
     #[tokio::test]
     async fn a_short_read_waits_for_no_change_and_cannot_write() {
-        let (_dir, pool, _snapshots) = opened().await;
-        let reads = short_reads(pool.connect_options().as_ref().clone());
-        add_flag(&pool, "before").await;
-        let mut connection = pool.acquire().await.unwrap();
-        let mut change = super::super::begin_write(&mut connection).await.unwrap();
+        let (_dir, served, _snapshots) = opened().await;
+        let reads = short_reads(served.connect_options());
+        add_flag(&served, "before").await;
+        let mut change = served.begin(super::super::Turn::Work).await.unwrap();
         sqlx::query("DELETE FROM flags")
             .execute(&mut *change)
             .await

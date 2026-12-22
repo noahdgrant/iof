@@ -423,31 +423,36 @@ pub async fn set_members(
     Ok(())
 }
 
-/// At a sign-in, makes the person a member of every team linked to one of `groups`, their
-/// groups at the provider, and takes them out of every other team they were in only
-/// because of such a link.
+/// At a sign-in, makes the person a member of every team of `project` linked to one of
+/// `groups`, their groups at the provider, and takes them out of every other team of it they
+/// were in only because of such a link. A sign-in syncs each project in a transaction of
+/// its own, under that project's turn.
 pub async fn sync_person(
     connection: &mut AnyConnection,
     person: i64,
     groups: &[String],
+    project: &str,
 ) -> Result<(), sqlx::Error> {
     let groups = serde_json::to_string(groups).expect("names are JSON");
     for statement in [
         "DELETE FROM team_members WHERE kind = 'person' AND member_id = $1 AND by_hand = 0
+         AND team_id IN (SELECT id FROM teams WHERE project = $3)
          AND team_id NOT IN (SELECT id FROM teams WHERE provider_group IN
                              (SELECT value FROM json_each($2)))",
         "UPDATE team_members SET from_provider = 0 WHERE kind = 'person' AND member_id = $1
          AND by_hand = 1
+         AND team_id IN (SELECT id FROM teams WHERE project = $3)
          AND team_id NOT IN (SELECT id FROM teams WHERE provider_group IN
                              (SELECT value FROM json_each($2)))",
         "INSERT INTO team_members (team_id, kind, member_id, by_hand, from_provider)
          SELECT id, 'person', $1, 0, 1 FROM teams
-         WHERE provider_group IN (SELECT value FROM json_each($2))
+         WHERE project = $3 AND provider_group IN (SELECT value FROM json_each($2))
          ON CONFLICT (team_id, kind, member_id) DO UPDATE SET from_provider = 1",
     ] {
         sqlx::query(statement)
             .bind(person)
             .bind(&groups)
+            .bind(project)
             .execute(&mut *connection)
             .await?;
     }

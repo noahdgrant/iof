@@ -15,8 +15,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
@@ -41,7 +41,7 @@ fn sample() -> String {
 struct Install {
     _dir: tempfile::TempDir,
     router: Router,
-    pool: AnyPool,
+    pool: Pool,
     /// The key of a system admin.
     root: String,
 }
@@ -58,7 +58,7 @@ impl Install {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
             .await
             .unwrap();
@@ -218,8 +218,7 @@ impl Install {
             fields: None,
             take: None,
         };
-        let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, "default", device, Some(&report), NOW)
+        reports::apply(&self.pool, "default", device, Some(&report), NOW)
             .await
             .unwrap();
     }
@@ -1296,8 +1295,16 @@ async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_m
     let text = file(&[&format!(
         "\"flags\": [{asked}, {{\"name\": \"c\", \"settings\": {{\"devices\": {{\"d\": \"on\"}}}}}}]"
     )]);
-    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'")
-        .execute(&install.pool);
+    // On PostgreSQL a connection of the test's own, made before, so the change is made
+    // within the hook's time; on SQLite the pool's one connection, taken only then.
+    let mut own = test_database::holder(&install.pool).await;
+    let updated = async {
+        let change = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'");
+        match own.as_mut() {
+            Some(own) => change.execute(own).await,
+            None => change.execute(install.pool.raw()).await,
+        }
+    };
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;
@@ -1454,7 +1461,7 @@ async fn a_large_file_is_applied_as_it_says() {
     assert_eq!(install.state().await, file);
 
     let queued: Vec<String> = sqlx::query_scalar("SELECT body FROM webhook_deliveries ORDER BY id")
-        .fetch_all(&install.pool)
+        .fetch_all(install.pool.raw())
         .await
         .unwrap();
     let told: Vec<Value> = queued
@@ -2278,8 +2285,16 @@ async fn a_flag_that_comes_to_be_turned_on_while_the_hooks_decide_refuses_the_im
             {"name": "new", "conditions": ["firmware.version>=2.0.0"]}]"#]);
     let before = install.state().await;
 
-    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'")
-        .execute(&install.pool);
+    // On PostgreSQL a connection of the test's own, made before, so the change is made
+    // within the hook's time; on SQLite the pool's one connection, taken only then.
+    let mut own = test_database::holder(&install.pool).await;
+    let updated = async {
+        let change = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'");
+        match own.as_mut() {
+            Some(own) => change.execute(own).await,
+            None => change.execute(install.pool.raw()).await,
+        }
+    };
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;

@@ -4,11 +4,12 @@
 
 use iof_server_test_support::database as test_database;
 
+use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 
+use iof_server::database::Pool;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
-use sqlx::AnyPool;
 
 use iof_protocol::flag_set::{
     Flag, FlagSet, Limit, Protocol, Version, encode, listed_on, protected, to_be_signed,
@@ -25,9 +26,29 @@ use iof_server::signer::Signer;
 /// The time of the first check-in, in Unix milliseconds.
 const T: i64 = 1_764_547_200_000;
 
+thread_local! {
+    /// The time each set the test's device was given was built, and its number.
+    static NUMBERS: RefCell<Vec<(i64, i64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The number of the set built at `at`. On SQLite it is the time, which the tests keep after
+/// the last number given; on PostgreSQL the next of its sequence (IOF-408), which starts
+/// at the clock, as the latest check-in at `at` recorded it.
+fn n(at: i64) -> i64 {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_none() {
+        return at;
+    }
+    NUMBERS.with_borrow(|numbers| {
+        let found = numbers.iter().rev().find(|(built, _)| *built == at);
+        found
+            .unwrap_or_else(|| panic!("no set was built at {at}"))
+            .1
+    })
+}
+
 struct Setup {
     _dir: tempfile::TempDir,
-    database: AnyPool,
+    database: Pool,
     signer: Signer,
 }
 
@@ -59,7 +80,7 @@ fn file_signer(dir: &tempfile::TempDir, key_id: u64) -> Signer {
 
 impl Setup {
     async fn check_in(&mut self, report: Option<&Report>, now: i64) -> Option<Vec<u8>> {
-        check_in(
+        let served = check_in(
             &self.database,
             Some(&self.signer),
             "default",
@@ -68,12 +89,25 @@ impl Setup {
             now,
         )
         .await
-        .unwrap()
+        .unwrap();
+        let stored: Option<i64> =
+            sqlx::query_scalar("SELECT number FROM device_sets WHERE device_id = 'd'")
+                .fetch_optional(self.database.raw())
+                .await
+                .unwrap();
+        if let Some(number) = stored {
+            NUMBERS.with_borrow_mut(|numbers| {
+                if !numbers.iter().any(|(_, given)| *given == number) {
+                    numbers.push((now, number));
+                }
+            });
+        }
+        served
     }
 
     /// The key IDs on record for the device.
     async fn key_ids(&mut self) -> Option<Vec<u64>> {
-        let mut connection = self.database.acquire().await.unwrap();
+        let mut connection = self.database.raw().acquire().await.unwrap();
         iof_server::reports::device(&mut connection, "default", "d")
             .await
             .unwrap()
@@ -84,13 +118,13 @@ impl Setup {
     /// The reason the device's set is marked refused, if it is.
     async fn refused(&mut self) -> Option<String> {
         sqlx::query_scalar("SELECT refusal_reason FROM device_sets WHERE device_id = 'd'")
-            .fetch_one(&self.database)
+            .fetch_one(self.database.raw())
             .await
             .unwrap()
     }
 
     async fn run(&mut self, sql: &'static str) {
-        sqlx::raw_sql(sql).execute(&self.database).await.unwrap();
+        test_database::write(&self.database, sql).await;
     }
 }
 
@@ -108,12 +142,12 @@ fn payload(message: &[u8]) -> Vec<u8> {
     payload
 }
 
-/// A set for device `d` with number `number` and nothing listed.
-fn set(number: i64) -> FlagSet {
+/// A set for device `d` built at `at` and nothing listed.
+fn set(at: i64) -> FlagSet {
     FlagSet {
         protocol: Protocol::V1,
         device_id: "d".to_owned(),
-        number: number as u64,
+        number: n(at) as u64,
         flags: Vec::new(),
         disabled: Vec::new(),
         full_report: false,
@@ -200,8 +234,11 @@ async fn settled(setup: &mut Setup) -> i64 {
             ..set(T)
         })
     );
-    assert_eq!(setup.check_in(Some(&holds(2, T as u64)), T + 1).await, None);
-    T
+    assert_eq!(
+        setup.check_in(Some(&holds(2, n(T) as u64)), T + 1).await,
+        None
+    );
+    n(T)
 }
 
 #[tokio::test]
@@ -231,7 +268,7 @@ async fn the_stored_set_is_offered_again_until_the_device_holds_it() {
     // the content is unchanged and the set still unheld.
     assert_eq!(third, Some(first.clone()));
     assert_eq!(
-        setup.check_in(Some(&holds(2, T as u64)), T + 3000).await,
+        setup.check_in(Some(&holds(2, n(T) as u64)), T + 3000).await,
         None
     );
 }
@@ -244,7 +281,7 @@ async fn nothing_is_returned_while_nothing_changed() {
 
     let idle = [
         setup.check_in(None, T + 1000).await,
-        setup.check_in(Some(&holds(3, T as u64)), T + 2000).await,
+        setup.check_in(Some(&holds(3, n(T) as u64)), T + 2000).await,
     ];
 
     assert_eq!(idle, [None, None]);
@@ -342,7 +379,7 @@ async fn the_full_report_that_answers_a_request_builds_no_set() {
     setup.check_in(None, T + 5000).await.unwrap();
 
     let answered = setup
-        .check_in(Some(&full(3, Some((T + 5000) as u64))), T + 6000)
+        .check_in(Some(&full(3, Some(n(T + 5000) as u64))), T + 6000)
         .await;
 
     assert_eq!(answered, None);
@@ -356,7 +393,7 @@ async fn a_full_report_request_reaches_a_device_holding_a_set_that_asked_for_one
     setup.check_in(None, T).await.unwrap();
     assert_eq!(
         setup
-            .check_in(Some(&full(1, Some(T as u64))), T + 1000)
+            .check_in(Some(&full(1, Some(n(T) as u64))), T + 1000)
             .await,
         None
     );
@@ -384,9 +421,9 @@ async fn a_refused_set_carrying_a_request_is_not_rebuilt_until_the_content_chang
         .run("UPDATE devices SET full_report_requested = 1")
         .await;
     setup.check_in(None, T + 1000).await.unwrap();
-    let mut refusal = holds(3, T as u64);
+    let mut refusal = holds(3, n(T) as u64);
     refusal.refusal = Some(Refusal {
-        set: (T + 1000) as u64,
+        set: n(T + 1000) as u64,
         reason: RefusalReason::TooLarge,
     });
 
@@ -416,9 +453,9 @@ async fn a_refused_set_is_not_offered_again() {
         .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     setup.check_in(None, T + 5000).await.unwrap();
-    let mut refusal = holds(3, T as u64);
+    let mut refusal = holds(3, n(T) as u64);
     refusal.refusal = Some(Refusal {
-        set: (T + 5000) as u64,
+        set: n(T + 5000) as u64,
         reason: RefusalReason::TooLarge,
     });
 
@@ -438,7 +475,7 @@ async fn a_signature_refusal_naming_set_0_leaves_the_set_offered() {
         .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     let sent = setup.check_in(None, T + 5000).await.unwrap();
-    let mut refusal = holds(3, T as u64);
+    let mut refusal = holds(3, n(T) as u64);
     refusal.refusal = Some(Refusal {
         set: 0,
         reason: RefusalReason::Signature,
@@ -460,9 +497,17 @@ async fn a_set_number_follows_the_last_when_the_clock_is_behind() {
 
     let sent = setup.check_in(None, T - 60_000).await.unwrap();
 
+    // The clock floors each number on SQLite, and on PostgreSQL does not (IOF-408).
+    let number = if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        assert!(n(T - 60_000) > n(T));
+        n(T - 60_000)
+    } else {
+        T + 1
+    };
     let expected = FlagSet {
         flags: vec![on("a"), on("b")],
-        ..set(T + 1)
+        number: number as u64,
+        ..set(T)
     };
     assert_eq!(payload(&sent), encode(&expected));
 }
@@ -502,7 +547,7 @@ async fn limits_retries_and_reverts_reach_the_set() {
     report.states = vec![revert("b", 4), revert("e", 5)];
     setup.check_in(Some(&report), T).await;
     iof_server::reports::retry(
-        &mut setup.database.acquire().await.unwrap(),
+        &mut *test_database::connection(&setup.database).await,
         "default",
         "b",
         Some("d"),
@@ -683,7 +728,7 @@ async fn a_reset_device_s_refusal_of_the_current_set_is_recorded() {
         sequence: 1,
         full: None,
         refusal: Some(Refusal {
-            set: T as u64 + 1000,
+            set: n(T + 1000) as u64,
             reason: RefusalReason::TooLarge,
         }),
         ..full(1, None)
@@ -691,7 +736,7 @@ async fn a_reset_device_s_refusal_of_the_current_set_is_recorded() {
 
     let mut of_another = refusal.clone();
     of_another.refusal = Some(Refusal {
-        set: T as u64,
+        set: n(T) as u64,
         reason: RefusalReason::TooLarge,
     });
 
@@ -789,7 +834,7 @@ async fn an_older_signature_refusal_from_a_device_holding_a_set_changes_nothing(
         .await
         .unwrap();
     let mut late = signature_refusal(vec![2]);
-    late.held_set = Some(T as u64);
+    late.held_set = Some(n(T) as u64);
 
     setup.check_in(Some(&late), T + 2000).await;
 
@@ -805,7 +850,7 @@ async fn a_set_refused_for_its_content_is_not_signed_again_for_a_new_key() {
     setup.check_in(None, T).await.unwrap();
     let mut refusal = full(1, None);
     refusal.refusal = Some(Refusal {
-        set: T as u64,
+        set: n(T) as u64,
         reason: RefusalReason::TooLarge,
     });
     refusal.key_ids = Some(vec![2]);
@@ -827,7 +872,7 @@ async fn disabling_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_h
     setup.check_in(Some(&full(1, None)), T).await.unwrap();
     let mut refusal = full(2, None);
     refusal.refusal = Some(Refusal {
-        set: T as u64,
+        set: n(T) as u64,
         reason: RefusalReason::TooLarge,
     });
     refusal.key_ids = Some(vec![2]);
@@ -881,11 +926,14 @@ async fn a_signer_failure_serves_the_stored_set() {
     let served = setup.check_in(Some(&full(1, None)), T + 1000).await;
 
     assert_eq!(served, Some(first));
-    let device =
-        iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "default", "d")
-            .await
-            .unwrap()
-            .unwrap();
+    let device = iof_server::reports::device(
+        &mut setup.database.raw().acquire().await.unwrap(),
+        "default",
+        "d",
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(device.report_sequence, Some(1));
 }
 
@@ -920,10 +968,13 @@ async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
             "the report names device \"other\", not \"d\"".to_owned()
         ))
     );
-    let device =
-        iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "default", "d")
-            .await
-            .unwrap();
+    let device = iof_server::reports::device(
+        &mut setup.database.raw().acquire().await.unwrap(),
+        "default",
+        "d",
+    )
+    .await
+    .unwrap();
     assert_eq!(device, None);
 }
 
@@ -949,7 +1000,7 @@ async fn a_device_gets_on_or_off_from_a_percentage_and_nothing_else() {
         .await;
     let lowered = setup.check_in(None, T + 20).await.unwrap();
     assert_eq!(payload(&lowered), encode(&set(T + 20)));
-    assert!(held < T + 20);
+    assert!(held < n(T + 20));
 
     setup
         .run("UPDATE settings SET value = '100%' WHERE flag = 'a'")
@@ -1098,7 +1149,7 @@ async fn a_held_set_is_not_sent_again_to_a_2_1_agent() {
     setup.check_in(Some(&full_v2(1, None)), T).await.unwrap();
 
     let sent = setup
-        .check_in(Some(&full_v2_1(2, Some(T as u64))), T + 1)
+        .check_in(Some(&full_v2_1(2, Some(n(T) as u64))), T + 1)
         .await;
 
     assert_eq!(sent, None);
@@ -1123,7 +1174,7 @@ async fn a_device_going_back_to_2_0_gets_a_set_it_can_read() {
     assert!(listed_on(&held, "b").unwrap().is_some());
 
     let sent = setup
-        .check_in(Some(&full_v2(2, Some(T as u64))), T + 1)
+        .check_in(Some(&full_v2(2, Some(n(T) as u64))), T + 1)
         .await
         .unwrap();
 
@@ -1150,7 +1201,7 @@ async fn a_2_1_device_holding_a_2_0_set_gets_a_flag_with_a_long_end() {
     setup.check_in(Some(&full_v2(1, None)), T).await.unwrap();
     assert_eq!(
         setup
-            .check_in(Some(&full_v2_1(2, Some(T as u64))), T + 1)
+            .check_in(Some(&full_v2_1(2, Some(n(T) as u64))), T + 1)
             .await,
         None
     );
@@ -1159,7 +1210,7 @@ async fn a_2_1_device_holding_a_2_0_set_gets_a_flag_with_a_long_end() {
         .await;
 
     let sent = setup
-        .check_in(Some(&full_v2_1(3, Some(T as u64))), T + 2)
+        .check_in(Some(&full_v2_1(3, Some(n(T) as u64))), T + 2)
         .await
         .unwrap();
 
@@ -1212,7 +1263,7 @@ async fn learning_a_device_s_version_alone_builds_no_set() {
     setup.check_in(None, T).await.unwrap();
 
     let sent = setup
-        .check_in(Some(&full_v2(1, Some(T as u64))), T + 1)
+        .check_in(Some(&full_v2(1, Some(n(T) as u64))), T + 1)
         .await;
 
     assert_eq!(sent, None);
@@ -1245,7 +1296,7 @@ async fn a_refused_set_of_names_is_built_again_for_a_version_2_agent() {
     setup.check_in(Some(&full(1, None)), T).await.unwrap();
     let refused = Report {
         refusal: Some(Refusal {
-            set: T as u64,
+            set: n(T) as u64,
             reason: RefusalReason::TooLarge,
         }),
         ..full(2, None)

@@ -435,7 +435,7 @@ impl State {
 /// the difference between two files are easy to find.
 async fn export(Routed(api): Routed<Api>, Extension(caller): Extension<Caller>) -> Answer {
     needs(&caller, Permission::DevicesRead)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let state = State::read(&mut transaction, &caller.project).await?;
     transaction.rollback().await?;
     let mut text = serde_json::to_string_pretty(&state.written())

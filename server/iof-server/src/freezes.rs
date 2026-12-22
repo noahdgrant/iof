@@ -10,10 +10,11 @@
 use std::collections::HashSet;
 
 use serde_json::json;
-use sqlx::{AnyConnection, AnyPool};
+use sqlx::AnyConnection;
 
 use iof_protocol::flag_set::{self, Protocol};
 
+use crate::database::{Pool, Turn, is_postgres};
 use crate::resolve::inside;
 
 /// How many devices are read, written or cleared at a time.
@@ -187,32 +188,49 @@ pub(crate) async fn begin(
     flag: &str,
     now: i64,
 ) -> Result<i64, sqlx::Error> {
-    let last: i64 = sqlx::query_scalar("SELECT last_set_number FROM meta")
-        .fetch_one(&mut *connection)
-        .await?;
-    let freeze = (last + 1).max(now);
-    sqlx::query("UPDATE meta SET last_set_number = $1, outdated_through = $1")
+    // Under the project's turn alone, so above every number of a set of the project decided
+    // before, and below every one decided after.
+    let freeze = crate::sets::next_number(connection, now).await?;
+    let outdated = if is_postgres(connection) {
+        "UPDATE projects SET outdated_through = $1 WHERE name = $2"
+    } else {
+        "UPDATE meta SET outdated_through = $1 WHERE $2 = $2"
+    };
+    sqlx::query(outdated)
         .bind(freeze)
+        .bind(project)
         .execute(&mut *connection)
         .await?;
-    loosen(connection, project, flag, freeze, false).await?;
+    loosen(connection, project, flag, freeze, (false, now)).await?;
     Ok(freeze)
 }
 
+/// Notes `freeze`, begun or ended at `now`, as one whose devices are not all settled. On
+/// PostgreSQL, where its number is not the time, when it began is kept beside it.
 async fn loosen(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     freeze: i64,
-    ended: bool,
+    (ended, now): (bool, i64),
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO loose_freezes (number, project, flag, ended) VALUES ($1, $2, $3, $4)")
+    let sql = if is_postgres(connection) {
+        "INSERT INTO loose_freezes (number, project, flag, ended, began_at)
+         VALUES ($1, $2, $3, $4, $5)"
+    } else {
+        "INSERT INTO loose_freezes (number, project, flag, ended) VALUES ($1, $2, $3, $4)"
+    };
+    let query = sqlx::query(sql)
         .bind(freeze)
         .bind(project)
         .bind(flag)
-        .bind(i64::from(ended))
-        .execute(connection)
-        .await?;
+        .bind(i64::from(ended));
+    let query = if is_postgres(connection) {
+        query.bind(now)
+    } else {
+        query
+    };
+    query.execute(connection).await?;
     Ok(())
 }
 
@@ -277,13 +295,6 @@ pub(crate) async fn take_effect(
     freeze: i64,
     (by, now): (&str, i64),
 ) -> Result<i64, sqlx::Error> {
-    // PostgreSQL keeps the plan of a check-in's reads that it made when no device was frozen,
-    // which reads every row of the table, until it has sampled the table again.
-    if connection.backend_name() == "PostgreSQL" {
-        sqlx::query("ANALYZE frozen_devices")
-            .execute(&mut *connection)
-            .await?;
-    }
     let sets: Vec<SetRow> = sqlx::query_as(
         "SELECT s.device_id, s.bytes, d.firmware_version, d.protocol_major,
              d.protocol_minor FROM device_sets s
@@ -327,10 +338,32 @@ pub(crate) async fn take_effect(
         .bind(freeze)
         .execute(&mut *connection)
         .await?;
-    sqlx::query("UPDATE meta SET outdated_through = last_set_number")
+    // Every set of the project decided before this, which holds its turn alone, has a
+    // number up to the last one given.
+    let outdated = if is_postgres(connection) {
+        "UPDATE projects SET outdated_through = (SELECT last_value FROM set_numbers)
+         WHERE name = $1"
+    } else {
+        "UPDATE meta SET outdated_through = last_set_number WHERE $1 = $1"
+    };
+    sqlx::query(outdated)
+        .bind(project)
         .execute(&mut *connection)
         .await?;
     count(connection, project, flag, freeze).await
+}
+
+/// Samples the frozen devices again, outside any transaction, so it holds no lock on the
+/// table past itself. PostgreSQL keeps the plan of a check-in's reads that it made when no
+/// device was frozen, which reads every row of the table, until it has.
+pub(crate) async fn sample(pool: &Pool) -> Result<(), sqlx::Error> {
+    if pool.is_postgres() {
+        // Outside any transaction, so it holds no lock on the table past itself.
+        sqlx::query("ANALYZE frozen_devices")
+            .execute(&mut *pool.reading().await?)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Freezes the flag within one transaction, as an import does, which holds the database
@@ -354,6 +387,7 @@ pub(crate) async fn end(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
+    now: i64,
 ) -> Result<bool, sqlx::Error> {
     let Some(freeze) = current(connection, project, flag).await? else {
         return Ok(false);
@@ -363,7 +397,7 @@ pub(crate) async fn end(
         .bind(flag)
         .execute(&mut *connection)
         .await?;
-    loosen(connection, project, flag, freeze, true).await?;
+    loosen(connection, project, flag, freeze, (true, now)).await?;
     Ok(true)
 }
 
@@ -381,20 +415,32 @@ pub(crate) async fn abandon(
 }
 
 /// Clears the devices kept by and noted for freezes that have ended, and of those that never took effect and
-/// nobody is writing any more. It takes its turn of the database for a part of them at a
+/// nobody is writing any more. It takes its project's turn alone for a part of them at a
 /// time.
-pub(crate) async fn clear(pool: &AnyPool, now: i64) -> Result<(), sqlx::Error> {
+pub(crate) async fn clear(pool: &Pool, now: i64) -> Result<(), sqlx::Error> {
     loop {
-        let mut transaction = pool.begin().await?;
-        let loose: Option<(i64, String, String)> = sqlx::query_as(
+        // A freeze that never took effect is found by when it began: on SQLite its number.
+        let began = if pool.is_postgres() {
+            "began_at"
+        } else {
+            "number"
+        };
+        let sql = format!(
             "SELECT number, project, flag FROM loose_freezes
-             WHERE ended = 1 OR number < $1 ORDER BY number LIMIT 1",
-        )
-        .bind(now.saturating_sub(ABANDONED))
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((freeze, project, flag)) = loose else {
+             WHERE (ended = 1 OR {began} < $1) AND ($2 IS NULL OR project = $2)
+             ORDER BY number LIMIT 1"
+        );
+        let since = now.saturating_sub(ABANDONED);
+        let found = loose(&mut *pool.read().await?, &sql, since, None).await?;
+        let Some((_, project, _)) = found else {
             return Ok(());
+        };
+        let mut transaction = pool.begin(Turn::Change(&project)).await?;
+        // Found again under the turn, in its project: another copy may have cleared it
+        // meanwhile.
+        let Some((freeze, _, flag)) = loose(&mut transaction, &sql, since, Some(&project)).await?
+        else {
+            continue;
         };
         // One range of the key, found first. Joined in one statement, the parts would each be
         // compared with the whole freeze where the database has no statistics of it yet.
@@ -425,6 +471,20 @@ pub(crate) async fn clear(pool: &AnyPool, now: i64) -> Result<(), sqlx::Error> {
         }
         transaction.commit().await?;
     }
+}
+
+/// The first freeze `sql` finds whose devices are to be cleared.
+async fn loose(
+    connection: &mut AnyConnection,
+    sql: &str,
+    since: i64,
+    project: Option<&str>,
+) -> Result<Option<(i64, String, String)>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
+        .bind(since)
+        .bind(project)
+        .fetch_optional(connection)
+        .await
 }
 
 /// Clears a part of the devices noted for `freeze`, and the freeze itself with the last of
@@ -462,7 +522,7 @@ mod tests {
     #[tokio::test]
     async fn a_device_removed_and_back_while_the_freeze_is_written_is_not_kept() {
         let (_dir, pool, _) = opened().await;
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = pool.writing().await;
         let set = FlagSet {
             protocol: Protocol::V1,
             device_id: "d".to_owned(),
@@ -478,13 +538,13 @@ mod tests {
         let insert = "INSERT INTO devices (id, first_check_in, last_check_in)
                       SELECT value, 1, 1 FROM json_each($1)";
         sqlx::query("INSERT INTO flags (name, created_at) VALUES ('radio', 1)")
-            .execute(&mut *connection)
+            .execute(&mut connection)
             .await
             .unwrap();
         let all = json!(["reports", "silent", "stays"]).to_string();
         sqlx::query(insert)
             .bind(all)
-            .execute(&mut *connection)
+            .execute(&mut connection)
             .await
             .unwrap();
         sqlx::query(
@@ -493,7 +553,7 @@ mod tests {
         )
         .bind(vec![0u8; 32])
         .bind(envelope(&protected(1), &encode(&set), &[0; 64]))
-        .execute(&mut *connection)
+        .execute(&mut connection)
         .await
         .unwrap();
 
@@ -505,14 +565,14 @@ mod tests {
             .unwrap();
         assert_eq!(slice.on, ["reports", "silent", "stays"]);
         sqlx::query("DELETE FROM devices WHERE id <> 'stays'")
-            .execute(&mut *connection)
+            .execute(&mut connection)
             .await
             .unwrap();
         // Neither has a set yet, as when the signer does not answer.
         let back = json!(["reports", "silent"]).to_string();
         sqlx::query(insert)
             .bind(back)
-            .execute(&mut *connection)
+            .execute(&mut connection)
             .await
             .unwrap();
         firmware_reported(&mut connection, "default", "reports", "1.0.0")

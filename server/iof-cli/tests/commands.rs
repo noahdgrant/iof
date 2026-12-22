@@ -11,8 +11,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::http::{StatusCode, Uri};
 use axum::routing::post;
+use iof_server::database::Pool;
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 
 use iof_server_test_support::component::component;
 use iof_server_test_support::source;
@@ -28,7 +28,7 @@ struct Server {
     url: String,
     key: String,
     runtime: tokio::runtime::Runtime,
-    pool: AnyPool,
+    pool: Pool,
 }
 
 impl Server {
@@ -43,7 +43,7 @@ impl Server {
         let (pool, key, listener) = runtime.block_on(async {
             database::migrate(&path).await.unwrap();
             let pool = database::pool(&path).await.unwrap();
-            let mut connection = pool.acquire().await.unwrap();
+            let mut connection = test_database::fixture(&pool).await;
             let (_, key) = keys::create(
                 &mut connection,
                 "alice",
@@ -54,6 +54,7 @@ impl Server {
             )
             .await
             .unwrap();
+            connection.commit().await.unwrap();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             (pool, key, listener)
         });
@@ -130,7 +131,7 @@ impl Server {
             .bind(id)
             .bind(firmware)
             .bind(json!(declared).to_string())
-            .execute(&self.pool)
+            .execute(&mut *test_database::connection(&self.pool).await)
             .await
             .unwrap();
         });
@@ -143,7 +144,7 @@ impl Server {
                 "INSERT INTO devices (id, first_check_in, last_check_in) VALUES ($1, 0, 0)",
             )
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *test_database::connection(&self.pool).await)
             .await
             .unwrap();
         });
@@ -157,10 +158,17 @@ impl Server {
             groups: groups.iter().map(|group| (*group).to_owned()).collect(),
         };
         self.runtime.block_on(async {
-            let mut connection = self.pool.acquire().await.unwrap();
-            iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
-                .await
-                .unwrap()
+            iof_server::people::sign_in(
+                &self.pool,
+                "https://id.example",
+                &identity,
+                &[],
+                NOW,
+                i64::MAX,
+            )
+            .await
+            .unwrap()
+            .person
         })
     }
 
@@ -813,7 +821,7 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
             sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
                 .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
                 .bind(name)
-                .execute(&server.pool)
+                .execute(&mut *test_database::connection(&server.pool).await)
                 .await
                 .unwrap();
         }
@@ -824,7 +832,7 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
                  VALUES ($1, 0, 0, '1.0.0', '[[\"on-most\", false], [\"on-few\", false]]')",
             )
             .bind(format!("d{device}"))
-            .execute(&server.pool)
+            .execute(&mut *test_database::connection(&server.pool).await)
             .await
             .unwrap();
         }
@@ -839,7 +847,7 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
             )
             .bind(device)
             .bind(flag)
-            .execute(&server.pool)
+            .execute(&mut *test_database::connection(&server.pool).await)
             .await
             .unwrap();
         }
@@ -1835,10 +1843,17 @@ fn person_list_and_set_change_a_persons_access() {
             name: "Ann".to_owned(),
             groups: vec![],
         };
-        let mut connection = server.pool.acquire().await.unwrap();
-        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
-            .await
-            .unwrap()
+        iof_server::people::sign_in(
+            &server.pool,
+            "https://id.example",
+            &identity,
+            &[],
+            NOW,
+            i64::MAX,
+        )
+        .await
+        .unwrap()
+        .person
     });
 
     for (given, role) in [
@@ -2225,10 +2240,11 @@ impl Server {
     /// A new system admin key.
     fn system_admin(&self) -> String {
         self.runtime.block_on(async {
-            let mut connection = self.pool.acquire().await.unwrap();
+            let mut connection = test_database::fixture(&self.pool).await;
             let (_, token) = keys::create_system_admin(&mut connection, "root", "test", 0)
                 .await
                 .unwrap();
+            connection.commit().await.unwrap();
             token
         })
     }
@@ -2442,7 +2458,7 @@ fn delivery_list_shows_what_was_delivered_and_what_failed() {
         let receiver = format!("http://{}", listener.local_addr().unwrap());
         let routes = axum::Router::new().route("/up", axum::routing::post(|| async {}));
         tokio::spawn(async move { axum::serve(listener, routes).await });
-        let mut connection = server.pool.acquire().await.unwrap();
+        let mut connection = test_database::fixture(&server.pool).await;
         // The receiver is local, so it is http: registered as a server that allows it would.
         for path in ["up", "gone"] {
             iof_server::webhooks::create(
@@ -2456,6 +2472,7 @@ fn delivery_list_shows_what_was_delivered_and_what_failed() {
             .await
             .unwrap();
         }
+        connection.commit().await.unwrap();
     });
     server.ok(&["flag", "create", "dark-mode"]);
     server.runtime.block_on(async {
@@ -3763,7 +3780,10 @@ fn a_reported_fields_source_and_time_are_shown() {
             "INSERT INTO device_fields (project, device_id, name, value, set_at)
              VALUES ('default', 'd1', 'channel', 'beta', 7), ('default', 'd1', 'site', 'oslo', 9)",
         ] {
-            sqlx::query(statement).execute(&server.pool).await.unwrap();
+            sqlx::query(statement)
+                .execute(&mut *test_database::connection(&server.pool).await)
+                .await
+                .unwrap();
         }
     });
 
@@ -4150,7 +4170,10 @@ fn each_device_filter_narrows_the_list() {
                  (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
              VALUES ('d-reverted', 'dark-mode', 'reverted', 0, 'reset', 1)",
         ] {
-            sqlx::query(statement).execute(&server.pool).await.unwrap();
+            sqlx::query(statement)
+                .execute(&mut *test_database::connection(&server.pool).await)
+                .await
+                .unwrap();
         }
         sqlx::query(
             "INSERT INTO device_sets
@@ -4158,7 +4181,7 @@ fn each_device_filter_narrows_the_list() {
              VALUES ('d-refused', 1, $1, $1, 1, 'signature')",
         )
         .bind(vec![0_u8; 32])
-        .execute(&server.pool)
+        .execute(&mut *test_database::connection(&server.pool).await)
         .await
         .unwrap();
     });
@@ -4171,7 +4194,10 @@ fn each_device_filter_narrows_the_list() {
     let keeps = "INSERT INTO frozen_devices SELECT project, flag, number, 'd-ok' FROM frozen_flags";
     server
         .runtime
-        .block_on(sqlx::query(keeps).execute(&server.pool))
+        .block_on(async {
+            let mut connection = test_database::connection(&server.pool).await;
+            sqlx::query(keeps).execute(&mut *connection).await
+        })
         .unwrap();
 
     for (option, value, expected) in [

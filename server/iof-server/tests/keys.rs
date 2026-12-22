@@ -380,13 +380,17 @@ async fn two_keys_are_never_the_same() {
 
 #[tokio::test]
 async fn init_makes_a_system_admin_while_only_project_admins_exist() {
-    let (_dir, mut connection) = migrated().await;
+    let (dir, mut connection) = migrated().await;
+    let pool = database::pool(test_database::database(dir.path()))
+        .await
+        .unwrap();
     keys::create(&mut connection, "lead", Kind::Operator, ADMIN, "test", 1)
         .await
         .unwrap();
 
-    let first = keys::create_first_admin(&mut connection, "admin", 2).await;
-    let second = keys::create_first_admin(&mut connection, "again", 3).await;
+    drop(connection);
+    let first = keys::create_first_admin(&pool, "admin", 2).await;
+    let second = keys::create_first_admin(&pool, "again", 3).await;
 
     assert!(first.is_ok(), "{first:?}");
     assert!(second.is_err());

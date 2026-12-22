@@ -24,7 +24,6 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::AnyPool;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tower_http::limit::RequestBodyLimitLayer;
@@ -32,7 +31,7 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::cluster;
 use crate::config::{Config, RateLimit, Transport};
-use crate::database::Location;
+use crate::database::{Location, Pool};
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::made_groups::Through;
@@ -48,7 +47,7 @@ use crate::webhooks::delivery::Dispatcher;
 /// in turn, so the routes never meet a busy database. The long reads take none. A check-in
 /// lets it go while the signer signs.
 pub struct App {
-    database: AnyPool,
+    database: Pool,
     signers: Signers,
     mapped_projects: Vec<Option<String>>,
     webhooks: Option<Registration>,
@@ -58,11 +57,11 @@ pub struct App {
 
 impl App {
     /// `signer` signs the default project's flag sets.
-    pub fn new(database: AnyPool, signer: Signer) -> Self {
+    pub fn new(database: Pool, signer: Signer) -> Self {
         Self::with_signers(database, Signers::new(signer))
     }
 
-    fn with_signers(database: AnyPool, signers: Signers) -> Self {
+    fn with_signers(database: Pool, signers: Signers) -> Self {
         Self {
             database,
             signers,
@@ -174,7 +173,7 @@ async fn authenticate(
 ) -> Result<(Caller, bool), Response> {
     let mut connection = app
         .database
-        .acquire()
+        .reading()
         .await
         .map_err(|error| internal(&error.to_string()))?;
     let caller = keys::authenticate(&mut connection, bearer(headers), needs)
@@ -253,9 +252,9 @@ async fn check_in(
 
 /// Refuses a `[projects.<name>.signer]` table of the default project's name now: it signs
 /// with `[signer]`, and a project has one key (IOF-190).
-async fn refuse_a_second_default_signer(pool: &AnyPool, signers: &Signers) -> Result<(), String> {
+async fn refuse_a_second_default_signer(pool: &Pool, signers: &Signers) -> Result<(), String> {
     let failed = |error: sqlx::Error| format!("cannot read the default project: {error}");
-    let mut connection = pool.acquire().await.map_err(failed)?;
+    let mut connection = pool.reading().await.map_err(failed)?;
     let default = crate::projects::default_name(&mut connection)
         .await
         .map_err(failed)?;
@@ -557,11 +556,12 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
 }
 
 /// Says so when endpoints are registered and nothing will send to them.
-async fn warn_of_unsent_webhooks(pool: &AnyPool) -> Result<(), String> {
+async fn warn_of_unsent_webhooks(pool: &Pool) -> Result<(), String> {
+    let failed = |error: sqlx::Error| format!("cannot read the webhooks: {error}");
     let registered: i64 = sqlx::query_scalar("SELECT count(*) FROM webhooks")
-        .fetch_one(pool)
+        .fetch_one(&mut *pool.reading().await.map_err(failed)?)
         .await
-        .map_err(|error| format!("cannot read the webhooks: {error}"))?;
+        .map_err(failed)?;
     if registered > 0 {
         eprintln!(
             "iof-server: {registered} webhook endpoints are registered and the configuration \
@@ -573,12 +573,16 @@ async fn warn_of_unsent_webhooks(pool: &AnyPool) -> Result<(), String> {
 
 /// Says so when a decision hook's timeout is no longer under the request timeout, since a
 /// change that waits that long is given up before the hook's rule can apply.
-async fn warn_of_slow_hooks(pool: &AnyPool, timeout: std::time::Duration) -> Result<(), String> {
+async fn warn_of_slow_hooks(pool: &Pool, timeout: std::time::Duration) -> Result<(), String> {
+    let mut connection = pool
+        .reading()
+        .await
+        .map_err(|error| format!("cannot read the decision hooks: {error}"))?;
     let limit = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
     let slow: i64 =
         sqlx::query_scalar("SELECT count(*) FROM decision_hooks WHERE timeout_ms >= $1")
             .bind(limit)
-            .fetch_one(pool)
+            .fetch_one(&mut *connection)
             .await
             .map_err(|error| format!("cannot read the decision hooks: {error}"))?;
     if slow > 0 {
@@ -593,7 +597,7 @@ async fn warn_of_slow_hooks(pool: &AnyPool, timeout: std::time::Duration) -> Res
          WHERE json_extract(grants, '$.decision_hook') IS NOT NULL AND call_timeout_ms >= $1",
     )
     .bind(limit)
-    .fetch_one(pool)
+    .fetch_one(&mut *connection)
     .await
     .map_err(|error| format!("cannot read the plugins: {error}"))?;
     if plugins > 0 {

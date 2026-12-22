@@ -620,7 +620,7 @@ async fn webhooks_are_told_of_a_set_and_of_a_flag_made_with_attachments() {
         .await;
 
     let bodies: Vec<String> = sqlx::query_scalar("SELECT body FROM webhook_deliveries ORDER BY id")
-        .fetch_all(&install.pool)
+        .fetch_all(install.pool.raw())
         .await
         .unwrap();
     let told: Vec<Value> = bodies

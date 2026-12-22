@@ -10,12 +10,13 @@ use axum::body::Body;
 use axum::http::{Method, Request, header};
 use reqwest::{Client, Url, redirect};
 use serde_json::json;
-use sqlx::{AnyConnection, AnyPool};
+use sqlx::AnyConnection;
+use sqlx::pool::PoolConnection;
 use tower::ServiceExt;
 
 use super::sandbox::{Meter, interface};
 use super::{Grant, Plugins, host_entry, shown};
-use crate::database::{begin_write, in_list};
+use crate::database::{Turn, for_no_key_update, in_list};
 use interface::{Error, HttpRequest, HttpResponse, Response};
 
 /// How many characters of a line a plugin logs.
@@ -74,12 +75,13 @@ impl OnlyReads {
 }
 
 impl Running {
-    /// The connections for what changes something, or for what only reads.
-    fn database(&self, changes: bool) -> &AnyPool {
+    /// A connection to read on: the serving pool's for what a change checks first, where
+    /// it is made, or one of those for what only reads.
+    async fn reading(&self, changes: bool) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
         if changes {
-            self.plugins.pool()
+            self.plugins.pool().reading().await
         } else {
-            self.plugins.reads()
+            self.plugins.reads().acquire().await
         }
     }
 
@@ -221,7 +223,7 @@ impl Context {
         )
         .bind(running.id)
         .bind(running.generation)
-        .fetch_optional(running.database(changes))
+        .fetch_optional(&mut *running.reading(changes).await.map_err(failed)?)
         .await
         .map_err(failed)?;
         match current {
@@ -250,7 +252,7 @@ impl Context {
     /// What writes in the project reads the name with [`named_now`] in its own transaction.
     async fn in_project(&self, project: &str, changes: bool) -> Result<(&Running, String), Error> {
         let running = self.live(changes).await?;
-        let mut connection = running.database(changes).acquire().await.map_err(failed)?;
+        let mut connection = running.reading(changes).await.map_err(failed)?;
         let name = named_now(running, &mut connection, project).await?;
         Ok((running, name))
     }
@@ -300,7 +302,7 @@ impl Context {
         if !path.starts_with("/v1/") {
             return Err(failed("an operation's path starts /v1/"));
         }
-        let mut connection = running.database(changes).acquire().await.map_err(failed)?;
+        let mut connection = running.reading(changes).await.map_err(failed)?;
         let caller = super::caller(&mut connection, running.id, &project)
             .await
             .map_err(failed)?;
@@ -460,8 +462,13 @@ impl Context {
             serde_json::from_str(&data).map_err(|error| failed(format!("not JSON: {error}")))?;
         let event_type = format!("plugin.{}.{event}", running.name);
         let now = (running.plugins.clock())();
-        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
-        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        // Timed work's rows, which check-ins queue too.
+        let mut transaction = running
+            .plugins
+            .pool()
+            .begin(Turn::Work)
+            .await
+            .map_err(failed)?;
         let project = named_now(running, &mut transaction, &project).await?;
         crate::webhooks::emit(&mut transaction, &project, &event_type, data, now)
             .await
@@ -496,8 +503,24 @@ impl Context {
         value: Vec<u8>,
     ) -> Result<(), Error> {
         let (running, most) = self.storage(true).await?;
-        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
-        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        let mut transaction = running
+            .plugins
+            .pool()
+            .begin(Turn::Work)
+            .await
+            .map_err(failed)?;
+        // The plugin's row first, held to the end, so calls of a field source, which run
+        // beside the plugin's others and on every copy, sum its storage one at a time. Not
+        // `FOR UPDATE`, which would wait for every check-in that queued an event for it.
+        let lock = format!(
+            "SELECT id FROM plugins WHERE id = $1{}",
+            for_no_key_update(&transaction)
+        );
+        sqlx::query(sqlx::AssertSqlSafe(lock))
+            .bind(running.id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed)?;
         let project = keys_of(running, &mut transaction, project).await?;
         // What the plugin can reach counts: the install's keys and those of the projects it
         // is granted. A project's keys it isn't granted are kept, and count again once it is.
@@ -546,8 +569,12 @@ impl Context {
         key: String,
     ) -> Result<(), Error> {
         let (running, _) = self.storage(true).await?;
-        let mut connection = running.plugins.pool().acquire().await.map_err(failed)?;
-        let mut transaction = begin_write(&mut connection).await.map_err(failed)?;
+        let mut transaction = running
+            .plugins
+            .pool()
+            .begin(Turn::Work)
+            .await
+            .map_err(failed)?;
         let project = keys_of(running, &mut transaction, project).await?;
         sqlx::query(
             "DELETE FROM plugin_storage
@@ -588,7 +615,12 @@ impl Context {
         let due = now.saturating_add(i64::try_from(after_ms).unwrap_or(i64::MAX));
         // Deleted and inserted, so the timer set again has an ID of its own and the call
         // it was set from does not remove it.
-        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        let mut transaction = running
+            .plugins
+            .pool()
+            .begin(Turn::Work)
+            .await
+            .map_err(failed)?;
         sqlx::query("DELETE FROM plugin_timers WHERE plugin = $1 AND name = $2")
             .bind(running.id)
             .bind(&name)
@@ -607,13 +639,19 @@ impl Context {
 
     async fn cancel_timer_operation(&self, name: String) -> Result<(), Error> {
         let running = self.clock(true).await?;
+        let mut transaction = running
+            .plugins
+            .pool()
+            .begin(Turn::Work)
+            .await
+            .map_err(failed)?;
         sqlx::query("DELETE FROM plugin_timers WHERE plugin = $1 AND name = $2")
             .bind(running.id)
             .bind(name)
-            .execute(running.plugins.pool())
+            .execute(&mut *transaction)
             .await
             .map_err(failed)?;
-        Ok(())
+        transaction.commit().await.map_err(failed)
     }
 }
 

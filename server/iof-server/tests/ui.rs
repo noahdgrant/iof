@@ -20,9 +20,9 @@ use axum::http::{Method, Request, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use iof_protocol::report::{Declared, Full, Report, State};
+use iof_server::database::Pool;
 use provider::{CLIENT_ID, CLIENT_SECRET, TestProvider};
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_server::config::{Mapping, Oidc};
@@ -49,7 +49,7 @@ struct Page {
 
 struct Ui {
     _dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     clock: Arc<AtomicI64>,
     provider: Option<TestProvider>,
     /// The key of the admin "alice", who arranges each test through the API.
@@ -75,7 +75,7 @@ impl Ui {
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
-        let mut connection = pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&pool).await;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",
@@ -240,17 +240,18 @@ impl Ui {
             name: name.to_owned(),
             groups: vec![provider_group.to_owned()],
         };
-        let mut connection = self.pool.acquire().await.unwrap();
         let person = people::sign_in(
-            &mut connection,
+            &self.pool,
             &self.oidc().issuer,
             &identity,
             &self.oidc().map,
             START,
+            i64::MAX,
         )
         .await
-        .unwrap();
-        let token = people::open_session(&mut connection, person, START + 1000 * 3600)
+        .unwrap()
+        .person;
+        let token = people::open_session(&self.pool, person, START + 1000 * 3600)
             .await
             .unwrap();
         (person, format!("iof_session={token}"))
@@ -286,8 +287,7 @@ impl Ui {
             fields: None,
             take: None,
         };
-        let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, "default", id, Some(&report), START)
+        reports::apply(&self.pool, "default", id, Some(&report), START)
             .await
             .unwrap();
     }
@@ -804,7 +804,7 @@ impl Ui {
     /// The project "lab", whose flag `new-radio` has the name of the default project's,
     /// and whose one device is `lab-1`.
     async fn lab(&self) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         iof_server::projects::create(&mut connection, "lab", START)
             .await
             .unwrap();
@@ -820,7 +820,7 @@ impl Ui {
     }
 
     async fn give(&self, project: &str, person: i64, role: Role) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         people::set_access(&mut connection, project, person, role)
             .await
             .unwrap();
@@ -832,14 +832,14 @@ impl Ui {
             "SELECT count(*) FROM disabled_flags WHERE project = $1 AND flag = 'new-radio'",
         )
         .bind(project)
-        .fetch_one(&self.pool)
+        .fetch_one(self.pool.raw())
         .await
         .unwrap();
         rows == 1
     }
 
     async fn system_admin(&self, person: i64) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         people::set_system_admin(&mut connection, person, true)
             .await
             .unwrap();
@@ -851,7 +851,7 @@ impl Ui {
     }
 
     async fn install_plugin(&self, name: &str, built: &str) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         let (_, installer) = keys::create_system_admin(&mut connection, "installer", "test", START)
             .await
             .unwrap();
@@ -891,7 +891,7 @@ impl Ui {
         self.install_plugin("rollout-schedules", "rollout_schedules")
             .await;
         let (_, root) = {
-            let mut connection = self.pool.acquire().await.unwrap();
+            let mut connection = test_database::connection(&self.pool).await;
             keys::create_system_admin(&mut connection, "granter", "test", START)
                 .await
                 .unwrap()
@@ -1352,7 +1352,7 @@ async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
 
 /// Registers a hook of the default project whose rule is to deny.
 async fn register_hook(ui: &Ui, url: &str, timeout_ms: u64) {
-    let mut connection = ui.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&ui.pool).await;
     iof_server::decision_hooks::create(
         &mut connection,
         "default",
@@ -1438,9 +1438,8 @@ async fn a_change_that_waited_for_a_hook_needs_the_session_to_still_be_live() {
         was_reached.await.unwrap();
 
         if signed_out {
-            let mut connection = ui.pool.acquire().await.unwrap();
             let token = cookie.strip_prefix("iof_session=").unwrap();
-            people::close_session(&mut connection, token).await.unwrap();
+            people::close_session(&ui.pool, token).await.unwrap();
         }
         release.send(()).unwrap();
         let answered = waiting.await.unwrap();

@@ -130,7 +130,7 @@ async fn kept(install: &Install, key: &str) -> Option<String> {
     let value: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT value FROM plugin_storage WHERE project IS NULL AND key = $1")
             .bind(key)
-            .fetch_optional(&install.pool)
+            .fetch_optional(install.pool.raw())
             .await
             .unwrap();
     value.map(|value| String::from_utf8(value).unwrap())
@@ -914,7 +914,7 @@ async fn answered_by(service: &Asked) -> Install {
 }
 
 /// Checks `d1` in through `database` at `now`.
-async fn check_in_at(install: &Install, database: &sqlx::AnyPool, now: i64) {
+async fn check_in_at(install: &Install, database: &iof_server::database::Pool, now: i64) {
     let plugins = Some(&install.plugins);
     let through = Through::UNNAMED;
     check_in_with_fields(
@@ -927,7 +927,7 @@ async fn check_in_at(install: &Install, database: &sqlx::AnyPool, now: i64) {
 /// When the call began that the record of `d1` says was the last to be kept.
 async fn call_kept(install: &Install) -> Option<i64> {
     sqlx::query_scalar("SELECT supply_started_at FROM devices WHERE id = 'd1'")
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap()
 }
@@ -968,7 +968,7 @@ async fn values_of_a_check_in_that_waited_for_the_database_do_not_undo_a_later_u
     let waits = database::pool(test_database::database(install.dir.path()))
         .await
         .unwrap();
-    let held = waits.acquire().await.unwrap();
+    let held = waits.raw().acquire().await.unwrap();
     let earlier = async {
         tokio::join!(check_in_at(&install, &waits, NOW), async {
             service.next().await.answer("channel=beta").await;
@@ -1073,7 +1073,7 @@ async fn what_a_plugin_call_reads_does_not_wait_for_the_connection_check_ins_tak
 
     tokio::join!(check_in_at(&install, &install.pool, NOW), async {
         // Its turn comes once the check-in has applied its report.
-        let held = install.pool.acquire().await.unwrap();
+        let held = install.pool.raw().acquire().await.unwrap();
         let asks = service.next().await;
         drop(held);
         asks.answer(r#"{"fields": {"channel": "beta"}}"#).await;
@@ -1126,7 +1126,7 @@ async fn a_call_that_used_no_more_than_the_ones_before_leaves_the_plugins_row_un
     source_plugin(&install, "source", source(TIMEOUT - 1, 1, &[]), "").await;
     let version = async || -> String {
         sqlx::query_scalar("SELECT xmin::text FROM plugins WHERE name = 'source'")
-            .fetch_one(&install.pool)
+            .fetch_one(install.pool.raw())
             .await
             .unwrap()
     };
@@ -1140,7 +1140,7 @@ async fn a_call_that_used_no_more_than_the_ones_before_leaves_the_plugins_row_un
     // More than any call uses, so that how long the next one takes does not matter.
     sqlx::query("UPDATE plugins SET peak_memory_bytes = $1, slowest_call_ms = $1")
         .bind(i64::MAX)
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
     let kept = version().await;

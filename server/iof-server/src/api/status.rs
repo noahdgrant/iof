@@ -28,7 +28,7 @@ pub(super) async fn show_flag(
 ) -> Answer {
     let Path(name) = name?;
     allowed(roles::any(&caller))?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let mut flag = listed(&mut connection, &caller, &listing::Page::one(&name))
         .await?
         .pop()
@@ -267,7 +267,7 @@ async fn flag_reverts(
 ) -> Answer {
     let Path(name) = name?;
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
-    let mut transaction = api.pool.begin().await?;
+    let mut transaction = api.read().await?;
     flag_exists(&mut transaction, &caller.project, &name).await?;
     let mut reverts = Reverts::default();
     for column in [

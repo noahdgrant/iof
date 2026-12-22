@@ -1,6 +1,7 @@
 //! How many devices an import turns each flag on and off for, said before it is made
 //! (IOF-320). See "The counts" in `design/import.md`.
 
+use iof_server_test_support::database as test_database;
 use std::collections::BTreeMap;
 
 use axum::http::{Method, StatusCode};
@@ -96,7 +97,7 @@ impl Device {
             "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = $1",
         )
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(pool.raw())
         .await
         .unwrap();
         let admits = |limits: Vec<Limit>| {
@@ -538,7 +539,7 @@ async fn a_large_fleet_is_counted_whole_and_of_one_project_however_it_changes() 
          SELECT value, 1, 1, '1.0.0', 'B', '[[\"radio\",false]]' FROM json_each($1)",
     )
     .bind(json!(ids).to_string())
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     let file = json!({"version": 1, "flags": [{"name": "radio", "disabled": true}]});

@@ -12,10 +12,10 @@ use axum::body::Body;
 use axum::http::{HeaderValue, Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use iof_server::database::Pool;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::flag_set::{Flag, FlagSet, Protocol, encode, to_be_signed};
@@ -34,7 +34,7 @@ use iof_server::{database, reports};
 /// "lab", which signs with test key 2. `root` is a system admin key.
 struct Install {
     _dir: tempfile::TempDir,
-    pool: AnyPool,
+    pool: Pool,
     routes: Router,
     root: String,
 }
@@ -48,12 +48,12 @@ fn signer(dir: &std::path::Path, id: u64) -> Signer {
 }
 
 /// A migrated database with a system admin key, and no other project yet.
-async fn migrated() -> (tempfile::TempDir, AnyPool, String) {
+async fn migrated() -> (tempfile::TempDir, Pool, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
-    let mut connection = pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&pool).await;
     let (_, root) = keys::create_system_admin(&mut connection, "root", "test", 1)
         .await
         .unwrap();
@@ -152,7 +152,7 @@ impl Install {
     /// Makes a system admin key as `iof-server init` does, since the API makes none, and
     /// returns its ID and token.
     async fn system_key(&self, name: &str) -> (i64, String) {
-        let mut connection = self.pool.acquire().await.unwrap();
+        let mut connection = test_database::connection(&self.pool).await;
         keys::create_system_admin(&mut connection, name, "test", 1)
             .await
             .unwrap()
@@ -193,8 +193,7 @@ impl Install {
             fields: None,
             take: None,
         };
-        let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, project, device, Some(&report), 1)
+        reports::apply(&self.pool, project, device, Some(&report), 1)
             .await
             .unwrap();
     }
@@ -224,7 +223,7 @@ impl Install {
         )
         .bind(project)
         .bind(device)
-        .fetch_one(&self.pool)
+        .fetch_one(self.pool.raw())
         .await
         .unwrap();
         encode(&FlagSet {
@@ -433,7 +432,7 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
         "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
          VALUES ('i', 's', 'Pat', 'iof', 1, 1)",
     )
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     let mut teams = Vec::new();
@@ -663,7 +662,7 @@ async fn only_a_system_admin_manages_the_install() {
         "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
          VALUES ('i', 's', 'Pat', 'iof', 1, 1)",
     )
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     let keys = install.ok("default", Method::GET, "/v1/keys", None).await;
@@ -806,7 +805,7 @@ async fn the_install_log_records_changes_to_the_install_and_a_projects_log_its_o
         "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
          VALUES ('i', 's', 'Pat', 'iof', 1, 1)",
     )
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     let (id, _) = install.system_key("ops").await;
@@ -871,7 +870,7 @@ async fn a_system_admin_keys_name_is_no_other_live_keys() {
         )
         .await;
     assert_eq!(status, 409, "{sentence}");
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     let taken = keys::create_system_admin(&mut connection, "ci", "test", 1).await;
     assert_eq!(taken, Err(keys::Error::NameInUse("ci".to_owned())));
     drop(connection);
@@ -1011,7 +1010,7 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     install.check_in(&connectors[1], "d1").await.unwrap();
     let number: i64 =
         sqlx::query_scalar("SELECT number FROM device_sets WHERE project = 'default'")
-            .fetch_one(&install.pool)
+            .fetch_one(install.pool.raw())
             .await
             .unwrap();
     let set = number as u64;
@@ -1019,10 +1018,9 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     // project then tells them apart.
     sqlx::query("UPDATE device_sets SET number = $1 WHERE project = 'lab'")
         .bind(number)
-        .execute(&install.pool)
+        .execute(&mut *test_database::connection(&install.pool).await)
         .await
         .unwrap();
-    let mut connection = install.pool.acquire().await.unwrap();
     let report = |sequence| Report {
         version: (1, 0),
         device_id: "d1".to_owned(),
@@ -1040,10 +1038,11 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     for sequence in 2..=5 {
         let mut refused = report(sequence);
         refused.refusal = refusal(RefusalReason::TooLarge);
-        reports::apply(&mut connection, "default", "d1", Some(&refused), 2)
+        reports::apply(&install.pool, "default", "d1", Some(&refused), 2)
             .await
             .unwrap();
     }
+    let mut connection = test_database::connection(&install.pool).await;
     let before = reports::device(&mut connection, "default", "d1")
         .await
         .unwrap()
@@ -1052,6 +1051,7 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     // lab's full reports so far dropped no flag of its namesake's.
     let names: Vec<&str> = before.flags.iter().map(|flag| flag.name.as_str()).collect();
     assert_eq!(names, ["dark", "new_ui"]);
+    drop(connection);
 
     // A changes-only report, older than the default project's last and not than lab's,
     // which skips a number, ends no retry of its namesake and refuses its own set.
@@ -1059,21 +1059,20 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     changes.states = vec![confirmed("new_ui")];
     changes.refusal = refusal(RefusalReason::Malformed);
     changes.key_ids = Some(vec![2]);
-    let outcome = reports::apply(&mut connection, "lab", "d1", Some(&changes), 3)
+    let outcome = reports::apply(&install.pool, "lab", "d1", Some(&changes), 3)
         .await
         .unwrap();
     assert_eq!(outcome, Outcome::Recorded);
     // Nor does one that holds the set clear the other's refusal.
     let mut held = report(4);
     held.held_set = Some(set);
-    reports::apply(&mut connection, "lab", "d1", Some(&held), 4)
+    reports::apply(&install.pool, "lab", "d1", Some(&held), 4)
         .await
         .unwrap();
     // Nor does a full report, which replaces the record with fewer flags.
-    drop(connection);
     install.report("lab", "d1", Vec::new()).await;
 
-    let mut connection = install.pool.acquire().await.unwrap();
+    let mut connection = test_database::connection(&install.pool).await;
     let after = reports::device(&mut connection, "default", "d1")
         .await
         .unwrap()
@@ -1260,7 +1259,7 @@ async fn renaming_a_project_moves_everything_it_holds() {
         "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
          VALUES ('i', 's', 'Pat', 'iof', 1, 1)",
     )
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
     // The same names in the default project, which the rename leaves alone.
@@ -1326,7 +1325,7 @@ async fn renaming_a_project_moves_everything_it_holds() {
         let left: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM {table} WHERE project = 'demo'"
         )))
-        .fetch_one(&install.pool)
+        .fetch_one(install.pool.raw())
         .await
         .unwrap();
         assert_eq!(left, 0, "{table}");
@@ -1587,7 +1586,7 @@ async fn a_rename_names_the_new_name_in_a_plugins_grant() {
     )
     .bind(vec![0u8])
     .bind(json!({"projects": ["demo", "lab"], "storage_bytes": 9}).to_string())
-    .execute(&install.pool)
+    .execute(&mut *test_database::connection(&install.pool).await)
     .await
     .unwrap();
 
@@ -1596,7 +1595,7 @@ async fn a_rename_names_the_new_name_in_a_plugins_grant() {
 
     let (grants, generation): (String, i64) =
         sqlx::query_as("SELECT grants, generation FROM plugins WHERE name = 'lookup'")
-            .fetch_one(&install.pool)
+            .fetch_one(install.pool.raw())
             .await
             .unwrap();
     let grants: Value = serde_json::from_str(&grants).unwrap();

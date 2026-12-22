@@ -169,7 +169,7 @@ impl Fleet {
             "SELECT bytes FROM device_sets WHERE project = 'default' AND device_id = $1",
         )
         .bind(device)
-        .fetch_one(&self.pool)
+        .fetch_one(self.pool.raw())
         .await
         .unwrap();
         listed_on(&set, "radio").unwrap().is_some()

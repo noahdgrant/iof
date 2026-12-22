@@ -106,7 +106,7 @@ fn content(markdown: &str) -> Value {
 /// The guides of the plugins the caller sees: those granted the caller's project, or for an
 /// system admin those of every installed plugin, each without its comments, as IoF's are.
 async fn plugin_guides(api: &Api, caller: &Caller) -> Result<Vec<(String, String)>, Error> {
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let project = (!caller.system_admin).then_some(caller.project.as_str());
     let guides = crate::plugins::guides(&mut connection, project)
         .await

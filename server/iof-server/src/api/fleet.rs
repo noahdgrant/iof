@@ -310,9 +310,10 @@ impl Part<'_> {
         &self,
         connection: &mut AnyConnection,
     ) -> Result<HashMap<String, String>, Error> {
-        let joined = match connection.backend_name() {
-            "SQLite" => "group_concat",
-            _ => "string_agg",
+        let joined = if crate::database::is_postgres(connection) {
+            "string_agg"
+        } else {
+            "group_concat"
         };
         let sql = format!(
             "SELECT f.device_id, {joined}(octet_length(f.flag) || ':' || f.flag

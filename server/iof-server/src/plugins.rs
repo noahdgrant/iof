@@ -16,12 +16,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{AnyConnection, AnyPool};
+
+use crate::database::Pool;
 use tokio::task::JoinSet;
 
 use sqlx::postgres::PgConnection;
 
 use crate::api::{Clock, PageCounts};
-use crate::database::{Bit, Snapshots, postgres, short_reads};
+use crate::database::{self, Bit, Snapshots, postgres, short_reads};
 use crate::decision_hooks::{self, Rule, Verdict};
 use crate::field_source::Calls;
 use crate::keys::{Caller, Holder, Kind};
@@ -673,8 +675,8 @@ pub(crate) async fn queue(
     events: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO plugin_events (plugin, body, project)
-         SELECT p.id, json_extract(e.value, '$.body'), $2
+        "INSERT INTO plugin_events (plugin, body, project, forgotten)
+         SELECT p.id, json_extract(e.value, '$.body'), $2, p.forgotten
          FROM json_each($1) e CROSS JOIN plugins p
          WHERE p.enabled = 1 AND p.failure IS NULL
            AND p.name IS DISTINCT FROM json_extract(e.value, '$.from')
@@ -1230,8 +1232,12 @@ async fn restart(connection: &mut AnyConnection, id: i64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Forgets the plugin's queued events and timers. An event a check-in under way queues
+/// after this commits, having read the plugin as on, carries the count from before, and is
+/// dropped as it is delivered.
 async fn forget_work(connection: &mut AnyConnection, id: i64) -> Result<(), sqlx::Error> {
     for statement in [
+        "UPDATE plugins SET forgotten = forgotten + 1 WHERE id = $1",
         "DELETE FROM plugin_events WHERE plugin = $1",
         "DELETE FROM plugin_timers WHERE plugin = $1",
     ] {
@@ -1614,7 +1620,7 @@ struct Turn {
 pub struct Plugins(Arc<Inner>);
 
 struct Inner {
-    pool: AnyPool,
+    pool: Pool,
     /// Opened by the first read that asks for it.
     snapshots: OnceLock<Snapshots>,
     /// As `snapshots`.
@@ -1634,6 +1640,18 @@ struct Inner {
     /// For each field source, its permits for the calls it may have under way at once, and
     /// how many it was granted.
     supplies: Mutex<HashMap<i64, (u64, Arc<tokio::sync::Semaphore>)>>,
+    /// The most memory and the longest call each plugin is known to have used, by its ID,
+    /// with the generation they are of, so that a call that used no more opens no
+    /// transaction.
+    usage: Mutex<HashMap<i64, Usage>>,
+}
+
+/// What a plugin's calls are known to have used, at its generation.
+#[derive(Clone, Copy)]
+struct Usage {
+    generation: i64,
+    peak_memory_bytes: u64,
+    slowest_call_ms: u64,
 }
 
 /// What a field source answered at a check-in.
@@ -1699,7 +1717,7 @@ async fn compile(component: Vec<u8>) -> Result<(sandbox::Compiled, Vec<u8>), Str
 }
 
 impl Plugins {
-    pub fn new(pool: AnyPool, clock: Clock, options: Options) -> Self {
+    pub fn new(pool: Pool, clock: Clock, options: Options) -> Self {
         Self(Arc::new(Inner {
             pool,
             snapshots: OnceLock::new(),
@@ -1712,10 +1730,11 @@ impl Plugins {
             turns: Mutex::default(),
             questions: Arc::new(tokio::sync::Semaphore::new(decision_hooks::AT_ONCE)),
             supplies: Mutex::default(),
+            usage: Mutex::default(),
         }))
     }
 
-    pub(crate) fn pool(&self) -> &AnyPool {
+    pub(crate) fn pool(&self) -> &Pool {
         &self.0.pool
     }
 
@@ -1723,7 +1742,7 @@ impl Plugins {
     pub(crate) fn snapshots(&self) -> &Snapshots {
         self.0
             .snapshots
-            .get_or_init(|| Snapshots::of(self.pool().connect_options().as_ref().clone()))
+            .get_or_init(|| Snapshots::of(self.pool().connect_options()))
     }
 
     /// The database for what a plugin's call only reads, which waits for no check-in's
@@ -1731,7 +1750,7 @@ impl Plugins {
     pub(crate) fn reads(&self) -> &AnyPool {
         self.0
             .reads
-            .get_or_init(|| short_reads(self.pool().connect_options().as_ref().clone()))
+            .get_or_init(|| short_reads(self.pool().connect_options()))
     }
 
     pub(crate) fn calls(&self) -> &Calls {
@@ -1847,7 +1866,7 @@ impl Plugins {
             .map_or_else(|| "the file".to_owned(), |source| shown(source, LONGEST));
         let refused = |why: String| Error::Refused(format!("{from}: {why}"));
         let signed = {
-            let mut connection = self.pool().acquire().await.map_err(database)?;
+            let mut connection = self.pool().reading().await.map_err(database)?;
             match &signature {
                 Some(signature) => {
                     let keys: Vec<String> = publishers::list(&mut connection, self.sources())
@@ -1892,7 +1911,7 @@ impl Plugins {
     /// nothing: [`update`] does.
     pub async fn fetch_update(&self, name: &str, publisher: Option<&str>) -> Result<Update, Error> {
         let (before, component, trusted) = {
-            let mut connection = self.pool().acquire().await.map_err(database)?;
+            let mut connection = self.pool().reading().await.map_err(database)?;
             let before = row(&mut connection, name).await?;
             let component: Vec<u8> =
                 sqlx::query_scalar("SELECT component FROM plugins WHERE id = $1")
@@ -1995,7 +2014,7 @@ impl Plugins {
         let limits = overrides.over(needs);
         checked_limits(limits)?;
         let most = {
-            let mut connection = self.pool().acquire().await.map_err(database)?;
+            let mut connection = self.pool().reading().await.map_err(database)?;
             maximum(&mut connection).await?
         };
         under(most, limits, needs)?;
@@ -2149,7 +2168,48 @@ impl Plugins {
             let now = (self.clock())();
             let timeout = self.options().decision_hooks.request_timeout;
             let applied: Result<(), Error> = async {
-                let mut transaction = self.pool().begin().await.map_err(database)?;
+                // Whether the install lacks what the entry applies, which a copy reads
+                // before it takes any turn and again under the install's, as another copy
+                // may have applied it meanwhile.
+                let differs = async |connection: &mut AnyConnection| -> Result<bool, Error> {
+                    let before: Option<String> =
+                        sqlx::query_scalar("SELECT applied FROM plugin_entries WHERE name = $1")
+                            .bind(name)
+                            .fetch_optional(&mut *connection)
+                            .await
+                            .map_err(database)?;
+                    let current = show(connection, name).await;
+                    let wanted = current
+                        .as_ref()
+                        .map(|current| overrides.over(current.declared));
+                    Ok(inspected.is_some()
+                        || before.as_ref() != Some(&named.applied)
+                        || entry.enabled.is_some_and(|enabled| {
+                            current.as_ref().is_ok_and(|c| c.enabled != enabled)
+                        })
+                        || match (&current, &wanted) {
+                            (Ok(current), Ok(wanted)) => {
+                                (overrides.memory_bytes.is_some()
+                                    && overrides.memory_bytes != current.given.memory_bytes)
+                                    || (overrides.call_timeout_ms.is_some()
+                                        && overrides.call_timeout_ms
+                                            != current.given.call_timeout_ms)
+                                    || (current.memory_bytes, current.call_timeout_ms)
+                                        != (wanted.memory_bytes, wanted.call_timeout_ms)
+                            }
+                            _ => true,
+                        })
+                };
+                // A copy whose entry the install already has writes nothing, and takes no
+                // turn of the install's.
+                let mut applying = self.pool().applying().await.map_err(database)?;
+                if !differs(applying.reading()).await? {
+                    return Ok(());
+                }
+                let mut transaction = applying.take_install().await.map_err(database)?;
+                if !differs(&mut transaction).await? {
+                    return Ok(());
+                }
                 if let Some(inspected) = &inspected {
                     match show(&mut transaction, name).await {
                         Ok(_) => {
@@ -2214,7 +2274,7 @@ impl Plugins {
         entry: &Configured,
         named: &Named,
     ) -> Result<Option<(Installed, Option<String>)>, String> {
-        let mut connection = self.pool().acquire().await.map_err(|e| e.to_string())?;
+        let mut connection = self.pool().reading().await.map_err(|e| e.to_string())?;
         let name = match (&entry.name, &named.file) {
             (Some(name), _) => Some(name.clone()),
             (None, Some((component, _))) => Some(
@@ -2258,10 +2318,14 @@ impl Plugins {
         for entry in entries {
             let of_entry =
                 |why: &dyn std::fmt::Display| format!("the publisher \"{}\": {why}", entry.name);
-            let mut transaction = self.pool().begin().await.map_err(|e| of_entry(&e))?;
             let said = entry.fingerprint.to_ascii_lowercase();
-            if source::fingerprint(&entry.key) == Some(said.clone()) {
-                if publishers::removed(&mut transaction, &said)
+            // Whether the install already has the key, or an install admin removed it,
+            // which a copy reads before it takes any turn and again under the install's.
+            let settled = async |connection: &mut AnyConnection| -> Result<bool, String> {
+                if source::fingerprint(&entry.key) != Some(said.clone()) {
+                    return Ok(false);
+                }
+                if publishers::removed(connection, &said)
                     .await
                     .map_err(|e| of_entry(&e))?
                 {
@@ -2270,14 +2334,20 @@ impl Plugins {
                          admin removed its key",
                         entry.name
                     );
-                    continue;
+                    return Ok(true);
                 }
-                let trusted = publishers::list(&mut transaction, self.sources())
+                let trusted = publishers::list(connection, self.sources())
                     .await
                     .map_err(|e| of_entry(&e))?;
-                if trusted.iter().any(|has| has.fingerprint == said) {
-                    continue;
-                }
+                Ok(trusted.iter().any(|has| has.fingerprint == said))
+            };
+            let mut applying = self.pool().applying().await.map_err(|e| of_entry(&e))?;
+            if settled(applying.reading()).await? {
+                continue;
+            }
+            let mut transaction = applying.take_install().await.map_err(|e| of_entry(&e))?;
+            if settled(&mut transaction).await? {
+                continue;
             }
             publishers::add(
                 &mut transaction,
@@ -2297,7 +2367,12 @@ impl Plugins {
     /// is installed stays.
     pub async fn require_signatures(&self, wanted: bool) -> Result<(), String> {
         let applied: Result<(), Error> = async {
-            let mut transaction = self.pool().begin().await.map_err(database)?;
+            let mut applying = self.pool().applying().await.map_err(database)?;
+            if requires_signatures(applying.reading()).await? == wanted {
+                return Ok(());
+            }
+            // Compared again under the install's turn, as another copy may have set it.
+            let mut transaction = applying.take_install().await.map_err(database)?;
             if requires_signatures(&mut transaction).await? == wanted {
                 return Ok(());
             }
@@ -2329,7 +2404,13 @@ impl Plugins {
         maximum: Maximum,
     ) -> Result<(), String> {
         let held: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_settings_held")
-            .fetch_one(self.pool())
+            .fetch_one(
+                &mut *self
+                    .pool()
+                    .reading()
+                    .await
+                    .map_err(|error| format!("cannot read the plugin settings: {error}"))?,
+            )
             .await
             .map_err(|error| format!("cannot read the plugin settings: {error}"))?;
         if held == 0 {
@@ -2361,11 +2442,17 @@ impl Plugins {
 
     /// Makes the plugin settings of a PostgreSQL install the ones its copies must share.
     pub(crate) async fn hold_settings(&self) -> Result<(), String> {
-        sqlx::query(HOLD_SETTINGS)
-            .execute(self.pool())
+        let failed = |error: sqlx::Error| format!("cannot keep the plugin settings: {error}");
+        let mut transaction = self
+            .pool()
+            .begin(database::Turn::Install)
             .await
-            .map(drop)
-            .map_err(|error| format!("cannot keep the plugin settings: {error}"))
+            .map_err(failed)?;
+        sqlx::query(HOLD_SETTINGS)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed)?;
+        transaction.commit().await.map_err(failed)
     }
 
     /// The plugin settings of which the install has another value than these.
@@ -2377,7 +2464,7 @@ impl Plugins {
         let failed = |error: Error| format!("cannot read the plugin settings: {error}");
         let mut connection = self
             .pool()
-            .acquire()
+            .reading()
             .await
             .map_err(|error| failed(database(error)))?;
         let required = requires_signatures(&mut connection).await.map_err(failed)?;
@@ -2466,22 +2553,64 @@ impl Plugins {
     }
 
     /// Keeps the most memory and the longest time a plugin's calls have used, unless a
-    /// system admin changed it since the call began. A call that used no more writes nothing,
-    /// so that a check-in that calls a plugin makes no commit for it.
+    /// system admin changed it since the call began. A call that used no more than is known
+    /// opens no transaction, so that a check-in that calls a plugin makes no commit for it.
     async fn keep_usage(&self, row: &Row, used: sandbox::Usage) {
         let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
-        let kept = sqlx::query(
-            "UPDATE plugins SET peak_memory_bytes = CASE WHEN peak_memory_bytes < $1 THEN $1 ELSE peak_memory_bytes END,
-                 slowest_call_ms = CASE WHEN slowest_call_ms < $2 THEN $2 ELSE slowest_call_ms END
-             WHERE id = $3 AND generation = $4 AND (peak_memory_bytes < $1 OR slowest_call_ms < $2)",
-        )
-        .bind(stored(used.peak_memory_bytes))
-        .bind(stored(used.call_ms))
-        .bind(row.id)
-        .bind(row.generation)
-        .execute(self.pool())
+        let read = |value: i64| u64::try_from(value).unwrap_or_default();
+        {
+            let mut usage = self.0.usage.lock().unwrap_or_else(PoisonError::into_inner);
+            let from_row = Usage {
+                generation: row.generation,
+                peak_memory_bytes: read(row.peak_memory_bytes),
+                slowest_call_ms: read(row.slowest_call_ms),
+            };
+            let known = usage.entry(row.id).or_insert(from_row);
+            // A system admin's change since, which starts the plugin's usage over, makes
+            // what this call used of no account; one before it is forgotten.
+            if row.generation < known.generation {
+                return;
+            }
+            if row.generation > known.generation {
+                *known = from_row;
+            }
+            if used.peak_memory_bytes <= known.peak_memory_bytes
+                && used.call_ms <= known.slowest_call_ms
+            {
+                return;
+            }
+            known.peak_memory_bytes = known.peak_memory_bytes.max(used.peak_memory_bytes);
+            known.slowest_call_ms = known.slowest_call_ms.max(used.call_ms);
+        }
+        let kept = async {
+            // One statement, beside check-ins that queue events for the plugin. A system
+            // admin's change, under the install's turn alone, raises `generation`.
+            let mut transaction = self.pool().begin(database::Turn::Work).await?;
+            sqlx::query(
+                "UPDATE plugins SET
+                     peak_memory_bytes = CASE WHEN peak_memory_bytes < $1 THEN $1
+                         ELSE peak_memory_bytes END,
+                     slowest_call_ms = CASE WHEN slowest_call_ms < $2 THEN $2
+                         ELSE slowest_call_ms END
+                 WHERE id = $3 AND generation = $4
+                     AND (peak_memory_bytes < $1 OR slowest_call_ms < $2)",
+            )
+            .bind(stored(used.peak_memory_bytes))
+            .bind(stored(used.call_ms))
+            .bind(row.id)
+            .bind(row.generation)
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await
+        }
         .await;
         if let Err(error) = kept {
+            // Kept again by the next call that uses more.
+            self.0
+                .usage
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&row.id);
             eprintln!(
                 "iof-server: plugin {}: cannot keep what its call used: {error}",
                 row.name
@@ -2494,7 +2623,13 @@ impl Plugins {
     pub async fn set_maximum(&self, wanted: Maximum) -> Result<(), String> {
         let failed =
             |error: &dyn std::fmt::Display| format!("cannot set the plugin maximum: {error}");
-        let mut transaction = self.pool().begin().await.map_err(|e| failed(&e))?;
+        let mut applying = self.pool().applying().await.map_err(|e| failed(&e))?;
+        if maximum(applying.reading()).await.map_err(|e| failed(&e))? == wanted {
+            return Ok(());
+        }
+        // Compared again under the install's turn: another copy, or a system admin, may
+        // have set it meanwhile.
+        let mut transaction = applying.take_install().await.map_err(|e| failed(&e))?;
         let before = maximum(&mut transaction).await.map_err(|e| failed(&e))?;
         if before != wanted {
             let stored = |value: Option<u64>| value.map(|v| i64::try_from(v).unwrap_or(i64::MAX));
@@ -2525,7 +2660,7 @@ impl Plugins {
         let why = shown(why, LONGEST);
         eprintln!("iof-server: plugin {}: stopped: {why}", row.name);
         let stopped: Result<(), sqlx::Error> = async {
-            let mut transaction = self.pool().begin().await?;
+            let mut transaction = self.pool().begin(database::Turn::Work).await?;
             let stopped = sqlx::query(
                 "UPDATE plugins SET failure = $1, failed_at = $2, status = '[]'
                  WHERE id = $3 AND generation = $4 AND enabled = 1 AND failure IS NULL",
@@ -2560,13 +2695,18 @@ impl Plugins {
                 value: shown(&line.value, LONGEST),
             })
             .collect();
-        let kept = sqlx::query(
-            "UPDATE plugins SET status = $1, started = 1 WHERE id = $2 AND generation = $3",
-        )
-        .bind(json!(status).to_string())
-        .bind(row.id)
-        .bind(row.generation)
-        .execute(self.pool())
+        let kept = async {
+            let mut transaction = self.pool().begin(database::Turn::Work).await?;
+            sqlx::query(
+                "UPDATE plugins SET status = $1, started = 1 WHERE id = $2 AND generation = $3",
+            )
+            .bind(json!(status).to_string())
+            .bind(row.id)
+            .bind(row.generation)
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await
+        }
         .await;
         if let Err(error) = &kept {
             eprintln!(
@@ -2736,7 +2876,7 @@ impl Plugins {
              ORDER BY id",
         )
         .bind((self.clock())())
-        .fetch_all(self.pool())
+        .fetch_all(self.reads())
         .await;
         found.unwrap_or_else(|error| {
             eprintln!("iof-server: cannot read the plugins' work: {error}");
@@ -2755,24 +2895,47 @@ impl Plugins {
             }
         };
         let queued: Result<Queued, sqlx::Error> = async {
-            let mut connection = self.pool().acquire().await?;
+            let mut reading = self.pool().read().await?;
             let started: Bit = sqlx::query_scalar("SELECT started FROM plugins WHERE id = $1")
                 .bind(id)
-                .fetch_one(&mut *connection)
+                .fetch_one(&mut *reading)
                 .await?;
-            let events =
-                sqlx::query_as("SELECT id, body FROM plugin_events WHERE plugin = $1 ORDER BY id")
-                    .bind(id)
-                    .fetch_all(&mut *connection)
-                    .await?;
+            // Events queued by a check-in that read the plugin as on, after it failed or
+            // was turned off, go without a call.
+            let queued: Vec<(i64, String, Bit)> = sqlx::query_as(
+                "SELECT e.id, e.body, e.forgotten = p.forgotten
+                 FROM plugin_events e JOIN plugins p ON p.id = e.plugin
+                 WHERE e.plugin = $1 ORDER BY e.id",
+            )
+            .bind(id)
+            .fetch_all(&mut *reading)
+            .await?;
             let timers = sqlx::query_as(
                 "SELECT id, name FROM plugin_timers WHERE plugin = $1 AND due_at <= $2
                  ORDER BY due_at, id",
             )
             .bind(id)
             .bind((self.clock())())
-            .fetch_all(&mut *connection)
+            .fetch_all(&mut *reading)
             .await?;
+            reading.commit().await?;
+            let stale = queued.iter().any(|(_, _, live)| !live.0);
+            let events = queued
+                .into_iter()
+                .filter(|(_, _, live)| live.0)
+                .map(|(event, body, _)| (event, body))
+                .collect();
+            if stale {
+                let mut transaction = self.pool().begin(database::Turn::Work).await?;
+                sqlx::query(
+                    "DELETE FROM plugin_events WHERE plugin = $1
+                         AND forgotten <> (SELECT forgotten FROM plugins WHERE id = $1)",
+                )
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+                transaction.commit().await?;
+            }
             Ok((started, events, timers))
         }
         .await;
@@ -2802,7 +2965,15 @@ impl Plugins {
             if !self.step_with(id, export, event).await {
                 return;
             }
-            if let Err(error) = sqlx::query(done).bind(row).execute(self.pool()).await {
+            let recorded = async {
+                let mut transaction = self.pool().begin(database::Turn::Work).await?;
+                sqlx::query(done)
+                    .bind(row)
+                    .execute(&mut *transaction)
+                    .await?;
+                transaction.commit().await
+            };
+            if let Err(error) = recorded.await {
                 eprintln!("iof-server: cannot record a plugin's work: {error}");
                 return;
             }

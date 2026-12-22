@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use iof_server::database::Pool;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_server::database::{self, Location};
@@ -83,7 +83,7 @@ async fn earlier(location: &Location) {
         .unwrap();
 }
 
-async fn get(pool: &AnyPool, path: &str) -> Value {
+async fn get(pool: &Pool, path: &str) -> Value {
     let router = iof_server::api::router(pool.clone(), false, Arc::new(|| 5), Vec::new());
     let request = Request::get(path)
         .header("authorization", "Bearer token")
@@ -133,7 +133,7 @@ async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
 
     let pool = database::pool(location).await.unwrap();
     let events: String = sqlx::query_scalar("SELECT events FROM webhooks")
-        .fetch_one(&pool)
+        .fetch_one(pool.raw())
         .await
         .unwrap();
     assert_eq!(
@@ -142,7 +142,7 @@ async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
     );
     let deliveries: Vec<(String, String)> =
         sqlx::query_as("SELECT type, body FROM webhook_deliveries ORDER BY id")
-            .fetch_all(&pool)
+            .fetch_all(pool.raw())
             .await
             .unwrap();
     let body = |at: usize| serde_json::from_str::<Value>(&deliveries[at].1).unwrap();
@@ -154,7 +154,7 @@ async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
 
     let plugins: Vec<(String, String, Option<String>, Option<i64>)> =
         sqlx::query_as("SELECT settings, grants, failure, failed_at FROM plugins ORDER BY id")
-            .fetch_all(&pool)
+            .fetch_all(pool.raw())
             .await
             .unwrap();
     let grant = |at: usize| serde_json::from_str::<Value>(&plugins[at].1).unwrap();
@@ -178,7 +178,7 @@ async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
     let left: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM plugin_storage), (SELECT count(*) FROM plugin_events)",
     )
-    .fetch_one(&pool)
+    .fetch_one(pool.raw())
     .await
     .unwrap();
     assert_eq!(left, (1, 0));

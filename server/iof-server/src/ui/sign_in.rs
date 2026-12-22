@@ -149,9 +149,8 @@ async fn begin(
         Failure::Unreachable
     })?;
     let now = (ui.clock)();
-    let mut connection = ui.pool.acquire().await.map_err(logged)?;
     people::begin_sign_in(
-        &mut connection,
+        &ui.pool,
         &begun.state,
         &begun.nonce,
         &begun.verifier,
@@ -223,12 +222,9 @@ async fn finish(
         return Err(Failure::NotBegunHere);
     }
     let now = (ui.clock)();
-    let pending = {
-        let mut connection = ui.pool.acquire().await.map_err(logged)?;
-        people::take_sign_in(&mut connection, &state, now)
-            .await
-            .map_err(logged)?
-    };
+    let pending = people::take_sign_in(&ui.pool, &state, now)
+        .await
+        .map_err(logged)?;
     let (nonce, verifier) = pending.ok_or(Failure::Expired)?;
     let groups_claim = sign_in.oidc.groups_claim.as_deref();
     let identity = sign_in
@@ -239,15 +235,12 @@ async fn finish(
             logged(message);
             Failure::Unchecked
         })?;
-    let mut connection = ui.pool.acquire().await.map_err(logged)?;
     let issuer = sign_in.provider.issuer();
-    let person = people::sign_in(&mut connection, issuer, &identity, &sign_in.oidc.map, now)
+    let ends = now.saturating_add(milliseconds(sign_in.oidc.session_seconds.get()));
+    let signed_in = people::sign_in(&ui.pool, issuer, &identity, &sign_in.oidc.map, now, ends)
         .await
         .map_err(logged)?;
-    let ends = now.saturating_add(milliseconds(sign_in.oidc.session_seconds.get()));
-    people::open_session(&mut connection, person, ends)
-        .await
-        .map_err(logged)
+    Ok(signed_in.token)
 }
 
 #[derive(Deserialize)]
@@ -281,11 +274,7 @@ async fn sign_out(
             "This did not come from this session's own page. Go back, load the page again and sign out.\n",
         );
     }
-    let closed = match ui.pool.acquire().await {
-        Ok(mut connection) => people::close_session(&mut connection, &session.token).await,
-        Err(error) => return failed(error.to_string()),
-    };
-    if let Err(error) = closed {
+    if let Err(error) = people::close_session(&ui.pool, &session.token).await {
         return failed(error.to_string());
     }
     let mut response = see_other(PAGE);

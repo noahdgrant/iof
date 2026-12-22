@@ -1,8 +1,10 @@
 //! What only PostgreSQL needs: the advisory locks that keep the copies of the server from
-//! doing one thing twice, and the migrations. See "Several copies" in the server design.
+//! doing one thing twice, and the migrations. See "Several copies" in the server design,
+//! and its decision on turns by project.
 //!
-//! Advisory locks belong to a database and a session, and PostgreSQL frees a session's
-//! locks when its connection ends, so a copy that stops gives up what it had.
+//! Advisory locks belong to a database and a session, or to a transaction. PostgreSQL frees
+//! a session's locks when its connection ends, so a copy that stops gives up what it had,
+//! and a transaction's at its end, so a connection between requests holds no turn.
 
 use std::io::ErrorKind;
 use std::time::Duration;
@@ -13,19 +15,27 @@ use sqlx::{AnyConnection, Connection};
 
 use super::reason;
 
-/// The first key of each of IoF's advisory locks, apart from the plugins'.
-pub(crate) const LOCKS: i32 = 0x494f46;
+/// The first key of each of IoF's advisory locks, apart from the plugins' and the projects'.
+/// The tests' check of turns is written from these keys.
+pub const LOCKS: i32 = 0x494f46;
 /// The first key of the lock of one plugin's turn, whose second is the plugin's ID.
-pub(crate) const PLUGINS: i32 = 0x494f47;
+pub const PLUGINS: i32 = 0x494f47;
+/// The first key of a project's turn, whose second is `hashtext` of the project's name.
+pub const PROJECTS: i32 = 0x494f48;
 
-/// Held by whichever connection reads or writes the state.
-pub(crate) const DATA: i32 = 1;
+/// The install's turn: taken alone by a change to the install, and shared by every other
+/// transaction that writes. Taken for a transaction, so its end frees it.
+pub const INSTALL: i32 = 1;
 /// Held by the one copy that does the timed work: webhook deliveries and plugins.
 pub(crate) const OWNER: i32 = 2;
 /// Held, shared, by every serving copy, and alone by whatever must find none.
 pub(crate) const SERVING: i32 = 3;
 /// Held while a copy joins, so that copies join one at a time.
 pub(crate) const JOINING: i32 = 4;
+
+/// What a serving connection's session is called, which the tests' check that every write
+/// takes its turn looks for.
+pub const APPLICATION: &str = "iof-server";
 
 /// Keeps PostgreSQL from compiling a connection's queries. It takes the view of each
 /// group's members for far more work than it is, and spent longer compiling each read of it
@@ -37,52 +47,90 @@ pub(super) async fn without_jit(connection: &mut AnyConnection) -> Result<(), sq
         .map(drop)
 }
 
-/// Makes the pool's connection hold the data lock while a request has it.
-pub(super) fn taking_turns(pool: AnyPoolOptions, idle: Option<Duration>) -> AnyPoolOptions {
+/// Names the session of `connection` as a serving copy's, so the tests' check of turns
+/// checks what it writes.
+pub(crate) async fn name_serving<'c, E, DB>(connection: E) -> Result<(), sqlx::Error>
+where
+    E: sqlx::Executor<'c, Database = DB>,
+    DB: sqlx::Database,
+{
+    let naming = format!("SET application_name = '{APPLICATION}'");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(naming))
+        .execute(connection)
+        .await
+        .map(drop)
+}
+
+/// Sets up each connection of a serving pool. `idle` is how long PostgreSQL leaves a
+/// transaction with nothing to do before it ends the connection, so a copy that stopped
+/// answering in the middle of one gives up its turns. Between requests a connection holds
+/// no turn, as every turn is a transaction's.
+pub(super) fn serving(pool: AnyPoolOptions, idle: Option<Duration>) -> AnyPoolOptions {
     pool.after_connect(move |connection, _| {
         Box::pin(async move {
             without_jit(connection).await?;
+            name_serving(&mut *connection).await?;
+            // Nothing writes but in a transaction begun READ WRITE, which `beginning` and
+            // `APPLYING` begin: a connection lent to read, and a transaction begun to read,
+            // fail any write.
+            sqlx::raw_sql("SET default_transaction_read_only = on")
+                .execute(&mut *connection)
+                .await?;
             if let Some(idle) = idle {
                 // A number from a duration, so nothing but digits reaches the statement.
                 let milliseconds = idle.as_millis().max(1);
-                for setting in [
-                    "idle_session_timeout",
-                    "idle_in_transaction_session_timeout",
-                ] {
-                    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                        "SET {setting} = {milliseconds}"
-                    )))
-                    .execute(&mut *connection)
-                    .await?;
-                }
+                sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                    "SET idle_in_transaction_session_timeout = {milliseconds}"
+                )))
+                .execute(&mut *connection)
+                .await?;
             }
-            lock_data(connection).await
-        })
-    })
-    .before_acquire(|connection, _| {
-        Box::pin(async move {
-            // A connection that cannot take the lock is closed and another opened.
-            Ok(lock_data(connection).await.is_ok())
-        })
-    })
-    .after_release(|connection, _| {
-        Box::pin(async move {
-            let freed = sqlx::query("SELECT pg_advisory_unlock($1, $2)")
-                .bind(LOCKS)
-                .bind(DATA)
-                .execute(connection)
-                .await;
-            // Closing the connection frees the lock too.
-            Ok(freed.is_ok())
+            Ok(())
         })
     })
 }
 
-async fn lock_data(connection: &mut AnyConnection) -> Result<(), sqlx::Error> {
-    // The lock's result is `void`, which the driver reads as a row it does not decode.
-    sqlx::query("SELECT pg_advisory_lock($1, $2)")
-        .bind(LOCKS)
-        .bind(DATA)
+/// The statement that begins a transaction and takes `turn`, in one round trip. The
+/// project's name is written in as a literal and its key computed by PostgreSQL, as the
+/// tests' check computes it. A name that is not a project's, which could hold a quote, is
+/// refused.
+pub(super) fn beginning(turn: super::Turn<'_>) -> Result<String, String> {
+    use super::Turn;
+    let install = |how: &str| format!("SELECT pg_advisory_xact_lock{how}({LOCKS}, {INSTALL})");
+    let project = |how: &str, name: &str| {
+        if !crate::projects::valid_name(name) {
+            return Err(format!("{name:?} cannot name a project"));
+        }
+        Ok(format!(
+            "SELECT pg_advisory_xact_lock{how}({PROJECTS}, hashtext('{name}'))"
+        ))
+    };
+    let turns = match turn {
+        Turn::Install => vec![install("")],
+        Turn::Change(name) => vec![install("_shared"), project("", name)?],
+        Turn::Shared(name) => vec![install("_shared"), project("_shared", name)?],
+        Turn::Work => vec![install("_shared")],
+    };
+    Ok(format!("BEGIN READ WRITE; {}", turns.join("; ")))
+}
+
+/// The statement that begins a copy's transaction that applies what it is configured with,
+/// which reads first and writes once it has taken the install's turn alone.
+pub(super) const APPLYING: &str = "BEGIN READ WRITE";
+
+/// The statement that begins a transaction that only reads, at one moment.
+pub(super) const READING: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+
+/// Takes the install's turn alone in the transaction under way on `connection`, of either
+/// driver: one that applies what a copy is configured with, or a copy's that joins, once
+/// it has something to write.
+pub(crate) async fn take_install<'c, E, DB>(connection: E) -> Result<(), sqlx::Error>
+where
+    E: sqlx::Executor<'c, Database = DB>,
+    DB: sqlx::Database,
+{
+    let lock = format!("SELECT pg_advisory_xact_lock({LOCKS}, {INSTALL})");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(lock))
         .execute(connection)
         .await
         .map(drop)

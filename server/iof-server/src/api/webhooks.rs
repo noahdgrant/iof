@@ -59,7 +59,7 @@ struct Endpoint {
 
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     manages(&caller)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed = webhooks::list(&mut connection, &caller.project)
         .await
         .map_err(webhook_error)?;
@@ -73,7 +73,7 @@ async fn create(
 ) -> Answer {
     manages(&caller)?;
     let registration = registration(&api)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let created = webhooks::create(
         &mut transaction,
         &caller.project,
@@ -104,7 +104,7 @@ async fn update(
     let Path(id) = id?;
     manages(&caller)?;
     let registration = registration(&api)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let events = webhooks::update(
         &mut transaction,
         &caller.project,
@@ -130,7 +130,7 @@ async fn remove(
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin().await?;
+    let mut transaction = api.begin(&caller).await?;
     let url = webhooks::remove(&mut transaction, &caller.project, id)
         .await
         .map_err(webhook_error)?;
@@ -148,7 +148,7 @@ async fn deliveries(
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut connection = api.pool.acquire().await?;
+    let mut connection = api.read().await?;
     let listed = webhooks::deliveries(&mut connection, &caller.project, id)
         .await
         .map_err(webhook_error)?;
