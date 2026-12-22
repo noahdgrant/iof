@@ -46,6 +46,7 @@ fn a_certificate_and_key_serve_https() {
         Config {
             listen: "127.0.0.1:8443".parse().unwrap(),
             database: iof_server::database::Location::Sqlite(PathBuf::from("iof.db")),
+            connections: 1,
             max_body_bytes: 65536,
             request_timeout: Duration::from_secs(30),
             database_wait: Duration::from_millis(10_000),
@@ -773,7 +774,7 @@ fn load_postgres(url: &str, mode: u32) -> Result<Config, String> {
     std::fs::write(&path, url).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
     load(&format!(
-        "{}insecure_http = true\n[postgres]\nurl_file = \"{}\"\n",
+        "{}insecure_http = true\n[postgres]\nurl_file = \"{}\"\nconnections = 2\n",
         BASE.replace("database = \"iof.db\"\n", ""),
         path.display()
     ))
@@ -808,7 +809,7 @@ fn refuses_a_postgresql_url_file_that_others_can_read_or_that_holds_no_url() {
 #[test]
 fn a_database_is_chosen_once() {
     let both = load(&format!(
-        "{BASE}insecure_http = true\n[postgres]\nurl_file = \"url\"\n"
+        "{BASE}insecure_http = true\n[postgres]\nurl_file = \"url\"\nconnections = 2\n"
     ))
     .unwrap_err();
     let neither = load(&format!(

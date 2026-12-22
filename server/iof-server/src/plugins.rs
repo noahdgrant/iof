@@ -20,10 +20,8 @@ use sqlx::{AnyConnection, AnyPool};
 use crate::database::Pool;
 use tokio::task::JoinSet;
 
-use sqlx::postgres::PgConnection;
-
 use crate::api::{Clock, PageCounts};
-use crate::database::{self, Bit, Snapshots, postgres, short_reads};
+use crate::database::{self, Bit, Snapshots, short_reads};
 use crate::decision_hooks::{self, Rule, Verdict};
 use crate::field_source::Calls;
 use crate::keys::{Caller, Holder, Kind};
@@ -1611,8 +1609,8 @@ impl Default for Options {
 
 /// A plugin's turn, held until dropped.
 struct Turn {
+    _everywhere: Option<database::PluginTurn>,
     _here: tokio::sync::OwnedMutexGuard<()>,
-    _everywhere: Option<PgConnection>,
 }
 
 /// The plugin host. Clones share what has been compiled.
@@ -1795,14 +1793,17 @@ impl Plugins {
             let mut turns = self.0.turns.lock().unwrap_or_else(PoisonError::into_inner);
             turns.entry(id).or_default().clone()
         };
-        let here = here.lock_owned().await;
-        let url = &self.pool().connect_options().database_url;
-        let everywhere = match url.scheme() {
-            "sqlite" => None,
-            // A connection of its own, so the turn is held while the data lock is not.
-            // PostgreSQL frees it when the connection is dropped.
-            _ => Some(postgres::plugin_turn(url.as_str(), id).await?),
-        };
+        // Within the request's budget, as every wait for the database is.
+        let here = database::bounded(async { Ok(here.lock_owned().await) })
+            .await
+            .map_err(|error| format!("cannot take the plugin's turn: {error}"))?;
+        // A connection of the pool for plugins' turns, so the turn is held while the data
+        // lock is not.
+        let everywhere = self
+            .pool()
+            .plugin_turn(id)
+            .await
+            .map_err(|error| format!("cannot lock the plugin: {error}"))?;
         Ok(Turn {
             _here: here,
             _everywhere: everywhere,

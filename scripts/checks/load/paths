@@ -14,6 +14,7 @@
 ^\.github/workflows/check-server\.yml$
 ^\.github/workflows/release\.yml$
 ^protocol/
+^scripts/(test-)?capacity-gate\.(py|sh)$
 ^scripts/(test-)?load\.sh$
 ^scripts/(test-)?release-notes-section\.sh$
 ^scripts/load-table\.py$

@@ -412,11 +412,7 @@ pub async fn begin_sign_in(
     now: i64,
 ) -> Result<(), Error> {
     let mut transaction = pool.begin(Turn::Work).await.map_err(database)?;
-    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= $1")
-        .bind(now)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database)?;
+    delete_expired_sign_ins(&mut transaction, now).await?;
     sqlx::query(
         "INSERT INTO sign_ins (state, nonce, verifier, expires_at) VALUES ($1, $2, $3, $4)",
     )
@@ -431,6 +427,23 @@ pub async fn begin_sign_in(
     Ok(())
 }
 
+/// Deletes the sign-ins expired at `now`. On PostgreSQL those another sign-in is deleting
+/// are left to it, so two sign-ins never wait for each other's, nor in a circle.
+async fn delete_expired_sign_ins(connection: &mut AnyConnection, now: i64) -> Result<(), Error> {
+    let expired = if is_postgres(connection) {
+        "DELETE FROM sign_ins WHERE state IN
+             (SELECT state FROM sign_ins WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED)"
+    } else {
+        "DELETE FROM sign_ins WHERE expires_at <= $1"
+    };
+    sqlx::query(expired)
+        .bind(now)
+        .execute(connection)
+        .await
+        .map(drop)
+        .map_err(database)
+}
+
 /// Takes the sign-in with this state, so it can be finished only once, and returns its
 /// nonce and verifier, or `None` when there is none or it has expired. `now` is Unix
 /// milliseconds; expired sign-ins are deleted as they are met.
@@ -440,11 +453,7 @@ pub async fn take_sign_in(
     now: i64,
 ) -> Result<Option<(String, String)>, Error> {
     let mut transaction = pool.begin(Turn::Work).await.map_err(database)?;
-    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= $1")
-        .bind(now)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database)?;
+    delete_expired_sign_ins(&mut transaction, now).await?;
     let taken = sqlx::query_as("DELETE FROM sign_ins WHERE state = $1 RETURNING nonce, verifier")
         .bind(state)
         .fetch_optional(&mut *transaction)

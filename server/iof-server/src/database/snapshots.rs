@@ -12,7 +12,7 @@ use super::postgres;
 
 /// How many of the [`short_reads`] run at once. Each takes well under a millisecond on
 /// SQLite, and on PostgreSQL this is how many connections a copy holds for them at most.
-const SHORT_READS: u32 = 4;
+pub(super) const SHORT_READS: u32 = 4;
 
 /// Connections that can only read, for reads as short as a row or two: each sees every
 /// change answered before it began, and waits for no change under way.
@@ -26,7 +26,7 @@ pub(crate) fn short_reads(options: AnyConnectOptions) -> AnyPool {
 
 /// A pool of at most `most` connections that can only read, whose transactions each read
 /// one moment, of the database `options` opens, which has been migrated.
-fn only_reading(options: &AnyConnectOptions, most: u32) -> AnyPoolOptions {
+pub(super) fn only_reading(options: &AnyConnectOptions, most: u32) -> AnyPoolOptions {
     let sqlite = options.database_url.scheme() == "sqlite";
     AnyPoolOptions::new()
         .max_connections(most)
@@ -68,6 +68,12 @@ impl Snapshots {
             })
         });
         Self(pool.connect_lazy_with(options))
+    }
+
+    /// Opens its one connection now, so a database that cannot give it refuses the copy
+    /// at start.
+    pub(crate) async fn open(&self) -> Result<(), sqlx::Error> {
+        self.0.acquire().await.map(drop)
     }
 
     /// Runs `read` on the state of one moment, every change answered before this call

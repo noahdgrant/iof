@@ -42,7 +42,8 @@ trap 'rm -rf "$work"' EXIT
 
 # A release's tests write the configuration they serve with, which lacks the keys a later
 # server requires. They run the server through this, which adds to the file each such key
-# it lacks, at its top, before any table: database_wait_ms, a third of the request timeout.
+# it lacks: database_wait_ms, a third of the request timeout, at its top, before any table;
+# and on PostgreSQL [postgres] connections, 2, beside its url_file.
 server="$work/iof-server"
 cat >"$server" <<EOF
 #!/usr/bin/env bash
@@ -52,6 +53,12 @@ if [ -f "\$config" ] && ! grep -q '^database_wait_ms' "\$config"; then
   seconds="\$(sed -n 's/^request_timeout_seconds *= *\([0-9]*\).*/\1/p' "\$config")"
   { printf 'database_wait_ms = %s\n' "\$(( \${seconds:-3} * 1000 / 3 ))"; cat "\$config"; } >"\$config.new"
   # Written over, so the file keeps its permissions.
+  cat "\$config.new" >"\$config"
+  rm "\$config.new"
+fi
+if [ -f "\$config" ] && grep -q '^\(postgres\.\)\?url_file' "\$config" \\
+  && ! grep -q '^\(postgres\.\)\?connections' "\$config"; then
+  sed 's/^\(\(postgres\.\)\?\)url_file\( *=.*\)\$/&\\n\1connections = 2/' "\$config" >"\$config.new"
   cat "\$config.new" >"\$config"
   rm "\$config.new"
 fi

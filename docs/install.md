@@ -247,12 +247,15 @@ Make a database and a user for IoF on your PostgreSQL server, then give the serv
 sudo chown iof:iof /etc/iof/postgres-url
 ```
 
-For a new install, give `iof-server configure` in step 3 `--postgres-url-file /etc/iof/postgres-url` in place of `--database`. To change a configuration already written, replace its `database` line in `/etc/iof/iof.toml` with:
+For a new install, give `iof-server configure` in step 3 `--postgres-url-file /etc/iof/postgres-url` and `--postgres-connections` in place of `--database`. To change a configuration already written, replace its `database` line in `/etc/iof/iof.toml` with:
 
 <!-- guide-test: skip, scripts/check.sh postgres runs the server against PostgreSQL -->
 ```toml
 postgres.url_file = "/etc/iof/postgres-url"
+postgres.connections = 8
 ```
+
+`connections` is how many connections each copy holds for requests, at least 2. Each copy holds as many again for authentication and as many for plugins' turns, one for counts, four for plugins' short reads and one for its place in the install: 3 × `connections` + 6 in all. It opens them all as it starts, and refuses to start when the database can't give them. There is no default and no maximum: set it from what your database can take. Its `max_connections` has to cover that for every copy, and beside them `superuser_reserved_connections` and `reserved_connections`, the extra copy of a rolling deploy, commands such as `iof-server backup`, and the new connection of a copy that rejoins the install, which opens before its old one ends.
 
 Then carry on as for SQLite. The connection must reach PostgreSQL itself, or a pooler in session mode: a pooler in transaction mode breaks the locks the copies rely on.
 

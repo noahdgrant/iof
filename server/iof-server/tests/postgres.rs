@@ -86,7 +86,7 @@ impl Install {
         let path = self.path(name);
         let body = format!(
             "listen = \"127.0.0.1:0\"\ninsecure_http = true\n\
-             postgres.url_file = \"{}\"\nmax_body_bytes = 65536\n\
+             postgres.url_file = \"{}\"\npostgres.connections = 2\nmax_body_bytes = 65536\n\
              request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 100000\n\
              rate_limit_window_seconds = 60\n{rest}",
             self.path("postgres-url").display()
@@ -1456,7 +1456,7 @@ async fn move_refuses_a_served_database_a_file_that_is_not_iof_s_and_a_sqlite_co
         &to_sqlite,
         std::fs::read_to_string(&config).unwrap().replace(
             &format!(
-                "postgres.url_file = \"{}\"",
+                "postgres.url_file = \"{}\"\npostgres.connections = 2",
                 install.path("postgres-url").display()
             ),
             &format!("database = \"{}\"", install.path("other.db").display()),

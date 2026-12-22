@@ -120,6 +120,7 @@ impl Server {
             .header(header::AUTHORIZATION, format!("Bearer {}", self.operator))
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json, text/event-stream")
+            .header(header::HOST, "localhost")
             .body(Body::from(body.to_owned()))
             .unwrap()
     }
@@ -176,13 +177,119 @@ fn assert_refused(answer: &Answer, sent: Instant) {
     assert!(took < WAIT + SLACK, "refused after {took:?}");
 }
 
+/// Every connection of the serving pool, which every request then waits for.
+async fn hold(pool: &Pool) -> Vec<sqlx::pool::PoolConnection<sqlx::Any>> {
+    let mut held = Vec::new();
+    for _ in 0..pool.raw().options().get_max_connections() {
+        held.push(pool.raw().acquire().await.unwrap());
+    }
+    held
+}
+
+/// A check-in of device `device`, with no report.
+fn check_in_of(server: &Server, device: &str) -> Request<Body> {
+    Request::post(format!("/connector/v1/devices/{device}/check-ins"))
+        .header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", server.connector),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap()
+}
+
+/// IOF-409: an operator's disable sent while a fleet's check-ins wait for the database goes
+/// before them, and succeeds within its budget. In arriving order it would wait behind
+/// every check-in sent before it, until their budgets ran out: half a budget at least.
+#[tokio::test]
+async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
+    let server = server(None).await;
+    let created = server
+        .send(server.operator("POST", "/v1/flags", r#"{"name": "a"}"#))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{created:?}");
+    let held = hold(&server.pool).await;
+    let check_ins: Vec<_> = (0..200)
+        .map(|device| {
+            let routes = server.routes.clone();
+            let request = check_in_of(&server, &format!("d{device}"));
+            tokio::spawn(send(routes, request))
+        })
+        .collect();
+    // Every check-in is queued for a connection before the disable is sent.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let disabling = tokio::spawn(send(
+        server.routes.clone(),
+        server.operator("PUT", "/v1/flags/a/disable", ""),
+    ));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let sent = Instant::now();
+    drop(held);
+    let disabled = disabling.await.unwrap();
+
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{disabled:?}");
+    assert!(
+        sent.elapsed() < WAIT / 2,
+        "disabled after {:?}",
+        sent.elapsed()
+    );
+    let mut refused = 0;
+    for check_in in check_ins {
+        let answer = check_in.await.unwrap();
+        assert!(
+            matches!(
+                answer.status,
+                StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
+            ),
+            "{answer:?}"
+        );
+        refused += usize::from(answer.status == StatusCode::SERVICE_UNAVAILABLE);
+    }
+    // The load is past what the database serves within the budget, or the test shows
+    // nothing.
+    assert!(refused > 0, "no check-in was refused");
+}
+
+/// IOF-409: a check-in whose client closes its connection while the check-in waits for the
+/// database is dropped, and takes no connection: once the connections are free, within what
+/// would have been its budget, it still has not reached the database.
+#[tokio::test]
+async fn a_check_in_whose_client_has_gone_takes_no_connection() {
+    let server = server(None).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let routes = server.routes.clone();
+    tokio::spawn(async move { axum::serve(listener, routes).await });
+    let held = hold(&server.pool).await;
+    let report = BASE64.encode(vectors::read("report/ok-full.hex"));
+    let body = format!(r#"{{"report": "{report}"}}"#);
+    let request = format!(
+        "POST /connector/v1/devices/d/check-ins HTTP/1.1\r\nHost: iof\r\n\
+         Authorization: Bearer {}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        server.connector,
+        body.len()
+    );
+    let mut client = TcpStream::connect(address).await.unwrap();
+    client.write_all(request.as_bytes()).await.unwrap();
+    tokio::time::sleep(WAIT / 6).await;
+
+    drop(client);
+    tokio::time::sleep(WAIT / 6).await;
+    drop(held);
+    tokio::time::sleep(WAIT).await;
+
+    assert_eq!(server.device().await, None);
+}
+
 /// A check-in that waits out its budget for a connection is refused, and nothing of it is
 /// kept: the connector sends the report again.
 #[tokio::test]
 async fn a_check_in_that_waits_out_its_budget_is_refused_and_applies_nothing() {
     let server = server(None).await;
-    // The serving pool's one connection, which every request waits for.
-    let held = server.pool.raw().acquire().await.unwrap();
+    // The serving pool's connections, which every request waits for.
+    let held = hold(&server.pool).await;
 
     let sent = Instant::now();
     let answer = server.send(server.check_in(true)).await;
@@ -193,16 +300,18 @@ async fn a_check_in_that_waits_out_its_budget_is_refused_and_applies_nothing() {
 }
 
 /// Every kind of request waiting for the database is refused the same way, never with 500
-/// or 408: a read route, a change, a page of the web UI and a request to MCP.
+/// or 408: a read route, a change, a page of the web UI and a request to MCP. MCP, whose
+/// caller is authenticated beside the requests, answers a tool's refusal as the tool's
+/// error, as it answers every refusal of the API.
 #[tokio::test]
 async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_refused() {
     let server = server(None).await;
-    let held = server.pool.raw().acquire().await.unwrap();
-    let mcp = r#"{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}"#;
+    let held = hold(&server.pool).await;
+    let mcp = r#"{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "listFlags", "arguments": {}}}"#;
     let requests = [
         server.operator("GET", "/v1/flags", ""),
         server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
-        server.operator("POST", "/mcp", mcp),
         Request::get("/api/session")
             .header(header::COOKIE, "iof_session=anything")
             .body(Body::empty())
@@ -217,6 +326,18 @@ async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_re
         assert_refused(&answer, sent);
         assert!(answer.body.contains("busy"), "{what}: {answer:?}");
     }
+    let sent = Instant::now();
+    let answer = server.send(server.operator("POST", "/mcp", mcp)).await;
+    assert!(
+        sent.elapsed() < WAIT + SLACK,
+        "refused after {:?}",
+        sent.elapsed()
+    );
+    assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+    assert!(
+        answer.body.contains(r#""status":503"#) && answer.body.contains("busy"),
+        "{answer:?}"
+    );
     drop(held);
 }
 
@@ -278,7 +399,7 @@ async fn a_check_in_that_runs_out_after_its_decision_committed_gets_no_set() {
     let second = tokio::spawn(send(server.routes.clone(), server.check_in(true)));
     let signing = held.recv().await.unwrap();
     // Time with the signer uses none of the budget: the wait to store the set does.
-    let connection = server.pool.raw().acquire().await.unwrap();
+    let connection = hold(&server.pool).await;
     signing.send(()).unwrap();
     let second = second.await.unwrap();
     drop(connection);

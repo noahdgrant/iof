@@ -11,9 +11,9 @@ use iof_client::{KeyKind, Scope, Setting};
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep_until};
 
-use crate::machine::{self, Database, Process};
+use crate::machine::{self, Cgroup, CpuStat, Database, Process};
 use crate::report::{self, Header, On};
-use crate::results::{CheckIns, Copy, Disable, Latency, Results, Server, Servers};
+use crate::results::{CheckIns, Copy, Cpu, Disable, Latency, Results, Server, Servers};
 use crate::scenario::Scenario;
 use crate::set::{self, Set};
 
@@ -24,6 +24,8 @@ pub struct Target {
     pub servers: Vec<String>,
     /// Each copy's process, in the same order.
     pub processes: Vec<Process>,
+    /// Each copy's cgroup, in the same order, when each runs in one of its own; or none.
+    pub cgroups: Vec<Cgroup>,
     pub database: Database,
     /// An operator key that may create keys, flags and groups.
     pub operator_key: String,
@@ -35,6 +37,8 @@ const CHANGING_GROUP: &str = "load-changing";
 const ENROLLING: usize = 64;
 /// How long one check-in may take before it counts as failed.
 const CHECK_IN_TIMEOUT: Duration = Duration::from_secs(60);
+/// How many times an enrolling device checks in again after a 503, a second apart.
+const ENROL_REFUSALS: usize = 120;
 
 pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> {
     let operator = iof_client::Client::new(
@@ -71,6 +75,7 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         connector,
         flags: flags.clone(),
         disabled_flag: disabled_flag.clone(),
+        overload: scenario.overload,
     });
     let devices = enrol(&scenario, &target, &shared).await?;
 
@@ -90,6 +95,9 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
     }
 
     let cpu_before = cpu(&target.processes)?;
+    let throttling_before = cpu_stats(&target.cgroups)?;
+    let busy_before = machine::busy_seconds()?;
+    let harness_before = machine::harness_cpu_seconds()?;
     let start = Instant::now();
     let end = start + scenario.duration();
     // The change for the share that changes, at the start of the run.
@@ -111,14 +119,11 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         })
         .collect();
     sleep_until(start + scenario.disable_after()).await;
-    let disabled_at = Instant::now();
-    operator
-        .disable_flag(&disabled_flag)
-        .await
-        .map_err(|error| format!("disabling {disabled_flag}: {error}"))?;
+    let disabled_at = disable(&operator, &disabled_flag, scenario.overload.then_some(end)).await?;
 
     let mut times = Vec::new();
     let mut failed = 0;
+    let mut refused = 0;
     let mut late = 0;
     let mut disable_seconds = Some(0.0f64);
     let mut disable_devices = 0;
@@ -126,11 +131,12 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         let lived = task.await.map_err(|error| error.to_string())?;
         times.extend(lived.times);
         failed += lived.failed;
+        refused += lived.refused;
         late += lived.late;
-        match lived.without_disabled_flag {
-            Some(at) if at >= disabled_at => {
+        match (lived.without_disabled_flag, disabled_at) {
+            (Some(at), Some(disabled)) if at >= disabled => {
                 disable_devices += 1;
-                let seconds = (at - disabled_at).as_secs_f64();
+                let seconds = (at - disabled).as_secs_f64();
                 disable_seconds = disable_seconds.map(|most| most.max(seconds));
             }
             _ => disable_seconds = None,
@@ -138,12 +144,20 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
     }
     let elapsed = start.elapsed().as_secs_f64();
     let cpu_after = cpu(&target.processes)?;
+    let throttling_after = cpu_stats(&target.cgroups)?;
+    let busy = machine::busy_seconds()? - busy_before;
+    let harness = machine::harness_cpu_seconds()? - harness_before;
+    let mut throttling = throttling_after
+        .into_iter()
+        .zip(throttling_before)
+        .map(|(after, before)| after.since(before));
     let mut copies = Vec::new();
     for ((process, before), after) in target.processes.iter().zip(cpu_before).zip(cpu_after) {
         copies.push(Copy {
             cpu_seconds: after - before,
             cpu_cores: (after - before) / elapsed,
             peak_memory_bytes: process.peak_memory_bytes()?,
+            throttling: throttling.next(),
         });
     }
     let count = times.len();
@@ -156,6 +170,7 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
         check_ins: CheckIns {
             count,
             failed,
+            refused,
             late,
             per_second: count as f64 / elapsed,
             latency_ms: Latency::of(times),
@@ -168,6 +183,10 @@ pub async fn run(scenario: Scenario, target: Target) -> Result<Results, String> 
             copies,
             database_bytes: target.database.bytes().await?,
         },
+        cpu: Cpu {
+            busy_cores: busy / elapsed,
+            harness_cores: harness / elapsed,
+        },
         scenario,
     })
 }
@@ -179,12 +198,44 @@ fn cpu(processes: &[Process]) -> Result<Vec<f64>, String> {
         .collect()
 }
 
+/// Disables the flag, and returns when the call that did began. With `until`, in a scenario
+/// that offers more than the servers serve, a refusal with 503 is tried again a second later
+/// until then, and one still refused then leaves the flag on: `None`.
+async fn disable(
+    operator: &iof_client::Client,
+    flag: &str,
+    until: Option<Instant>,
+) -> Result<Option<Instant>, String> {
+    loop {
+        let at = Instant::now();
+        match operator.disable_flag(flag).await {
+            Ok(()) => return Ok(Some(at)),
+            Err(error) if error.status() == Some(503) && until.is_some() => {
+                if until.is_some_and(|until| Instant::now() + Duration::from_secs(1) >= until) {
+                    eprintln!(
+                        "iof-load: disabling {flag} was refused with 503 until the run ended"
+                    );
+                    return Ok(None);
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Err(error) => return Err(format!("disabling {flag}: {error}")),
+        }
+    }
+}
+
+fn cpu_stats(cgroups: &[Cgroup]) -> Result<Vec<CpuStat>, String> {
+    cgroups.iter().map(Cgroup::cpu_stat).collect()
+}
+
 /// What every device's checks-in share.
 struct Shared {
     http: reqwest::Client,
     connector: String,
     flags: Vec<String>,
     disabled_flag: String,
+    /// Whether the scenario offers more than the servers serve.
+    overload: bool,
 }
 
 /// Checks every device in until it holds a set with the flag to disable on: a full report,
@@ -204,8 +255,22 @@ async fn enrol(
             let permits = permits.clone();
             tokio::spawn(async move {
                 let _permit = permits.acquire().await.map_err(|error| error.to_string())?;
-                for _ in 0..2 {
-                    device.check_in(&shared).await?;
+                let mut refusals = 0;
+                let mut answered = 0;
+                while answered < 2 {
+                    match device.check_in(&shared).await? {
+                        Answer::Took(_) => answered += 1,
+                        Answer::Refused if refusals < ENROL_REFUSALS => {
+                            refusals += 1;
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                        }
+                        Answer::Refused => {
+                            return Err(format!(
+                                "{}: refused with 503 {refusals} times while enrolling",
+                                device.id
+                            ));
+                        }
+                    }
                 }
                 match &device.held {
                     Some(set)
@@ -240,10 +305,20 @@ struct Device {
     full: bool,
 }
 
+/// What the server did with a check-in.
+#[derive(Debug, PartialEq)]
+enum Answer {
+    /// It answered, with a new set or not.
+    Took(bool),
+    /// It refused it with 503, applying nothing.
+    Refused,
+}
+
 /// What a device's run gave.
 struct Lived {
     times: Vec<Duration>,
     failed: usize,
+    refused: usize,
     late: usize,
     /// When it first got a set without the flag to disable on.
     without_disabled_flag: Option<Instant>,
@@ -266,7 +341,9 @@ impl Device {
 
     /// Checks in at `first` and each interval after it until `end`. A device that reconnects
     /// is quiet until `back`, then checks in with a full report and goes on with the
-    /// intervals after it.
+    /// intervals after it. A device that went late makes the check-ins it owes after `end`,
+    /// unless the scenario offers more than the servers serve: then it would owe them ever
+    /// more, and stops at `end`.
     async fn live(
         mut self,
         shared: &Shared,
@@ -278,6 +355,7 @@ impl Device {
         let mut lived = Lived {
             times: Vec::new(),
             failed: 0,
+            refused: 0,
             late: 0,
             without_disabled_flag: None,
         };
@@ -289,7 +367,7 @@ impl Device {
             }
             self.timed_check_in(shared, back, &mut lived).await;
         }
-        while next < end {
+        while next < end && !(shared.overload && Instant::now() >= end) {
             self.timed_check_in(shared, next, &mut lived).await;
             next += interval;
         }
@@ -304,7 +382,8 @@ impl Device {
         }
         sleep_until(at).await;
         match self.check_in(shared).await {
-            Ok(got) => {
+            Ok(Answer::Refused) => lived.refused += 1,
+            Ok(Answer::Took(got)) => {
                 lived.times.push(at.elapsed());
                 if got
                     && lived.without_disabled_flag.is_none()
@@ -323,8 +402,9 @@ impl Device {
         }
     }
 
-    /// One check-in. Returns whether it got a new set.
-    async fn check_in(&mut self, shared: &Shared) -> Result<bool, String> {
+    /// One check-in. A 503 applied nothing, so the device stays as it was and sends the
+    /// same report at its next check-in.
+    async fn check_in(&mut self, shared: &Shared) -> Result<Answer, String> {
         let report = self.report(&shared.flags);
         let body = match &report {
             Some(bytes) => serde_json::json!({"report": BASE64.encode(bytes)}),
@@ -343,6 +423,9 @@ impl Device {
             .text()
             .await
             .map_err(|error| format!("{}: {error}", self.id))?;
+        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            return Ok(Answer::Refused);
+        }
         if !status.is_success() {
             return Err(format!("{}: {status}: {text}", self.id));
         }
@@ -357,7 +440,7 @@ impl Device {
         let json: serde_json::Value = serde_json::from_str(&text)
             .map_err(|error| format!("{}: an answer that is not JSON: {error}", self.id))?;
         let Some(message) = json.get("flag_set").and_then(|value| value.as_str()) else {
-            return Ok(false);
+            return Ok(Answer::Took(false));
         };
         let bytes = BASE64
             .decode(message)
@@ -368,11 +451,11 @@ impl Device {
             .as_ref()
             .is_some_and(|held| held.number == set.number)
         {
-            return Ok(false);
+            return Ok(Answer::Took(false));
         }
         self.full |= set.full_report;
         self.pending = Some(set);
-        Ok(true)
+        Ok(Answer::Took(true))
     }
 
     /// The report to send: a full one when it starts or is asked to, one that it holds the
@@ -423,6 +506,45 @@ mod tests {
 
     fn flags() -> Vec<String> {
         vec!["a".into(), "b".into()]
+    }
+
+    /// A server on this machine that answers each request with the next of `statuses`, and
+    /// no body.
+    fn answering(statuses: &'static [&'static str]) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for (stream, status) in listener.incoming().zip(statuses) {
+                let mut stream = stream.unwrap();
+                let mut request = [0; 65536];
+                let _ = stream.read(&mut request);
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        format!("http://{address}")
+    }
+
+    #[tokio::test]
+    async fn a_503_is_refused_and_applies_nothing_where_another_status_fails() {
+        let server = answering(&["503 Service Unavailable", "500 Internal Server Error"]);
+        let shared = Shared {
+            http: reqwest::Client::new(),
+            connector: "key".into(),
+            flags: flags(),
+            disabled_flag: "a".into(),
+            overload: true,
+        };
+        let mut device = Device::new(&server, "d".into());
+        assert_eq!(device.check_in(&shared).await.unwrap(), Answer::Refused);
+        // The server took no report, so the device sends the same one again.
+        assert_eq!(device.sequence, 0);
+        assert!(device.full);
+        let error = device.check_in(&shared).await.unwrap_err();
+        assert!(error.contains("500"), "{error}");
     }
 
     #[test]

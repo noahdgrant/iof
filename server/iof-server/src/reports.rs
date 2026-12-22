@@ -230,21 +230,14 @@ pub(crate) async fn apply_in(
             if report.full.is_some() || report.fields.is_some() {
                 apply_fields(&mut transaction, project, device_id, report, now).await?;
             }
-            let mut accepted = Vec::new();
-            for state in &report.states {
-                // A reverted flag leaves that state only by a retry (IOF-30), so without
-                // one a changes-only report that says otherwise was taken before the
-                // revert and arrives late.
-                if report.full.is_none()
-                    && state.state != FlagState::Reverted
-                    && reverted_without_retry(&mut transaction, project, device_id, &state.name)
-                        .await?
-                {
-                    continue;
-                }
-                apply_state(&mut transaction, project, device_id, state).await?;
-                accepted.push(state);
-            }
+            let accepted = apply_states(
+                &mut transaction,
+                project,
+                device_id,
+                &report.states,
+                report.full.is_some(),
+            )
+            .await?;
             // A set the device holds was not refused: a refusal recorded against it came
             // from a delivery that failed or a message someone else wrote.
             sqlx::query(
@@ -500,26 +493,6 @@ async fn add_key_ids(
     Ok(())
 }
 
-/// Whether the record shows `flag` reverted on the device, with no retry of it.
-async fn reverted_without_retry(
-    connection: &mut AnyConnection,
-    project: &str,
-    device_id: &str,
-    flag: &str,
-) -> Result<bool, ApplyError> {
-    let found: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM device_flags f WHERE project = $1 AND device_id = $2 AND flag = $3
-             AND state = 'reverted' AND NOT EXISTS (SELECT 1 FROM retries r
-                 WHERE r.project = f.project AND r.device_id = f.device_id AND r.flag = f.flag)",
-    )
-    .bind(project)
-    .bind(device_id)
-    .bind(flag)
-    .fetch_optional(connection)
-    .await?;
-    Ok(found.is_some())
-}
-
 async fn request_full_report(
     connection: &mut AnyConnection,
     project: &str,
@@ -653,74 +626,129 @@ async fn apply_fields(
     Ok(())
 }
 
-/// Records one flag's reported state. A reverted state writes the revert record. A retry
-/// ends when the device reports the flag in any state other than reverted for the
-/// retried revert number, and its revert record ends with it.
-async fn apply_state(
+/// Records the flags' reported states, and returns those it took, in the report's order.
+/// A reverted state writes the revert record. A retry ends when the device reports the flag
+/// in any state other than reverted for the retried revert number, and its revert record
+/// ends with it. A reverted flag leaves that state only by a retry (IOF-30), so without one
+/// a changes-only report, not `full`, that says otherwise was taken before the revert and
+/// arrives late: its state of that flag is not taken.
+///
+/// The states go as one JSON list, so however many flags the report has, they cost two
+/// statements, and a third when a retry ends. A flag the report names twice counts as its
+/// last state.
+async fn apply_states<'a>(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
-    state: &State,
-) -> Result<(), ApplyError> {
-    let is_reverted = state.state == FlagState::Reverted;
-    let (reason, revert) = if is_reverted {
-        (
-            state.revert_reason.map(revert_reason_text),
-            optional(state.revert_number, "revert number")?,
-        )
-    } else {
-        (None, None)
-    };
-    sqlx::query(
+    states: &'a [State],
+    full: bool,
+) -> Result<Vec<&'a State>, ApplyError> {
+    let mut last: Vec<&State> = Vec::new();
+    for state in states {
+        last.retain(|kept| kept.name != state.name);
+        last.push(state);
+    }
+    if last.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut rows = Vec::new();
+    for state in &last {
+        let is_reverted = state.state == FlagState::Reverted;
+        let (reason, revert) = if is_reverted {
+            (
+                state.revert_reason.map(revert_reason_text),
+                optional(state.revert_number, "revert number")?,
+            )
+        } else {
+            (None, None)
+        };
+        rows.push(json!({
+            "name": state.name,
+            "state": state_text(state.state),
+            "waiting": i64::from(state.waiting_for_restart),
+            "reason": reason,
+            "revert": revert,
+            "reverted": i64::from(is_reverted),
+            "confirmed": i64::from(
+                state.state == FlagState::Confirmed && state.confirmed_by_condition,
+            ),
+        }));
+    }
+    let rows = serde_json::Value::Array(rows).to_string();
+    let taken: Vec<String> = sqlx::query_scalar(
         "INSERT INTO device_flags
              (device_id, flag, state, waiting_for_restart, revert_reason, revert_number, project,
               confirmed_by_condition)
-         VALUES ($1, $2, $3, $4, $5, $6, $8, $9)
+         SELECT $2, json_extract(j.value, '$.name'), json_extract(j.value, '$.state'),
+                CAST(json_extract(j.value, '$.waiting') AS BIGINT),
+                json_extract(j.value, '$.reason'),
+                CAST(json_extract(j.value, '$.revert') AS BIGINT), $1,
+                CAST(json_extract(j.value, '$.confirmed') AS BIGINT)
+         FROM json_each($3) j
+         WHERE $4 = 1 OR json_extract(j.value, '$.state') = 'reverted' OR NOT EXISTS (
+             SELECT 1 FROM device_flags f
+             WHERE f.project = $1 AND f.device_id = $2 AND f.flag = json_extract(j.value, '$.name')
+               AND f.state = 'reverted' AND NOT EXISTS (SELECT 1 FROM retries r
+                   WHERE r.project = f.project AND r.device_id = f.device_id AND r.flag = f.flag))
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              state = excluded.state,
              waiting_for_restart = excluded.waiting_for_restart,
              confirmed_by_condition = excluded.confirmed_by_condition,
-             revert_reason = CASE WHEN $7 THEN excluded.revert_reason ELSE device_flags.revert_reason END,
-             revert_number = CASE WHEN $7 THEN excluded.revert_number ELSE device_flags.revert_number END",
+             revert_reason = CASE WHEN excluded.state = 'reverted'
+                 THEN excluded.revert_reason ELSE device_flags.revert_reason END,
+             revert_number = CASE WHEN excluded.state = 'reverted'
+                 THEN excluded.revert_number ELSE device_flags.revert_number END
+         RETURNING flag",
     )
-    .bind(device_id)
-    .bind(&state.name)
-    .bind(state_text(state.state))
-    .bind(i64::from(state.waiting_for_restart))
-    .bind(reason)
-    .bind(revert)
-    .bind(is_reverted)
     .bind(project)
-    .bind(i64::from(
-        state.state == FlagState::Confirmed && state.confirmed_by_condition,
-    ))
-    .execute(&mut *connection)
+    .bind(device_id)
+    .bind(&rows)
+    .bind(i64::from(full))
+    .fetch_all(&mut *connection)
     .await?;
-    let ended: Option<i64> = sqlx::query_scalar(
+    let accepted: Vec<&State> = last
+        .into_iter()
+        .filter(|state| taken.contains(&state.name))
+        .collect();
+    if accepted.is_empty() {
+        return Ok(accepted);
+    }
+    let names: Vec<&str> = accepted.iter().map(|state| state.name.as_str()).collect();
+    let ended: Vec<(String, i64)> = sqlx::query_as(
         "DELETE FROM retries
-         WHERE project = $1 AND device_id = $2 AND flag = $3 AND NOT ($4 AND revert_number IS NOT DISTINCT FROM $5)
-         RETURNING revert_number",
+         WHERE project = $1 AND device_id = $2 AND EXISTS (SELECT 1 FROM json_each($3) j
+             WHERE json_extract(j.value, '$.name') = retries.flag
+               AND json_extract(j.value, '$.name') IN (SELECT value FROM json_each($4))
+               AND NOT (CAST(json_extract(j.value, '$.reverted') AS BIGINT) = 1
+                   AND retries.revert_number
+                       IS NOT DISTINCT FROM CAST(json_extract(j.value, '$.revert') AS BIGINT)))
+         RETURNING flag, revert_number",
     )
     .bind(project)
     .bind(device_id)
-    .bind(&state.name)
-    .bind(is_reverted)
-    .bind(revert)
-    .fetch_optional(&mut *connection)
+    .bind(&rows)
+    .bind(serde_json::to_string(&names).expect("names are JSON"))
+    .fetch_all(&mut *connection)
     .await?;
-    if let Some(ended) = ended {
+    if !ended.is_empty() {
+        let ended: Vec<serde_json::Value> = ended
+            .into_iter()
+            .map(|(flag, number)| json!({"name": flag, "revert": number}))
+            .collect();
         sqlx::query(
             "UPDATE device_flags SET revert_reason = NULL, revert_number = NULL
-             WHERE project = $1 AND device_id = $2 AND flag = $3 AND revert_number = $4",
+             WHERE project = $1 AND device_id = $2 AND EXISTS (SELECT 1 FROM json_each($3) j
+                 WHERE json_extract(j.value, '$.name') = device_flags.flag
+                   AND CAST(json_extract(j.value, '$.revert') AS BIGINT)
+                       = device_flags.revert_number)",
         )
         .bind(project)
         .bind(device_id)
-        .bind(&state.name)
-        .bind(ended)
+        .bind(serde_json::Value::Array(ended).to_string())
         .execute(connection)
         .await?;
     }
-    Ok(())
+    Ok(accepted)
 }
 
 /// The reverts a retry of the flag `$2` of the project `$1` takes: those on the device
@@ -784,7 +812,11 @@ pub async fn device(
     project: &str,
     device_id: &str,
 ) -> Result<Option<Device>, String> {
-    let failed = |error: sqlx::Error| format!("cannot read device {device_id}: {error}");
+    let failed = |error: sqlx::Error| {
+        // A wait that ran out is noted in the request's budget, which answers for it.
+        crate::database::ran_out(&error);
+        format!("cannot read device {device_id}: {error}")
+    };
     let Some(row) = sqlx::query(
         "SELECT d.first_check_in, d.last_check_in, d.firmware_version, d.hardware_revision,
              d.protocol_major, d.protocol_minor, d.key_ids, d.report_sequence, d.held_set,

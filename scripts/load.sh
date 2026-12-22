@@ -3,16 +3,43 @@
 # (IOF-248, IOF-249): one iof-server on a SQLite file, or several copies on one PostgreSQL
 # database, each on a port of its own on this machine, and writes the results file. The
 # copies sign with the shared test key 1 of protocol/vectors. scripts/test-load.sh runs it
-# on small fleets, and the release workflow on server/iof-load/scenarios/release.toml.
+# on small fleets, and the release workflow on server/iof-load/scenarios/release.toml and,
+# with each copy's CPU capped, on capacity.toml (IOF-408).
 #
 # Usage:
-#   scripts/load.sh <bin folder> <scenario> <results> sqlite
-#   scripts/load.sh <bin folder> <scenario> <results> postgres <database URL> <copies>
+#   scripts/load.sh [<options>] <bin folder> <scenario> <results> sqlite
+#   scripts/load.sh [<options>] <bin folder> <scenario> <results> postgres <database URL> <copies>
+#
+# Options:
+#   --cpu-quota <share>  Run each copy in a systemd scope of its own, iof-copy-<n>.scope, held
+#                        to that share of a CPU, such as 50%, and put how the quota held each
+#                        back, from its cgroup's cpu.stat, in the results. The scope is the
+#                        user's systemd manager's, unless --uid is given.
+#   --uid <user>         Make the scopes with sudo in the system's manager, which a runner
+#                        with no user manager needs, and run each copy as <user>.
 #
 # The bin folder holds the iof-server and iof-load programs. The PostgreSQL database is
 # empty, and the run leaves its tables there.
 set -euo pipefail
-usage="usage: scripts/load.sh <bin folder> <scenario> <results> sqlite | postgres <database URL> <copies>"
+usage="usage: scripts/load.sh [--cpu-quota <share> [--uid <user>]] <bin folder> <scenario> <results> sqlite | postgres <database URL> <copies>"
+quota="" uid=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cpu-quota)
+      [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      quota=$2
+      shift 2
+      ;;
+    --uid)
+      [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      uid=$2
+      shift 2
+      ;;
+    *) break ;;
+  esac
+done
+[[ -z $quota || $quota =~ ^[1-9][0-9]*%$ ]] || { echo "load: --cpu-quota is a share such as 50%" >&2; exit 2; }
+[ -z "$uid" ] || [ -n "$quota" ] || { echo "load: --uid needs --cpu-quota" >&2; exit 2; }
 if [ $# -lt 4 ]; then
   echo "$usage" >&2
   exit 2
@@ -35,9 +62,22 @@ case "$database" in
 esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
-pids=()
+# scope: the command that runs a copy in a scope of its own, and the systemctl that sees it.
+scope=() systemctl=()
+if [ -n "$quota" ] && [ -n "$uid" ]; then
+  scope=(sudo systemd-run --quiet --scope --uid="$uid" -p CPUQuota="$quota")
+  systemctl=(sudo systemctl)
+elif [ -n "$quota" ]; then
+  scope=(systemd-run --quiet --user --scope -p CPUQuota="$quota")
+  systemctl=(systemctl --user)
+fi
+pids=() units=()
 cleanup() {
-  local pid
+  local pid unit
+  # Under sudo the process started here is root's, so stopping the scope stops the copy.
+  for unit in "${units[@]}"; do
+    "${systemctl[@]}" stop "$unit" 2>/dev/null || true
+  done
   for pid in "${pids[@]}"; do
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
@@ -65,16 +105,25 @@ max_body_bytes=$((65536 + 256 * flags))
   else
     printf '%s' "$url" >"$work/url"
     secret postgres-url "$work/url"
-    printf 'postgres.url_file = "%s"\n' "$work/postgres-url"
+    printf 'postgres.url_file = "%s"\npostgres.connections = %s\n' "$work/postgres-url" 8
   fi
   printf '[signer]\nkind = "file"\npath = "%s"\nkey_id = 1\n' "$work/signing.pem"
 } >"$work/iof.toml"
 "$bin/iof-server" init "$work/iof.toml" load-operator >"$work/operator-key"
 
+
 servers=()
 for copy in $(seq "$copies"); do
   log="$work/server-$copy.log"
-  "$bin/iof-server" serve "$work/iof.toml" 2>"$log" &
+  unit="iof-copy-$copy.scope"
+  if [ -n "$quota" ]; then
+    # A scope of that name left failed by an earlier run would refuse this one.
+    "${systemctl[@]}" reset-failed "$unit" 2>/dev/null || true
+    units+=("$unit")
+    "${scope[@]}" --unit="$unit" "$bin/iof-server" serve "$work/iof.toml" 2>"$log" &
+  else
+    "$bin/iof-server" serve "$work/iof.toml" 2>"$log" &
+  fi
   pids+=("$!")
   address=""
   for _ in $(seq 600); do
@@ -88,7 +137,20 @@ for copy in $(seq "$copies"); do
     cat "$log" >&2
     exit 1
   fi
-  servers+=(--server "$address" --server-pid "${pids[-1]}")
+  if [ -z "$quota" ]; then
+    servers+=(--server "$address" --server-pid "${pids[-1]}")
+    continue
+  fi
+  # The scope holds the copy alone; with sudo, the process started here is sudo's.
+  group="$("${systemctl[@]}" show -p ControlGroup --value "$unit")"
+  cgroup="/sys/fs/cgroup$group"
+  pid="$(head -n 1 "$cgroup/cgroup.procs" 2>/dev/null || true)"
+  if [ -z "$group" ] || [ -z "$pid" ]; then
+    echo "load: copy $copy of iof-server has no process in $unit" >&2
+    exit 1
+  fi
+  [ -r "$cgroup/cpu.stat" ] || { echo "load: cannot read $cgroup/cpu.stat" >&2; exit 1; }
+  servers+=(--server "$address" --server-pid "$pid" --server-cgroup "$cgroup")
 done
 
 if [ "$database" = sqlite ]; then

@@ -179,18 +179,29 @@ async fn authenticate(
     headers: &HeaderMap,
     needs: Kind,
 ) -> Result<(Caller, bool), Response> {
-    let mut connection = app
-        .database
-        .reading()
-        .await
-        .map_err(|error| internal(&error.to_string()))?;
-    let caller = keys::authenticate(&mut connection, bearer(headers), needs)
-        .await
-        .map_err(refused)?;
-    let default = crate::projects::is_default(&mut connection, &caller.project)
-        .await
-        .map_err(|error| internal(&error.to_string()))?;
-    drop(connection);
+    let mut tries = app.database.authentication_tries();
+    let (caller, default) = loop {
+        let mut connection = app
+            .database
+            .authenticating()
+            .await
+            .map_err(|error| internal(&error.to_string()))?;
+        let caller = match keys::authenticate(&mut connection, bearer(headers), needs).await {
+            Ok(caller) => caller,
+            // A connection is not pinged before it is lent: one found broken is put aside.
+            Err(keys::Error::Database(_))
+                if tries > 0 && crate::database::broken(connection).await =>
+            {
+                tries -= 1;
+                continue;
+            }
+            Err(error) => return Err(refused(error)),
+        };
+        let default = crate::projects::is_default(&mut connection, &caller.project)
+            .await
+            .map_err(|error| internal(&error.to_string()))?;
+        break (caller, default);
+    };
     app.uses
         .note(&app.database, caller.id, crate::api::system_time())
         .await;
@@ -494,8 +505,12 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Location::Sqlite(_) => None,
         Location::Postgres(url) => Some(cluster::join(url, &signers).await?),
     };
-    let pool = crate::database::serving_pool(config.database.clone(), Some(config.request_timeout))
-        .await?;
+    let pool = crate::database::serving_pool(
+        config.database.clone(),
+        Some(config.request_timeout),
+        config.connections,
+    )
+    .await?;
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
     refuse_a_second_default_signer(&pool, &signers).await?;
     let mapped_projects: Vec<Option<String>> = config
@@ -520,6 +535,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             signing: signers.signing(),
         },
     );
+    crate::database::open_beside(plugins.snapshots(), plugins.reads()).await?;
     // Before the plugins: each applies to the installs that follow. A copy that does not
     // share a PostgreSQL install's settings stops here, with nothing written.
     let (require, maximum) = (config.require_plugin_signatures, config.plugin_maximum);
@@ -752,6 +768,7 @@ mod tests {
         Config {
             listen: "127.0.0.1:0".parse().unwrap(),
             database: Location::Sqlite("iof.db".into()),
+            connections: 1,
             max_body_bytes: 100,
             request_timeout: timeout,
             database_wait: timeout / 2,

@@ -29,6 +29,11 @@ pub struct Scenario {
     pub disable_after_seconds: u64,
     /// How long the measured run lasts.
     pub duration_seconds: u64,
+    /// Whether the scenario offers more check-ins than the servers serve, to find their
+    /// ceiling (IOF-408). Then a check-in refused with 503 is expected, the disable is tried
+    /// again while it is refused, and a device may end the run without the set that disables
+    /// the flag; otherwise any of them fails the run.
+    pub overload: bool,
 }
 
 impl Scenario {
@@ -131,7 +136,7 @@ mod tests {
         format!(
             "name = \"t\"\ndevices = {devices}\nflags = 3\ninterval_seconds = 10\n\
              changing_share = {changing}\nreconnecting_share = 0.25\ngap_seconds = 30\n\
-             disable_after_seconds = 20\nduration_seconds = 50\n"
+             disable_after_seconds = 20\nduration_seconds = 50\noverload = false\n"
         )
     }
 
