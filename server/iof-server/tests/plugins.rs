@@ -126,6 +126,10 @@ async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
             "\\\"interface\\\":\\\"0.5.0\\\",",
             "built for version 0.5.0 of the plugin interface",
         ),
+        (
+            "\\\"interface\\\":\\\"0.6.0\\\",",
+            "built for version 0.6.0 of the plugin interface",
+        ),
     ] {
         let said = install
             .refused(

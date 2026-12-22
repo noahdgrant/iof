@@ -119,7 +119,7 @@ CMD ["start.sh"]
 FROM ghcr.io/dexidp/dex:v2.44.0@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86 AS dex
 
 # The demo image, iof-demo (docs/demo.md, samples/demo): both programs as they are
-# released, with the web UI, Dex to sign in with, the rollout schedules plugin, people at each
+# released, with the web UI, Dex to sign in with, the rollout schedules plugin, people with each
 # role, teams, sample flags, a device field and a flag field, and simulated devices.
 # NOT FOR PRODUCTION: it serves plain HTTP, its server says so in its log and on every page,
 # and each start makes its keys and secrets anew.

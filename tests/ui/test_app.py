@@ -41,7 +41,7 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
     assert app.page.url == f"{app.server.url}/flags?q=boot"
     expect(app.page.get_by_label("Search")).to_have_value("boot")
     expect(app.names()).to_have_text(["fast-boot"])
-    expect(app.account()).to_contain_text("Ada Admin (project admin)")
+    expect(app.account()).to_contain_text("Ada Admin Project admin")
 
     app.settle()
     app.settings()
@@ -473,7 +473,7 @@ def test_a_person_with_a_role_only_in_another_project_goes_to_it(app, server):
 
     app.listed()
     assert app.page.url == f"{server.url}/flags?project=meters"
-    expect(app.account()).to_contain_text("Nia Nobody (viewer)")
+    expect(app.account()).to_contain_text("Nia Nobody Viewer")
     app.check("role-elsewhere")
 
 
@@ -517,7 +517,7 @@ def test_no_flags_and_a_viewer(app, server):
     app.sign_in(VIEWER)
 
     expect(app.page.get_by_role("main")).to_contain_text("No active flags.")
-    expect(app.account()).to_contain_text("Vic Viewer (viewer)")
+    expect(app.account()).to_contain_text("Vic Viewer Viewer")
     app.check("no-flags")
 
 
@@ -528,7 +528,7 @@ def test_a_person_with_no_role_is_told_what_they_need(app, server):
     app.sign_in(NOBODY)
 
     expect(app.page.get_by_role("alert")).to_contain_text("has no role")
-    expect(app.account()).to_contain_text("Nia Nobody (no role)")
+    expect(app.account()).to_contain_text("Nia Nobody No role")
     app.check("no-role")
 
 

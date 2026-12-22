@@ -5,7 +5,7 @@
 //! A role grants a fixed set of permissions, which stay inside the server: a route checks
 //! one and a refusal names it. An editor changes only the flags they or one of their teams
 //! own. Each check returns the refusal sentence, which names what was needed and what the
-//! caller has. Flags are readable at every role, so ownership is checked once the flag is
+//! caller has. Flags are readable whatever the role, so ownership is checked once the flag is
 //! found.
 
 use serde::{Deserialize, Serialize};

@@ -23,6 +23,3 @@ const ROLES: Record<Role, string> = { viewer: "Viewer", editor: "Editor", projec
 
 /** A role in words, as a list or a form shows it. */
 export const roleWords = (role: Role | null) => (role === null ? "No role" : ROLES[role]);
-
-/** Who the person is here: a system admin as one, or else their role in the project. */
-export const standing = ({ system_admin, role }: Session): string => (system_admin ? "system admin" : roleWords(role).toLowerCase());

@@ -142,7 +142,7 @@ Migration `0043` (SQLite) and `0030` (PostgreSQL) give each key, person's access
 
 ### Each route
 
-A route first fixes the project of the call and the caller's role in it, as the [projects design](projects.md) says. It then checks the role or permission, then, for a change to a flag by an editor, that the flag exists and that the editor owns it. The first is decided before IoF reads what the request names. Flags are readable at every role, so a 404 for a missing flag tells a caller nothing new.
+A route first fixes the project of the call and the caller's role in it, as the [projects design](projects.md) says. It then checks the role or permission, then, for a change to a flag by an editor, that the flag exists and that the editor owns it. The first is decided before IoF reads what the request names. Flags are readable whatever the role, so a 404 for a missing flag tells a caller nothing new.
 
 **Role** is the least role the route needs; a system admin passes every check a project admin does. "Owned" means an editor needs ownership of the flag, and a project admin does not.
 

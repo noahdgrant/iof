@@ -61,7 +61,7 @@ status="$(curl -s -o "$work/page" -w '%{http_code}' "$web/flags")"
 [ "$status" = 200 ] && grep -q '<meta name="iof-not-for-production" content="true"' "$work/page" ||
   fail "GET /flags answered $status with no banner: $(cat "$work/page")"
 
-# Each person of the list signs in, at their role, and the log and the guide name them.
+# Each person of the list signs in, with their role, and the log and the guide name them.
 iof() { docker exec "$container" iof "$@"; }
 while read -r name role team; do
   email="$name@example.com"
@@ -253,4 +253,4 @@ PY
 iof flag retry rapid-sync >/dev/null
 until_by "$((SECONDS + 60))" holds retried ||
   fail "a retry of rapid-sync does not end as its description says: $(cat "$work/problems")"
-echo "demo: the image serves its web UI, signs in each person at their role, and its devices run each flag as its guide says"
+echo "demo: the image serves its web UI, signs in each person with their role, and its devices run each flag as its guide says"

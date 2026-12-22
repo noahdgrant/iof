@@ -7,8 +7,9 @@ import { useState, type ReactNode } from "react";
 import logoDark from "../../../docs/assets/logo-dark.svg";
 import { ApiError } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
+import { RoleBadge } from "../components/role-badge.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu.tsx";
-import { standing, useSession } from "../lib/person.ts";
+import { useSession } from "../lib/person.ts";
 import { usePlaceEntries } from "../plugin-actions/places.ts";
 import { signInPage } from "../signin/back.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
@@ -148,7 +149,7 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
             className="mt-auto flex flex-col items-start gap-1.5 border-t border-nav-line px-2 pt-3 text-xs text-nav-ink-muted"
           >
             <span className="break-words">
-              {data.name} ({standing(data)})
+              {data.name} <RoleBadge role={data.role} systemAdmin={data.system_admin} />
             </span>
             <SettingsMenu csrf={data.csrf} onShortcuts={() => setOpen("shortcuts")} />
           </div>

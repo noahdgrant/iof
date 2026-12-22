@@ -252,7 +252,7 @@ fn no_command_has_a_replaced_verb() {
     }
 }
 
-/// #656: four fixed roles replace custom roles, and a system admin an install admin, with no
+/// Four fixed roles replace custom roles, and a system admin an install admin, with no
 /// alias for the old commands or their flags.
 #[test]
 fn roles_and_install_admins_are_gone() {
@@ -268,6 +268,10 @@ fn roles_and_install_admins_are_gone() {
     }
     for old in [
         &["iof", "key", "create", "bob", "operator"][..],
+        &["iof", "key", "create", "bob", "member"],
+        &["iof", "key", "set", "3", "member"],
+        &["iof", "person", "set", "2", "member"],
+        &["iof", "plugin", "grant", "watch", "--role", "member"],
         &["iof", "key", "create", "bob", "install-admin"],
         &["iof", "key", "create", "bob", "system-admin"],
         &["iof", "key", "set", "3", "admin"],

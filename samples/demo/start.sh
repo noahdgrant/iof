@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the demo image runs (docs/demo.md): iof-server with its web UI, Dex as the OIDC
-# provider people sign in with, the rollout schedules plugin, people at each role,
+# provider people sign in with, the rollout schedules plugin, people with each role,
 # two teams, a device field and a flag field, simulated devices checking in, and sample
 # flags that each show one thing IoF does on them. NOT FOR PRODUCTION: every start makes new
 # keys, secrets, a new database and new devices, and keeps none of them.
@@ -75,7 +75,7 @@ start_server "http://127.0.0.1:$port"
 tail -n +1 -f "$dir/server.log" &
 pids+=($!)
 
-# The teams that own the flags, and the people, each at their role and in their team. IoF
+# The teams that own the flags, and the people, each with their role and in their team. IoF
 # knows a person once they have signed in, so the start signs each in once itself.
 declare -A team
 for name in firmware radio; do team[$name]="$(iof team create "$name" | field 'answer["id"]')"; done

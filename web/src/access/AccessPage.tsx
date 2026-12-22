@@ -4,14 +4,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useState, type ReactNode } from "react";
 
-import { answered, operator, type Role, type Session } from "../api/client.ts";
+import { answered, operator, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
+import { RoleBadge } from "../components/role-badge.tsx";
 import { RowMenu, type RowChange } from "../components/row-menu.tsx";
 import { ShownOnce } from "../components/secret.tsx";
-import { Badge, type Kind } from "../components/ui/badge.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { shownRole, type Holder, type Key, type Person } from "./describe.ts";
@@ -40,14 +40,11 @@ const Named = ({ name, id, title = name }: { name: string; id: number; title?: s
   </div>
 );
 
-/** The badge colour of each role, one for each. */
-const BADGES: Record<Role, Kind> = { viewer: "info", editor: "good", project_admin: "warn" };
-
-function RoleOf({ holder }: { holder: Holder & { kind?: Key["kind"] } }) {
-  const role = shownRole(holder);
-  if (holder.system_admin) return <Badge kind="crit">{role}</Badge>;
-  return <Badge kind={holder.role === null ? "neutral" : BADGES[holder.role]}>{role}</Badge>;
-}
+const RoleOf = ({ holder }: { holder: Holder & { kind?: Key["kind"] } }) => (
+  <RoleBadge role={holder.role} systemAdmin={holder.system_admin}>
+    {shownRole(holder)}
+  </RoleBadge>
+);
 
 /** The column that says what a person or a key may do in the project. */
 const roles = <Row extends Holder & { kind?: Key["kind"] }>() =>

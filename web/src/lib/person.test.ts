@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Session } from "../api/client.ts";
-import { admin, roleWords, mayOnFlag, standing } from "./person.ts";
+import { admin, roleWords, mayOnFlag } from "./person.ts";
 
 const EDITOR = ["devices.read", "change-log.read", "flags.set", "flags.disable"];
 const session = (given: Partial<Session>) => ({ role: "editor", permissions: EDITOR, system_admin: false, ...given }) as Session;
@@ -30,10 +30,4 @@ it("names each role in words, and no role as none", () => {
     "Project admin",
     "No role",
   ]);
-});
-
-it("says who the person is here: a system admin as one, then their role in the project", () => {
-  expect(standing(session({}))).toBe("editor");
-  expect(standing(session({ role: null, permissions: [] }))).toBe("no role");
-  expect(standing(session({ role: "project_admin", system_admin: true }))).toBe("system admin");
 });

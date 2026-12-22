@@ -604,11 +604,11 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     assert_eq!(count(&mut connection, "sessions").await, 1);
 }
 
-/// The roles migration gives each key, person's access and plugin grant the role
+/// The access migrations give each key, person's access and plugin grant the role
 /// nearest its old role and limits that grants no more than it had (IOF-233). The
 /// PostgreSQL migration makes the same choices.
 #[tokio::test]
-async fn the_roles_migration_gives_each_role_and_limit_a_role() {
+async fn the_access_migrations_give_each_old_role_and_limit_a_role() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("iof.db");
     let earlier = dir.path().join("earlier");
@@ -750,6 +750,84 @@ async fn the_roles_migration_gives_each_role_and_limit_a_role() {
     .await
     .unwrap();
     assert_eq!(roles, 0);
+}
+
+/// The roles migration rewrites what the change logs say a key, a person or a plugin was
+/// given: a `level` becomes a `role`, `member` becomes `editor`, and no level stays no role
+/// (requirements/iof/decisions/2026-12-22-roles-and-editors.md). Other entries are left.
+#[tokio::test]
+async fn the_roles_migration_names_the_role_in_each_old_change_log_entry() {
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let location = test_database::database(dir.path());
+    let mut connection = database::open(&location).await.unwrap();
+    let (mut before, roles) = match &location {
+        Location::Sqlite(_) => (sqlx::migrate!(), 45),
+        Location::Postgres(_) => (sqlx::migrate!("./migrations-postgres"), 32),
+    };
+    before.migrations = before
+        .iter()
+        .filter(|migration| migration.version < roles)
+        .cloned()
+        .collect();
+    before.run(&mut connection).await.unwrap();
+    run(
+        &mut connection,
+        r#"INSERT INTO change_log (id, at, key_name, action, detail) VALUES
+            (1, 1, 'boss', 'create_key', '{"id":2,"kind":"operator","level":"member","name":"ci"}'),
+            (2, 1, 'boss', 'create_key', '{"id":3,"kind":"connector","level":null,"name":"fleet"}'),
+            (3, 1, 'boss', 'set_key_access', '{"id":2,"level":"project_admin","name":"ci"}'),
+            (4, 1, 'boss', 'set_person_access', '{"id":1,"level":"member","name":"ada"}'),
+            (5, 1, 'boss', 'set_person_access', '{"id":1,"level":null,"name":"ada"}'),
+            (6, 1, 'boss', 'set_state', '{"flag":"radio","level":"member"}');
+        INSERT INTO install_log (id, at, by_name, by_kind, by_id, action, detail) VALUES
+            (1, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":true,"level":"member","projects":["default"]},"name":"watch"}'),
+            (2, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":false,"level":null,"projects":[]},"name":"watch"}'),
+            (3, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":false,"level":"viewer","projects":[]},"name":"watch"}');"#,
+    )
+    .await
+    .unwrap();
+    drop(connection);
+
+    database::migrate(&location).await.unwrap();
+
+    let mut connection = database::open(&location).await.unwrap();
+    let details = |rows: Vec<String>| -> Vec<serde_json::Value> {
+        rows.iter()
+            .map(|detail| serde_json::from_str(detail).unwrap())
+            .collect()
+    };
+    let changes: Vec<String> = sqlx::query_scalar("SELECT detail FROM change_log ORDER BY id")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(
+        details(changes),
+        [
+            json!({"id": 2, "kind": "operator", "role": "editor", "name": "ci"}),
+            json!({"id": 3, "kind": "connector", "role": null, "name": "fleet"}),
+            json!({"id": 2, "role": "project_admin", "name": "ci"}),
+            json!({"id": 1, "role": "editor", "name": "ada"}),
+            json!({"id": 1, "role": null, "name": "ada"}),
+            json!({"flag": "radio", "level": "member"}),
+        ]
+    );
+    let installs: Vec<String> = sqlx::query_scalar("SELECT detail FROM install_log ORDER BY id")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(
+        details(installs),
+        [
+            json!({"grant": {"clock": true, "role": "editor", "projects": ["default"]}, "name": "watch"}),
+            json!({"grant": {"clock": false, "role": null, "projects": []}, "name": "watch"}),
+            json!({"grant": {"clock": false, "role": "viewer", "projects": []}, "name": "watch"}),
+        ]
+    );
 }
 
 /// A percentage is stored as its text, for all devices or a group (design/percentage.md).

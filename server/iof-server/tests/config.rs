@@ -401,6 +401,13 @@ fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
         (
             format!(
                 "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
+                 role = \"member\"\n"
+            ),
+            "unknown variant `member`",
+        ),
+        (
+            format!(
+                "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
                  role = \"operator\"\n"
             ),
             "unknown variant `operator`",

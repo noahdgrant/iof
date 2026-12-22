@@ -1874,7 +1874,7 @@ fn person_list_and_set_change_a_persons_access() {
     );
 }
 
-/// #656: no key or person is limited to groups or to its own flags: those flags are gone.
+/// No key or person is limited to groups or to its own flags: those flags are gone.
 #[test]
 fn a_limit_to_groups_or_owned_flags_is_a_usage_mistake() {
     let server = Server::start();

@@ -868,7 +868,7 @@ async fn a_malformed_limit_is_refused() {
 
 // Disable and enable: IOF-34, IOF-70, IOF-71, IOF-72.
 
-/// A flag set on at every role on d1, through the group "lab", then disabled.
+/// A flag set on at every level on d1, through the group "lab", then disabled.
 async fn disabled_everywhere(api: &Api) {
     api.create_flag("new-radio").await;
     api.device(
@@ -3403,6 +3403,17 @@ async fn the_old_role_and_limit_fields_are_refused() {
             "/v1/people/1/access",
             Method::PUT,
             json!({"role": "operator"}),
+        ),
+        (
+            "/v1/keys",
+            Method::POST,
+            json!({"name": "k", "kind": "operator", "role": "member"}),
+        ),
+        ("/v1/keys/1/access", Method::PUT, json!({"role": "member"})),
+        (
+            "/v1/people/1/access",
+            Method::PUT,
+            json!({"role": "member"}),
         ),
     ];
 
