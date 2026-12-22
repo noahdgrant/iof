@@ -4,7 +4,13 @@
 # and the integrator's skill.
 # Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
 # the server, postgres, ui and image parts build and start the server with it.
+# Nor does a change to the operator API's routes under server/iof-server/src/api/ alone, or to
+# the migrations: this part sets flags and reads devices through src/api.rs, which still runs
+# it, and starts on a new database, while the server and postgres parts test every route and
+# migration, on a new database and an upgraded one. A push runs every part.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/migrations(-postgres)?/
+!^server/iof-server/src/api/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^\.github/actions/rust-cache/
 ^\.github/workflows/check-connectors\.yml$

@@ -2,6 +2,10 @@
 # server part checks them.
 # The server these build holds IoF's guides, docs/*.md, and release notes, CHANGELOG.md. CI leaves them to the server part,
 # which checks them.
+# The server these build holds the operator API's routes under src/api/ and the migrations.
+# CI leaves them to the server and postgres parts, which check them.
 ^CHANGELOG\.md$
 ^docs/[^/]+\.md$
+^server/iof-server/migrations(-postgres)?/
+^server/iof-server/src/api/
 ^server/iof-server/src/ui(\.rs$|/)

@@ -19,11 +19,15 @@ failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
 known=" docs protocol core rust-agent baremetal freertos threadx nuttx linux zephyr esp-idf esp-idf-host server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz web ui postgres "
+# The parts that run devices or connectors against the server, beside those in `known`, which
+# a case made with server_case names too.
+devices=" flag-sync linux-sample nuttx-sample baremetal-sample threadx-sample freertos-sample "
+devices+="rust-agent-sample esp-idf-sample poor-link load aws-shadow azure-twin quickstart demo "
 
-# only_known <parts>: those of them that are in `known`.
+# only_known <parts> [<more parts>]: those of them that are in `known`, or in the second list.
 only_known() {
   local part
-  for part in $1; do [[ "$known" != *" $part "* ]] || echo "$part"; done
+  for part in $1; do [[ "$known${2:-}" != *" $part "* ]] || echo "$part"; done
 }
 
 # expect <case> <want> <got>
@@ -61,6 +65,16 @@ case_() {
   local got
   got="$(parts "$name" "$@")"
   expect "$name" "$(only_known "$want")" "$(only_known "$got")"
+}
+
+# server_case <name> <want, one part per line> <changed file>...: as case_, but the parts in
+# `devices` count too.
+server_case() {
+  local name=$1 want=$2
+  shift 2
+  local got
+  got="$(parts "$name" "$@")"
+  expect "$name" "$(only_known "$want" "$devices")" "$(only_known "$got" "$devices")"
 }
 
 # only <name> <want, every part it runs> <changed file>...
@@ -138,6 +152,18 @@ case_ tcp $'conformance\nearlier-connectors\ntcp\nend-to-end' connectors/tcp/ada
 case_ serial $'conformance\nearlier-connectors\ntcp\nend-to-end' connectors/serial/adapter.py
 case_ server $'server\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/main.rs
+# The operator API's routes under src/api/ and the migrations run no part that runs devices or
+# connectors against the server: the server and postgres parts test them, and the image holds
+# the server. The design's tables quote the templates' routes, so docs runs too.
+server_case operator-api $'docs\nserver\npostgres\nimage' server/iof-server/src/api/templates.rs
+server_case migration $'server\npostgres\nimage' server/iof-server/migrations/0048_x.sql \
+  server/iof-server/migrations-postgres/0048_x.sql
+# What a device or a connector meets still runs each part that runs one: the sets a check-in
+# takes.
+server_case device-facing "$(printf '%s\n' server postgres flag-sync conformance earlier-connectors \
+  linux-sample nuttx-sample baremetal-sample threadx-sample freertos-sample rust-agent-sample \
+  esp-idf-sample poor-link load mqtt aws-shadow azure-twin ble-gateway ble-android image \
+  quickstart demo end-to-end)" server/iof-server/src/sets.rs
 case_ fuzz-target 'fuzz' tests/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 # Jobs of many parts install with it, so a change to it must run in each of them.
