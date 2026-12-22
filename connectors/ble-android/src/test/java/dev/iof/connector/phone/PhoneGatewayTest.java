@@ -529,6 +529,26 @@ class PhoneGatewayTest {
     }
 
     @Test
+    void after503WithRetryAfterTheNextCallWaitsAtLeastThatLong() throws Exception {
+        iof.answer(503, "", "1").set(7);
+        Settings settings = settings(iof.url()).attempts(2).retry(Duration.ofMillis(1)).build();
+
+        new PhoneGateway(settings, store, clock).contact(new EmulatedDevice("dev-1").connect());
+
+        List<StubIof.Call> calls = iof.calls();
+        assertEquals(2, calls.size());
+        assertTrue(calls.get(1).at - calls.get(0).at >= Duration.ofSeconds(1).toNanos());
+    }
+
+    @Test
+    void retryAfterIsReadOnlyAsWholeSeconds() {
+        assertEquals(3000, IofClient.retryAfterMillis(" 3 "));
+        assertEquals(0, IofClient.retryAfterMillis("Wed, 21 Oct 2026 07:28:00 GMT"));
+        assertEquals(0, IofClient.retryAfterMillis("-1"));
+        assertEquals(0, IofClient.retryAfterMillis(null));
+    }
+
+    @Test
     void aRedirectIsNotFollowedSoTheKeyStaysAtIofsUrl() throws Exception {
         try (StubIof elsewhere = new StubIof()) {
             elsewhere.answer(200, "{}");

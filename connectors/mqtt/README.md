@@ -61,7 +61,7 @@ For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}`
 - **400**: it publishes to the device's `refusal` topic and drops the report.
 - **413, 414**: the report, or the device ID in the URL, is larger than IoF takes. The protocol design does not list these, and keeps a report until 200 or 400, so the connector logs an error, stops calling IoF for that device until restarted, and keeps the check-ins it already had in memory. It drops and logs the device's later check-ins, so they cannot pile up; until the restart, the device gets no flag set, not even one that disables a flag. Other devices go on. Keep `--max-packet-bytes` small enough that a report's base64, about 4/3 of its size, fits IoF's body limit, and devices never meet 413.
 - **401, 403**: it logs that the key is wrong or revoked and stops calling IoF until restarted. It keeps the check-ins it had not delivered, in memory, and drops and logs later ones, so they cannot pile up.
-- **429, 5xx, no answer**: it keeps the report and calls again, waiting `--retry-ms` and then twice as long each time, up to `--retry-max-ms`, until IoF answers.
+- **429, 5xx, no answer**: it keeps the report and calls again, waiting `--retry-ms` and then twice as long each time, up to `--retry-max-ms`, until IoF answers. A wait is never shorter than the answer's `Retry-After`, in whole seconds.
 - **Any other answer**, such as 404 or a redirect: the same as 401. The protocol design does not list it, so the operator has to look.
 
 It does not follow redirects, so the key goes only to `--iof-url`. Check-ins wait only in the connector's memory once the broker has handed them over, so a restart loses every check-in IoF has not yet answered with 200 or 400.

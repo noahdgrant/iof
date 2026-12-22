@@ -20,7 +20,8 @@ import org.slf4j.LoggerFactory;
 /**
  * The connector interface's check-in call, {@code POST /connector/v1/devices/{device_id}/check-ins},
  * as the protocol design defines it. A failure that can pass on its own (no answer, 429 or a
- * 5xx) is tried again, waiting twice as long each time, up to the number of attempts given.
+ * 5xx) is tried again, waiting twice as long each time, up to the number of attempts given. An
+ * answer's {@code Retry-After} makes the wait before the next attempt longer, never shorter.
  */
 public final class IofClient {
 
@@ -122,6 +123,7 @@ public final class IofClient {
                     .POST(HttpRequest.BodyPublishers.ofString(body(deviceId, report), StandardCharsets.UTF_8))
                     .build();
             String failure;
+            Duration retryAfter = Duration.ZERO;
             try {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
                 int status = response.statusCode();
@@ -129,6 +131,7 @@ public final class IofClient {
                     return answer(deviceId, status, response.body());
                 }
                 failure = "IoF answered " + status;
+                retryAfter = retryAfter(response.headers().firstValue("Retry-After").orElse(null));
             } catch (IOException e) {
                 failure = "IoF did not answer: " + e;
             } catch (InterruptedException e) {
@@ -140,13 +143,26 @@ public final class IofClient {
                 return new Answer(Outcome.FAILED, null);
             }
             try {
-                Thread.sleep(wait.toMillis());
+                // A server that turns a fleet away answers 503 with Retry-After, so calling
+                // sooner would only add to what it can't serve.
+                Thread.sleep(Math.max(wait.toMillis(), retryAfter.toMillis()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return new Answer(Outcome.FAILED, null);
             }
             wait = wait.multipliedBy(2);
         }
+    }
+
+    /**
+     * How long a {@code Retry-After} value says to wait, when it is a whole number of seconds,
+     * as IoF sends; zero for none, or for an HTTP date, which IoF never sends.
+     */
+    static Duration retryAfter(String value) {
+        if (value == null || !value.strip().matches("[0-9]{1,18}")) {
+            return Duration.ZERO;
+        }
+        return Duration.ofSeconds(Long.parseLong(value.strip()));
     }
 
     private String body(String deviceId, byte[] report) {

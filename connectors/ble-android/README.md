@@ -39,7 +39,7 @@ Your app scans, asks for the Bluetooth permissions, and decides when the gateway
 | `iofUrl` | IoF's base URL, `http` or `https` with no query or fragment. Android refuses plain `http` unless your app allows it |
 | `connectorKey` | The connector key. Keep it in the Android Keystore, give each phone its own, and revoke a lost phone's |
 | `attempts` | How many times to make one check-in call before leaving it for later |
-| `retry` | The wait before calling again after 429, 5xx or no answer. Each wait doubles |
+| `retry` | The wait before calling again after 429, 5xx or no answer. Each wait doubles, and is never shorter than the answer's `Retry-After` |
 | `timeout` | How long to wait for IoF to answer one call |
 | `linger` | How long to keep a connection open for the device's next message |
 | `maxReportBytes` | The largest report to take from a device |

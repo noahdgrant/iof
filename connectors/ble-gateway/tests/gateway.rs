@@ -267,6 +267,45 @@ async fn iof_answering_503_is_called_again() {
 }
 
 #[tokio::test]
+async fn after_a_503_with_retry_after_the_call_waits_at_least_that_long() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let times = calls.clone();
+    let app = Router::new().route(
+        "/connector/v1/devices/{id}/check-ins",
+        post(move || async move {
+            let mut times = times.lock().unwrap();
+            times.push(std::time::Instant::now());
+            use axum::response::IntoResponse;
+            if times.len() == 1 {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [("retry-after", "1")],
+                    "{}",
+                )
+                    .into_response()
+            } else {
+                (StatusCode::OK, "{}").into_response()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let iof = Iof::new(Settings {
+        iof_url: IofUrl::new(&url).unwrap(),
+        connector_key: ConnectorKey::new("k").unwrap(),
+        attempts: 2,
+        retry: Duration::from_millis(1),
+        timeout: Duration::from_secs(5),
+        fields: DeviceFields::new(device_fields),
+    });
+    assert_eq!(iof.check_in("dev-1", None).await, Ok(Answer::Nothing));
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1] - calls[0] >= Duration::from_secs(1));
+}
+
+#[tokio::test]
 async fn a_call_that_fails_every_attempt_tells_the_device_nothing() {
     let stub = stub(vec![(503, "{}".to_owned())]).await;
     let network = gateway(iof(&stub, "k", 2));

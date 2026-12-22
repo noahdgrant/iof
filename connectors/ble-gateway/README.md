@@ -25,7 +25,7 @@ IOF_CONNECTOR_KEY=iof_connector_... target/release/iof-ble-gateway --bluez \
 |---|---|
 | `--iof-url URL` | IoF's base URL, `http` or `https` with no query or fragment; the gateway calls `POST {URL}/connector/v1/devices/{device_id}/check-ins` |
 | `--attempts N` | How many times to make one check-in call before giving up on it. A report it gives up on stays pending on the device, which sends it again at its next contact |
-| `--retry-ms N` | How long to wait before calling IoF again after 429, 5xx or no answer. Each wait doubles. With BlueZ it is also the wait before connecting again to a device that refused |
+| `--retry-ms N` | How long to wait before calling IoF again after 429, 5xx or no answer. Each wait doubles, and is never shorter than the answer's `Retry-After`. With BlueZ it is also the wait before connecting again to a device that refused |
 | `--timeout-ms N` | How long to wait for IoF to answer one call |
 | `--linger-ms N` | How long to keep a connection open for the device's next message once the last was answered. The device sends a report it has just made on the open connection |
 | `--max-report-bytes N` | The largest report to take from a device. A longer one is dropped, and the device sends it again |

@@ -79,6 +79,9 @@ final class StubIof implements AutoCloseable {
             // A client reusing a connection can find the server has dropped it, which fails a
             // call the test queued an answer for.
             exchange.getResponseHeaders().set("Connection", "close");
+            if (answer.length > 2) {
+                exchange.getResponseHeaders().set("Retry-After", (String) answer[2]);
+            }
             byte[] out = ((String) answer[1]).getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders((Integer) answer[0], out.length == 0 ? -1 : out.length);
             try (OutputStream stream = exchange.getResponseBody()) {
@@ -96,6 +99,12 @@ final class StubIof implements AutoCloseable {
     /** Queues an answer; the last one queued answers every call after it. */
     synchronized StubIof answer(int status, String body) {
         answers.add(new Object[] {status, body});
+        return this;
+    }
+
+    /** Queues an answer with a {@code Retry-After}. */
+    synchronized StubIof answer(int status, String body, String retryAfter) {
+        answers.add(new Object[] {status, body, retryAfter});
         return this;
     }
 

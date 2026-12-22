@@ -23,7 +23,8 @@ pub struct Settings {
     /// The connector key, sent only as the check-in call's bearer token.
     pub connector_key: ConnectorKey,
     /// How long to wait before calling IoF again after 429, 5xx or no answer. Each wait
-    /// for the same check-in doubles.
+    /// for the same check-in doubles. An answer's `Retry-After` makes that wait longer,
+    /// never shorter.
     pub retry: Duration,
     /// The longest wait between calls for one check-in.
     pub retry_max: Duration,
@@ -134,7 +135,8 @@ struct Devices {
 enum Outcome {
     Answer(Answer),
     Nothing,
-    Retry,
+    /// Call again, after at least the `Retry-After` IoF gave, if it gave one.
+    Retry(Option<Duration>),
     Halt,
 }
 
@@ -236,13 +238,16 @@ impl Connector {
                     return;
                 }
                 match self.call(&device_id, &url, report.as_deref()).await {
-                    Outcome::Retry => {
+                    Outcome::Retry(retry_after) => {
+                        // A server that turns a fleet away answers 503 with Retry-After,
+                        // so calling sooner would only add to what it can't serve.
+                        let this_wait = retry_after.map_or(wait, |after| after.max(wait));
                         log(&format!(
                             "device {device_id:?}: will try again in {} ms",
-                            wait.as_millis()
+                            this_wait.as_millis()
                         ));
                         tokio::select! {
-                            () = tokio::time::sleep(wait) => {}
+                            () = tokio::time::sleep(this_wait) => {}
                             _ = stopped.wait_for(|stopped| *stopped) => {}
                         }
                         wait = (wait * 2).min(inner.settings.retry_max);
@@ -292,11 +297,12 @@ impl Connector {
         let answered = match sent {
             Ok(response) => {
                 let status = response.status().as_u16();
-                response.bytes().await.map(|body| (status, body))
+                let after = retry_after(response.headers());
+                response.bytes().await.map(|body| (status, after, body))
             }
             Err(error) => Err(error),
         };
-        let (status, body) = match answered {
+        let (status, after, body) = match answered {
             Ok(answered) => answered,
             // IoF's URL and the key are checked types and the device's URL was checked
             // before its check-in was queued, so a call the client still cannot make is
@@ -311,7 +317,7 @@ impl Connector {
                 log(&format!(
                     "device {device_id:?}: IoF did not answer ({error})"
                 ));
-                return Outcome::Retry;
+                return Outcome::Retry(None);
             }
         };
         match status {
@@ -348,7 +354,7 @@ impl Connector {
             ),
             429 | 500..=599 => {
                 log(&format!("device {device_id:?}: IoF answered {status}"));
-                Outcome::Retry
+                Outcome::Retry(after)
             }
             // 401 and 403 mean the key is wrong or revoked. Any other answer is one the
             // protocol does not list, and repeating it would hide it. Either way the
@@ -397,6 +403,13 @@ fn flag_set(body: &[u8]) -> Option<Option<Vec<u8>>> {
         None | Some(serde_json::Value::Null) => Some(None),
         Some(encoded) => STANDARD.decode(encoded.as_str()?).ok().map(Some),
     }
+}
+
+/// How long an answer's `Retry-After` says to wait, when it gives a whole number of
+/// seconds, as IoF does. An HTTP date, which IoF never sends, is ignored.
+fn retry_after(headers: &http::HeaderMap) -> Option<Duration> {
+    let seconds = headers.get(http::header::RETRY_AFTER)?.to_str().ok()?;
+    seconds.trim().parse().ok().map(Duration::from_secs)
 }
 
 /// The sentence an error answer carries, `{"error": "<sentence>"}`.

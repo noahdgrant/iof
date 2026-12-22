@@ -247,7 +247,9 @@ Authorization: Bearer <connector key>
 | 200 | Delivers any flag set |
 | 400 | Drops the report: it is malformed or names another device |
 | 401, 403 | Stops and alerts its operator |
-| 429, 5xx, no answer | Keeps the report and tries again, at the next check-in at the latest |
+| 429, 5xx, no answer | Keeps the report and tries again, at the next check-in at the latest, and no sooner than an answer's `Retry-After` says |
+
+A server past what it can serve answers 503 with `Retry-After`, a whole number of seconds ([server decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)). Every connector IoF includes, and `iof-client`, waits at least that long before it sends the check-in or request again, so a fleet that is turned away does not add to the overload. An HTTP date in `Retry-After`, which IoF never sends, is ignored.
 
 A connector must:
 
