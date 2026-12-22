@@ -65,7 +65,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 | Constraint | Source |
 |---|---|
 | A flag set is built per device and signed with one key | Protocol design, IOF-37 |
-| Set numbers only increase, from the server's clock and the last number issued | Protocol design |
+| Set numbers only increase: on SQLite from the server's clock and the last number issued, on PostgreSQL from a sequence started at the clock ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)) | Protocol design |
 | A change reaches a device only at its next check-in | IOF-35 |
 | Operators run IoF themselves, with no outside service | IOF-56 |
 | A signing service may be slow or unreachable | IOF-134 |
@@ -382,7 +382,7 @@ SQLite tables, created by forward-only migrations:
 | `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether a system admin key, role, and when it was last used, noted at most once a minute |
 | `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
 | `change_log_flags` | The flags each import or narrowing of many flags changed, by its entry in the change log |
-| `meta` | The last set number issued, for every project, and the one up to which a set not yet stored is decided again |
+| `meta` | On SQLite, the last set number issued, for every project, and the one up to which a set not yet stored is decided again. On PostgreSQL the numbers come from the sequence `set_numbers`, and each project keeps the second as `projects.outdated_through` ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)) |
 
 Each table a project owns has a `project` column that begins its keys.
 
@@ -400,7 +400,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 #### Reads beside check-ins
 
-Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags, and of [an import](import.md#the-counts), give way to the others after each slice of the fleet.
+On SQLite requests take one database connection in turn, so none sees what another is in the middle of. On PostgreSQL a transaction that writes takes the install's turn and its project's, each shared or alone, so a project's check-ins run at once and its changes do not run beside them, and a route that only reads sees one moment ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)). Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags, and of [an import](import.md#the-counts), give way to the others after each slice of the fleet.
 
 What a plugin's call only reads takes no turn either, so it does not wait behind check-ins' commits: the plugin's row, the check that it is still on and granted, and its storage. These reads are of a row or two, and run on up to four connections of their own for each copy, which can only read, so none waits for a count of the fleet ([decision and measurement](lookup/decisions/2026-12-21-unchanged-answers-and-plugin-reads.md)). A host function that changes something checks and writes in its turn.
 

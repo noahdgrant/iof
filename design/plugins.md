@@ -47,7 +47,7 @@ The requirements ask for a small core, with optional features as plugins that op
 
 ## Constraints
 
-- Check-ins and changes take one database connection in turn. Nothing holds it while a plugin's code runs, and what a call only reads runs [beside it](server.md#reads-beside-check-ins).
+- On SQLite check-ins and changes take one database connection in turn; on PostgreSQL they take turns by project ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)). No transaction is open while a plugin's code runs, and what a call only reads runs [beside it](server.md#reads-beside-check-ins).
 - IoF sets no default where a wrong one is unsafe: a hook's rule is required, and IoF sets no maximum. A wrong limit is not unsafe: too low stops the plugin, which makes no change, and too high is bounded by the maximum the install sets.
 
 ## Design
