@@ -18,7 +18,8 @@ import { may as holds, mayOnFlag, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { FlagActions } from "../plugin-actions/FlagActions.tsx";
 import { CreateSchedule, MoveSchedule, type Move } from "../schedules/dialogs.tsx";
-import type { Schedule } from "../schedules/schedule.ts";
+import { FlagSchedules } from "../schedules/FlagSchedules.tsx";
+import { barred, type Schedule } from "../schedules/schedule.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
@@ -307,6 +308,15 @@ export function FlagPage() {
       </div>
 
       <FlagAttachments flag={flag} project={project} session={session.data} changes={describes("flags.create")} />
+
+      <FlagSchedules
+        flag={flag}
+        project={project}
+        session={session.data}
+        creates={Boolean(schedules?.creates) && !barred(flag)}
+        onCreate={() => setScheduling("create")}
+        ask={(schedule, move) => setScheduling({ schedule, move })}
+      />
 
       <FlagActions flag={flag} project={project} session={session.data} />
 

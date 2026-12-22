@@ -1,26 +1,27 @@
-# A flag's page gives no generic forms to a plugin whose own controls are there
+# A flag's page lists its schedules, and gives rollout schedules no generic forms
 
 | | |
 |---|---|
 | Status | Proposed |
 | Date | 2026-12-21 |
 | Author | Noah Grant |
-| Design | [web UI design](../../ui.md#a-plugins-place) |
+| Design | [web UI design](../../ui.md#a-flags-page) |
 | Requirements | IOF-230, IOF-393 |
 
 ## Decision
 
-A plugin whose own pages offer its actions, such as rollout schedules, gets no Plugin actions section on a flag's page, as it gets no generic place in the project. Its actions on a flag are offered by the page's own controls: for rollout schedules, creating, pausing, resuming and stopping a flag's schedule beside its reach bar.
+A plugin whose own pages offer its actions, such as rollout schedules, gets no Plugin actions section on a flag's page, as it gets no generic place in the project. The page's own controls offer what its actions do on a flag. For rollout schedules, those are the reach bar and a new Schedules section below the flag's settings. The section lists each of the flag's running and paused schedules, for all devices and for each group, as the Rollout schedules page does, with Pause or Resume, and Stop, for each, and Create for another group.
 
-This reverses the web UI design's "The forms for its actions offered on a flag stay on the flag's page".
+This reverses "The forms for its actions offered on a flag stay on the flag's page" in [Plugin actions where the plugin is](2026-12-18-plugin-actions-where-the-plugin-is.md).
 
 ## Context
 
-Rollout schedules offers five actions on a flag: create, pause, resume, stop and `schedule-template-for`. Each became a form of its own on every flag's page, taking most of the page below the flag's settings, and each repeated a control the page already had, as raw fields. `schedule-template-for` is what the create dialog asks to pick a schedule template; as a form it answered a question no one reading the page had asked.
+Rollout schedules offers five actions on a flag: create, pause, resume, stop and `schedule-template-for`. Each became a form of its own on every flag's page, taking most of the page below the flag's settings, with raw fields and descriptions written for the API. `schedule-template-for` is what the create dialog asks to pick a schedule template; as a form it answered a question no one reading the page had asked.
 
-The forms were kept because a generic form needs no code for a plugin. For a plugin whose controls the web UI already has, they add nothing a person can't do with those controls, and the CLI and MCP still offer every action.
+The forms also covered what the reach bar does not. The bar shows one schedule and offers Create, Pause and Resume for it. It offers no Stop, and nothing for a second schedule, such as one for a group while another runs for all devices. The Schedules section covers those with the Rollout schedules page's own parts and checks, so taking the forms away takes nothing from a person who may change the flag. A viewer loses the `schedule-template-for` form; the create dialog, `iof schedule template for` and the MCP server still answer it.
 
 ## Alternatives
 
 - **Keep the forms, folded away.** The section would stop crowding the page, but still offer each schedule change twice, one of them without the checks and words the page's own controls give.
-- **Have the plugin stop placing its actions on a flag.** The place is part of what the plugin declares to every surface; the web UI is the one that has controls of its own for it, so it is the one that leaves the forms out.
+- **Add Stop and several schedules to the reach bar.** The bar names one next step for the flag as a whole; a list of schedules, each with its own moves, is not one step.
+- **Have the plugin stop placing its actions on a flag.** The place is part of what the plugin declares to every surface, and the MCP server and `iof plugin act` use it; the web UI is the one that has controls of its own for it, so it is the one that leaves the forms out.

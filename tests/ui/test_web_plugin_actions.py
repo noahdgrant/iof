@@ -179,11 +179,3 @@ def test_a_viewer_is_offered_only_what_reads(app, probe_on):
     app.heading("new-ui")
     app.settle()
     expect(action(app, "tune")).to_have_count(0)
-
-
-def test_a_flags_page_offers_rollout_schedules_through_its_own_controls_alone(app, schedules_on):
-    app.sign_in(path="flags/new-ui", heading="new-ui")
-    # Its schedule is created, paused, resumed and stopped by the page's own controls.
-    expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
-    expect(app.page.get_by_role("main").get_by_role("button", name="Run")).to_have_count(0)
-    app.check("flag-page")

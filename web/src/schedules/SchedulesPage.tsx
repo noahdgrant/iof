@@ -18,13 +18,13 @@ import { useProject } from "../lib/project.ts";
 import { CreateSchedule, MoveSchedule, type Move } from "./dialogs.tsx";
 import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
-type Ask = (schedule: Schedule, move: Move) => void;
+export type Ask = (schedule: Schedule, move: Move) => void;
 
 /** Whether the person's level lets them set the schedule's flag where the schedule does. */
 const maySet = (session: Session, { group }: Schedule) => may(session, group === null ? "flags.set-all" : "flags.set");
 
 /** The schedule's steps in order, with the one it is at. */
-function Steps({ schedule }: { schedule: Schedule }) {
+export function Steps({ schedule }: { schedule: Schedule }) {
   return (
     <ol aria-label="Steps" className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
       {schedule.steps.map(({ percent, wait_seconds: wait }, at) => {
@@ -60,7 +60,7 @@ function Steps({ schedule }: { schedule: Schedule }) {
   );
 }
 
-function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
+export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
   // A member changes only the flags they own, which the flag says.
   const member = session.level === "member";

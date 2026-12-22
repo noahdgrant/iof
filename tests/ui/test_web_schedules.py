@@ -685,3 +685,37 @@ def test_the_reach_bar_says_where_a_running_schedule_is_and_pauses_it(app, sched
     expect(bar.get_by_role("button", name="Resume the schedule")).to_be_visible()
     expect(bar.get_by_role("button", name="Pause the schedule")).to_have_count(0)
     app.check("reach-schedule-paused")
+
+
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
+def test_a_flags_page_lists_each_of_its_schedules_and_stops_one(app, schedules_on):
+    body = {"flag": "new-ui", "steps": [{"percent": 25, "wait_seconds": 86400}], "confirmed_percent": 90}
+    for group in [None, "lab"]:
+        schedules_on.api("POST", "/v1/plugins/rollout-schedules/actions/create", {**body, "group": group})
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    section = app.page.get_by_role("region", name="Schedules")
+    everyone, lab = section.get_by_role("listitem", name="All devices"), section.get_by_role("listitem", name="Group lab")
+    expect(everyone).to_contain_text("Running")
+    expect(lab).to_contain_text("Running")
+    for each in [everyone, lab]:
+        expect(each.get_by_role("button")).to_have_text(["Pause", "Stop"])
+    expect(section.get_by_role("button", name="Create")).to_be_visible()
+    # The plugin's actions have no generic forms beside them.
+    expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
+    app.check("flag-schedules")
+
+    lab.get_by_role("button", name="Stop").click()
+    dialog = app.page.get_by_role("dialog", name="Stop the schedule of new-ui")
+    expect(dialog).to_contain_text("For the group lab")
+    app.confirm("Stop")
+    target = {"plugin": "rollout-schedules", "flag": "new-ui", "group": "lab"}
+    assert app.logged("plugin_action") == ("Ada Admin", {**target, "action": "stop"})
+    expect(lab).to_have_count(0)
+    expect(everyone).to_contain_text("Running")
+
+
+def test_a_flags_page_has_no_schedules_section_without_a_live_schedule(app, schedules_on):
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    expect(reach(app).get_by_role("button", name="Create a schedule")).to_be_visible()
+    expect(app.page.get_by_role("region", name="Schedules")).to_have_count(0)
+    expect(app.page.get_by_role("region", name="Plugin actions")).to_have_count(0)
