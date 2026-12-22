@@ -339,21 +339,24 @@ export function CreateSchedule(props: Context & { everywhere: boolean; reads: bo
         />
       </Labelled>
       {(scheduleTemplates.data?.schedule_templates.length ?? 0) > 0 && (
-        <Labelled label="Schedule template">
-          <select className={field} disabled={picking} value={templateName} onChange={(event) => setTemplateName(event.target.value)}>
-            <option value="">None: give its steps here</option>
-            {scheduleTemplates.data!.schedule_templates.map(({ name }) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+        // The note is outside the label, so that it is no part of the picker's name.
+        <div className="mb-3">
+          <Labelled label="Schedule template" className="mb-0">
+            <select className={field} disabled={picking} value={templateName} onChange={(event) => setTemplateName(event.target.value)}>
+              <option value="">None: give its steps here</option>
+              {scheduleTemplates.data!.schedule_templates.map(({ name }) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Labelled>
           {asks && !pickHeard ? (
-            <span className="mt-1 block text-xs text-ink-muted">Reading the flag's schedule template</span>
+            <p className="mt-1 text-xs text-ink-muted">Reading the flag's schedule template</p>
           ) : (
-            rolloutSays && <span className="mt-1 block text-xs text-ink-muted">{rolloutSays}</span>
+            rolloutSays && <p className="mt-1 text-xs text-ink-muted">{rolloutSays}</p>
           )}
-        </Labelled>
+        </div>
       )}
       {scheduleTemplate ? (
         <div className="mb-3">
