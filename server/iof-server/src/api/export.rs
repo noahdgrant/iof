@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
-use axum::extract::{Extension, State as Routed};
+use axum::extract::Extension;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -15,7 +15,7 @@ use sqlx::AnyConnection;
 use super::fields::{self, NewField, Target, Values};
 use super::import_file::VERSION;
 use super::templates::{self, Template};
-use super::{Answer, Api, Error, Limits, StoredLimit, lifecycle, needs};
+use super::{Answer, Api, Changing, Error, Limits, StoredLimit, lifecycle, needs};
 use crate::conditions::{self, Condition};
 use crate::database::Bit;
 use crate::keys::Caller;
@@ -433,9 +433,9 @@ impl State {
 
 /// Writes the project's state as a file, a value to a line, so that a refusal's line and
 /// the difference between two files are easy to find.
-async fn export(Routed(api): Routed<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn export(api: Changing, Extension(caller): Extension<Caller>) -> Answer {
     needs(&caller, Permission::DevicesRead)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let state = State::read(&mut transaction, &caller.project).await?;
     transaction.rollback().await?;
     let mut text = serde_json::to_string_pretty(&state.written())

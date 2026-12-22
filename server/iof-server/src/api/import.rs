@@ -30,8 +30,8 @@ use super::lifecycle::{self, Lifecycle, Moved, Takes};
 use super::moves;
 use super::templates::{self, Template};
 use super::{
-    Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
-    write_group_devices, write_limits, write_settings,
+    Answer, Api, Arrived, Changing, Error, Limits, allowed, write_disabled, write_flag,
+    write_group, write_group_devices, write_limits, write_settings,
 };
 use crate::conditions::{self, Condition, FIRMWARE_VERSION, Test};
 use crate::keys::Caller;
@@ -209,7 +209,7 @@ struct Held {
 /// change meanwhile, by a change or by a check-in, so only the second, in the transaction
 /// that writes, says what is changed. It must do all the first did and nothing else.
 async fn import(
-    Routed(api): Routed<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Extension(Arrived(arrived)): Extension<Arrived>,
     held: Result<Query<Held>, QueryRejection>,
@@ -266,7 +266,7 @@ async fn import(
         }
         asked.extend(more);
     }
-    let transaction = api.begin(&caller).await?;
+    let transaction = api.begin().await?;
     let (mut transaction, caller) = match permissions {
         None => (transaction, caller),
         Some(permissions) => {

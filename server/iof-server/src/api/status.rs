@@ -22,7 +22,7 @@ pub(super) fn routes() -> Router<Api> {
 
 /// One flag, as the list has it, with its rollouts for a caller that may count devices.
 pub(super) async fn show_flag(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -261,7 +261,7 @@ struct Many {
 /// version and hardware revision. It reads only those devices, so it stays cheap on a large
 /// fleet with few reverts.
 async fn flag_reverts(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {

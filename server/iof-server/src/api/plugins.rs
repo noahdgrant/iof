@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{DefaultBodyLimit, Extension, Path, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
@@ -18,7 +18,10 @@ use sqlx::{Any, AnyConnection, Transaction};
 
 use super::hooks::Needs;
 use super::lifecycle::Takes;
-use super::{Answer, Api, Body, Error, allowed, group_exists, may_own, no_content};
+use super::{
+    Answer, Api, Body, Changing, ChangingInstall, Error, Reading, allowed, group_exists, may_own,
+    no_content,
+};
 use crate::keys::Caller;
 use crate::plugins::publishers::{self, Entry};
 use crate::plugins::{
@@ -68,16 +71,16 @@ fn actor(caller: &Caller) -> Actor<'_> {
 
 /// The name of the path, once the caller is seen to manage the install, and a transaction.
 async fn managing(
-    api: &Api,
+    api: &ChangingInstall,
     caller: &Caller,
     name: Result<Path<String>, PathRejection>,
 ) -> Result<(String, Transaction<'static, Any>), Error> {
     let Path(name) = name?;
     allowed(roles::system_admin(caller))?;
-    Ok((name, api.begin_install().await?))
+    Ok((name, api.begin().await?))
 }
 
-async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
     let mut connection = api.read().await?;
     let mut installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
@@ -86,7 +89,7 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
 }
 
 async fn show(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -136,7 +139,7 @@ struct NewPlugin {
 }
 
 async fn install(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     Body(asked): Body<NewPlugin>,
 ) -> Answer {
@@ -175,7 +178,7 @@ async fn install(
         )
         .await
         .map_err(plugin_error)?;
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     let mut installed = plugins::install(
         &mut transaction,
         actor(&caller),
@@ -199,7 +202,7 @@ struct NewVersion {
 }
 
 async fn upgrade(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<NewVersion>,
@@ -212,7 +215,7 @@ async fn upgrade(
         .fetch_update(&name, asked.publisher.as_deref())
         .await
         .map_err(plugin_error)?;
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     plugins::update(
         &mut transaction,
         actor(&caller),
@@ -231,7 +234,7 @@ async fn upgrade(
     Ok(Json(installed).into_response())
 }
 
-async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_publishers(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::system_admin(&caller))?;
     let mut connection = api.read().await?;
     let listed = publishers::list(&mut connection, api.plugins.sources())
@@ -241,12 +244,12 @@ async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Ca
 }
 
 async fn add_publisher(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     Body(entry): Body<Entry>,
 ) -> Answer {
     allowed(roles::system_admin(&caller))?;
-    let mut transaction = api.begin_install().await?;
+    let mut transaction = api.begin().await?;
     let added = publishers::add(
         &mut transaction,
         api.plugins.sources(),
@@ -261,7 +264,7 @@ async fn add_publisher(
 }
 
 async fn remove_publisher(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -280,7 +283,7 @@ async fn remove_publisher(
 }
 
 async fn remove(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
@@ -299,7 +302,7 @@ struct Enabled {
 }
 
 async fn set_enabled(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<Enabled>,
@@ -320,7 +323,7 @@ async fn set_enabled(
 }
 
 async fn set_grant(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(grant): Body<Grant>,
@@ -341,7 +344,7 @@ async fn set_grant(
 }
 
 async fn set_limits(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(overrides): Body<Overrides>,
@@ -368,7 +371,7 @@ struct Settings {
 }
 
 async fn set_settings(
-    State(api): State<Api>,
+    api: ChangingInstall,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<Settings>,
@@ -391,7 +394,7 @@ async fn set_settings(
 /// takes, where it is offered and what it answers, from which the web UI, `iof` and the MCP
 /// server offer it (IOF-393). Any operator of the project may read it; calling an action
 /// needs what it says it needs.
-async fn list_actions(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_actions(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
@@ -416,7 +419,7 @@ async fn list_actions(State(api): State<Api>, Extension(caller): Extension<Calle
 /// says it needs (IOF-236). Unlike the routes above it is not for system admins alone, and
 /// it reads the project header.
 async fn act(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String)>, PathRejection>,
     Body(body): Body<Value>,
@@ -516,7 +519,7 @@ async fn act(
         .map_err(Error::Conflict)?;
     let answer = answer.map_err(Error::BadRequest)?;
     if let Some(detail) = target {
-        let mut transaction = api.begin(&caller).await?;
+        let mut transaction = api.begin().await?;
         api.log(&mut transaction, &caller, "plugin_action", detail)
             .await?;
         transaction.commit().await?;

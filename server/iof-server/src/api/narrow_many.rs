@@ -14,7 +14,9 @@ use sqlx::{Any, Transaction};
 
 use super::listing::Key;
 use super::moves::{self, Moves, Regrouped};
-use super::{Answer, Api, Body, Error, Limits, flags_asked, needs, project_devices, write_limits};
+use super::{
+    Answer, Api, Body, Changing, Error, Limits, flags_asked, needs, project_devices, write_limits,
+};
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 use crate::teams;
@@ -275,11 +277,11 @@ async fn planned(
 /// Narrows the limits of every chosen flag in one transaction, and answers each flag with
 /// its limits before and after.
 async fn narrow(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(narrowing): Body<Narrowing>,
 ) -> Answer {
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let narrowed = planned(&mut transaction, &caller, &narrowing).await?;
     for one in &narrowed {
         write_limits(&mut transaction, &caller.project, &one.flag, &one.after).await?;

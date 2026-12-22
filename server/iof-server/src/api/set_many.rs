@@ -18,7 +18,8 @@ use super::hooks::{self, Needs, Proposed};
 use super::moves::{self, Moves, Regrouped};
 use super::narrow_many::{Selector, quoted};
 use super::{
-    Answer, Api, Arrived, Body, Error, SettingValue, group_exists, project_devices, write_setting,
+    Answer, Api, Arrived, Body, Changing, Error, SettingValue, group_exists, project_devices,
+    write_setting,
 };
 use crate::keys::Caller;
 use crate::resolve;
@@ -200,14 +201,14 @@ async fn planned(
 /// allowed what can turn a device on, and answers each flag with its setting before and
 /// after, and each it skipped.
 async fn set(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Extension(Arrived(arrived)): Extension<Arrived>,
     Body(setting): Body<Setting>,
 ) -> Answer {
     let begun = Instant::now();
     let (scope, id) = setting.target()?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let plan = planned(&mut transaction, &caller, &setting).await?;
     let text = setting.value.stored();
     let mut asking = Vec::with_capacity(plan.changed.len());

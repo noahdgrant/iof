@@ -2,7 +2,7 @@
 //! (IOF-269 to IOF-274). See `design/freezing.md`.
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::response::IntoResponse;
 use axum::routing::put;
 use axum::{Json, Router};
@@ -11,7 +11,7 @@ use sqlx::{Any, Transaction};
 
 use super::hooks::{Needs, Proposed};
 use super::lifecycle::{self, Takes};
-use super::{Answer, Api, Error, may_change, may_own, needs, no_content};
+use super::{Answer, Api, Changing, Error, may_change, may_own, needs, no_content};
 use crate::decision_hooks::Change;
 use crate::freezes;
 use crate::keys::Caller;
@@ -64,13 +64,13 @@ pub(super) async fn may_freeze(
 /// Decision hooks are never asked, since a freeze gives no device the flag (IOF-273). The
 /// database is let go between one part of the fleet and the next, so check-ins go on.
 async fn freeze(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
     let project = caller.project.clone();
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     if let Some(current) = may_freeze(&mut transaction, &caller, &name).await? {
         let devices = freezes::count(&mut transaction, &project, &name, current).await?;
         return Ok(Json(json!({"devices": devices})).into_response());
@@ -80,7 +80,7 @@ async fn freeze(
 
     let written = write(&api, &caller, &name, freeze).await;
     if written.is_err() {
-        let mut transaction = api.begin(&caller).await?;
+        let mut transaction = api.begin().await?;
         freezes::abandon(&mut transaction, freeze).await?;
         transaction.commit().await?;
     }
@@ -90,7 +90,7 @@ async fn freeze(
 
 /// Writes the devices that `freeze`, which has begun, keeps, puts it in effect, and gives how
 /// many they are. When the flag was frozen meanwhile, they are those of that freeze.
-async fn write(api: &Api, caller: &Caller, name: &str, freeze: i64) -> Result<i64, Error> {
+async fn write(api: &Changing, caller: &Caller, name: &str, freeze: i64) -> Result<i64, Error> {
     let project = &caller.project;
     let mut after = Some(String::new());
     while let Some(from) = after {
@@ -102,7 +102,7 @@ async fn write(api: &Api, caller: &Caller, name: &str, freeze: i64) -> Result<i6
                 freezes::slice(transaction, &project, &flag, &from).await
             })
             .await?;
-        let mut transaction = api.begin(caller).await?;
+        let mut transaction = api.begin().await?;
         freezes::add(&mut transaction, &caller.project, name, freeze, &slice.on).await?;
         transaction.commit().await?;
         after = slice.next;
@@ -110,7 +110,7 @@ async fn write(api: &Api, caller: &Caller, name: &str, freeze: i64) -> Result<i6
 
     // Outside the step's transaction, so its lock on the table ends with it.
     freezes::sample(&api.pool).await?;
-    let mut transaction = api.begin(caller).await?;
+    let mut transaction = api.begin().await?;
     // Both may have changed while the devices were written.
     let caller = api.current(&mut transaction, caller).await?;
     if let Some(current) = may_freeze(&mut transaction, &caller, name).await? {
@@ -153,12 +153,12 @@ pub(super) async fn may_unfreeze<'a>(
 
 /// Returns the flag to its settings (IOF-271), once the decision hooks allow it (IOF-273).
 async fn unfreeze(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let needs = may_unfreeze(&mut transaction, &caller, &name).await?;
     let detail = json!({"flag": name});
     let asking = Proposed::new(&name, "unfreeze_flag", detail.clone(), Change::Unfreeze);

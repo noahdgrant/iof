@@ -2,7 +2,7 @@
 //! route" in `design/roles.md`.
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
-use super::{Answer, Api, Body, Error, allowed, may_own, needs, no_content};
+use super::{Answer, Api, Body, Changing, Error, Reading, allowed, may_own, needs, no_content};
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 use crate::teams::{self, Party};
@@ -46,14 +46,10 @@ pub(super) fn team_error(error: teams::Error) -> Error {
 
 type OwnerPath = Result<Path<(String, teams::Kind, i64)>, PathRejection>;
 
-async fn add_owner(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    path: OwnerPath,
-) -> Answer {
+async fn add_owner(api: Changing, Extension(caller): Extension<Caller>, path: OwnerPath) -> Answer {
     let Path((flag, kind, id)) = path?;
     needs(&caller, Permission::FlagsOwners)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
@@ -69,13 +65,13 @@ async fn add_owner(
 }
 
 async fn remove_owner(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     path: OwnerPath,
 ) -> Answer {
     let Path((flag, kind, id)) = path?;
     needs(&caller, Permission::FlagsOwners)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &flag).await?;
     teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
@@ -92,7 +88,7 @@ async fn remove_owner(
 
 // Teams: IOF-178, IOF-179.
 
-async fn list_teams(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_teams(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.read().await?;
     let listed = teams::list(&mut connection, &caller.project)
@@ -124,12 +120,12 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>
 }
 
 async fn create_team(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(team): Body<NewTeam>,
 ) -> Answer {
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let id = teams::create(
         &mut transaction,
         &caller.project,
@@ -150,14 +146,14 @@ async fn create_team(
 }
 
 async fn edit_team(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(team): Body<TeamEdit>,
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let link = match &team.provider_group {
         None => teams::Link::Keep,
         Some(None) => teams::Link::Unlink,
@@ -174,13 +170,13 @@ async fn edit_team(
 }
 
 async fn delete_team(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let name = teams::delete(&mut transaction, &caller.project, id)
         .await
         .map_err(team_error)?;
@@ -199,14 +195,14 @@ struct Members {
 
 /// Replaces the members added by hand.
 async fn set_members(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(members): Body<Members>,
 ) -> Answer {
     let Path(id) = id?;
     needs(&caller, Permission::TeamsManage)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     teams::set_members(&mut transaction, &caller.project, id, &members.members)
         .await
         .map_err(team_error)?;

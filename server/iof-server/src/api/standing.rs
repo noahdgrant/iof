@@ -19,7 +19,9 @@ use super::export;
 use super::hooks::{Needs, Proposed};
 use super::lifecycle::held_by;
 use super::moves::{Effect, Moves, Regrouped};
-use super::{Answer, Api, Body, Error, allowed, group_exists, needs, no_content};
+use super::{
+    Answer, Api, Body, Changing, Error, Reading, allowed, group_exists, needs, no_content,
+};
 use crate::decision_hooks::Change;
 use crate::keys::Caller;
 use crate::resolve::{self, Outcome};
@@ -102,7 +104,7 @@ fn manages(caller: &Caller) -> Result<(), Error> {
 
 /// The exclusions, and to a caller that may read devices, the devices each holds, the open
 /// flags it keeps from closing as kept, and the devices they hold in all.
-async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let counts = roles::has(&caller, Permission::DevicesRead);
     if !counts {
@@ -162,7 +164,7 @@ async fn open_flags(
 /// Adds the group as a standing exclusion, or gives one a new note. It only turns devices
 /// off, so no decision hook is asked.
 async fn add(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
     Body(new): Body<NewExclusion>,
@@ -175,7 +177,7 @@ async fn add(
             "a standing exclusion needs a note of why, in \"why\"".to_owned(),
         ));
     }
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let project = caller.project.clone();
     let was = standing::of_group(&mut transaction, &project, &group).await?;
@@ -199,13 +201,13 @@ async fn add(
 /// Removes the standing exclusion of the group, once the decision hooks allow each flag it
 /// turns on for some device.
 async fn remove(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     group: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(group) = group?;
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let project = caller.project.clone();
     let Some(was) = standing::of_group(&mut transaction, &project, &group).await? else {
         return Err(not_one(&group));
@@ -348,7 +350,7 @@ async fn effects(
 /// flag it turns on for some of those devices is put to the decision hooks; once they allow
 /// it, it is written again (IOF-400).
 pub(super) struct Regrouping<'a> {
-    api: &'a Api,
+    api: &'a Changing,
     caller: Caller,
     /// The change log's action of the change, given to the hooks.
     change: &'static str,
@@ -360,7 +362,7 @@ pub(super) struct Regrouping<'a> {
 }
 
 impl<'a> Regrouping<'a> {
-    pub(super) fn new(api: &'a Api, caller: &Caller, change: &'static str) -> Self {
+    pub(super) fn new(api: &'a Changing, caller: &Caller, change: &'static str) -> Self {
         Self {
             api,
             caller: caller.clone(),
@@ -375,7 +377,7 @@ impl<'a> Regrouping<'a> {
     pub(super) async fn begin(&mut self) -> Result<Transaction<'static, Any>, Error> {
         let mut transaction = match self.allowed.take() {
             Some(allowed) => allowed,
-            None => self.api.begin(&self.caller).await?,
+            None => self.api.begin().await?,
         };
         self.before = standing::held(&mut transaction, &self.caller.project).await?;
         Ok(transaction)
@@ -440,7 +442,7 @@ impl<'a> Regrouping<'a> {
             device: None,
             flag: None,
         };
-        let transaction = self.api.begin(&self.caller).await?;
+        let transaction = self.api.begin().await?;
         let (allowed, caller) = self
             .api
             .decided(transaction, &self.caller, needs, proposed)

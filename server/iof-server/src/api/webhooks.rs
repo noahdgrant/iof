@@ -3,7 +3,7 @@
 //! `design/webhooks.md`.
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, put};
@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Answer, Api, Body, Error, allowed, no_content};
+use super::{Answer, Api, Body, Changing, Error, Reading, allowed, no_content};
 use crate::keys::Caller;
 use crate::roles;
 use crate::webhooks::{self, Registration};
@@ -57,7 +57,7 @@ struct Endpoint {
     events: Vec<String>,
 }
 
-async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list(api: Reading, Extension(caller): Extension<Caller>) -> Answer {
     manages(&caller)?;
     let mut connection = api.read().await?;
     let listed = webhooks::list(&mut connection, &caller.project)
@@ -67,13 +67,13 @@ async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> A
 }
 
 async fn create(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     Body(endpoint): Body<Endpoint>,
 ) -> Answer {
     manages(&caller)?;
     let registration = registration(&api)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let created = webhooks::create(
         &mut transaction,
         &caller.project,
@@ -96,7 +96,7 @@ async fn create(
 }
 
 async fn update(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
     Body(endpoint): Body<Endpoint>,
@@ -104,7 +104,7 @@ async fn update(
     let Path(id) = id?;
     manages(&caller)?;
     let registration = registration(&api)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let events = webhooks::update(
         &mut transaction,
         &caller.project,
@@ -124,13 +124,13 @@ async fn update(
 
 /// Removing works with webhooks off too, so a queue nothing sends can be dropped.
 async fn remove(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
     manages(&caller)?;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let url = webhooks::remove(&mut transaction, &caller.project, id)
         .await
         .map_err(webhook_error)?;
@@ -142,7 +142,7 @@ async fn remove(
 }
 
 async fn deliveries(
-    State(api): State<Api>,
+    api: Reading,
     Extension(caller): Extension<Caller>,
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {

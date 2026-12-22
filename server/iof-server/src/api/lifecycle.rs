@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::hooks::{Needs, Proposed};
-use super::{Answer, Api, Body, Error, allowed, may_change, may_own, needs, no_content};
+use super::{Answer, Api, Body, Changing, Error, allowed, may_change, may_own, needs, no_content};
 use crate::conditions;
 use crate::decision_hooks::Change;
 use crate::freezes;
@@ -279,14 +279,14 @@ pub(super) async fn write_state(
 
 /// Closes the flag, or reopens it (IOF-264).
 async fn set_state(
-    State(api): State<Api>,
+    api: Changing,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
     Body(asked): Body<NewState>,
 ) -> Answer {
     let Path(name) = name?;
     let to = asked.state;
-    let mut transaction = api.begin(&caller).await?;
+    let mut transaction = api.begin().await?;
     let (needs, moved) = may_move(&mut transaction, &caller, &name, to).await?;
     let asking = match moved {
         Moved::Nowhere => return no_content(),
