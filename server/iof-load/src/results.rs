@@ -15,6 +15,7 @@ pub struct Results {
     pub check_ins: CheckIns,
     pub disable: Disable,
     pub server: Server,
+    pub cpu: Cpu,
 }
 
 #[derive(Debug, Serialize)]
@@ -36,8 +37,11 @@ pub struct Machine {
 pub struct CheckIns {
     /// The check-ins answered during the run.
     pub count: usize,
-    /// The check-ins that got no answer, or one that was not a success.
+    /// The check-ins that got no answer, or one that was neither a success nor a 503.
     pub failed: usize,
+    /// The check-ins the server refused with 503, applying nothing: it was offered more
+    /// than it serves (IOF-409). They are not failures, and not in `count`.
+    pub refused: usize,
     /// The check-ins that were due before the device's last one was answered, so they went
     /// late. Their latency counts the wait.
     pub late: usize,
@@ -98,6 +102,30 @@ pub struct Copy {
     pub cpu_cores: f64,
     /// The most memory it held at once since it started.
     pub peak_memory_bytes: u64,
+    /// How its cgroup's CPU quota held it back during the run, when it ran in a cgroup of
+    /// its own.
+    pub throttling: Option<Throttling>,
+}
+
+/// What a cgroup's `cpu.stat` counted during the run.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Throttling {
+    /// The quota's periods in which the cgroup had something to run.
+    pub periods: u64,
+    /// Those in which it used its whole quota and was held back.
+    pub throttled_periods: u64,
+    /// How long it was held back in all.
+    pub throttled_usec: u64,
+}
+
+/// The machine's CPUs during the run, beside what the servers used.
+#[derive(Debug, Serialize)]
+pub struct Cpu {
+    /// How many CPUs anything on the machine kept busy: the servers, the database if it
+    /// runs here, the harness and whatever else ran.
+    pub busy_cores: f64,
+    /// How many the harness kept busy.
+    pub harness_cores: f64,
 }
 
 #[cfg(test)]

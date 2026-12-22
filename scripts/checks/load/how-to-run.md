@@ -2,7 +2,7 @@
 
 Run it alone: `scripts/check.sh load`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
 
-It builds `iof-server` and the load harness, `iof-load`, and runs the small scenarios in `server/iof-load/scenarios` through `scripts/load.sh`: one against a server on SQLite, the other against three copies on one PostgreSQL database. Each run takes some seconds of check-ins. `scripts/test-load-table.sh` alone checks the release notes' section and needs only `python3`.
+It builds `iof-server` and the load harness, `iof-load`, and runs the small scenarios in `server/iof-load/scenarios` through `scripts/load.sh`: one against a server on SQLite, the other against three copies on one PostgreSQL database. Each run takes some seconds of check-ins. `scripts/test-load-table.sh` alone checks the release notes' section, and `scripts/test-capacity-gate.sh` the release's capacity gate on sample results; each needs only `python3`.
 
 ## Needs
 

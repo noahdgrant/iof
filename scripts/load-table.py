@@ -2,8 +2,8 @@
 """Prints the release notes' section of the load harness's results (IOF-249, IOF-250): for each
 results file iof-load wrote, the servers it ran against, check-ins per second, check-in latency,
 the time from disabling a flag to the last device's set, and the servers' CPU, memory and
-database size, with the fleet and the machine. A measure missing, or a check-in that failed,
-fails it, naming each, so a release never publishes a row with a gap.
+database size, with the fleet and the machine. A measure missing, or a check-in that failed or
+was refused with 503, fails it, naming each, so a release never publishes a row with a gap.
 
 Usage: scripts/load-table.py <commit> <results file>...
 """
@@ -57,12 +57,15 @@ def wrong(name, results):
         found.append(f"{name}: no servers.database")
     if at(results, "servers.copies") != len(copies):
         found.append(f"{name}: servers.copies does not match server.copies")
-    for path in ("check_ins.failed", "check_ins.late"):
+    for path in ("check_ins.failed", "check_ins.refused", "check_ins.late"):
         if not number(at(results, path)):
             found.append(f"{name}: no {path}")
     failed = at(results, "check_ins.failed")
     if number(failed) and failed:
         found.append(f"{name}: {failed} check-ins failed")
+    refused = at(results, "check_ins.refused")
+    if number(refused) and refused:
+        found.append(f"{name}: {refused} check-ins were refused with 503")
     for key in ("devices", "flags", "interval_seconds", "changing_share", "reconnecting_share",
                 "gap_seconds", "disable_after_seconds", "duration_seconds"):
         if not number(at(results, f"scenario.{key}")):

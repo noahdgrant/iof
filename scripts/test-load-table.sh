@@ -20,12 +20,12 @@ json.dump({
     "scenario": {
         "name": "release", "devices": 10000, "flags": 20, "interval_seconds": 30,
         "changing_share": 0.1, "reconnecting_share": 0.05, "gap_seconds": 60,
-        "disable_after_seconds": 60, "duration_seconds": 180,
+        "disable_after_seconds": 60, "duration_seconds": 180, "overload": False,
     },
     "servers": {"copies": copies, "database": database},
     "machine": {"cpus": 4, "cpu_model": "Test CPU", "memory_bytes": 17179869184},
     "check_ins": {
-        "count": 60000, "failed": 0, "late": 2, "per_second": 333.3,
+        "count": 60000, "failed": 0, "refused": 0, "late": 2, "per_second": 333.3,
         "latency_ms": {"median": 1.25, "p99": 8.5, "p99_9": 20.75},
     },
     "disable": {"seconds": 31.5, "devices": 10000},
@@ -62,7 +62,7 @@ fails() {
   [ "$status" = 1 ] && [ ! -s "$work/out" ] || fail "$case: it exited $status and printed $(cat "$work/out")"
   grep -qF -- "$message" "$work/err" || fail "$case: it did not say \"$message\": $(cat "$work/err")"
 }
-for measure in check_ins.failed check_ins.late check_ins.per_second check_ins.latency_ms.median check_ins.latency_ms.p99 \
+for measure in check_ins.failed check_ins.refused check_ins.late check_ins.per_second check_ins.latency_ms.median check_ins.latency_ms.p99 \
   check_ins.latency_ms.p99_9 disable.seconds server.database_bytes; do
   python3 - "$work/sqlite.json" "$work/missing.json" "$measure" <<'EOF'
 import json, sys
@@ -90,6 +90,13 @@ results["check_ins"]["failed"] = 3
 json.dump(results, open(sys.argv[2], "w"))
 EOF
 fails "failed check-ins" "3 check-ins failed" "$work/missing.json"
+python3 - "$work/sqlite.json" "$work/missing.json" <<'EOF'
+import json, sys
+results = json.load(open(sys.argv[1]))
+results["check_ins"]["refused"] = 4
+json.dump(results, open(sys.argv[2], "w"))
+EOF
+fails "refused check-ins" "4 check-ins were refused with 503" "$work/missing.json"
 fails "no results file" "No such file" "$work/none.json"
 status=0
 "$table" abc123 >/dev/null 2>&1 || status=$?

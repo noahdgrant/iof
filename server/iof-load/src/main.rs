@@ -13,9 +13,9 @@ mod set;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
-use crate::machine::{Database, Process};
+use crate::machine::{Cgroup, Database, Process};
 use crate::scenario::Scenario;
 
 #[derive(Parser)]
@@ -28,54 +28,46 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Runs a scenario against running servers, on this machine, and writes the results.
-    Run {
-        /// The scenario file: the fleet and its check-in pattern.
-        #[arg(long)]
-        scenario: PathBuf,
-        /// A file holding an operator key that may create keys, flags and groups.
-        #[arg(long)]
-        operator_key_file: PathBuf,
-        /// A server copy's URL; give one for each copy. Devices are spread over them.
-        #[arg(long = "server", required = true)]
-        servers: Vec<String>,
-        /// The process ID of each copy, in the order of --server, for its CPU and memory.
-        #[arg(long = "server-pid", required = true)]
-        server_pids: Vec<u32>,
-        /// The servers' SQLite file.
-        #[arg(
-            long,
-            conflicts_with = "postgres_url_file",
-            required_unless_present = "postgres_url_file"
-        )]
-        sqlite: Option<PathBuf>,
-        /// A file holding the connection URL of the servers' PostgreSQL database.
-        #[arg(long)]
-        postgres_url_file: Option<PathBuf>,
-        /// Where to write the results, as JSON.
-        #[arg(long)]
-        results: PathBuf,
-    },
+    Run(Run),
+}
+
+#[derive(Args)]
+struct Run {
+    /// The scenario file: the fleet and its check-in pattern.
+    #[arg(long)]
+    scenario: PathBuf,
+    /// A file holding an operator key that may create keys, flags and groups.
+    #[arg(long)]
+    operator_key_file: PathBuf,
+    /// A server copy's URL; give one for each copy. Devices are spread over them.
+    #[arg(long = "server", required = true)]
+    servers: Vec<String>,
+    /// The process ID of each copy, in the order of --server, for its CPU and memory.
+    #[arg(long = "server-pid", required = true)]
+    server_pids: Vec<u32>,
+    /// The cgroup folder of each copy, in the order of --server, when each runs in one
+    /// of its own under a CPU quota, for how the quota held it back. Give one for each
+    /// copy, or none.
+    #[arg(long = "server-cgroup")]
+    server_cgroups: Vec<PathBuf>,
+    /// The servers' SQLite file.
+    #[arg(
+        long,
+        conflicts_with = "postgres_url_file",
+        required_unless_present = "postgres_url_file"
+    )]
+    sqlite: Option<PathBuf>,
+    /// A file holding the connection URL of the servers' PostgreSQL database.
+    #[arg(long)]
+    postgres_url_file: Option<PathBuf>,
+    /// Where to write the results, as JSON.
+    #[arg(long)]
+    results: PathBuf,
 }
 
 fn main() -> ExitCode {
-    let Command::Run {
-        scenario,
-        operator_key_file,
-        servers,
-        server_pids,
-        sqlite,
-        postgres_url_file,
-        results,
-    } = Cli::parse().command;
-    match run(
-        scenario,
-        operator_key_file,
-        servers,
-        server_pids,
-        sqlite,
-        postgres_url_file,
-        results,
-    ) {
+    let Command::Run(arguments) = Cli::parse().command;
+    match run(arguments) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("iof-load: {error}");
@@ -89,18 +81,24 @@ fn read(path: &PathBuf) -> Result<String, String> {
 }
 
 fn run(
-    scenario: PathBuf,
-    operator_key_file: PathBuf,
-    servers: Vec<String>,
-    server_pids: Vec<u32>,
-    sqlite: Option<PathBuf>,
-    postgres_url_file: Option<PathBuf>,
-    results: PathBuf,
+    Run {
+        scenario,
+        operator_key_file,
+        servers,
+        server_pids,
+        server_cgroups,
+        sqlite,
+        postgres_url_file,
+        results,
+    }: Run,
 ) -> Result<ExitCode, String> {
     let parsed = Scenario::parse(&read(&scenario)?)
         .map_err(|error| format!("{}: {error}", scenario.display()))?;
     if servers.len() != server_pids.len() {
         return Err("give one --server-pid for each --server".into());
+    }
+    if !server_cgroups.is_empty() && server_cgroups.len() != servers.len() {
+        return Err("give one --server-cgroup for each --server, or none".into());
     }
     let database = match (sqlite, postgres_url_file) {
         (Some(path), _) => Database::Sqlite(path),
@@ -110,6 +108,7 @@ fn run(
     let target = run::Target {
         servers,
         processes: server_pids.into_iter().map(Process).collect(),
+        cgroups: server_cgroups.into_iter().map(Cgroup).collect(),
         database,
         operator_key: read(&operator_key_file)?.trim().to_owned(),
     };
@@ -123,10 +122,11 @@ fn run(
         .map_err(|error| format!("{}: {error}", results.display()))?;
     let check_ins = &measured.check_ins;
     eprintln!(
-        "iof-load: {} check-ins, {:.1} a second, {} failed, {} late; median {:?} ms, 99th {:?} ms, 99.9th {:?} ms; disable {:?} s",
+        "iof-load: {} check-ins, {:.1} a second, {} failed, {} refused, {} late; median {:?} ms, 99th {:?} ms, 99.9th {:?} ms; disable {:?} s",
         check_ins.count,
         check_ins.per_second,
         check_ins.failed,
+        check_ins.refused,
         check_ins.late,
         check_ins.latency_ms.median,
         check_ins.latency_ms.p99,
@@ -135,6 +135,16 @@ fn run(
     );
     if check_ins.failed > 0 {
         eprintln!("iof-load: {} check-ins failed", check_ins.failed);
+        return Ok(ExitCode::FAILURE);
+    }
+    if measured.scenario.overload {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if check_ins.refused > 0 {
+        eprintln!(
+            "iof-load: {} check-ins were refused with 503: the servers did not serve what the scenario offers",
+            check_ins.refused
+        );
         return Ok(ExitCode::FAILURE);
     }
     if measured.disable.seconds.is_none() {
