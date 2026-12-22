@@ -113,8 +113,8 @@ pub enum Noun {
     /// Trust the publishers whose signed plugins may be installed, as a system admin
     #[command(subcommand)]
     Publisher(PublisherVerb),
-    /// Give a percentage rollout steps, and pause, resume and stop them (needs the rollout
-    /// schedules plugin on)
+    /// Give a percentage rollout steps, and edit, pause, resume and stop them (needs the
+    /// rollout schedules plugin on)
     #[command(subcommand)]
     Schedule(ScheduleVerb),
     /// Read the project's change log
@@ -1696,6 +1696,51 @@ pub enum ScheduleVerb {
         #[arg(long, conflicts_with_all = ["steps", "confirmed", "revert_limit"])]
         schedule_template: Option<String>,
     },
+    /// Edit a running or paused schedule: the steps not yet taken, the current step's wait,
+    /// the share that must confirm and the revert limit. It sets nothing
+    #[command(
+        after_help = "Example:\n  iof schedule edit dark-mode 2 --wait 1800 --step 50:3600 \
+                      --step 100:0\n\nThe step is the one `iof schedule list` shows the schedule at, \
+                      and the edit is refused once the schedule has moved on, so look again. The \
+                      steps taken and the current step's percent stay. `--step` gives the steps \
+                      after the current one, in place of those there, and the time the current step \
+                      has waited counts toward `--wait`. What you do not give stays as it is.\n\n  \
+                      iof schedule edit dark-mode 2 --schedule-template standard\n\n\
+                      `--schedule-template` takes a schedule template's share and revert limit, and \
+                      its steps above the current step's percent in place of the later steps."
+    )]
+    Edit {
+        flag: String,
+        /// The step the schedule is at, as `iof schedule list` shows it
+        #[arg(value_name = "STEP")]
+        at: usize,
+        /// The current step's wait, in seconds
+        #[arg(long, value_name = "SECONDS")]
+        wait: Option<u64>,
+        /// A step after the current one as PERCENT:WAIT_SECONDS; give once for each, in order
+        #[arg(long = "step", value_name = "PERCENT:WAIT_SECONDS", value_parser = step)]
+        steps: Vec<(u8, u64)>,
+        /// End the schedule at the current step
+        #[arg(long, conflicts_with = "steps")]
+        no_later_steps: bool,
+        /// The share of a step's devices that must have confirmed the flag, of 100
+        #[arg(long, value_name = "PERCENT")]
+        confirmed: Option<u8>,
+        /// Pause when more devices than this have reverted the flag
+        #[arg(long)]
+        revert_limit: Option<u64>,
+        /// Never pause on reverts
+        #[arg(long, conflicts_with = "revert_limit")]
+        no_revert_limit: bool,
+        /// The group the schedule is for; without it, all devices
+        #[arg(long)]
+        group: Option<String>,
+        /// The schedule template whose share, revert limit and steps above the current one to copy
+        #[arg(long, conflicts_with_all = [
+            "wait", "steps", "no_later_steps", "confirmed", "revert_limit", "no_revert_limit",
+        ])]
+        schedule_template: Option<String>,
+    },
     /// Pause a schedule, which then takes no step until it is resumed
     #[command(after_help = "Example:\n  iof schedule pause dark-mode")]
     Pause {
@@ -1760,6 +1805,60 @@ pub struct ScheduleTemplateOptions {
     /// Pause when more devices than this have reverted the flag
     #[arg(long)]
     revert_limit: Option<u64>,
+}
+
+/// What `iof schedule edit` changes of a plan, by hand.
+struct Changes<'a> {
+    at: usize,
+    wait: Option<u64>,
+    /// The steps after the current one, or `None` to keep those there.
+    later: Option<&'a [(u8, u64)]>,
+    confirmed: Option<u8>,
+    /// The revert limit, which may be none, or `None` to keep it.
+    revert_limit: Option<Option<u64>>,
+}
+
+/// The whole plan an edit by hand sends: the schedule's as `held` shows it, with the changes
+/// made from the step the edit is made at. The plugin refuses it if the schedule is no longer
+/// at that step, so a plan made from steps that moved on is never taken.
+fn edited_plan(held: &Value, changes: &Changes) -> Value {
+    let steps: Vec<Value> = held["steps"].as_array().cloned().unwrap_or_default();
+    let kept = changes.at.min(steps.len());
+    let mut plan: Vec<Value> = steps[..kept].to_vec();
+    if let (Some(wait), Some(current)) = (changes.wait, plan.last_mut()) {
+        current["wait_seconds"] = json!(wait);
+    }
+    match changes.later {
+        Some(later) => plan.extend(steps_body(later)),
+        None => plan.extend(steps[kept..].iter().cloned()),
+    }
+    json!({
+        "steps": plan,
+        "confirmed_percent": changes.confirmed.map_or_else(|| held["confirmed_percent"].clone(), |share| json!(share)),
+        "revert_limit": changes.revert_limit.map_or_else(|| held["revert_limit"].clone(), |limit| json!(limit)),
+    })
+}
+
+/// The schedule of `flag` for `group`, or for all devices, as `list` answers it.
+async fn held_schedule(client: &Client, flag: &str, group: Option<&str>) -> Result<Value, Error> {
+    let listed = client
+        .plugin_action(iof_client::ROLLOUT_SCHEDULES, "list", &json!({}))
+        .await?;
+    listed["schedules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|schedule| schedule["flag"] == flag && schedule["group"].as_str() == group)
+        .cloned()
+        .ok_or_else(|| {
+            Error::CannotRun(format!(
+                "there is no schedule for {flag} for {}",
+                group.map_or_else(
+                    || "all devices".to_owned(),
+                    |group| format!("group {group}")
+                )
+            ))
+        })
 }
 
 fn steps_body(steps: &[(u8, u64)]) -> Vec<Value> {
@@ -2048,6 +2147,46 @@ async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>,
         }
         ScheduleVerb::Template(ScheduleTemplateVerb::For { flag }) => {
             ("schedule-template-for", json!({"flag": flag}))
+        }
+        ScheduleVerb::Edit {
+            flag,
+            at,
+            wait,
+            steps,
+            no_later_steps,
+            confirmed,
+            revert_limit,
+            no_revert_limit,
+            group,
+            schedule_template,
+        } => {
+            let mut body = match schedule_template {
+                Some(name) => json!({"schedule_template": name}),
+                None => {
+                    let held = held_schedule(client, flag, group.as_deref()).await?;
+                    let later = if *no_later_steps {
+                        Some(&[][..])
+                    } else {
+                        (!steps.is_empty()).then_some(steps.as_slice())
+                    };
+                    let changes = Changes {
+                        at: *at,
+                        wait: *wait,
+                        later,
+                        confirmed: *confirmed,
+                        revert_limit: if *no_revert_limit {
+                            Some(None)
+                        } else {
+                            revert_limit.map(Some)
+                        },
+                    };
+                    edited_plan(&held, &changes)
+                }
+            };
+            body["flag"] = json!(flag);
+            body["group"] = json!(group);
+            body["step"] = json!(at);
+            ("edit", body)
         }
         ScheduleVerb::Pause { flag, group } => ("pause", of_flag(flag, group)),
         ScheduleVerb::Resume { flag, group } => ("resume", of_flag(flag, group)),

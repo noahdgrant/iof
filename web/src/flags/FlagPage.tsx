@@ -17,7 +17,7 @@ import { count, devicesWord } from "../lib/count.ts";
 import { may as holds, mayOnFlag, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { FlagActions } from "../plugin-actions/FlagActions.tsx";
-import { CreateSchedule, MoveSchedule, type Move } from "../schedules/dialogs.tsx";
+import { ChangeSchedule, CreateSchedule, type Change } from "../schedules/dialogs.tsx";
 import { FlagSchedules } from "../schedules/FlagSchedules.tsx";
 import { barred, type Schedule } from "../schedules/schedule.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
@@ -153,7 +153,7 @@ export function FlagPage() {
   const [moving, setMoving] = useState<"close" | "reopen">();
   // The outcome a step on the reach bar chose before the dialog to close opened.
   const [chosen, setChosen] = useState<Outcome>();
-  const [scheduling, setScheduling] = useState<"create" | { schedule: Schedule; move: Move }>();
+  const [scheduling, setScheduling] = useState<"create" | { schedule: Schedule; change: Change }>();
   const [deleting, setDeleting] = useState(false);
 
   const session = useSession(project);
@@ -206,7 +206,7 @@ export function FlagPage() {
       setMoving("close");
     } else if (id === "reopen") setMoving("reopen");
     else if (id === "create-schedule") setScheduling("create");
-    else if (live) setScheduling({ schedule: live, move: id === "pause-schedule" ? "pause" : "resume" });
+    else if (live) setScheduling({ schedule: live, change: id === "pause-schedule" ? "pause" : "resume" });
   };
 
   return (
@@ -315,7 +315,7 @@ export function FlagPage() {
         session={session.data}
         creates={Boolean(schedules?.creates) && !barred(flag)}
         onCreate={() => setScheduling("create")}
-        ask={(schedule, move) => setScheduling({ schedule, move })}
+        ask={(schedule, change) => setScheduling({ schedule, change })}
       />
 
       <FlagActions flag={flag} project={project} session={session.data} />
@@ -390,7 +390,7 @@ export function FlagPage() {
       {scheduling === "create" && (
         <CreateSchedule {...context} flag={flag.name} everywhere={may.setAll} reads={readsDevices} onClose={() => setScheduling(undefined)} />
       )}
-      {typeof scheduling === "object" && <MoveSchedule {...context} {...scheduling} onClose={() => setScheduling(undefined)} />}
+      {typeof scheduling === "object" && <ChangeSchedule {...context} {...scheduling} reads={readsDevices} onClose={() => setScheduling(undefined)} />}
       {moving === "reopen" && <Reopen {...context} flag={flag} readsDevices={readsDevices} onClose={() => setMoving(undefined)} />}
     </>
   );

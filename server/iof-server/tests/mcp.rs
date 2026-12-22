@@ -1075,6 +1075,7 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
         tools,
         [
             "rollout-schedules__create",
+            "rollout-schedules__edit",
             "rollout-schedules__list",
             "rollout-schedules__pause",
             "rollout-schedules__resume",
@@ -1098,6 +1099,33 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
         listed["schedules"][0].clone()
     };
     assert_eq!(state().await["state"], "running");
+
+    // Each schedule action is a tool of its own too, which edits the schedule and pauses,
+    // resumes and lists it (IOF-410, IOF-213).
+    let edit = json!({"flag": "radio", "step": 1, "confirmed_percent": 90,
+                      "steps": [{"percent": 10, "wait_seconds": 60}, {"percent": 25, "wait_seconds": 0}]});
+    let edited = done(&client, "rollout-schedules__edit", edit).await;
+    assert_eq!(edited["steps"][1]["percent"], 25, "{edited}");
+    assert_eq!(edited["confirmed_percent"], 90, "{edited}");
+    let paused = done(
+        &client,
+        "rollout-schedules__pause",
+        json!({"flag": "radio"}),
+    )
+    .await;
+    assert_eq!(paused["state"], "paused", "{paused}");
+    let resumed = done(
+        &client,
+        "rollout-schedules__resume",
+        json!({"flag": "radio"}),
+    )
+    .await;
+    assert_eq!(resumed["state"], "running", "{resumed}");
+    let listed = done(&client, "rollout-schedules__list", json!({})).await;
+    assert_eq!(
+        listed["schedules"][0]["steps"][1]["percent"], 25,
+        "{listed}"
+    );
 
     done(
         &client,

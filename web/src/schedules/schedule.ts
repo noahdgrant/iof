@@ -55,6 +55,20 @@ export interface ScheduleTemplateFor {
 /** What `create` takes: steps of its own, or a schedule template's. */
 export type Create = { flag: string; group?: string } & ({ steps: Step[]; confirmed_percent: number; revert_limit?: number } | { schedule_template: string });
 
+/** What `edit` takes: the step it was made at, which it is refused once the schedule has left,
+ * and every step by hand, or a schedule template whose steps above the current one it copies. */
+export type Edit = { flag: string; group?: string; step: number } & (
+  { steps: Step[]; confirmed_percent: number; revert_limit?: number } | { schedule_template: string }
+);
+
+/** The steps of a schedule template an edit at a step setting `percent` copies: those above it. */
+export const above = ({ steps }: Pick<ScheduleTemplate, "steps">, percent: number) => steps.filter((step) => step.percent > percent);
+
+/** The numbers of the steps after `step` that set less than it does, each of which lowers the
+ * share when it is taken. */
+export const lowering = (steps: Step[], step: number) =>
+  steps.flatMap(({ percent }, at) => (at >= step && percent < (steps[step - 1]?.percent ?? 0) ? [at + 1] : []));
+
 /** Calls an action of the plugin. The API's document leaves what each takes and answers to
  * the plugin, so the types here are the plugin's. */
 export const act = <Answer = unknown>(
@@ -62,6 +76,7 @@ export const act = <Answer = unknown>(
   csrf: string,
   action:
     | "create"
+    | "edit"
     | "pause"
     | "resume"
     | "stop"

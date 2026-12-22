@@ -128,6 +128,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof publisher remove",
             "iof schedule list",
             "iof schedule create",
+            "iof schedule edit",
             "iof schedule pause",
             "iof schedule resume",
             "iof schedule stop",

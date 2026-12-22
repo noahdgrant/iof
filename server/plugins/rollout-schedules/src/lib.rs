@@ -595,6 +595,25 @@ struct Create {
     schedule_template: Option<String>,
 }
 
+/// What an edit asks: the step it was made at, and the plan by hand or a schedule template's.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    flag: String,
+    #[serde(default)]
+    group: Option<String>,
+    /// The step the person saw the schedule at, counting from 1 as `list` shows it.
+    step: usize,
+    #[serde(default)]
+    steps: Option<Vec<Step>>,
+    #[serde(default)]
+    confirmed_percent: Option<u8>,
+    #[serde(default)]
+    revert_limit: Option<u64>,
+    #[serde(default)]
+    schedule_template: Option<String>,
+}
+
 /// A named set of steps, share and revert limit, which a new schedule copies.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -934,6 +953,140 @@ fn stop_by(request: &Request) -> Result<Value, String> {
     Ok(schedule.shown())
 }
 
+/// The plan of a schedule, as an edit's event tells it.
+fn plan_shown(schedule: &Schedule) -> Value {
+    json!({
+        "steps": schedule.steps,
+        "confirmed_percent": schedule.confirmed_percent,
+        "revert_limit": schedule.revert_limit,
+        "schedule_template": schedule.schedule_template,
+    })
+}
+
+/// The plan an edit asks for at the schedule's current step: its own, or the schedule
+/// template's steps above the current step's percent after the steps there are now.
+fn edited_plan(request: &Request, asked: Edit, schedule: &Schedule) -> Result<Plan, String> {
+    let current = schedule.steps[schedule.step].percent;
+    let Some(name) = asked.schedule_template else {
+        let steps = asked.steps.ok_or_else(|| {
+            "an edit gives steps, confirmed_percent and an optional revert_limit, or a schedule \
+             template"
+                .to_owned()
+        })?;
+        let confirmed_percent = asked.confirmed_percent.ok_or_else(|| {
+            "confirmed_percent is the share of a step's devices that must confirm, and has no \
+             default"
+                .to_owned()
+        })?;
+        return Ok(Plan {
+            steps,
+            confirmed_percent,
+            revert_limit: asked.revert_limit,
+            schedule_template: None,
+        });
+    };
+    if asked.steps.is_some() || asked.confirmed_percent.is_some() || asked.revert_limit.is_some() {
+        return Err(format!(
+            "an edit that names a schedule template gives no steps, confirmed_percent or \
+             revert_limit: \"{name}\" gives them all"
+        ));
+    }
+    let copied = known_schedule_template(&request.project, &name)?;
+    let above: Vec<Step> = copied
+        .steps
+        .into_iter()
+        .filter(|step| step.percent > current)
+        .collect();
+    if above.is_empty() {
+        return Err(format!(
+            "the schedule template \"{name}\" has no step above the current step's {current}%"
+        ));
+    }
+    let mut steps = schedule.steps[..=schedule.step].to_vec();
+    steps.extend(above);
+    Ok(Plan {
+        steps,
+        confirmed_percent: copied.confirmed_percent,
+        revert_limit: copied.revert_limit,
+        schedule_template: Some(name),
+    })
+}
+
+/// Refuses steps that change what the schedule has done: the steps taken, and the current
+/// step's percent. The current step's wait may change.
+fn keeps_what_is_done(schedule: &Schedule, steps: &[Step]) -> Result<(), String> {
+    let at = schedule.step;
+    if steps.len() <= at {
+        return Err(format!(
+            "the schedule is at step {} and an edit keeps the steps up to it, so it gives at \
+             least {} steps, not {}",
+            at + 1,
+            at + 1,
+            steps.len()
+        ));
+    }
+    for (number, (was, is)) in schedule.steps[..at].iter().zip(steps).enumerate() {
+        if was != is {
+            return Err(format!(
+                "step {} was taken already, as {}% then {} s, and an edit keeps it",
+                number + 1,
+                was.percent,
+                was.wait_seconds
+            ));
+        }
+    }
+    let current = schedule.steps[at].percent;
+    if steps[at].percent != current {
+        return Err(format!(
+            "the current step, step {}, sets {current}%, and an edit keeps that: it changes only \
+             the step's wait",
+            at + 1
+        ));
+    }
+    Ok(())
+}
+
+/// Changes the plan of a running or paused schedule from its current step on (IOF-410). It
+/// sets nothing and keeps the state, and the time the step has waited counts toward its new
+/// wait.
+fn edit(request: &Request) -> Result<Value, String> {
+    let asked: Edit = body(request)?;
+    let target = Target {
+        flag: asked.flag.clone(),
+        group: asked.group.clone(),
+    };
+    let mut schedule = existing(request, &target)?;
+    if !schedule.state.live() {
+        return Err(format!("the schedule is over: {}", schedule.reason));
+    }
+    // Made at a step the schedule has left, the edit was made on what is no longer there.
+    if asked.step != schedule.step + 1 {
+        return Err(format!(
+            "the edit was made at step {}, and the schedule is at {}: look at it again",
+            asked.step,
+            schedule.step_text()
+        ));
+    }
+    let plan = edited_plan(request, asked, &schedule)?;
+    checked(&plan.steps, plan.confirmed_percent)?;
+    keeps_what_is_done(&schedule, &plan.steps)?;
+    let old = plan_shown(&schedule);
+    schedule.steps = plan.steps;
+    schedule.confirmed_percent = plan.confirmed_percent;
+    schedule.revert_limit = plan.revert_limit;
+    schedule.schedule_template = plan.schedule_template;
+    if schedule.state == State::Running {
+        schedule.note = format!("edited by {}", request.by);
+    }
+    save(&schedule)?;
+    rearm(&all()?, now()?)?;
+    let mut event = told(&schedule, "edited", &request.by);
+    event.data["old"] = old;
+    event.data["new"] = plan_shown(&schedule);
+    tell(vec![event]);
+    Ok(schedule.shown())
+}
+
 fn list(request: &Request) -> Result<Value, String> {
     let schedules: Vec<Value> = all()?
         .iter()
@@ -1216,6 +1369,40 @@ impl Plugin for Schedules {
                 .on_a_flag()
                 .answers(schedule.clone()),
                 Action::new(
+                    "edit",
+                    "Edits a running or paused schedule: the steps not yet taken, the current \
+                     step's wait, confirmed_percent and revert_limit, or a schedule template's steps \
+                     above the current step's percent with its share and revert limit. The steps \
+                     taken and the current step's percent stay, so it sets nothing, and the time \
+                     the step has waited counts toward its wait",
+                    Access::SettingAFlag,
+                    of_flag()
+                        .required(
+                            "step",
+                            Schema::integer().title("At step").description(
+                                "The step the schedule was at when the edit was made, as list \
+                                 shows it. The edit is refused once it has moved on",
+                            ),
+                        )
+                        .property(
+                            "steps",
+                            steps.clone().description(
+                                "Every step, those taken and the current one as they are",
+                            ),
+                        )
+                        .property("confirmed_percent", confirmed.clone())
+                        .property("revert_limit", revert_limit.clone())
+                        .property(
+                            "schedule_template",
+                            known("Schedule template").description(
+                                "A schedule template whose steps above the current one replace \
+                                 the later steps, in place of steps",
+                            ),
+                        ),
+                )
+                .on_a_flag()
+                .answers(schedule.clone()),
+                Action::new(
                     "pause",
                     "Pauses a flag's schedule, which holds the flag's share at its current step",
                     Access::SettingAFlag,
@@ -1369,6 +1556,7 @@ impl Plugin for Schedules {
     fn act(request: Request) -> Result<String, String> {
         let answer = match request.action.as_str() {
             "create" => create(&request)?,
+            "edit" => edit(&request)?,
             "pause" => pause_by(&request)?,
             "resume" => resume(&request)?,
             "stop" => stop_by(&request)?,
