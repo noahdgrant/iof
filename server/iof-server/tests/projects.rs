@@ -159,9 +159,9 @@ impl Install {
     }
 
     /// Makes a key of `project` and returns its ID and token.
-    async fn key(&self, project: &str, name: &str, level: Option<&str>) -> (i64, String) {
-        let body = match level {
-            Some(level) => json!({"name": name, "kind": "operator", "level": level}),
+    async fn key(&self, project: &str, name: &str, role: Option<&str>) -> (i64, String) {
+        let body = match role {
+            Some(role) => json!({"name": name, "kind": "operator", "role": role}),
             None => json!({"name": name, "kind": "connector"}),
         };
         let created = self.ok(project, Method::POST, "/v1/keys", Some(body)).await;
@@ -458,11 +458,11 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
         let team = Some(json!({"name": "radio"}));
         let team = install.ok(project, Method::POST, "/v1/teams", team).await;
         teams.push(team["id"].as_i64().unwrap());
-        let access = Some(json!({"level": "viewer"}));
+        let access = Some(json!({"role": "viewer"}));
         install
             .ok(project, Method::PUT, "/v1/people/1/access", access)
             .await;
-        install.key(project, "ci", Some("member")).await;
+        install.key(project, "ci", Some("editor")).await;
     }
     let before = install.state("default").await;
     let keys = install.ok("lab", Method::GET, "/v1/keys", None).await;
@@ -527,12 +527,12 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
         (
             Method::PUT,
             "/v1/people/1/access".into(),
-            Some(json!({"level": "project_admin"})),
+            Some(json!({"role": "project_admin"})),
         ),
         (
             Method::PUT,
             format!("/v1/keys/{ci}/access"),
-            Some(json!({"level": "viewer"})),
+            Some(json!({"role": "viewer"})),
         ),
         (Method::DELETE, format!("/v1/keys/{ci}"), None),
         (Method::DELETE, "/v1/flags/new_ui".into(), None),
@@ -547,7 +547,7 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
 #[tokio::test]
 async fn a_key_or_team_of_another_project_is_not_there() {
     let install = Install::new().await;
-    let (theirs, _) = install.key("default", "ci", Some("member")).await;
+    let (theirs, _) = install.key("default", "ci", Some("editor")).await;
     let team = Some(json!({"name": "radio"}));
     let team = install.ok("default", Method::POST, "/v1/teams", team).await;
     let team = team["id"].as_i64().unwrap();
@@ -559,7 +559,7 @@ async fn a_key_or_team_of_another_project_is_not_there() {
     let mine = mine["id"].as_i64().unwrap();
 
     let no_key = (404, format!("no key has the ID {theirs}"));
-    let access = Some(json!({"level": "viewer"}));
+    let access = Some(json!({"role": "viewer"}));
     let key = format!("/v1/keys/{theirs}");
     assert_eq!(
         install
@@ -687,7 +687,7 @@ async fn only_a_system_admin_manages_the_install() {
         (
             Method::PUT,
             format!("/v1/keys/{root}/access"),
-            Some(json!({"level": "viewer"})),
+            Some(json!({"role": "viewer"})),
         ),
     ] {
         let refused = install.refusal(&bob, None, method, &path, body).await;
@@ -713,7 +713,7 @@ async fn only_a_system_admin_manages_the_install() {
             None,
             Method::PUT,
             &path,
-            Some(json!({"level": "viewer"})),
+            Some(json!({"role": "viewer"})),
         )
         .await;
     assert_eq!(status, 409);
@@ -722,7 +722,7 @@ async fn only_a_system_admin_manages_the_install() {
     for body in [
         json!({"name": "x", "kind": "operator", "system_admin": true}),
         json!({"name": "x", "kind": "connector", "system_admin": true}),
-        json!({"name": "x", "kind": "operator", "level": "viewer", "system_admin": true}),
+        json!({"name": "x", "kind": "operator", "role": "viewer", "system_admin": true}),
     ] {
         let (status, sentence) = install
             .refusal(
@@ -1249,7 +1249,7 @@ impl Install {
 }
 
 /// A rename moves everything the project holds, in one transaction, so its keys, people's
-/// levels, flags and devices go with it, and a device is sent a set signed with the key the
+/// roles, flags and devices go with it, and a device is sent a set signed with the key the
 /// configuration gives the new name (IOF-386).
 #[tokio::test]
 async fn renaming_a_project_moves_everything_it_holds() {
@@ -1277,7 +1277,7 @@ async fn renaming_a_project_moves_everything_it_holds() {
         install.report(project, "d1", Vec::new()).await;
         let team = Some(json!({"name": "radio"}));
         install.ok(project, Method::POST, "/v1/teams", team).await;
-        let access = Some(json!({"level": "viewer"}));
+        let access = Some(json!({"role": "viewer"}));
         install
             .ok(project, Method::PUT, "/v1/people/1/access", access)
             .await;
@@ -1289,11 +1289,11 @@ async fn renaming_a_project_moves_everything_it_holds() {
                 None,
             )
             .await;
-        install.key(project, "ci", Some("member")).await;
+        install.key(project, "ci", Some("editor")).await;
         connectors.push(install.key(project, "lwm2m", None).await.1);
     }
     install.ok("demo", Method::PUT, ALL, on()).await;
-    let (_, ci) = install.key("demo", "deploy", Some("member")).await;
+    let (_, ci) = install.key("demo", "deploy", Some("editor")).await;
     let default = install.state("default").await;
     let mut before = install.state("demo").await;
     let log_before = before.pop().unwrap();
@@ -1455,7 +1455,7 @@ async fn the_default_project_is_renamed_and_stays_the_default() {
     install.ok("default", Method::PUT, ALL, on()).await;
     install.report("default", "d1", Vec::new()).await;
     let (_, connector) = install.key("default", "lwm2m", None).await;
-    let (_, ci) = install.key("default", "ci", Some("member")).await;
+    let (_, ci) = install.key("default", "ci", Some("editor")).await;
 
     let (status, answer) = install.rename(&install.root, "default", "main").await;
     assert_eq!(status, 200, "{answer}");
@@ -1475,7 +1475,7 @@ async fn the_default_project_is_renamed_and_stays_the_default() {
     let project = install.ok("main", Method::GET, "/v1/project", None).await;
     assert_eq!(project["signer"], json!({"kind": "file", "key_id": 1}));
     // A key made now with no project named is of it.
-    let made = Some(json!({"name": "later", "kind": "operator", "level": "viewer"}));
+    let made = Some(json!({"name": "later", "kind": "operator", "role": "viewer"}));
     let (_, made) = install
         .call(&install.root, None, Method::POST, "/v1/keys", made)
         .await;

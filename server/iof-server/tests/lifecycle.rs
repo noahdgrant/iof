@@ -99,26 +99,26 @@ fn details(log: &[(String, String, String, Value)], action: &str) -> Vec<Value> 
         .collect()
 }
 
-/// A key with `level` in the default project.
-async fn key(install: &Install, name: &str, level: &str) -> String {
-    let body = json!({"name": name, "kind": "operator", "level": level});
+/// A key with `role` in the default project.
+async fn key(install: &Install, name: &str, role: &str) -> String {
+    let body = json!({"name": name, "kind": "operator", "role": role});
     let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
     created["key"].as_str().unwrap().to_owned()
 }
 
-/// A member's key in the default project that owns `flag`.
+/// An editor's key in the default project that owns `flag`.
 async fn owner(install: &Install, name: &str, flag: &str) -> String {
-    let body = json!({"name": name, "kind": "operator", "level": "member"});
+    let body = json!({"name": name, "kind": "operator", "role": "editor"});
     let created = install.ok(Method::POST, "/v1/keys", Some(body)).await;
     let path = format!("/v1/flags/{flag}/owners/key/{}", created["id"]);
     install.ok(Method::PUT, &path, None).await;
     created["key"].as_str().unwrap().to_owned()
 }
 
-/// The refusal of a change to `flag` by the member `name`, who does not own it.
+/// The refusal of a change to `flag` by the editor `name`, who does not own it.
 fn not_owned(flag: &str, name: &str) -> String {
     format!(
-        "this needs ownership of the flag \"{flag}\", and the key \"{name}\" is a member, who \
+        "this needs ownership of the flag \"{flag}\", and the key \"{name}\" is an editor, who \
          changes only the flags they or their teams own"
     )
 }
@@ -294,7 +294,7 @@ async fn closing_needs_flags_close_and_what_can_turn_it_on_needs_flags_set_all_t
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     let viewer = key(&install, "vic", "viewer").await;
-    let member = key(&install, "mo", "member").await;
+    let editor = key(&install, "mo", "editor").await;
     let ann = owner(&install, "ann", "radio").await;
     let owned = not_owned("radio", "mo");
     let ask = async |token: &str, path: &str, method: Method, body: Value| {
@@ -323,7 +323,7 @@ async fn closing_needs_flags_close_and_what_can_turn_it_on_needs_flags_set_all_t
             assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}: {answer}");
             let said = answer["error"].as_str().unwrap();
             assert!(said.ends_with("and the key \"vic\" is a viewer"), "{said}");
-            let (status, answer) = ask(&member, path, method.clone(), body.clone()).await;
+            let (status, answer) = ask(&editor, path, method.clone(), body.clone()).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{from} to {to}: {answer}");
             assert_eq!(answer["error"], owned);
         }
@@ -648,11 +648,11 @@ async fn enabling_a_flag_closed_as_kept_turns_it_on_again_with_its_settings() {
     install.ok(Method::PUT, path, None).await;
     assert_eq!(resolved(&install).await.0, "disabled");
     let viewer = key(&install, "vic", "viewer").await;
-    let member = key(&install, "mo", "member").await;
+    let editor = key(&install, "mo", "editor").await;
     let preview = json!({"change": "enable"});
     for (caller, sentence) in [
         (&viewer, "and the key \"vic\" is a viewer".to_owned()),
-        (&member, not_owned("radio", "mo")),
+        (&editor, not_owned("radio", "mo")),
     ] {
         for (method, path, body) in [
             (Method::DELETE, path, None),

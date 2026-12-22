@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from app import App
-from people import ADMIN, MEMBER, VIEWER
+from people import ADMIN, EDITOR, VIEWER
 from server import CONFIRMED, OFF, ON_TRIAL, REVERTED, Server
 
 
@@ -548,7 +548,7 @@ def test_people_are_never_offered_as_keys(app, seeded):
 def test_keys_past_a_page_that_can_own_nothing_are_not_said_to_be_none(app, seeded):
     for number in range(21):
         # One revoked is not looked for, and one of a connector owns nothing.
-        kind = {"kind": "connector"} if number else {"kind": "operator", "level": "member"}
+        kind = {"kind": "connector"} if number else {"kind": "operator", "role": "editor"}
         made = app.server.api("POST", "/v1/keys", {"name": f"a-{number:02}", **kind})
         if not number:
             app.server.api("DELETE", f"/v1/keys/{made['id']}")
@@ -706,8 +706,8 @@ def test_enabling_a_flag_closed_as_kept_is_offered_to_who_may_turn_it_on(app, se
     for method, path, body in [("PUT", "disable", None), ("PUT", "state", {"state": "kept"})]:
         app.server.api(method, f"/v1/flags/new-ui/{path}", *([body] if body else []))
     app.sign_in(VIEWER)
-    for level, offered in [("viewer", False), ("project_admin", True)]:
-        app.give(VIEWER, level)
+    for role, offered in [("viewer", False), ("project_admin", True)]:
+        app.give(VIEWER, role)
         app.open("flags/new-ui")
         expect(app.region("Closed: kept")).to_be_visible()
         expect(app.button("Enable")).to_have_count(int(offered))
@@ -842,25 +842,25 @@ def test_a_viewer_is_offered_no_change(app, seeded):
     app.check("viewer")
 
 
-def test_a_member_changes_the_flags_they_own_and_nothing_of_another(app, seeded):
-    app.sign_in(MEMBER)
-    app.server.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(MEMBER)}")
+def test_an_editor_changes_the_flags_they_own_and_nothing_of_another(app, seeded):
+    app.sign_in(EDITOR)
+    app.server.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(EDITOR)}")
     app.settle()
     app.open("flags/new-ui")
     app.heading("new-ui")
     for offered in ["Close", "Disable", "Edit limits", "Add group", "Add owner", "Edit flag fields", "Delete"]:
         expect(app.button(offered)).to_be_visible()
-    app.check("member-own-flag")
+    app.check("editor-own-flag")
     app.settle()
 
-    # On a flag another owns, a member is offered what a viewer is: nothing that changes it.
+    # On a flag another owns, an editor is offered what a viewer is: nothing that changes it.
     app.open("flags/fast-boot")
     app.heading("fast-boot")
     expect(app.region("Owners")).to_be_visible()
     expect(changes(app)).to_have_count(0)
     # Nor are they told what to do next, only who does it.
     expect(reach(app)).to_contain_text("Its owners and admins decide what happens to it.")
-    app.check("member-other-flag")
+    app.check("editor-other-flag")
     app.settle()
 
     app.open("flags/new-ui")

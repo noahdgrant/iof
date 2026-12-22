@@ -47,13 +47,13 @@ It prints one JSON object on stdout:
 
 ## A key that may only create flags
 
-Give the CI a key of its own, at the level member, which creates flags and changes only the flags it owns. Sync needs nothing else: reading the project's flags and templates needs no permission, and limits given at creation need none beyond creating a flag. As a project admin:
+Give the CI a key of its own, at the role editor, which creates flags and changes only the flags it owns. Sync needs nothing else: reading the project's flags and templates needs no permission, and limits given at creation need none beyond creating a flag. As a project admin:
 
 ```sh
-iof key create firmware-ci member
+iof key create firmware-ci editor
 ```
 
-The command prints the key once. Store it as a secret of the firmware repository, `IOF_KEY` here. A member key can't change or delete a flag it does not own, and the flags it owns are those it created, so a leaked key reaches only the flags the CI made. Revoke it with `iof key revoke` when the repository no longer needs it.
+The command prints the key once. Store it as a secret of the firmware repository, `IOF_KEY` here. An editor key can't change or delete a flag it does not own, and the flags it owns are those it created, so a leaked key reaches only the flags the CI made. Revoke it with `iof key revoke` when the repository no longer needs it.
 
 ## Which project a branch syncs to
 

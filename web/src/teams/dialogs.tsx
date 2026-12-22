@@ -82,7 +82,7 @@ function useFound(kind: Kind, project: string | undefined, enabled: boolean) {
         return { found: people, more: next_cursor !== undefined };
       }
       const { keys, next_cursor } = await answered(operator(project).GET("/v1/keys", { params: { query: { ...query, revoked: "false" } } }));
-      // A connector key has no level, so it can't join.
+      // A connector key has no role, so it can't join.
       return { found: keys.filter((key) => key.kind === "operator"), more: next_cursor !== undefined };
     },
   });

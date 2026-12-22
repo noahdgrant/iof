@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from playwright.sync_api import expect
 
-from people import MEMBER, VIEWER
+from people import EDITOR, VIEWER
 
 
 class Service(BaseHTTPRequestHandler):
@@ -43,7 +43,7 @@ def lookup_on(seeded, component):
         "/v1/plugins/lookup/grant",
         {
             "projects": ["default"],
-            "level": "viewer",
+            "role": "viewer",
             "storage_bytes": 1 << 20,
             "clock": True,
             "hosts": [host],
@@ -102,7 +102,7 @@ def test_a_project_admin_tries_a_device_and_marks_every_device_changed(app, look
     assert lookup_on.api("GET", "/v1/devices/sensor-1").get("fields") in (None, {})
 
 
-@pytest.mark.parametrize("person", [VIEWER, MEMBER], ids=["viewer", "member"])
+@pytest.mark.parametrize("person", [VIEWER, EDITOR], ids=["viewer", "editor"])
 def test_one_who_does_not_manage_groups_is_offered_neither(app, lookup_on, person):
     app.sign_in(person=person, path="p/lookup", heading="lookup")
     expect(app.page.get_by_role("main")).to_contain_text("lookup offers nothing you can run here.")

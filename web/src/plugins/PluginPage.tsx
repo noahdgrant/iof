@@ -7,13 +7,14 @@ import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Fact, Facts } from "../components/facts.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
+import { RoleBadge } from "../components/role-badge.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { bytes } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import { useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { acts, bars, released, signedBy, state, supplies, type Grant, type Plugin } from "./describe.ts";
+import { bars, released, signedBy, state, supplies, type Grant, type Plugin } from "./describe.ts";
 import { LimitPlugin, RemovePlugin, SetPlugin, TurnOff, TurnOn, UpdatePlugin } from "./dialogs.tsx";
 import { GrantPlugin } from "./grant.tsx";
 import { usePlugin } from "./reads.ts";
@@ -63,11 +64,10 @@ function Status({ lines }: { lines: Plugin["status"] }) {
 }
 
 function GrantFacts({ grant }: { grant: Grant }) {
-  const as = acts(grant);
   return (
     <Facts>
       <Fact name="Projects">{grant.projects.join(", ") || <None />}</Fact>
-      <Fact name="Level">{as ?? <None />}</Fact>
+      <Fact name="Role">{grant.role === null ? <None /> : <RoleBadge role={grant.role} />}</Fact>
       <Fact name="Storage">{grant.storage_bytes === null ? <None /> : bytes(grant.storage_bytes)}</Fact>
       <Fact name="Clock and timers">{grant.clock ? "Yes" : <None />}</Fact>
       <Fact name="Hosts it may call" className="col-span-2">

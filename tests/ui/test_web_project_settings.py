@@ -81,10 +81,10 @@ def test_the_page_is_in_the_rail_for_those_who_may_set_the_project(app, seeded):
     sign_in(app, person=VIEWER)
     rail = app.page.get_by_role("navigation", name="Pages")
     about = app.page.get_by_role("region", name="Project")
-    # Anyone with a level may read the page, and is offered no change on it.
-    for level in [None, "member"]:
-        if level:
-            app.give(VIEWER, level)
+    # Anyone with a role may read the page, and is offered no change on it.
+    for role in [None, "editor"]:
+        if role:
+            app.give(VIEWER, role)
         expect(about).to_contain_text("Key ID 1, from a key file")
         app.settle()
         for change in ["Require", "Stop requiring"]:
@@ -163,9 +163,9 @@ def test_flag_fields_are_created_given_choices_and_deleted_here(app, seeded):
 def test_only_a_project_admin_is_offered_changes_to_flag_fields(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
     sign_in(app, person=VIEWER)
-    for level in [None, "member"]:
-        if level:
-            app.give(VIEWER, level)
+    for role in [None, "editor"]:
+        if role:
+            app.give(VIEWER, role)
         expect(flag_field(app, "ticket")).to_have_count(1)
         app.settle()
         for change in ["Create flag field", "Edit ticket", "Delete ticket"]:

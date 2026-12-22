@@ -10,7 +10,7 @@ Add one when every flag should say the same kind of thing, so a person reading a
 
 ## Define a flag field
 
-Flag fields are defined in **Project settings**, the last page under Govern, under **Flag fields**, which anyone with a level in the project can read. A project admin presses **Create** there, types the field's **Name**, letters, digits, `-` and `_`, and presses **Create**.
+Flag fields are defined in **Project settings**, the last page under Govern, under **Flag fields**, which anyone with a role in the project can read. A project admin presses **Create** there, types the field's **Name**, letters, digits, `-` and `_`, and presses **Create**.
 
 To list the values the field may take, type each under **Allowed values** and press **Add**. With none, any text is allowed. Wherever a flag's or a flag template's value is set, the list is then offered, and IoF refuses any other value.
 
@@ -24,4 +24,4 @@ On **Project settings**, press **Edit** on the field's row to change its name or
 
 As you create a flag, give each field a value under **Flag fields**; one a template gives a value starts with it. Later, on the flag's page, the **Flag fields** section lists each flag field the project has, with the flag's value or No value. Press **Edit**, give each field a value, from its list where it has one, and press **Save**. A field left empty has no value. Saving replaces all the flag's values, starting from what it has, so the others are kept as they were.
 
-You need what creating a flag needs: a member sets the fields of the flags they own. A flag's values can still change once it is closed. History records each change.
+You need what creating a flag needs: an editor sets the fields of the flags they own. A flag's values can still change once it is closed. History records each change.

@@ -6,13 +6,13 @@ Turn a flag on for devices and groups, roll it out, and follow it through on tri
 
 A flag is an on/off switch for one new behaviour in firmware. The firmware developer declares it in the firmware and puts the behaviour behind it; you create it in IoF under the same name and choose which devices get it. A flag carries no other value, and when IoF cannot tell what a device should run, the device runs with it off.
 
-Everything below is in the web UI, on the **Flags** page under Release and on each flag's page. It offers only what your level allows: a member changes only the flags they own, and some changes, such as turning a flag on for every device, need more than others. Every change opens a confirmation first that says how many devices it turns on and how many it turns off at their next check-in.
+Everything below is in the web UI, on the **Flags** page under Release and on each flag's page. It offers only what your role allows: an editor changes only the flags they own, and some changes, such as turning a flag on for every device, need more than others. Every change opens a confirmation first that says how many devices it turns on and how many it turns off at their next check-in.
 
 ## The flag list
 
 **Flags** lists the project's active flags, two lines each: its name and description, a switch for on, who it is on for, the state of its devices as one bar, its owner and its last change. A tag says when a flag is disabled, frozen, rolling out or rolled out. Type in **Search** to keep only the flags whose name holds what you type, and use **Status** to see closed, frozen or disabled flags, or **All flags**, and **Owner** to see one team's.
 
-Choose a flag's name to open its page. Its header holds **Close** (or **Reopen**), **Freeze** (or **Unfreeze**) and **Disable** (or **Enable**). Under the header, a bar shows how far the flag reaches, from no device through some groups or devices and a percentage of all devices to every device, then closed. Beside the bar is the next step you may take. When you may take none, such as a viewer or a member on another team's flag, it says who can: the flag's owners and the project's admins.
+Choose a flag's name to open its page. Its header holds **Close** (or **Reopen**), **Freeze** (or **Unfreeze**) and **Disable** (or **Enable**). Under the header, a bar shows how far the flag reaches, from no device through some groups or devices and a percentage of all devices to every device, then closed. Beside the bar is the next step you may take. When you may take none, such as a viewer or an editor on another team's flag, it says who can: the flag's owners and the project's admins.
 
 ## Make a flag
 

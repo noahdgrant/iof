@@ -38,6 +38,7 @@ const BACKGROUNDS = ["canvas", "surface", "surface-muted", "surface-raised", "co
 const TEXT = ["ink", "ink-muted", "ink-faint", "primary", "good", "warn", "crit"];
 const ON_OWN = [
   ["on-primary", "primary"],
+  ["primary", "primary-soft"],
   ["good", "good-soft"],
   ["warn", "warn-soft"],
   ["crit", "crit-soft"],

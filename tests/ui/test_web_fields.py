@@ -104,9 +104,9 @@ def test_a_field_that_defines_a_group_is_kept(app, seeded):
 def test_only_a_project_admin_is_offered_changes(app, seeded):
     seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
     sign_in(app, person=VIEWER)
-    for level in [None, "member"]:
-        if level:
-            app.give(VIEWER, level)
+    for role in [None, "editor"]:
+        if role:
+            app.give(VIEWER, role)
         expect(row(app, "site")).to_have_count(1)
         app.settle()
         for change in ["Create", "Delete site", "Edit site"]:

@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`webhooks.rs`](../server/iof-server/src/webhooks.rs), [`webhooks/delivery.rs`](../server/iof-server/src/webhooks/delivery.rs), [`api/webhooks.rs`](../server/iof-server/src/api/webhooks.rs), [`0008_webhooks.sql`](../server/iof-server/migrations/0008_webhooks.sql) |
-| Related | [Server design](server.md); [access levels design](roles.md); [web UI design](ui.md); [projects design](projects.md); [webhooks guide](../docs/webhooks.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [projects design](projects.md); [webhooks guide](../docs/webhooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
@@ -127,7 +127,7 @@ A finished delivery is dropped `keep_seconds` after its last attempt. Removing a
 
 A project has one endpoint for each URL, compared as written: registering or changing to a URL another has is refused with 409. So a registration sent twice, as by reloading the page that shows the secret, makes no second endpoint. A lost secret is replaced by removing the endpoint and registering it again.
 
-Each needs a project admin (IOF-216, IOF-240). Registering, changing and removing are in the change log, which every level reads, so an entry holds the URL's scheme, host and port only: a path or query often carries a token.
+Each needs a project admin (IOF-216, IOF-240). Registering, changing and removing are in the change log, which every role reads, so an entry holds the URL's scheme, host and port only: a path or query often carries a token.
 
 `iof` has `webhook list`, `new`, `set`, `remove` and `delivery list`. The web UI has `/webhooks` and a page for each endpoint with its deliveries.
 
@@ -144,7 +144,7 @@ A receiver checks the signature, refuses an old `webhook-timestamp` and drops an
 
 ## Validation
 
-- API tests register, change and remove endpoints as each level, and refuse a viewer and a member (IOF-216, IOF-240).
+- API tests register, change and remove endpoints as each role, and refuse a viewer and an editor (IOF-216, IOF-240).
 - Delivery tests run a receiver on a local port and a clock the test sets: signature, event types, projects apart, backoff, permanent failures and the same ID on a retry (IOF-217 to IOF-219).
 - A test holds one receiver silent and makes a change and a check-in meanwhile.
 - API, `iof` and web UI tests read deliveries after a success and a failure (IOF-220).

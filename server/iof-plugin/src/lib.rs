@@ -102,11 +102,11 @@ pub struct Event {
 /// admin in every project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Level {
+pub enum Role {
     /// Reads flags, devices, groups, fields and the change log.
     Viewer,
     /// A viewer that also creates flags and changes those they or one of their teams own.
-    Member,
+    Editor,
     /// Everything in the project.
     ProjectAdmin,
 }
@@ -122,10 +122,10 @@ pub struct Request {
     /// Who asked, and whether a person or a key.
     pub by: String,
     pub by_kind: String,
-    /// The operator's level in the project. The server has already held the operator to
+    /// The operator's role in the project. The server has already held the operator to
     /// the action's `needs`.
     #[serde(default)]
-    pub level: Option<Level>,
+    pub role: Option<Role>,
     /// The operator's JSON.
     pub body: Value,
 }
@@ -302,7 +302,7 @@ macro_rules! export {
                 "{\"name\":\"",
                 $name,
                 // The version of wit/plugin.wit, as `the_declared_interface_is_the_wits` holds.
-                "\",\"interface\":\"0.6.0\",\"memory_bytes\":",
+                "\",\"interface\":\"0.7.0\",\"memory_bytes\":",
                 $memory,
                 ",\"call_timeout_ms\":",
                 $timeout,

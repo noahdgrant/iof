@@ -58,11 +58,11 @@ fn lists_on(answer: &Value) -> bool {
 }
 
 /// The plugin's grant, as the guide gives it: the default project, as its field source, a
-/// level that reads devices, storage, the clock and the service's host.
+/// role that reads devices, storage, the clock and the service's host.
 fn grant(host: &str) -> Value {
     json!({
         "projects": ["default"],
-        "level": "viewer",
+        "role": "viewer",
         "storage_bytes": 1 << 20,
         "clock": true,
         "hosts": [host],
@@ -1385,35 +1385,35 @@ async fn each_action_needs_managing_groups_in_a_project_it_is_granted() {
     let service = answering(fields(json!({"channel": "beta"}))).await;
     let install = looked_up(&service).await;
     check_in(&install, "d1").await;
-    let key = |name: &'static str, level: &'static str| {
+    let key = |name: &'static str, role: &'static str| {
         let install = &install;
         async move {
-            let body = json!({"name": name, "kind": "operator", "level": level});
+            let body = json!({"name": name, "kind": "operator", "role": role});
             let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
             made["key"].as_str().unwrap().to_owned()
         }
     };
     let viewer = key("eve", "viewer").await;
-    let member = key("bea", "member").await;
+    let editor = key("bea", "editor").await;
     let admin = key("oli", "project_admin").await;
     let bodies = [
         ("changed", json!({"devices": ["d1"]})),
         ("try", json!({"device": "d1"})),
     ];
     for (action, body) in bodies {
-        // Neither a viewer nor a member manages groups.
-        for (token, name, level) in [(&viewer, "eve", "a viewer"), (&member, "bea", "a member")] {
+        // Neither a viewer nor an editor manages groups.
+        for (token, name, role) in [(&viewer, "eve", "a viewer"), (&editor, "bea", "an editor")] {
             let (status, answer) = act(&install, token, "default", action, body.clone()).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
             assert_eq!(
                 answer["error"],
                 format!(
-                    "this needs the permission groups.manage, and the key \"{name}\" is {level}"
+                    "this needs the permission groups.manage, and the key \"{name}\" is {role}"
                 ),
                 "{action}"
             );
         }
-        // A connector's key has no level (IOF-301).
+        // A connector's key has no role (IOF-301).
         let (status, _) = act(
             &install,
             &install.connector,

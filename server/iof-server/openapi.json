@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, devices, keys, people, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request but those of IoF's guides needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's level there (viewer, member or project admin, or a system admin), and a member changes only the flags they or one of their teams own: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, level, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, devices, keys, people, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request but those of IoF's guides needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there (viewer, editor or project admin, or a system admin), and an editor changes only the flags they or one of their teams own: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, role, ownership or project the request needed."
   },
   "security": [
     {
@@ -41,7 +41,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -96,7 +96,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -168,7 +168,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -236,7 +236,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -317,7 +317,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -381,7 +381,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -599,7 +599,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -680,7 +680,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -879,7 +879,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -957,7 +957,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1040,7 +1040,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1103,7 +1103,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1176,7 +1176,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1262,7 +1262,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1298,7 +1298,7 @@
       "post": {
         "operationId": "narrowLimits",
         "summary": "Narrow the limits of many flags in one change",
-        "description": "Narrows the firmware and hardware limits of every flag `flags` chooses by `limits`, in one transaction: each flag may then run only where both its own limits and these allow, as creating a flag from a template narrows the template's. A flag with no limits of a kind takes those given. It only narrows: no flag is let run where it could not before. It needs flags.limits, and a member must own every flag chosen. It moves devices only toward off, so no decision hook is asked. The change log has one `narrow_limits` entry naming each flag with its limits before and after. Flags created later are not narrowed. previewNarrowing counts what it would do first.",
+        "description": "Narrows the firmware and hardware limits of every flag `flags` chooses by `limits`, in one transaction: each flag may then run only where both its own limits and these allow, as creating a flag from a template narrows the template's. A flag with no limits of a kind takes those given. It only narrows: no flag is let run where it could not before. It needs flags.limits, and an editor must own every flag chosen. It moves devices only toward off, so no decision hook is asked. The change log has one `narrow_limits` entry naming each flag with its limits before and after. Flags created later are not narrowed. previewNarrowing counts what it would do first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -1346,7 +1346,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks flags.limits, or is a connector key; or it is a member and chose flags it does not own, which `flags` names",
+            "description": "The caller lacks flags.limits, or is a connector key; or it is an editor and chose flags it does not own, which `flags` names",
             "content": {
               "application/json": {
                 "schema": {
@@ -1431,7 +1431,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks flags.limits, or is a connector key; or it is a member and chose flags it does not own, which `flags` names",
+            "description": "The caller lacks flags.limits, or is a connector key; or it is an editor and chose flags it does not own, which `flags` names",
             "content": {
               "application/json": {
                 "schema": {
@@ -1467,7 +1467,7 @@
       "post": {
         "operationId": "setFlags",
         "summary": "Set one setting on many flags in one change",
-        "description": "Sets `value` for all devices, for `group` or for `device` on every flag `flags` chooses, chosen as narrowLimits chooses them, in one transaction. With `skip_set`, a chosen flag that has a setting of its own for that target keeps it and is answered in `skipped`. Every chosen flag must be active. It needs what setting one flag at that target needs, and a member must own every flag chosen. A change that turns no device on, such as `off`, is put to no decision hook; one that can turn devices on is put to them flag by flag, as an import's changes are, and one denial refuses it whole. The change log has one `set_settings` entry naming each flag with its setting before and after, and each flag's `flag.setting_set` event is sent. Flags created later are not set. previewSetFlags counts what it would do first.",
+        "description": "Sets `value` for all devices, for `group` or for `device` on every flag `flags` chooses, chosen as narrowLimits chooses them, in one transaction. With `skip_set`, a chosen flag that has a setting of its own for that target keeps it and is answered in `skipped`. Every chosen flag must be active. It needs what setting one flag at that target needs, and an editor must own every flag chosen. A change that turns no device on, such as `off`, is put to no decision hook; one that can turn devices on is put to them flag by flag, as an import's changes are, and one denial refuses it whole. The change log has one `set_settings` entry naming each flag with its setting before and after, and each flag's `flag.setting_set` event is sent. Flags created later are not set. previewSetFlags counts what it would do first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -1515,7 +1515,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is a member and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is an editor and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
             "content": {
               "application/json": {
                 "schema": {
@@ -1600,7 +1600,7 @@
             }
           },
           "403": {
-            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is a member and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
+            "description": "The caller lacks the permission setting one flag at the target needs (flags.set for a group or a device, flags.set-all for all devices), or is a connector key; or it is an editor and chose flags it does not own, which `flags` names; or, for the change, a decision hook denied the change to a flag, and nothing was set",
             "content": {
               "application/json": {
                 "schema": {
@@ -1695,7 +1695,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1800,7 +1800,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -1905,7 +1905,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2025,7 +2025,7 @@
             }
           },
           "403": {
-            "description": "The key's level does not allow this, or it is a connector key",
+            "description": "The key's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2143,7 +2143,7 @@
             }
           },
           "403": {
-            "description": "The key's level does not allow this, or it is a connector key",
+            "description": "The key's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2209,7 +2209,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2273,7 +2273,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2366,7 +2366,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2430,7 +2430,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -2514,7 +2514,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow the change, or it is a connector key",
+            "description": "The caller's role does not allow the change, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -2633,7 +2633,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -3009,7 +3009,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3097,7 +3097,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3178,7 +3178,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3333,7 +3333,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3429,7 +3429,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3555,7 +3555,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3632,7 +3632,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3824,7 +3824,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3878,7 +3878,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "description": "The caller's role does not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -3953,7 +3953,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -3968,7 +3968,7 @@
     "/v1/keys": {
       "post": {
         "operationId": "createKey",
-        "summary": "Create an operator key with a level, or a connector key",
+        "summary": "Create an operator key with a role, or a connector key",
         "requestBody": {
           "required": true,
           "content": {
@@ -3990,8 +3990,8 @@
                       "connector"
                     ]
                   },
-                  "level": {
-                    "$ref": "#/components/schemas/Level",
+                  "role": {
+                    "$ref": "#/components/schemas/Role",
                     "description": "Required for an operator key; refused for a connector key"
                   }
                 },
@@ -4042,7 +4042,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4112,7 +4112,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4237,7 +4237,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4304,7 +4304,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4391,7 +4391,7 @@
     "/v1/keys/{id}/access": {
       "put": {
         "operationId": "setKeyAccess",
-        "summary": "Replace an operator key's level",
+        "summary": "Replace an operator key's role",
         "parameters": [
           {
             "name": "id",
@@ -4413,11 +4413,11 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "level"
+                  "role"
                 ],
                 "properties": {
-                  "level": {
-                    "$ref": "#/components/schemas/Level"
+                  "role": {
+                    "$ref": "#/components/schemas/Role"
                   }
                 },
                 "additionalProperties": false
@@ -4460,7 +4460,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4537,7 +4537,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4601,7 +4601,7 @@
     "/v1/people/{id}/access": {
       "put": {
         "operationId": "setPersonAccess",
-        "summary": "Set a person's level in IoF, so sign-in no longer takes it from the identity provider",
+        "summary": "Set a person's role in IoF, so sign-in no longer takes it from the identity provider",
         "parameters": [
           {
             "name": "id",
@@ -4623,11 +4623,11 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "level"
+                  "role"
                 ],
                 "properties": {
-                  "level": {
-                    "$ref": "#/components/schemas/Level"
+                  "role": {
+                    "$ref": "#/components/schemas/Role"
                   }
                 },
                 "additionalProperties": false
@@ -4670,7 +4670,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4768,7 +4768,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4854,7 +4854,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -4903,7 +4903,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5001,7 +5001,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5118,7 +5118,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5191,7 +5191,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5278,7 +5278,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5322,7 +5322,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5348,7 +5348,7 @@
       "get": {
         "operationId": "listProjects",
         "summary": "The projects the caller can act in",
-        "description": "Every project for a system admin, a key's own project, or those a person has a level in. The IoF-Project header is ignored.",
+        "description": "Every project for a system admin, a key's own project, or those a person has a role in. The IoF-Project header is ignored.",
         "responses": {
           "200": {
             "description": "The projects, ordered by name",
@@ -5382,7 +5382,7 @@
             }
           },
           "403": {
-            "description": "A person with a level in no project, or a connector key",
+            "description": "A person with a role in no project, or a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5475,7 +5475,7 @@
       "put": {
         "operationId": "renameProject",
         "summary": "Rename a project, as a system admin",
-        "description": "Everything the project holds moves to the new name in one transaction: its keys, people's levels, flags, devices and change log. The default project stays the default under its new name. The IoF-Project header is ignored. Refused while the server's configuration names the project, in its signer table or an [[oidc.map]] entry's project, while a plugin is granted it, and for the default project while the configuration has a signer table of the new name. The old name is free afterwards.",
+        "description": "Everything the project holds moves to the new name in one transaction: its keys, people's roles, flags, devices and change log. The default project stays the default under its new name. The IoF-Project header is ignored. Refused while the server's configuration names the project, in its signer table or an [[oidc.map]] entry's project, while a plugin is granted it, and for the default project while the configuration has a signer table of the new name. The old name is free afterwards.",
         "parameters": [
           {
             "name": "name",
@@ -5746,7 +5746,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5884,7 +5884,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -5969,7 +5969,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, it is a connector key, or a decision hook denied the change",
+            "description": "The caller's role does not allow this, it is a connector key, or a decision hook denied the change",
             "content": {
               "application/json": {
                 "schema": {
@@ -6071,7 +6071,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6165,7 +6165,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6250,7 +6250,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -6365,7 +6365,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7909,7 +7909,7 @@
       "post": {
         "operationId": "actPlugin",
         "summary": "Ask a plugin that is on in the project to do one of its actions",
-        "description": "Unlike the other plugin routes, this is for operators of the project, held to what the action needs: an action that needs reading needs a viewer, one that needs setting a flag needs the permission of setting that flag, for the group the body's `group` names or for all devices, on a flag the caller may change (a member's own), and one that needs managing groups needs a project admin. The body is the action's own JSON, and so is the answer. The plugin's own changes are made with its level, go through the project's decision hooks, and are in the change log under its name.",
+        "description": "Unlike the other plugin routes, this is for operators of the project, held to what the action needs: an action that needs reading needs a viewer, one that needs setting a flag needs the permission of setting that flag, for the group the body's `group` names or for all devices, on a flag the caller may change (an editor's own), and one that needs managing groups needs a project admin. The body is the action's own JSON, and so is the answer. The plugin's own changes are made with its role, go through the project's decision hooks, and are in the change log under its name.",
         "parameters": [
           {
             "name": "name",
@@ -7974,7 +7974,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8093,7 +8093,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8165,7 +8165,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8278,7 +8278,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8364,7 +8364,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -8452,7 +8452,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key, or has no level in the project",
+            "description": "The key is a connector key, or has no role in the project",
             "content": {
               "application/json": {
                 "schema": {
@@ -8581,7 +8581,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key, or has no level in the project",
+            "description": "The key is a connector key, or has no role in the project",
             "content": {
               "application/json": {
                 "schema": {
@@ -8622,7 +8622,7 @@
       "get": {
         "operationId": "listStandingExclusions",
         "summary": "The project's standing exclusions, by group",
-        "description": "Every level reads them. A caller with `devices.read` also gets the devices each holds, the open flags each keeps from closing as kept, and `devices`, the devices they hold in all.",
+        "description": "Every role reads them. A caller with `devices.read` also gets the devices each holds, the open flags each keeps from closing as kept, and `devices`, the devices they hold in all.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -9031,7 +9031,7 @@
       "put": {
         "operationId": "setFlagAttachment",
         "summary": "Set one of a plugin's attachments of the flag",
-        "description": "The body is the value. It is refused when it does not match the attachment's schema, and, while the plugin is on, when the plugin's check refuses it, with the plugin's reason. Needs what setting the flag's field values needs: `flags.create`, and for a member a flag they own. Tells webhooks `flag.attachment_set`.",
+        "description": "The body is the value. It is refused when it does not match the attachment's schema, and, while the plugin is on, when the plugin's check refuses it, with the plugin's reason. Needs what setting the flag's field values needs: `flags.create`, and for an editor a flag they own. Tells webhooks `flag.attachment_set`.",
         "parameters": [
           {
             "name": "name",
@@ -9119,7 +9119,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9191,7 +9191,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9302,7 +9302,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -9381,7 +9381,7 @@
             }
           },
           "403": {
-            "description": "The caller's level does not allow this, or it is a connector key",
+            "description": "The caller's role does not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -11220,7 +11220,7 @@
           "id",
           "name",
           "kind",
-          "level",
+          "role",
           "key"
         ],
         "properties": {
@@ -11236,11 +11236,11 @@
               "connector"
             ]
           },
-          "level": {
+          "role": {
             "description": "Null for a connector key",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/Role"
               },
               {
                 "type": "null"
@@ -11379,7 +11379,7 @@
           "id",
           "name",
           "kind",
-          "level",
+          "role",
           "created_by",
           "created_at",
           "revoked_at"
@@ -11397,11 +11397,11 @@
               "connector"
             ]
           },
-          "level": {
-            "description": "Null for a connector key, and for an operator key no one has given a level",
+          "role": {
+            "description": "Null for a connector key, and for an operator key no one has given a role",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/Role"
               },
               {
                 "type": "null"
@@ -11673,7 +11673,7 @@
           "issuer",
           "subject",
           "name",
-          "level",
+          "role",
           "access_from",
           "first_sign_in",
           "last_sign_in"
@@ -11692,11 +11692,11 @@
             "type": "string",
             "description": "The name the ID token gave at the last sign-in"
           },
-          "level": {
+          "role": {
             "description": "Null until a project admin or the identity provider's groups give one. A system admin is listed as a project admin",
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/Role"
               },
               {
                 "type": "null"
@@ -11708,7 +11708,7 @@
               "iof",
               "provider"
             ],
-            "description": "provider: each sign-in sets the level from the identity provider's groups. iof: a project admin sets it"
+            "description": "provider: each sign-in sets the role from the identity provider's groups. iof: a project admin sets it"
           },
           "first_sign_in": {
             "$ref": "#/components/schemas/Time"
@@ -12531,16 +12531,16 @@
             },
             "description": "The projects it acts in"
           },
-          "level": {
+          "role": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Level"
+                "$ref": "#/components/schemas/Role"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Its level in each of them; without one it calls no operation"
+            "description": "Its role in each of them; without one it calls no operation"
           },
           "events": {
             "type": "array",
@@ -13817,13 +13817,13 @@
           }
         }
       },
-      "Level": {
+      "Role": {
         "enum": [
           "viewer",
-          "member",
+          "editor",
           "project_admin"
         ],
-        "description": "A level in a project: a viewer reads; a member also creates flags and changes the flags they or one of their teams own; a project admin does everything in the project"
+        "description": "A role in a project: a viewer reads; an editor also creates flags and changes the flags they or one of their teams own; a project admin does everything in the project"
       }
     },
     "parameters": {

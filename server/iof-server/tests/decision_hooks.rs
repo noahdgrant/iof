@@ -700,7 +700,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
         .ok(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "ci", "kind": "operator", "level": "project_admin"})),
+            Some(json!({"name": "ci", "kind": "operator", "role": "project_admin"})),
         )
         .await;
     install.ok(Method::DELETE, &path, None).await;
@@ -858,8 +858,8 @@ async fn only_a_project_admin_manages_its_hooks() {
     let (id, _) = install.hook("http://127.0.0.1:9/d", 100, "deny").await;
     let body = json!({"url": "https://b.example/d", "timeout_ms": 100, "on_no_answer": "deny"});
     for (name, access) in [
-        ("member", json!({"level": "member"})),
-        ("viewer", json!({"level": "viewer"})),
+        ("editor", json!({"role": "editor"})),
+        ("viewer", json!({"role": "viewer"})),
     ] {
         let mut key = access;
         key["name"] = json!(name);
@@ -940,13 +940,13 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
             "the key is missing, unknown or revoked",
         ),
         (
-            "level reduced",
+            "role reduced",
             all,
             StatusCode::FORBIDDEN,
             "this needs the permission flags.set-all",
         ),
         (
-            "level reduced",
+            "role reduced",
             device,
             StatusCode::FORBIDDEN,
             "this needs the permission flags.set",
@@ -961,7 +961,7 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
     for (case, target, status, why) in cases {
         let install = Arc::new(Install::new().await);
         install.flag("radio").await;
-        let key = json!({"name": "ci", "kind": "operator", "level": "member"});
+        let key = json!({"name": "ci", "kind": "operator", "role": "editor"});
         let made = install.ok(Method::POST, "/v1/keys", Some(key)).await;
         let (key, token) = (
             made["id"].as_i64().unwrap(),
@@ -989,8 +989,8 @@ async fn access_removed_while_a_hook_decides_refuses_the_change_that_waited() {
                 let path = format!("/v1/keys/{key}");
                 install.ok(Method::DELETE, &path, None).await;
             }
-            "level reduced" => {
-                let fewer = json!({"level": "viewer"});
+            "role reduced" => {
+                let fewer = json!({"role": "viewer"});
                 install.ok(Method::PUT, &access, Some(fewer)).await;
             }
             _ => {

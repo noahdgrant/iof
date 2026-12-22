@@ -41,7 +41,7 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
     assert app.page.url == f"{app.server.url}/flags?q=boot"
     expect(app.page.get_by_label("Search")).to_have_value("boot")
     expect(app.names()).to_have_text(["fast-boot"])
-    expect(app.account()).to_contain_text("Ada Admin (project admin)")
+    expect(app.account()).to_contain_text("Ada Admin, Project admin")
 
     app.settle()
     app.settings()
@@ -459,22 +459,22 @@ def test_a_person_who_is_signed_in_goes_from_the_sign_in_page_to_the_flags(app, 
     assert app.page.url == f"{server.url}/flags"
 
 
-def test_a_person_with_a_level_only_in_another_project_goes_to_it(app, server):
+def test_a_person_with_a_role_only_in_another_project_goes_to_it(app, server):
     server.api("POST", "/v1/projects", {"name": "meters"})
     server.api("POST", "/v1/groups", {"name": "lab"}, project="meters")
-    # Nia signs in with no level anywhere, and an admin of another project then gives one.
+    # Nia signs in with no role anywhere, and an admin of another project then gives one.
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
     app.sign_in(NOBODY)
     nia = server.api("GET", "/v1/people")["people"][0]["id"]
-    server.api("PUT", f"/v1/people/{nia}/access", {"level": "viewer"}, project="meters")
+    server.api("PUT", f"/v1/people/{nia}/access", {"role": "viewer"}, project="meters")
 
     app.open()
 
     app.listed()
     assert app.page.url == f"{server.url}/flags?project=meters"
-    expect(app.account()).to_contain_text("Nia Nobody (viewer)")
-    app.check("level-elsewhere")
+    expect(app.account()).to_contain_text("Nia Nobody, Viewer")
+    app.check("role-elsewhere")
 
 
 def test_a_session_that_cannot_be_read_says_the_page_is_not_loaded(app, server):
@@ -517,19 +517,19 @@ def test_no_flags_and_a_viewer(app, server):
     app.sign_in(VIEWER)
 
     expect(app.page.get_by_role("main")).to_contain_text("No active flags.")
-    expect(app.account()).to_contain_text("Vic Viewer (viewer)")
+    expect(app.account()).to_contain_text("Vic Viewer, Viewer")
     app.check("no-flags")
 
 
-def test_a_person_with_no_level_is_told_what_they_need(app, server):
+def test_a_person_with_no_role_is_told_what_they_need(app, server):
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
 
     app.sign_in(NOBODY)
 
-    expect(app.page.get_by_role("alert")).to_contain_text("has no level")
-    expect(app.account()).to_contain_text("Nia Nobody (no level)")
-    app.check("no-level")
+    expect(app.page.get_by_role("alert")).to_contain_text("has no role")
+    expect(app.account()).to_contain_text("Nia Nobody, No role")
+    app.check("no-role")
 
 
 def test_the_theme_follows_the_browser_until_the_person_chooses(app, server):

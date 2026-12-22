@@ -5,7 +5,7 @@ import urllib.parse
 import pytest
 from playwright.sync_api import expect
 
-from people import MEMBER, VIEWER
+from people import EDITOR, VIEWER
 from server import CONFIRMED, OFF, ON_TRIAL, REVERTED
 
 
@@ -387,8 +387,8 @@ def test_an_empty_fleet_and_a_viewer(app, server):
         expect(app.button(change)).to_have_count(0)
 
 
-def test_a_member_sees_every_device_and_changes_none(app, seeded):
-    app.sign_in(MEMBER)
+def test_an_editor_sees_every_device_and_changes_none(app, seeded):
+    app.sign_in(EDITOR)
     app.open("devices")
     app.listed("Devices")
     expect(app.names()).to_have_text(["sensor-1", "sensor-2"])
@@ -397,7 +397,7 @@ def test_a_member_sees_every_device_and_changes_none(app, seeded):
     # Removing a device, asking for its report and setting its fields are a project admin's.
     for change in ["Request report", "Delete", "Edit"]:
         expect(app.button(change)).to_have_count(0)
-    app.check("member")
+    app.check("editor")
 
 
 @pytest.mark.changes("PUT /v1/devices/{id}/fields")

@@ -9,9 +9,9 @@ import { offered, usePluginActions } from "./actions.ts";
 import { WITH_PAGES_OF_ITS_OWN } from "./own-pages.ts";
 
 export function FlagActions({ flag, project, session }: { flag: Flag; project: string | undefined; session: Session }) {
-  const read = usePluginActions(project, { enabled: session.level !== null });
-  // A closed flag takes no setting, and a member sets only the flags they own.
-  const sets = flag.state === "active" && (session.level !== "member" || flag.owned === true);
+  const read = usePluginActions(project, { enabled: session.role !== null });
+  // A closed flag takes no setting, and an editor sets only the flags they own.
+  const sets = flag.state === "active" && (session.role !== "editor" || flag.owned === true);
   const plugins = read.data
     ? offered(read.data, "flag", session).flatMap(([plugin, actions]) => {
         if (plugin in WITH_PAGES_OF_ITS_OWN) return [];

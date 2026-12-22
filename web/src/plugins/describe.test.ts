@@ -4,7 +4,7 @@ import { acts, bars, blank, draftOf, grantOf, settingsOf, signedBy, state, suppl
 
 const WHOLE: Grant = {
   projects: ["acme", "default"],
-  level: "member",
+  role: "editor",
   events: ["flag.disabled", "plugin"],
   storage_bytes: 65536,
   clock: true,
@@ -14,7 +14,7 @@ const WHOLE: Grant = {
 };
 const NOTHING: Grant = {
   projects: [],
-  level: null,
+  role: null,
   events: [],
   storage_bytes: null,
   clock: false,
@@ -27,10 +27,10 @@ it("takes a grant through its form as it was", () => {
   for (const grant of [WHOLE, NOTHING]) expect(grantOf(draftOf(grant))).toEqual(grant);
 });
 
-it("grants no level where none is chosen, and says the level it calls the API with", () => {
-  expect(grantOf({ ...draftOf(WHOLE), level: "" })).toEqual({ ...WHOLE, level: null });
-  expect(acts(WHOLE)).toBe("Member");
-  expect(acts({ ...WHOLE, level: "project_admin" })).toBe("Project admin");
+it("grants no role where none is chosen, and says the role it calls the API with", () => {
+  expect(grantOf({ ...draftOf(WHOLE), role: "" })).toEqual({ ...WHOLE, role: null });
+  expect(acts(WHOLE)).toBe("Editor");
+  expect(acts({ ...WHOLE, role: "project_admin" })).toBe("Project admin");
   expect(acts(NOTHING)).toBeUndefined();
 });
 

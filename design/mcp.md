@@ -9,13 +9,13 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`server/iof-mcp`](../server/iof-mcp), [`mcp.rs`](../server/iof-server/src/mcp.rs), [`iof-cli/src/mcp.rs`](../server/iof-cli/src/mcp.rs) |
-| Related | [Server design](server.md); [access levels design](roles.md); [projects design](projects.md); [Rust design](rust-client.md); [MCP guide](../docs/mcp.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [projects design](projects.md); [Rust design](rust-client.md); [MCP guide](../docs/mcp.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
 ## Summary
 
-IoF is an [MCP](https://modelcontextprotocol.io) server: each operation of the operator API is a tool, made from the API's OpenAPI document, so a new route is a new tool with no other change. A tool call is one call of that route with the API key the agent was given, so the key's level applies, a refusal is the API's own, and a change is in the change log under the key's name. It is served two ways: `iof mcp` on stdin and stdout, and `iof-server` at `/mcp` over Streamable HTTP. It adds no permission, no state and no configuration. What it costs is that whatever an agent can read, secrets of new keys included, enters that agent's conversation.
+IoF is an [MCP](https://modelcontextprotocol.io) server: each operation of the operator API is a tool, made from the API's OpenAPI document, so a new route is a new tool with no other change. A tool call is one call of that route with the API key the agent was given, so the key's role applies, a refusal is the API's own, and a change is in the change log under the key's name. It is served two ways: `iof mcp` on stdin and stdout, and `iof-server` at `/mcp` over Streamable HTTP. It adds no permission, no state and no configuration. What it costs is that whatever an agent can read, secrets of new keys included, enters that agent's conversation.
 
 ## Problem
 
@@ -26,7 +26,7 @@ An AI agent can only operate IoF by running `iof` or writing HTTP calls. The req
 ### Goals
 
 - IOF-227: a tool for each action of the API.
-- IOF-228: an API key authenticates, and its level applies.
+- IOF-228: an API key authenticates, and its role applies.
 - IOF-229: every change made through it is in the change log.
 - IOF-121: in Rust.
 
@@ -86,12 +86,12 @@ Streamable HTTP with no sessions: every POST stands alone and answers JSON, so e
 
 ## Security
 
-The agent holds a key and can do what the key can, so the operator gives it a key of its own with the least level that does its job. Text IoF stores, such as a flag's description or a device's reported version, reaches the agent and can try to instruct it; the key's level bounds what that achieves. `createKey`, `createWebhook` and `createDecisionHook` answer a new secret, which enters the agent's conversation. The tools have no confirmation of their own, unlike `iof`'s `--yes`: the MCP client asks the person.
+The agent holds a key and can do what the key can, so the operator gives it a key of its own with the least role that does its job. Text IoF stores, such as a flag's description or a device's reported version, reaches the agent and can try to instruct it; the key's role bounds what that achieves. `createKey`, `createWebhook` and `createDecisionHook` answer a new secret, which enters the agent's conversation. The tools have no confirmation of their own, unlike `iof`'s `--yes`: the MCP client asks the person.
 
 ## Validation
 
 - Crate tests list and call tools over an in-memory stream, a route added to the document among them.
-- Server tests use the official client against `/mcp`: every action called through its tool and every change read back from the change log (IOF-227, IOF-229); no key, a wrong key, a connector key, a viewer and a member key (IOF-228).
+- Server tests use the official client against `/mcp`: every action called through its tool and every change read back from the change log (IOF-227, IOF-229); no key, a wrong key, a connector key, a viewer and an editor key (IOF-228).
 - `iof` tests run `iof mcp` and speak to it over stdin and stdout.
 
 ## Rollout and back-out

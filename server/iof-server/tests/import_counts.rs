@@ -479,8 +479,8 @@ async fn only_a_caller_that_may_import_is_told_the_counts() {
     let file =
         json!({"version": 1, "flags": [{"name": "radio", "settings": {"all_devices": "on"}}]});
     for (access, needed) in [
-        (json!({"level": "viewer"}), "flags.create"),
-        (json!({"level": "member"}), "a project admin"),
+        (json!({"role": "viewer"}), "flags.create"),
+        (json!({"role": "editor"}), "a project admin"),
     ] {
         let mut key = access.clone();
         key["name"] = json!(access.to_string());

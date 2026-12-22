@@ -17,7 +17,7 @@ use tower::ServiceExt;
 
 use iof_protocol::vectors::{self, open_sign1};
 use iof_server::config::SignerConfig;
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
@@ -71,7 +71,7 @@ impl Fleet {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let admin = Level::ProjectAdmin;
+        let admin = Role::ProjectAdmin;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",

@@ -172,11 +172,11 @@ Devices need not have checked in: their groups, settings and field values wait f
 
 A name that is misspelt, given twice or not part of the format is refused, so a typo never passes for "leave it as it is".
 
-The export holds no keys, people, levels, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it. A template's owners are the one exception, kept as their kind and ID: a file whose templates name owners imports into a project that has them, or once they are taken out.
+The export holds no keys, people, roles, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it. A template's owners are the one exception, kept as their kind and ID: a file whose templates name owners imports into a project that has them, or once they are taken out.
 
 ## What it needs
 
-You need to be a [project admin](../design/roles.md#levels) of the project, who holds the permission for every kind of change a file makes. A member may import a file that only creates flags, since a new flag is off everywhere. The dry run needs the same as the import. Exporting needs any level, which reads devices.
+You need to be a [project admin](../design/roles.md#roles) of the project, who holds the permission for every kind of change a file makes. An editor may import a file that only creates flags, since a new flag is off everywhere. The dry run needs the same as the import. Exporting needs any role, which reads devices.
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. What a template turns on for a new flag is put to them too, with the template's name. The dry run doesn't ask them.
 
@@ -252,4 +252,4 @@ When you write one:
 - **Map rules to groups.** A list of devices becomes `devices`, and a rule on a property becomes a field with `match` or `conditions`. Say so when a rule has no equal here, since leaving it out can turn a flag on for more devices.
 - **Leave out what you don't know.** The import keeps what the file doesn't name.
 
-To convert on the server, such as on a schedule, write a [plugin](plugins.md): with its tool's host and a level granted, it fetches from the tool and calls `POST /v1/import` itself. It is held to the same permissions and decision hooks as anyone.
+To convert on the server, such as on a schedule, write a [plugin](plugins.md): with its tool's host and a role granted, it fetches from the tool and calls `POST /v1/import` itself. It is held to the same permissions and decision hooks as anyone.

@@ -4,7 +4,7 @@
 
 Walk the pages of the web UI and learn what a flag, a flag set, a check-in, a report and a revert are.
 
-The tour holds on any IoF server, a real one or the [demo](demo.md), and needs no particular flags or devices. Sign in first. The rail on the left holds every page, under five headings: Release, Fleet, Govern, Help and Install. It shows you only the pages your level lets you use, so some below may be missing for you.
+The tour holds on any IoF server, a real one or the [demo](demo.md), and needs no particular flags or devices. Sign in first. The rail on the left holds every page, under five headings: Release, Fleet, Govern, Help and Install. It shows you only the pages your role lets you use, so some below may be missing for you.
 
 ## 1. Flags
 

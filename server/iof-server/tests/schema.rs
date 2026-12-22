@@ -206,7 +206,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "revoked_at",
                 "project",
                 "system_admin",
-                "level",
+                "role",
             ],
         ),
         (
@@ -405,9 +405,9 @@ async fn states_the_design_does_not_allow_are_refused() {
             "kind IN ('operator', 'connector')",
         ),
         (
-            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, level) \
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role) \
              VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 'operator')",
-            "level IN ('viewer', 'member', 'project_admin')",
+            "role IN ('viewer', 'editor', 'project_admin')",
         ),
         (
             "INSERT INTO change_log (at, key_name, action, detail, by_kind) \
@@ -604,11 +604,11 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     assert_eq!(count(&mut connection, "sessions").await, 1);
 }
 
-/// The access levels migration gives each key, person's access and plugin grant the level
+/// The access migrations give each key, person's access and plugin grant the role
 /// nearest its old role and limits that grants no more than it had (IOF-233). The
 /// PostgreSQL migration makes the same choices.
 #[tokio::test]
-async fn the_levels_migration_gives_each_role_and_limit_a_level() {
+async fn the_access_migrations_give_each_old_role_and_limit_a_role() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("iof.db");
     let earlier = dir.path().join("earlier");
@@ -690,23 +690,23 @@ async fn the_levels_migration_gives_each_role_and_limit_a_level() {
     let mut connection = database::open(&path).await.unwrap();
     let expected: Vec<(String, Option<String>)> = [
         ("viewer", Some("viewer")),
-        ("operator", Some("member")),
+        ("operator", Some("editor")),
         ("admin", Some("project_admin")),
-        ("own", Some("member")),
+        ("own", Some("editor")),
         ("lab", Some("viewer")),
         ("custom", Some("viewer")),
         ("none", None),
     ]
     .into_iter()
-    .map(|(name, level)| (name.to_owned(), level.map(str::to_owned)))
+    .map(|(name, role)| (name.to_owned(), role.map(str::to_owned)))
     .collect();
     let keys: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT name, level FROM api_keys ORDER BY id")
+        sqlx::query_as("SELECT name, role FROM api_keys ORDER BY id")
             .fetch_all(&mut connection)
             .await
             .unwrap();
     let people: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT p.name, a.level FROM people p JOIN person_access a ON a.person = p.id
+        "SELECT p.name, a.role FROM people p JOIN person_access a ON a.person = p.id
          ORDER BY p.id",
     )
     .fetch_all(&mut connection)
@@ -721,11 +721,11 @@ async fn the_levels_migration_gives_each_role_and_limit_a_level() {
         .into_iter()
         .map(|(name, grants)| {
             let grants: serde_json::Value = serde_json::from_str(&grants).unwrap();
-            for gone in ["role", "groups", "own_flags"] {
+            for gone in ["level", "groups", "own_flags"] {
                 assert!(grants.get(gone).is_none(), "{name}: {grants}");
             }
             assert_eq!(grants["clock"], true, "{name}: {grants}");
-            (name, grants["level"].as_str().map(str::to_owned))
+            (name, grants["role"].as_str().map(str::to_owned))
         })
         .collect();
     assert_eq!(keys, expected);
@@ -750,6 +750,84 @@ async fn the_levels_migration_gives_each_role_and_limit_a_level() {
     .await
     .unwrap();
     assert_eq!(roles, 0);
+}
+
+/// The roles migration rewrites what the change logs say a key, a person or a plugin was
+/// given: a `level` becomes a `role`, `member` becomes `editor`, and no level stays no role
+/// (requirements/iof/decisions/2026-12-22-roles-and-editors.md). Other entries are left.
+#[tokio::test]
+async fn the_roles_migration_names_the_role_in_each_old_change_log_entry() {
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let location = test_database::database(dir.path());
+    let mut connection = database::open(&location).await.unwrap();
+    let (mut before, roles) = match &location {
+        Location::Sqlite(_) => (sqlx::migrate!(), 45),
+        Location::Postgres(_) => (sqlx::migrate!("./migrations-postgres"), 32),
+    };
+    before.migrations = before
+        .iter()
+        .filter(|migration| migration.version < roles)
+        .cloned()
+        .collect();
+    before.run(&mut connection).await.unwrap();
+    run(
+        &mut connection,
+        r#"INSERT INTO change_log (id, at, key_name, action, detail) VALUES
+            (1, 1, 'boss', 'create_key', '{"id":2,"kind":"operator","level":"member","name":"ci"}'),
+            (2, 1, 'boss', 'create_key', '{"id":3,"kind":"connector","level":null,"name":"fleet"}'),
+            (3, 1, 'boss', 'set_key_access', '{"id":2,"level":"project_admin","name":"ci"}'),
+            (4, 1, 'boss', 'set_person_access', '{"id":1,"level":"member","name":"ada"}'),
+            (5, 1, 'boss', 'set_person_access', '{"id":1,"level":null,"name":"ada"}'),
+            (6, 1, 'boss', 'set_state', '{"flag":"radio","level":"member"}');
+        INSERT INTO install_log (id, at, by_name, by_kind, by_id, action, detail) VALUES
+            (1, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":true,"level":"member","projects":["default"]},"name":"watch"}'),
+            (2, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":false,"level":null,"projects":[]},"name":"watch"}'),
+            (3, 1, 'boss', 'key', 1, 'set_plugin_grant',
+                '{"grant":{"clock":false,"level":"viewer","projects":[]},"name":"watch"}');"#,
+    )
+    .await
+    .unwrap();
+    drop(connection);
+
+    database::migrate(&location).await.unwrap();
+
+    let mut connection = database::open(&location).await.unwrap();
+    let details = |rows: Vec<String>| -> Vec<serde_json::Value> {
+        rows.iter()
+            .map(|detail| serde_json::from_str(detail).unwrap())
+            .collect()
+    };
+    let changes: Vec<String> = sqlx::query_scalar("SELECT detail FROM change_log ORDER BY id")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(
+        details(changes),
+        [
+            json!({"id": 2, "kind": "operator", "role": "editor", "name": "ci"}),
+            json!({"id": 3, "kind": "connector", "role": null, "name": "fleet"}),
+            json!({"id": 2, "role": "project_admin", "name": "ci"}),
+            json!({"id": 1, "role": "editor", "name": "ada"}),
+            json!({"id": 1, "role": null, "name": "ada"}),
+            json!({"flag": "radio", "level": "member"}),
+        ]
+    );
+    let installs: Vec<String> = sqlx::query_scalar("SELECT detail FROM install_log ORDER BY id")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(
+        details(installs),
+        [
+            json!({"grant": {"clock": true, "role": "editor", "projects": ["default"]}, "name": "watch"}),
+            json!({"grant": {"clock": false, "role": null, "projects": []}, "name": "watch"}),
+            json!({"grant": {"clock": false, "role": "viewer", "projects": []}, "name": "watch"}),
+        ]
+    );
 }
 
 /// A percentage is stored as its text, for all devices or a group (design/percentage.md).
@@ -984,7 +1062,7 @@ async fn each_later_check_refuses_what_the_design_does_not_allow() {
     .unwrap();
 
     for sql in [
-        "INSERT INTO person_access (person, project, level, access_from) \
+        "INSERT INTO person_access (person, project, role, access_from) \
          VALUES (1, 'default', 'admin', 'iof')",
         "INSERT INTO person_access (person, project, access_from) \
          VALUES (1, 'default', 'hand')",

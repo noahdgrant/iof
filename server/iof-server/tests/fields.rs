@@ -19,7 +19,7 @@ use iof_protocol::flag_set::flag_id;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::{self, open_sign1};
 use iof_server::config::SignerConfig;
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, conditions, database, keys, sets};
@@ -45,7 +45,7 @@ impl Fleet {
             &mut connection,
             "alice",
             keys::Kind::Operator,
-            Some(Level::ProjectAdmin),
+            Some(Role::ProjectAdmin),
             "test",
             0,
         )
@@ -133,7 +133,7 @@ impl Fleet {
         assert_eq!(got, (status, json!({"error": sentence})), "{method} {path}");
     }
 
-    /// An operator key with `access`, such as `{"level": "viewer"}`.
+    /// An operator key with `access`, such as `{"role": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = access;
         body["name"] = json!(name);
@@ -709,8 +709,8 @@ async fn each_change_to_fields_is_logged() {
 async fn only_a_projects_admins_define_and_remove_fields() {
     let fleet = Fleet::new().await;
     fleet.define("device", "site").await;
-    for level in ["viewer", "member"] {
-        let token = fleet.key(level, json!({"level": level})).await;
+    for role in ["viewer", "editor"] {
+        let token = fleet.key(role, json!({"role": role})).await;
         let (status, listed) = fleet.call_as(&token, Method::GET, "/v1/fields", None).await;
         assert_eq!(
             (status, listed),
@@ -725,12 +725,16 @@ async fn only_a_projects_admins_define_and_remove_fields() {
             (Method::DELETE, "/v1/fields/device/site", None),
         ] {
             let got = fleet.call_as(&token, method, path, body).await;
-            let sentence =
-                format!("this needs a project admin, and the key \"{level}\" is a {level}");
+            let said = if role == "editor" {
+                "an editor"
+            } else {
+                "a viewer"
+            };
+            let sentence = format!("this needs a project admin, and the key \"{role}\" is {said}");
             assert_eq!(got, (StatusCode::FORBIDDEN, json!({"error": sentence})));
         }
     }
-    let admin = fleet.key("boss", json!({"level": "project_admin"})).await;
+    let admin = fleet.key("boss", json!({"role": "project_admin"})).await;
     for (method, path, body) in [
         (
             Method::POST,
@@ -747,9 +751,9 @@ async fn only_a_projects_admins_define_and_remove_fields() {
 #[tokio::test]
 async fn setting_values_needs_a_project_admin_for_a_device_and_ownership_for_a_flag() {
     let fleet = Fleet::new().await;
-    let viewer = fleet.key("v", json!({"level": "viewer"})).await;
-    let own = fleet.key("o", json!({"level": "member"})).await;
-    let admin = fleet.key("a", json!({"level": "project_admin"})).await;
+    let viewer = fleet.key("v", json!({"role": "viewer"})).await;
+    let own = fleet.key("o", json!({"role": "editor"})).await;
+    let admin = fleet.key("a", json!({"role": "project_admin"})).await;
     let (status, _) = fleet
         .call_as(
             &own,
@@ -2580,12 +2584,12 @@ async fn only_a_project_admin_gives_a_field_choices() {
     for (name, access, sentence) in [
         (
             "ops",
-            json!({"level": "member"}),
-            "this needs a project admin, and the key \"ops\" is a member",
+            json!({"role": "editor"}),
+            "this needs a project admin, and the key \"ops\" is an editor",
         ),
         (
             "eve",
-            json!({"level": "viewer"}),
+            json!({"role": "viewer"}),
             "this needs a project admin, and the key \"eve\" is a viewer",
         ),
     ] {

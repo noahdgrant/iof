@@ -2,7 +2,7 @@
 # The demo image (docs/demo.md), built from this checkout and run as the guide runs it,
 # on two free loopback ports in place of the guide's: it says it is not for production in its
 # log and on its pages, each person of samples/demo/people.txt signs in through its Dex at
-# their level, a member changes their team's flags and no other's, its simulated devices check
+# their role, an editor changes their team's flags and no other's, its simulated devices check
 # in on the versions their list gives, each sample flag is set, owned and in the state on every
 # device that the guide says, a retry of the failed flag ends as its description says, the
 # fields have their values, and the rollout schedule is under way. Needs Docker, curl and
@@ -61,21 +61,21 @@ status="$(curl -s -o "$work/page" -w '%{http_code}' "$web/flags")"
 [ "$status" = 200 ] && grep -q '<meta name="iof-not-for-production" content="true"' "$work/page" ||
   fail "GET /flags answered $status with no banner: $(cat "$work/page")"
 
-# Each person of the list signs in, at their level, and the log and the guide name them.
+# Each person of the list signs in, with their role, and the log and the guide name them.
 iof() { docker exec "$container" iof "$@"; }
-while read -r name level team; do
+while read -r name role team; do
   email="$name@example.com"
-  grep -qF "iof-demo:   $email, ${level/-/ }${team:+ in the team $team}" "$work/log" ||
+  grep -qF "iof-demo:   $email, ${role/-/ }${team:+ in the team $team}" "$work/log" ||
     fail "the log does not say who $email is"
   grep -qF "| \`$email\` |" docs/demo.md || fail "docs/demo.md does not list $email"
   samples/demo/sign-in.py "$web" "$email" try-iof >"$work/session" || fail "$email cannot sign in"
-  python3 -I - "$work/session" "$name" "$level" <<'PY' || fail "$email is no $level: $(cat "$work/session")"
+  python3 -I - "$work/session" "$name" "$role" <<'PY' || fail "$email is no $role: $(cat "$work/session")"
 import json, sys
 session = json.load(open(sys.argv[1]))
-name, level = sys.argv[2:]
-system = level == "system-admin"
-want = (name, system, "project_admin" if system else level.replace("-", "_"))
-sys.exit(0 if (session["name"], session["system_admin"], session["level"]) == want else 1)
+name, role = sys.argv[2:]
+system = role == "system-admin"
+want = (name, system, "project_admin" if system else role.replace("-", "_"))
+sys.exit(0 if (session["name"], session["system_admin"], session["role"]) == want else 1)
 PY
 done < <(grep -Ev '^(#|$)' samples/demo/people.txt)
 
@@ -220,7 +220,7 @@ holds() {
 until_by "$((SECONDS + 60))" holds started ||
   fail "the demo does not hold what docs/demo.md says: $(cat "$work/problems")"
 
-# A member changes a flag their team owns, and not another team's, and a viewer none. The
+# An editor changes a flag their team owns, and not another team's, and a viewer none. The
 # change sets the risk each flag has already.
 python3 -I - "$web" <<'PY' || fail "a person may change other flags than docs/demo.md says"
 import importlib.util, json, sys, urllib.error, urllib.request
@@ -253,4 +253,4 @@ PY
 iof flag retry rapid-sync >/dev/null
 until_by "$((SECONDS + 60))" holds retried ||
   fail "a retry of rapid-sync does not end as its description says: $(cat "$work/problems")"
-echo "demo: the image serves its web UI, signs in each person at their level, and its devices run each flag as its guide says"
+echo "demo: the image serves its web UI, signs in each person with their role, and its devices run each flag as its guide says"

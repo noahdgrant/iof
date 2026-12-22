@@ -26,7 +26,7 @@ def busy(seeded):
     seeded.api("DELETE", "/v1/flags/new-ui/owners/team/1")
     seeded.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "25%"})
     seeded.api("PUT", "/v1/flags/new-ui/disable")
-    key = seeded.api("POST", "/v1/keys", {"name": "old-script", "kind": "operator", "level": "viewer"})
+    key = seeded.api("POST", "/v1/keys", {"name": "old-script", "kind": "operator", "role": "viewer"})
     seeded.api("DELETE", f"/v1/keys/{key['id']}")
     return seeded
 
@@ -140,7 +140,7 @@ def test_the_log_is_narrowed_to_one_person(app, seeded):
 
 def test_a_viewer_reads_the_log(app, seeded):
     sign_in(app, person=VIEWER)
-    expect(newest(app)).to_contain_text("created the key ci-script as a member")
+    expect(newest(app)).to_contain_text("created the key ci-script as an editor")
     pages = app.page.get_by_role("navigation", name="Pages")
     expect(pages.get_by_text("History")).to_have_count(1)
 

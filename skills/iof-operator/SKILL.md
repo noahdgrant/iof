@@ -11,9 +11,9 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 
 `iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide][docs/install.md#7-check-it-with-iof] sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.
 
-`iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the level, permission or ownership it needed; exit 2 means `iof` could not run.
+`iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role, permission or ownership it needed; exit 2 means `iof` could not run.
 
-A key has a level: a viewer reads, a member creates flags and changes only the flags it or its teams own, and a project admin does everything in the project (the [access levels design][design/roles.md]). When a command is refused for a permission, a level or ownership, tell the person; do not look for another key.
+A key has a role: a viewer reads, an editor creates flags and changes only the flags it or its teams own, and a project admin does everything in the project (the [roles design][design/roles.md]). When a command is refused for a permission, a role or ownership, tell the person; do not look for another key.
 
 A project may have [decision hooks][docs/decision-hooks.md], which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin][docs/plugins.md]: do not turn it off or change its grant to get past it.
 
@@ -107,7 +107,7 @@ To finish with a flag, close it. Deleting is only for one made by mistake: it re
 
 IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag the server does not have, and warns of each closed one, or fails on those too with `--strict`; it is for the firmware repository's CI.
 
-`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which gives the CI's key the level member.
+`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide][docs/ci.md], which gives the CI's key the role editor.
 
 ## Standing exclusions
 

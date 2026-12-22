@@ -4,7 +4,7 @@ import pathlib
 import pytest
 from playwright.sync_api import expect
 
-from people import MEMBER, VIEWER
+from people import EDITOR, VIEWER
 
 
 def sign_in(app, **options):
@@ -319,8 +319,8 @@ def test_no_groups_and_a_viewer(app, server):
         expect(app.button(change)).to_have_count(0)
 
 
-def test_a_member_sees_every_group_and_changes_none(app, sited):
-    app.sign_in(MEMBER)
+def test_an_editor_sees_every_group_and_changes_none(app, sited):
+    app.sign_in(EDITOR)
     app.open("groups")
     app.listed("Groups")
     expect(app.names()).to_have_text(["lab", "north"])
@@ -333,7 +333,7 @@ def test_a_member_sees_every_group_and_changes_none(app, sited):
     expect(app.page.get_by_label("Choose sensor-1")).to_have_count(0)
     # What they may read they may save.
     expect(app.button("Export IDs")).to_be_visible()
-    app.check("member-group")
+    app.check("editor-group")
 
 
 @pytest.mark.changes("DELETE /v1/groups/{group}")

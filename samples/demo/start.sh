@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the demo image runs (docs/demo.md): iof-server with its web UI, Dex as the OIDC
-# provider people sign in with, the rollout schedules plugin, people at each access level,
+# provider people sign in with, the rollout schedules plugin, people with each role,
 # two teams, a device field and a flag field, simulated devices checking in, and sample
 # flags that each show one thing IoF does on them. NOT FOR PRODUCTION: every start makes new
 # keys, secrets, a new database and new devices, and keeps none of them.
@@ -31,7 +31,7 @@ say "NOT FOR PRODUCTION: this install is for trying IoF. Its keys, secrets and d
 
 make_signing_key
 
-# Each line is a person's name, level and, for a member, team.
+# Each line is a person's name, role and, for an editor, team.
 mapfile -t people < <(grep -Ev '^(#|$)' /etc/iof-demo/people.txt)
 # Each line is a device's ID, firmware version, hardware revision and region, and the flag
 # it fails trials of with how many.
@@ -75,19 +75,19 @@ start_server "http://127.0.0.1:$port"
 tail -n +1 -f "$dir/server.log" &
 pids+=($!)
 
-# The teams that own the flags, and the people, each at their level and in their team. IoF
+# The teams that own the flags, and the people, each with their role and in their team. IoF
 # knows a person once they have signed in, so the start signs each in once itself.
 declare -A team
 for name in firmware radio; do team[$name]="$(iof team create "$name" | field 'answer["id"]')"; done
 declare -A members
 for line in "${people[@]}"; do
-  read -r name level of <<<"$line"
+  read -r name role of <<<"$line"
   python3 /usr/local/bin/sign-in.py "$web" "$name@example.com" "$password" >/dev/null
   person="$(iof person list | field "next(p['id'] for p in answer['people'] if p['name'] == '$name')")"
-  if [ "$level" = system-admin ]; then
+  if [ "$role" = system-admin ]; then
     iof system-admin add "$person" >/dev/null
   else
-    iof person set "$person" "$level" >/dev/null
+    iof person set "$person" "$role" >/dev/null
   fi
   [ -z "$of" ] || members[$of]+=" --person $person"
 done
@@ -99,7 +99,7 @@ done
 # The rollout schedules plugin, granted what docs/plugins.md gives it, and on.
 {
   iof plugin install /usr/local/lib/iof/iof-plugin-rollout-schedules.wasm
-  iof plugin grant rollout-schedules --in-project default --level project-admin \
+  iof plugin grant rollout-schedules --in-project default --role project-admin \
     --event flag.setting_set --event flag.limits_set --event flag.disabled \
     --event flag.enabled --event flag.deleted --event flag.state_set \
     --event flag.frozen \
@@ -195,7 +195,7 @@ for flag in new-greeting rapid-sync smart-sampling; do wait_until settled "$flag
 touch "$dir/ready"
 say "ready: open $web and sign in with the password $password as one of:"
 for line in "${people[@]}"; do
-  read -r name level of <<<"$line"
-  say "  $name@example.com, ${level/-/ }${of:+ in the team $of}"
+  read -r name role of <<<"$line"
+  say "  $name@example.com, ${role/-/ }${of:+ in the team $of}"
 done
 wait_for_an_end iof-demo

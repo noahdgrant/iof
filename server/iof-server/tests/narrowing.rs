@@ -102,7 +102,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -449,13 +449,13 @@ async fn a_narrowing_that_older_agents_could_be_sent_is_refused() {
     );
 }
 
-/// IOF-372: it needs flags.limits, and a member's ownership of every flag chosen.
+/// IOF-372: it needs flags.limits, and an editor's ownership of every flag chosen.
 #[tokio::test]
-async fn it_needs_the_permission_and_a_members_ownership_of_every_flag() {
+async fn it_needs_the_permission_and_an_editors_ownership_of_every_flag() {
     let install = Install::new().await;
-    let viewer = install.key("v", json!({"level": "viewer"})).await;
-    let operator = install.key("o", json!({"level": "project_admin"})).await;
-    let owner = install.key("own", json!({"level": "member"})).await;
+    let viewer = install.key("v", json!({"role": "viewer"})).await;
+    let operator = install.key("o", json!({"role": "project_admin"})).await;
+    let owner = install.key("own", json!({"role": "editor"})).await;
     install.flag("theirs", json!({})).await;
     install.flag("others", json!({})).await;
     let (status, _) = install

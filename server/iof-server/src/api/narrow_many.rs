@@ -142,7 +142,7 @@ impl Selector {
             if !others.is_empty() {
                 let named = quoted(&others);
                 let message = format!(
-                    "this needs ownership of the flags {named}, and {} is a member, who changes \
+                    "this needs ownership of the flags {named}, and {} is an editor, who changes \
                      only the flags they or their teams own",
                     caller.called()
                 );

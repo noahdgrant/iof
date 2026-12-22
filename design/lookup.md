@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`field_source.rs`](../server/iof-server/src/field_source.rs), [`plugins/lookup`](../server/plugins/lookup) |
-| Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [access levels design](roles.md) |
+| Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
 Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, [groups such a field makes](fields.md#groups-a-field-makes), [the event of a first check-in](webhooks.md#events), and the [fields a plugin sets](fields.md#fields-a-plugin-sets) with the field source that sets them at a check-in, interface 0.4.0's `supply`, `timeout-ms` and `managing-groups`, and the [decisions that build left open](lookup/decisions/2026-12-18-field-source-at-check-ins.md), one of them [amended](lookup/decisions/2026-12-21-unchanged-answers-and-plugin-reads.md); and [the lookup plugin](#the-lookup-plugin), with its settings, when it asks, the signed request, the answer and each kind of no answer, the [guide](../docs/lookup.md) with its sample service, the [decisions its build made](lookup/decisions/2026-12-20-lookup-plugin.md), and its `try` and `changed` actions with the [decisions their build made](lookup/decisions/2026-12-20-lookup-actions.md). It replaces the lookup service that was part of the server, approved the same day and never built.
 
@@ -209,9 +209,9 @@ Its storage keeps, for each device, what the last request said and the marks it 
 | `try` | `{"device"}` | Asks about one device and answers the status and what IoF would take and ignore, storing nothing |
 | `changed` | `{"devices": [id]}` or `{"all": true}` | Marks them, each a device IoF knows, to be asked about at their next check-in |
 
-Both need `managing-groups`, since what the service says decides which devices a group holds. A connector's key has no level and is refused (IOF-301). The web UI has both when the plugin is on; `iof plugin act` and the MCP server call them as they call any action.
+Both need `managing-groups`, since what the service says decides which devices a group holds. A connector's key has no role and is refused (IOF-301). The web UI has both when the plugin is on; `iof plugin act` and the MCP server call them as they call any action.
 
-The plugin is granted the projects, `field_source`, a level that reads devices, `viewer`, storage, the clock and the service's host. A guide in `docs/` sets it up and has a sample service.
+The plugin is granted the projects, `field_source`, a role that reads devices, `viewer`, storage, the clock and the service's host. A guide in `docs/` sets it up and has a sample service.
 
 ### What else changes when this is built
 

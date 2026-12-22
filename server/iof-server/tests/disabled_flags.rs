@@ -163,7 +163,7 @@ async fn webhooks_and_plugins_keep_what_they_were_given_under_the_new_names() {
         grant(0),
         json!({
             // A grant limited to groups became a viewer's.
-            "projects": ["default"], "level": "viewer",
+            "projects": ["default"], "role": "viewer",
             "events": ["flag.disabled", "flag.enabled"], "storage_bytes": 9,
             "clock": true, "hosts": [], "decision_hook": null,
         })

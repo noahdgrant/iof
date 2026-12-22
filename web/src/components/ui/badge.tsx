@@ -8,6 +8,7 @@ const badge = cva("inline-block rounded px-1.5 text-xs font-medium whitespace-no
   variants: {
     kind: {
       neutral: "bg-surface-muted text-ink-muted",
+      info: "bg-primary-soft text-primary",
       good: "bg-good-soft text-good",
       warn: "bg-warn-soft text-warn",
       crit: "bg-crit-soft text-crit",

@@ -17,7 +17,7 @@ use sqlx::AnyPool;
 use iof_server_test_support::component::component;
 use iof_server_test_support::source;
 
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::{api, database, keys};
 
 /// The time every server in these tests reads, in Unix milliseconds.
@@ -48,7 +48,7 @@ impl Server {
                 &mut connection,
                 "alice",
                 keys::Kind::Operator,
-                Some(Level::ProjectAdmin),
+                Some(Role::ProjectAdmin),
                 "test",
                 0,
             )
@@ -583,11 +583,11 @@ fn flag_sync_creates_only_new_flags_off_warns_of_closed_ones_and_lists_undeclare
     assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
 }
 
-/// IOF-374: a member's key, which creates flags and changes only its own, runs it.
+/// IOF-374: an editor's key, which creates flags and changes only its own, runs it.
 #[test]
-fn flag_sync_needs_only_a_member() {
+fn flag_sync_needs_only_an_editor() {
     let server = Server::start();
-    let created = server.ok(&["key", "create", "firmware-ci", "member"]);
+    let created = server.ok(&["key", "create", "firmware-ci", "editor"]);
     let key = created["key"].as_str().unwrap();
     let folder = flag_folder(&["new-one.live"]);
 
@@ -1701,10 +1701,10 @@ fn device_remove_without_yes_changes_nothing() {
 #[test]
 fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     let server = Server::start();
-    let created = server.ok(&["key", "create", "bob", "member"]);
+    let created = server.ok(&["key", "create", "bob", "editor"]);
     assert_eq!(created["name"], "bob");
     assert_eq!(created["kind"], "operator");
-    assert_eq!(created["level"], "member");
+    assert_eq!(created["role"], "editor");
     let id = created["id"].as_i64().unwrap().to_string();
     let key = created["key"].as_str().unwrap();
 
@@ -1736,32 +1736,32 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
 
     let connector = server.ok(&["key", "create", "bridge", "connector"]);
     assert_eq!(connector["kind"], "connector");
-    assert_eq!(connector["level"], Value::Null);
+    assert_eq!(connector["role"], Value::Null);
 }
 
-/// IOF-161: a key is made with each level of a project, and `key set` gives it another.
+/// IOF-161: a key is made with each role of a project, and `key set` gives it another.
 #[test]
-fn key_create_gives_each_level_and_set_changes_it() {
+fn key_create_gives_each_role_and_set_changes_it() {
     let server = Server::start();
 
-    for (given, level) in [
+    for (given, role) in [
         ("viewer", "viewer"),
-        ("member", "member"),
+        ("editor", "editor"),
         ("project-admin", "project_admin"),
     ] {
         let created = server.ok(&["key", "create", &format!("key-{given}"), given]);
         assert_eq!(
-            (created["kind"].clone(), created["level"].clone()),
-            (json!("operator"), json!(level)),
+            (created["kind"].clone(), created["role"].clone()),
+            (json!("operator"), json!(role)),
             "{given}"
         );
     }
     let id = server.ok(&["key", "create", "bob", "viewer"])["id"]
         .as_i64()
         .unwrap();
-    for (given, level) in [
+    for (given, role) in [
         ("project-admin", "project_admin"),
-        ("member", "member"),
+        ("editor", "editor"),
         ("viewer", "viewer"),
     ] {
         assert_eq!(
@@ -1772,7 +1772,7 @@ fn key_create_gives_each_level_and_set_changes_it() {
             server.last(),
             (
                 "set_key_access".to_owned(),
-                json!({"id": id, "name": "bob", "level": level})
+                json!({"id": id, "name": "bob", "role": role})
             )
         );
         let listed = server.ok(&["key", "list"]);
@@ -1783,7 +1783,7 @@ fn key_create_gives_each_level_and_set_changes_it() {
             .find(|key| key["id"] == id)
             .unwrap()
             .clone();
-        assert_eq!(bob["level"], level, "{given}");
+        assert_eq!(bob["role"], role, "{given}");
     }
 }
 
@@ -1841,10 +1841,10 @@ fn person_list_and_set_change_a_persons_access() {
             .unwrap()
     });
 
-    for (given, level) in [
+    for (given, role) in [
         ("viewer", "viewer"),
         ("project-admin", "project_admin"),
-        ("member", "member"),
+        ("editor", "editor"),
     ] {
         assert_eq!(
             server.ok(&["person", "set", &id.to_string(), given]),
@@ -1854,7 +1854,7 @@ fn person_list_and_set_change_a_persons_access() {
             server.last(),
             (
                 "set_person_access".to_owned(),
-                json!({"id": id, "name": "Ann", "level": level})
+                json!({"id": id, "name": "Ann", "role": role})
             )
         );
     }
@@ -1866,7 +1866,7 @@ fn person_list_and_set_change_a_persons_access() {
             "issuer": "https://id.example",
             "subject": "sub-ann",
             "name": "Ann",
-            "level": "member",
+            "role": "editor",
             "access_from": "iof",
             "first_sign_in": NOW,
             "last_sign_in": NOW,
@@ -1874,14 +1874,14 @@ fn person_list_and_set_change_a_persons_access() {
     );
 }
 
-/// #656: no key or person is limited to groups or to its own flags: those flags are gone.
+/// No key or person is limited to groups or to its own flags: those flags are gone.
 #[test]
 fn a_limit_to_groups_or_owned_flags_is_a_usage_mistake() {
     let server = Server::start();
 
     for args in [
         &["key", "create", "bridge", "connector", "--group", "lab"][..],
-        &["key", "create", "bob", "member", "--own-flags"],
+        &["key", "create", "bob", "editor", "--own-flags"],
         &["key", "create", "bob", "operator"],
         &["key", "set", "1", "admin"],
     ] {
@@ -2342,7 +2342,7 @@ fn system_admins_and_the_install_log_are_managed_from_the_command_line() {
     assert_eq!(
         (
             listed["people"][0]["system_admin"].clone(),
-            listed["people"][0]["level"].clone()
+            listed["people"][0]["role"].clone()
         ),
         (json!(true), json!("project_admin"))
     );
@@ -2818,8 +2818,8 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
         "watch",
         "--in-project",
         "default",
-        "--level",
-        "member",
+        "--role",
+        "editor",
         "--event",
         "flag.disabled",
         "--storage-bytes",
@@ -2846,7 +2846,7 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     assert_eq!(
         shown["grant"],
         json!({
-            "projects": ["default"], "level": "member",
+            "projects": ["default"], "role": "editor",
             "events": ["flag.disabled"], "storage_bytes": 65536, "clock": true,
             "hosts": ["example.net:443"], "decision_hook": {"on_no_answer": "deny"},
             "field_source": null,
@@ -2947,8 +2947,8 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
         "watch",
         "--in-project",
         "default",
-        "--level",
-        "member",
+        "--role",
+        "editor",
     ]));
     answer(root(&["plugin", "enable", "watch"]));
 
@@ -3025,7 +3025,7 @@ fn plugin_act_takes_an_actions_inputs_as_options() {
 // The lookup plugin's actions, `changed` and `try` (IOF-340, IOF-345, IOF-346, IOF-347).
 
 /// `iof plugin act lookup changed` and `try`, which only a project admin may run: a viewer and
-/// a member are refused, naming what they lack.
+/// an editor are refused, naming what they lack.
 #[test]
 fn the_lookup_plugins_actions_are_run_by_a_project_admin_alone() {
     let server = Server::start();
@@ -3054,7 +3054,7 @@ fn the_lookup_plugins_actions_are_run_by_a_project_admin_alone() {
         "lookup",
         "--in-project",
         "default",
-        "--level",
+        "--role",
         "viewer",
         "--storage-bytes",
         "1048576",
@@ -3134,8 +3134,11 @@ fn the_lookup_plugins_actions_are_run_by_a_project_admin_alone() {
         stderr(&neither)
     );
 
-    for (name, level) in [("eve", "viewer"), ("bea", "member")] {
-        let key = server.ok(&["key", "create", name, level])["key"]
+    for (name, role, said) in [
+        ("eve", "viewer", "a viewer"),
+        ("bea", "editor", "an editor"),
+    ] {
+        let key = server.ok(&["key", "create", name, role])["key"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -3144,10 +3147,10 @@ fn the_lookup_plugins_actions_are_run_by_a_project_admin_alone() {
             &["plugin", "act", "lookup", "changed", "--all"][..],
         ] {
             let refused = server.as_key(&key, None, args);
-            assert_eq!(refused.status.code(), Some(1), "{level} {args:?}");
+            assert_eq!(refused.status.code(), Some(1), "{role} {args:?}");
             assert!(
                 stderr(&refused).contains(&format!(
-                    "this needs the permission groups.manage, and the key \"{name}\" is a {level}"
+                    "this needs the permission groups.manage, and the key \"{name}\" is {said}"
                 )),
                 "{}",
                 stderr(&refused)
@@ -3194,7 +3197,7 @@ fn schedule_commands_create_pause_resume_and_stop_a_schedule_and_need_the_plugin
         "rollout-schedules",
         "--in-project",
         "default",
-        "--level",
+        "--role",
         "project-admin",
         "--storage-bytes",
         "1048576",
@@ -4610,11 +4613,11 @@ fn standing_exclusion_add_needs_a_note_of_why() {
 }
 
 #[test]
-fn standing_exclusion_add_by_a_member_is_refused_with_exit_1() {
+fn standing_exclusion_add_by_an_editor_is_refused_with_exit_1() {
     let server = Server::start();
     server.ok(&["group", "create", "lab"]);
-    let member = server.ok(&["key", "create", "olga", "member"]);
-    let key = member["key"].as_str().unwrap();
+    let editor = server.ok(&["key", "create", "olga", "editor"]);
+    let key = editor["key"].as_str().unwrap();
 
     for args in [
         &[

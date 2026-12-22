@@ -177,11 +177,11 @@ def test_disabling_closing_and_enabling_say_what_becomes_of_a_freeze(app, fleet)
     expect(app.badge()).to_have_count(0)
 
 
-def test_people_are_offered_a_freeze_as_their_level_allows(app, fleet):
+def test_people_are_offered_a_freeze_as_their_role_allows(app, fleet):
     app.sign_in(VIEWER)
 
-    def offered(level, freezes, frozen):
-        app.give(VIEWER, level)
+    def offered(role, freezes, frozen):
+        app.give(VIEWER, role)
         for path, name in (("flags", " new-ui"), ("flags/new-ui", "")):
             app.open(path)
             if name:
@@ -192,14 +192,14 @@ def test_people_are_offered_a_freeze_as_their_level_allows(app, fleet):
             expect(app.button(f"Freeze{name}")).to_have_count(int(freezes and not frozen))
             expect(app.button(f"Unfreeze{name}")).to_have_count(int(freezes and frozen))
 
-    # Who may freeze and unfreeze: a member only the flags they own.
+    # Who may freeze and unfreeze: an editor only the flags they own.
     for frozen in (False, True):
         if frozen:
             fleet.api("PUT", "/v1/flags/new-ui/freeze")
-        for level, freezes in [("viewer", False), ("member", False), ("project_admin", True)]:
-            offered(level, freezes, frozen)
+        for role, freezes in [("viewer", False), ("editor", False), ("project_admin", True)]:
+            offered(role, freezes, frozen)
     fleet.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
-    offered("member", True, True)
+    offered("editor", True, True)
 
 
 def test_a_device_says_why_a_frozen_flag_is_on_or_off(app, fleet):

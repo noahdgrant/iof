@@ -1,11 +1,11 @@
 /** Plugins in words, and their grant and settings as forms hold them (design/plugins.md). */
-import type { Level } from "../api/client.ts";
+import type { Role } from "../api/client.ts";
 import type { components } from "../api/schema";
 import type { Kind } from "../components/ui/badge.tsx";
 import { bytes, bytesIn } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import type { EventType } from "../lib/events.ts";
-import { levelWords } from "../lib/person.ts";
+import { roleWords } from "../lib/person.ts";
 
 export type Plugin = components["schemas"]["Plugin"];
 export type Publisher = components["schemas"]["Publisher"];
@@ -56,8 +56,8 @@ export function supplies({ field_source: source, projects }: Grant): string | un
   return `Asked for device field values at check-ins in ${where}, which wait up to ${count(source.timeout_ms)} ms, with at most ${count(source.max_concurrent)} at once`;
 }
 
-/** The level a plugin calls the API with in its projects, where it has one. */
-export const acts = ({ level }: Grant): string | undefined => (level === null ? undefined : levelWords(level));
+/** The role a plugin calls the API with in its projects, where it has one. */
+export const acts = ({ role }: Grant): string | undefined => (role === null ? undefined : roleWords(role));
 
 /** What a person should know of who made a plugin before it runs. */
 export function unproven(signed: Plugin["signed_by"]): string | undefined {
@@ -68,8 +68,8 @@ export function unproven(signed: Plugin["signed_by"]): string | undefined {
 /** A grant as its form holds it. */
 export interface GrantDraft {
   projects: string[];
-  /** Its level in each project, or none. */
-  level: Level | "";
+  /** Its role in each project, or none. */
+  role: Role | "";
   events: EventType[];
   storage: string;
   clock: boolean;
@@ -84,7 +84,7 @@ export interface GrantDraft {
 
 export const draftOf = (grant: Grant): GrantDraft => ({
   projects: grant.projects,
-  level: grant.level ?? "",
+  role: grant.role ?? "",
   events: grant.events,
   storage: grant.storage_bytes === null ? "" : bytes(grant.storage_bytes),
   clock: grant.clock,
@@ -119,7 +119,7 @@ export function grantOf(draft: GrantDraft): Grant | undefined {
   if (draft.source && (timeout === undefined || concurrent === undefined)) return undefined;
   return {
     projects: draft.projects,
-    level: draft.level || null,
+    role: draft.role || null,
     events: draft.events,
     storage_bytes: storage,
     clock: draft.clock,

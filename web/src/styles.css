@@ -22,6 +22,7 @@
   --ink-faint: #5d6175;
   --primary: #3f46c8;
   --on-primary: #ffffff;
+  --primary-soft: #e3e5fb;
   --good: #0f6b45;
   --good-soft: #dcf3e8;
   --warn: #805800;
@@ -58,6 +59,7 @@
   --ink-faint: #a7abc2;
   --primary: #a3a9ff;
   --on-primary: #101119;
+  --primary-soft: #1f2350;
   --good: #6fd6a8;
   --good-soft: #12332a;
   --warn: #f2bf5e;
@@ -94,6 +96,7 @@
   --color-ink-faint: var(--ink-faint);
   --color-primary: var(--primary);
   --color-on-primary: var(--on-primary);
+  --color-primary-soft: var(--primary-soft);
   --color-good: var(--good);
   --color-good-soft: var(--good-soft);
   --color-warn: var(--warn);

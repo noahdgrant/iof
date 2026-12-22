@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`resolve.rs`](../server/iof-server/src/resolve.rs), [`0007_percentages.sql`](../server/iof-server/migrations/0007_percentages.sql), [`api.rs`](../server/iof-server/src/api.rs) |
-| Related | [Server design](server.md); [projects design](projects.md); [access levels design](roles.md); [web UI design](ui.md); [protocol design](protocol.md) |
+| Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [web UI design](ui.md); [protocol design](protocol.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 

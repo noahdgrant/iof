@@ -187,7 +187,7 @@ impl Install {
             .collect()
     }
 
-    /// An operator key with `access`, such as `{"level": "viewer"}`.
+    /// An operator key with `access`, such as `{"role": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = access;
         body["name"] = json!(name);
@@ -1027,21 +1027,19 @@ async fn a_disabled_flag_stays_disabled_with_a_warning() {
 #[tokio::test]
 async fn only_a_project_admin_imports_a_field_definition() {
     let install = Install::new().await;
-    let member = install.key("member", json!({"level": "member"})).await;
-    let admin = install
-        .key("admin", json!({"level": "project_admin"}))
-        .await;
+    let editor = install.key("editor", json!({"role": "editor"})).await;
+    let admin = install.key("admin", json!({"role": "project_admin"})).await;
     let before = install.export_of("default").await;
     let text = file(&[
         r#""flags": [{"name": "a"}]"#,
         r#""fields": [{"on": "flag", "name": "ticket"}]"#,
     ]);
-    let (status, answer) = install.post(&member, "/v1/import", &text).await;
+    let (status, answer) = install.post(&editor, "/v1/import", &text).await;
     assert_eq!(
         (status, &answer["error"]),
         (
             StatusCode::FORBIDDEN,
-            &json!("this needs a project admin, and the key \"member\" is a member")
+            &json!("this needs a project admin, and the key \"editor\" is an editor")
         )
     );
     assert_eq!(install.export_of("default").await, before);
@@ -1049,14 +1047,14 @@ async fn only_a_project_admin_imports_a_field_definition() {
     assert_eq!(status, StatusCode::OK, "{answer}");
 }
 
-/// A member may import no file at all, and neither may a viewer.
+/// An editor may import no file at all, and neither may a viewer.
 #[tokio::test]
-async fn a_member_or_a_viewer_imports_nothing() {
+async fn an_editor_or_a_viewer_imports_nothing() {
     let install = Install::new().await;
     let empty = file(&[r#""flags": []"#]);
     for (name, access) in [
-        ("own", json!({"level": "member"})),
-        ("viewer", json!({"level": "viewer"})),
+        ("own", json!({"role": "editor"})),
+        ("viewer", json!({"role": "viewer"})),
     ] {
         let key = install.key(name, access).await;
         for path in ["/v1/import", "/v1/import/preview"] {
@@ -1563,11 +1561,11 @@ async fn what_a_file_says_of_a_device_waits_for_its_first_check_in() {
 }
 
 #[tokio::test]
-async fn every_level_exports() {
+async fn every_role_exports() {
     let install = Install::new().await;
     for (name, access, status) in [
-        ("member", json!({"level": "member"}), StatusCode::OK),
-        ("viewer", json!({"level": "viewer"}), StatusCode::OK),
+        ("editor", json!({"role": "editor"}), StatusCode::OK),
+        ("viewer", json!({"role": "viewer"}), StatusCode::OK),
     ] {
         let key = install.key(name, access).await;
         let (got, _) = install

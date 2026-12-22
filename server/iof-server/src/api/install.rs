@@ -27,7 +27,7 @@ pub(super) fn routes() -> Router<Api> {
 }
 
 /// Lists the projects the caller can act in: every one for a system admin, a key's own,
-/// or those a person has a level in. A person with a level in none is refused.
+/// or those a person has a role in. A person with a role in none is refused.
 async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<Project> = if caller.system_admin {

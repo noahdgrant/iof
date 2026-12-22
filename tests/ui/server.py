@@ -65,15 +65,15 @@ groups_claim = "groups"
 
 [[oidc.map]]
 provider_group = "iof-admins"
-level = "project_admin"
+role = "project_admin"
 
 [[oidc.map]]
 provider_group = "iof-viewers"
-level = "viewer"
+role = "viewer"
 
 [[oidc.map]]
-provider_group = "iof-members"
-level = "member"
+provider_group = "iof-editors"
+role = "editor"
 """
         config.write_text(
             f"""

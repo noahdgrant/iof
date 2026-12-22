@@ -1255,7 +1255,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
         .await;
     assert_eq!(listed, json!({"webhooks": []}));
 
-    // Every level reads the change log, so it holds no path, query or secret.
+    // Every role reads the change log, so it holds no path, query or secret.
     let log = install
         .ok("default", Method::GET, "/v1/change-log", None)
         .await;
@@ -1391,11 +1391,11 @@ async fn only_a_project_admin_manages_its_webhooks() {
     install
         .ok("default", Method::POST, "/v1/webhooks", endpoint(url))
         .await;
-    for (name, level, sentence) in [
+    for (name, role, sentence) in [
         (
             "olga",
-            "member",
-            "this needs a project admin, and the key \"olga\" is a member",
+            "editor",
+            "this needs a project admin, and the key \"olga\" is an editor",
         ),
         (
             "eve",
@@ -1403,7 +1403,7 @@ async fn only_a_project_admin_manages_its_webhooks() {
             "this needs a project admin, and the key \"eve\" is a viewer",
         ),
     ] {
-        let body = json!({"name": name, "kind": "operator", "level": level});
+        let body = json!({"name": name, "kind": "operator", "role": role});
         let created = install
             .ok("default", Method::POST, "/v1/keys", Some(body))
             .await;

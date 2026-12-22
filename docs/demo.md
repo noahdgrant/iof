@@ -20,8 +20,8 @@ The image makes its keys, builds the simulated devices with the new signing key'
 iof-demo: ready: open http://localhost:8080 and sign in with the password try-iof as one of:
 iof-demo:   you@example.com, system admin
 iof-demo:   pat@example.com, project admin
-iof-demo:   fran@example.com, member in the team firmware
-iof-demo:   ray@example.com, member in the team radio
+iof-demo:   fran@example.com, editor in the team firmware
+iof-demo:   ray@example.com, editor in the team radio
 iof-demo:   vic@example.com, viewer
 ```
 
@@ -31,12 +31,12 @@ Open <http://localhost:8080>, choose to sign in, and give Dex `you@example.com` 
 
 Everyone below signs in with the password `try-iof`:
 
-| Sign in as | Level | Team | Can change |
+| Sign in as | Role | Team | Can change |
 |---|---|---|---|
 | `you@example.com` | System admin | | Everything, and the install |
 | `pat@example.com` | Project admin | | Everything in the project |
-| `fran@example.com` | Member | `firmware` | The flags `firmware` owns, and flags they create |
-| `ray@example.com` | Member | `radio` | The flags `radio` owns, and flags they create |
+| `fran@example.com` | Editor | `firmware` | The flags `firmware` owns, and flags they create |
+| `ray@example.com` | Editor | `radio` | The flags `radio` owns, and flags they create |
 | `vic@example.com` | Viewer | | Nothing |
 
 To see the difference, sign out and in again as `fran@example.com`: `new-greeting` can be turned on for every device, and `new-radio-driver`, which `radio` owns, can't. A private window lets you stay signed in as two people at once.

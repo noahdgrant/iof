@@ -12,7 +12,7 @@ use clap::{Arg, Command};
 use super::model::Holdings;
 use super::source::{Given, Reading, Source};
 
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::{api, database, keys};
 use iof_server_test_support::database as test_database;
 
@@ -121,7 +121,7 @@ async fn dry_run(name: &str, file: &str) {
         &mut connection,
         "alice",
         keys::Kind::Operator,
-        Some(Level::ProjectAdmin),
+        Some(Role::ProjectAdmin),
         "test",
         0,
     )

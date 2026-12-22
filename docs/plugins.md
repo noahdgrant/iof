@@ -11,7 +11,7 @@ Only what a system admin grants it. A new plugin is off and has nothing.
 | Grant | The plugin can then |
 |---|---|
 | Projects | act in them |
-| A level: viewer, member or project admin | call the operator API in those projects, as a key with that level would, except that no plugin manages keys, people, teams, webhooks or decision hooks, whatever its level |
+| A role: viewer, editor or project admin | call the operator API in those projects, as a key with that role would, except that no plugin manages keys, people, teams, webhooks or decision hooks, whatever its role |
 | Events | be told of them, as a [webhook](webhooks.md) is |
 | Storage, with a size | keep keys and values, in each of its projects and across the install |
 | Clock | read the time and set timers |
@@ -148,7 +148,7 @@ A file you install yourself may be unsigned, and shows as unsigned. Give `--sign
 ## 3. Grant, set and turn on
 
 ```sh
-iof plugin grant watch --in-project default --level project-admin \
+iof plugin grant watch --in-project default --role project-admin \
   --event flag.disabled --event flag.setting_set --storage-bytes 65536
 iof plugin set watch group=beta
 iof plugin enable watch
@@ -172,11 +172,11 @@ cd server/plugins
 cargo build --release --target wasm32-wasip2 -p iof-plugin-rollout-schedules
 ```
 
-Install it, then grant it a level that may set the flags it will change, project admin since it sets flags whoever owns them, the events it listens for, some storage and the clock:
+Install it, then grant it a role that may set the flags it will change, project admin since it sets flags whoever owns them, the events it listens for, some storage and the clock:
 
 ```sh
 iof plugin install iof-plugin-rollout-schedules.wasm
-iof plugin grant rollout-schedules --in-project default --level project-admin \
+iof plugin grant rollout-schedules --in-project default --role project-admin \
     --event flag.setting_set --event flag.limits_set --event flag.disabled \
     --event flag.enabled --event flag.deleted --event flag.state_set \
     --event flag.frozen \
@@ -184,7 +184,7 @@ iof plugin grant rollout-schedules --in-project default --level project-admin \
 iof plugin enable rollout-schedules
 ```
 
-Anyone who may set the flag can then create a schedule, with the level they have: a member on a flag they own, a project admin on any:
+Anyone who may set the flag can then create a schedule, with the role they have: an editor on a flag they own, a project admin on any:
 
 ```sh
 iof schedule create new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
@@ -267,7 +267,7 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each made with `Action::new(name, description, needs, input)`, which `on_a_flag`, `answers` and `changes_nothing` add to. In Rust you write each schema with the types of `Schema`, such as `Schema::object().required("flag", Schema::flag())`, `Schema::one_of(["slow", "fast"])`, `Schema::integer().one_of([1, 2])` and `.title`, `.description` and `.default` on each, which have only the keywords below, so a schema outside them does not compile; the interface carries it as JSON text, which a plugin in another language writes itself. An action has:
 
 - `name` and `description`, which `iof`, the web UI and the MCP server show. The name is ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, as your plugin's is.
-- `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, a member only on a flag it owns, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller is a project admin, who holds `groups.manage`, for an action whose result decides which devices a group holds).
+- `needs`: `Access::Reading` (the caller holds `devices.read`), `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`, an editor only on a flag it owns, or, with no `flag`, any flag for all devices) or `Access::ManagingGroups` (the caller is a project admin, who holds `groups.manage`, for an action whose result decides which devices a group holds).
 - `input`: a JSON Schema of the body it takes, with `"type": "object"` at the top: `Schema::object()`. It may use `type` (`object`, `string`, `integer`, `number`, `boolean`, `array`), `enum` of text or numbers, `properties`, `required`, `items`, `title`, `description`, `default`, and `format` `iof-flag` or `iof-group` on a string, which the web UI offers as a flag or group picker. A string that names something your plugin holds can take its choices from one of your own actions with `"iof-choices": {"action": "schedule-template-list", "list": "schedule_templates", "value": "name", "label": "name"}`, which `Schema::text().choices_from(Listed { .. })` writes: the action, which needs `reading`, changes nothing and requires no input, answers an object whose `list` array holds the choices, each with its `value` and `label`. The web UI offers them as a picker, `iof plugin act` lists them in its help, and the MCP server as the property's `enum`. Your `act` still gets any value, so refuse one you do not hold. `{}` is any JSON. The server refuses to install a plugin whose schema uses anything else, and refuses a body that does not match before it calls you. A property that is not required may come as null, one you did not name comes through, and an `integer` may come as `2.0`: refuse what you do not take. The top object's properties are `iof plugin act`'s options, so name each with ASCII letters, digits, `-` and `_`, not starting with `-` or `_`, not `help`, `project` or `server`, which are `iof`'s own options, and no two alike once `_` is `-`.
 - `result`: a JSON Schema of what it answers, in the same subset, given with `answers`, so the web UI shows it as a table or facts rather than JSON. `{}` is any JSON.
 - `applies_to`: `Placement::Project`, offered on your plugin's page, or `Placement::Flag` with `on_a_flag`, offered on a flag's page with that flag filled in. An action for a flag requires a `flag` property of the format `iof-flag`.
@@ -313,7 +313,7 @@ A plugin may also be a project's **field source**: it is asked at each check-in 
 
 A plugin may ship a **guide**: Markdown in `Description.guide`, starting with a `#` title, that says how to use it. It is listed beside IoF's guides, marked as your plugin's, in the web UI's Docs page, with `iof docs` and through the MCP server, in each project the plugin is granted, whether it is on there or not. It is shown as text: HTML in it is shown as written and a picture as a link to it, so it loads nothing. A link to `<name>.md`, such as `[flags](firmware.md)`, goes to IoF's guide of that name.
 
-A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.6.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.7.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, with no `_` at either end and no `__`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 
@@ -330,7 +330,7 @@ Things to know:
 A system admin makes a plugin the field source of the projects it is granted, each of which has one:
 
 ```sh
-iof plugin grant lookup --in-project default --level viewer --storage-bytes 1048576 \
+iof plugin grant lookup --in-project default --role viewer --storage-bytes 1048576 \
   --clock --host directory.example.net --field-source-timeout 800 --field-source-max-concurrent 8
 ```
 

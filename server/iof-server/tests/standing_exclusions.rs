@@ -239,7 +239,7 @@ async fn exclusions_are_listed_logged_and_only_an_admin_adds_or_removes_one() {
         .await;
     assert!(said.contains("no group"), "{said}");
 
-    let key = json!({"name": "ops", "kind": "operator", "level": "member"});
+    let key = json!({"name": "ops", "kind": "operator", "role": "editor"});
     let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
     let key = key["key"].as_str().unwrap();
     let body = Some(json!({"why": "x"}));
@@ -641,9 +641,9 @@ async fn an_import_that_adds_an_exclusion_counts_what_it_turns_off_and_refuses_a
     );
 }
 
-/// The key of a member, who manages neither groups nor standing exclusions.
-async fn member(install: &Install) -> String {
-    let key = json!({"name": "ops", "kind": "operator", "level": "member"});
+/// The key of an editor, who manages neither groups nor standing exclusions.
+async fn editor(install: &Install) -> String {
+    let key = json!({"name": "ops", "kind": "operator", "role": "editor"});
     let key = install.ok(Method::POST, "/v1/keys", Some(key)).await;
     key["key"].as_str().unwrap().to_owned()
 }
@@ -685,10 +685,10 @@ async fn letting_a_device_out_of_an_exclusions_list_is_the_admins_and_the_hooks(
     let install = fleet().await;
     set(&install, "all", "on").await;
     exclude(&install).await;
-    let ops = member(&install).await;
+    let ops = editor(&install).await;
     let devices = "/v1/groups/regulated/devices";
 
-    // A member changes no group's devices, whether it holds more off or lets one out.
+    // An editor changes no group's devices, whether it holds more off or lets one out.
     for (method, body) in [
         (Method::PATCH, json!({"add": ["d3"]})),
         (Method::PUT, json!({"devices": ["d1", "d3"]})),
@@ -779,10 +779,10 @@ async fn fleet_by_kind() -> Install {
 #[tokio::test]
 async fn a_match_or_values_that_let_a_device_out_are_the_admins_and_the_hooks() {
     let install = fleet_by_kind().await;
-    let ops = member(&install).await;
+    let ops = editor(&install).await;
     let matched = "/v1/groups/regulated/match";
 
-    // A member sets no device's values and no group's match.
+    // An editor sets no device's values and no group's match.
     let medical = json!({"fields": {"kind": "medical"}});
     let other = json!({"match": {"kind": "other"}});
     let none = json!({"fields": {}});
@@ -905,9 +905,9 @@ async fn an_import_that_lets_a_device_out_of_an_exclusion_is_the_admins() {
     let install = fleet().await;
     set(&install, "all", "on").await;
     exclude(&install).await;
-    let ops = member(&install).await;
+    let ops = editor(&install).await;
 
-    // A member imports no group.
+    // An editor imports no group.
     let fewer = json!({"version": 1, "groups": [{"name": "regulated", "devices": ["d2"]}]});
     let (status, said) = as_key(&install, &ops, Method::POST, "/v1/import", fewer.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{said}");

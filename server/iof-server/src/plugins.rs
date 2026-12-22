@@ -26,7 +26,7 @@ use crate::decision_hooks::{self, Rule, Verdict};
 use crate::field_source::Calls;
 use crate::keys::{Caller, Holder, Kind};
 use crate::projects;
-use crate::roles::Level;
+use crate::roles::Role;
 use crate::signer::Signings;
 use crate::webhooks::{self, Registration};
 
@@ -124,8 +124,8 @@ pub struct FieldSourceGrant {
 #[serde(deny_unknown_fields, default)]
 pub struct Grant {
     pub projects: Vec<String>,
-    /// The level it has in each of them, or none to call no operation.
-    pub level: Option<Level>,
+    /// The role it has in each of them, or none to call no operation.
+    pub role: Option<Role>,
     /// The events it receives, of those webhooks offer.
     pub events: Vec<String>,
     /// The size of its storage, or `None` for none.
@@ -568,7 +568,7 @@ pub async fn name_signers(
 }
 
 /// The plugin with this ID as a caller of the operator API in `project`, or `None` when it
-/// is off, has failed or is not granted the project. Its level is its grant's, and it is
+/// is off, has failed or is not granted the project. Its role is its grant's, and it is
 /// never a system admin.
 pub(crate) async fn caller(
     connection: &mut AnyConnection,
@@ -586,7 +586,7 @@ pub(crate) async fn caller(
         id: row.id,
         name: row.name,
         kind: Kind::Operator,
-        level: grant.level,
+        role: grant.role,
         holder: Holder::Plugin,
         project: project.to_owned(),
         system_admin: false,

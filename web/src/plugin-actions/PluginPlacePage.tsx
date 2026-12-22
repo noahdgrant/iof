@@ -17,11 +17,11 @@ export function PluginPlacePage() {
   const { data: session } = useSession(project);
   const { actions, guides, settled } = usePlaceReads(project, session, plugin);
   if (!session) return <PageHeader title={plugin} />;
-  if (session.level === null) {
+  if (session.role === null) {
     return (
       <>
         <PageHeader title={plugin} />
-        <p>You have no level in this project.</p>
+        <p>You have no role in this project.</p>
       </>
     );
   }

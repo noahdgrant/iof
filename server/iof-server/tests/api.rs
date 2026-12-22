@@ -22,11 +22,11 @@ use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, Stat
 use iof_server::config::Mapping;
 use iof_server::keys::Caller;
 use iof_server::oidc::Identity;
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::{api, database, keys, people, reports};
 
-/// The level of alice, who makes what each test starts from.
-const ADMIN: Level = Level::ProjectAdmin;
+/// The role of alice, who makes what each test starts from.
+const ADMIN: Role = Role::ProjectAdmin;
 
 /// The clock's reading when a test starts, in Unix milliseconds.
 const START: i64 = 1_764_633_600_000;
@@ -254,23 +254,23 @@ impl Api {
     }
 
     /// Signs in a person named `name` from the test issuer, in the provider group
-    /// `provider_group`: "lab-team" maps to a viewer, "iof-devs" to a member and
+    /// `provider_group`: "lab-team" maps to a viewer, "iof-devs" to an editor and
     /// "iof-admins" to a project admin. Returns the person's ID.
     async fn person(&self, name: &str, provider_group: &str) -> i64 {
         let map = [
             Mapping {
                 provider_group: "lab-team".to_owned(),
-                level: Level::Viewer,
+                role: Role::Viewer,
                 project: None,
             },
             Mapping {
                 provider_group: "iof-devs".to_owned(),
-                level: Level::Member,
+                role: Role::Editor,
                 project: None,
             },
             Mapping {
                 provider_group: "iof-admins".to_owned(),
-                level: Level::ProjectAdmin,
+                role: Role::ProjectAdmin,
                 project: None,
             },
         ];
@@ -440,7 +440,7 @@ async fn a_flag_with_an_empty_name_or_a_value_is_refused() {
         .call(
             Method::POST,
             "/v1/flags",
-            Some(json!({"name": "level", "value": 3})),
+            Some(json!({"name": "role", "value": 3})),
         )
         .await;
 
@@ -1317,7 +1317,7 @@ async fn a_new_operator_key_works_until_it_is_revoked() {
         .expect(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "bob", "kind": "operator", "level": "viewer"})),
+            Some(json!({"name": "bob", "kind": "operator", "role": "viewer"})),
             StatusCode::CREATED,
         )
         .await;
@@ -1342,7 +1342,7 @@ async fn a_new_operator_key_works_until_it_is_revoked() {
         .call(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "alice", "kind": "operator", "level": "viewer"})),
+            Some(json!({"name": "alice", "kind": "operator", "role": "viewer"})),
         )
         .await;
 
@@ -1350,7 +1350,7 @@ async fn a_new_operator_key_works_until_it_is_revoked() {
         (
             created["name"].clone(),
             created["kind"].clone(),
-            created["level"].clone(),
+            created["role"].clone(),
         ),
         (json!("bob"), json!("operator"), json!("viewer"))
     );
@@ -1371,7 +1371,7 @@ async fn each_change_is_logged_with_who_and_when() {
             .expect(
                 Method::POST,
                 "/v1/keys",
-                Some(json!({"name": "bob", "kind": "operator", "level": "project_admin"})),
+                Some(json!({"name": "bob", "kind": "operator", "role": "project_admin"})),
                 StatusCode::CREATED,
             )
             .await;
@@ -1485,7 +1485,7 @@ async fn each_change_is_logged_with_who_and_when() {
             Method::POST,
             "/v1/keys",
             Some(json!({"name": "gateway", "kind": "connector"})),
-            json!({"action": "create_key", "detail": {"id": 3, "name": "gateway", "kind": "connector", "level": null}}),
+            json!({"action": "create_key", "detail": {"id": 3, "name": "gateway", "kind": "connector", "role": null}}),
         ),
         (
             "bob",
@@ -1894,16 +1894,16 @@ fn the_openapi_document_names_nothing_with_a_replaced_verb() {
     );
 }
 
-// The four access levels: IOF-233, IOF-158 to IOF-162, IOF-171 to IOF-175, IOF-239. See
+// The four roles: IOF-233, IOF-158 to IOF-162, IOF-171 to IOF-175, IOF-239. See
 // "Each route" in design/roles.md.
 
-/// The callers the level table calls each route with, and the letter that stands for each:
-/// a viewer; a member who owns the flag "new-radio"; a member in the team "radio", which owns
+/// The callers the role table calls each route with, and the letter that stands for each:
+/// a viewer; an editor who owns the flag "new-radio"; an editor in the team "radio", which owns
 /// it; a project admin; a system admin; and a connector key. A row's letter `s` is the
 /// system admin let past the check, where the fixture has nothing for the route to act on.
 const CALLERS: [(char, &str); 6] = [
     ('V', "viewer"),
-    ('M', "member"),
+    ('M', "editor"),
     ('T', "teammate"),
     ('P', "project admin"),
     ('S', "system admin"),
@@ -1957,9 +1957,9 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
                 continue;
             }
             'c' => json!({"name": name, "kind": "connector"}),
-            'V' => json!({"name": name, "kind": "operator", "level": "viewer"}),
-            'M' | 'T' => json!({"name": name, "kind": "operator", "level": "member"}),
-            _ => json!({"name": name, "kind": "operator", "level": "project_admin"}),
+            'V' => json!({"name": name, "kind": "operator", "role": "viewer"}),
+            'M' | 'T' => json!({"name": name, "kind": "operator", "role": "editor"}),
+            _ => json!({"name": name, "kind": "operator", "role": "project_admin"}),
         };
         let created = api
             .expect(Method::POST, "/v1/keys", Some(body), StatusCode::CREATED)
@@ -1972,7 +1972,7 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
         .expect(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "target", "kind": "operator", "level": "viewer"})),
+            Some(json!({"name": "target", "kind": "operator", "role": "viewer"})),
             StatusCode::CREATED,
         )
         .await;
@@ -2042,10 +2042,10 @@ fn undoes(method: &Method, path: &str, body: &Option<Value>) -> Option<String> {
     undone("enable", "disable").or_else(|| undone("unfreeze", "freeze"))
 }
 
-/// Every route of the level table: its method and path as the OpenAPI document writes
+/// Every route of the role table: its method and path as the OpenAPI document writes
 /// them, the path called with `{target}` for the target key, the body, and the letters
 /// of the callers it allows. The rows on "theirs" are of a flag the members do not own.
-fn level_table() -> Vec<(
+fn role_table() -> Vec<(
     Method,
     &'static str,
     &'static str,
@@ -2242,7 +2242,7 @@ fn level_table() -> Vec<(
             Method::PUT,
             "/v1/people/{id}/access",
             "/v1/people/1/access",
-            Some(json!({"level": "member"})),
+            Some(json!({"role": "editor"})),
             "PS",
         ),
         (Method::GET, "/v1/devices", "/v1/devices", None, "VMTPS"),
@@ -2808,14 +2808,14 @@ fn level_table() -> Vec<(
             Method::POST,
             "/v1/keys",
             "/v1/keys",
-            Some(json!({"name": "new", "kind": "operator", "level": "viewer"})),
+            Some(json!({"name": "new", "kind": "operator", "role": "viewer"})),
             "PS",
         ),
         (
             Method::PUT,
             "/v1/keys/{id}/access",
             "/v1/keys/{target}/access",
-            Some(json!({"level": "member"})),
+            Some(json!({"role": "editor"})),
             "PS",
         ),
         (
@@ -2825,7 +2825,7 @@ fn level_table() -> Vec<(
             None,
             "PS",
         ),
-        // A member changes nothing of a flag they and their teams do not own.
+        // An editor changes nothing of a flag they and their teams do not own.
         (
             Method::PUT,
             "/v1/flags/{name}/settings/all",
@@ -2875,7 +2875,7 @@ fn level_table() -> Vec<(
             None,
             "PS",
         ),
-        // Who sets an attachment on a flag a member does not own: tests/attachments.rs.
+        // Who sets an attachment on a flag an editor does not own: tests/attachments.rs.
         (
             Method::PUT,
             "/v1/flags/{name}/attachments/{plugin}/{attachment}",
@@ -3055,7 +3055,7 @@ fn level_table() -> Vec<(
 }
 
 impl Api {
-    /// Registers the hook that a row of the level table changes or removes. Only for those
+    /// Registers the hook that a row of the role table changes or removes. Only for those
     /// rows, or the hook would be asked about the other rows' changes.
     async fn hook_to_change(&self, path: &str) {
         // A removal, and its preview, need the exclusion there first.
@@ -3079,7 +3079,7 @@ impl Api {
 }
 
 #[tokio::test]
-async fn the_level_table_has_a_row_for_every_documented_route() {
+async fn the_role_table_has_a_row_for_every_documented_route() {
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
     let mut documented: Vec<String> = document["paths"]
         .as_object()
@@ -3092,7 +3092,7 @@ async fn the_level_table_has_a_row_for_every_documented_route() {
                 .map(move |method| format!("{} {path}", method.to_uppercase()))
         })
         .collect();
-    let mut table: Vec<String> = level_table()
+    let mut table: Vec<String> = role_table()
         .into_iter()
         .map(|(method, route, ..)| format!("{method} {route}"))
         .collect();
@@ -3104,10 +3104,10 @@ async fn the_level_table_has_a_row_for_every_documented_route() {
 }
 
 #[tokio::test]
-async fn each_route_allows_only_the_levels_the_design_names() {
+async fn each_route_allows_only_the_roles_the_design_names() {
     let (fixture, tokens, target) = roles_fixture().await;
     let mut outcomes = Vec::new();
-    for (method, route, path, body, allows) in level_table() {
+    for (method, route, path, body, allows) in role_table() {
         // What an action needs is what the plugin says it needs: tests/plugins.rs. Whose
         // plugins' guides a caller reads: tests/guides.rs.
         // Who sets an attachment: tests/attachments.rs.
@@ -3162,8 +3162,8 @@ async fn each_route_allows_only_the_levels_the_design_names() {
 #[tokio::test]
 async fn a_refusal_says_what_it_needed_and_what_the_caller_is() {
     let (api, tokens, _) = roles_fixture().await;
-    let ownership = "this needs ownership of the flag \"theirs\", and the key \"member\" is a \
-                     member, who changes only the flags they or their teams own";
+    let ownership = "this needs ownership of the flag \"theirs\", and the key \"editor\" is an \
+                     editor, who changes only the flags they or their teams own";
     let cases = [
         (
             'V',
@@ -3191,36 +3191,36 @@ async fn a_refusal_says_what_it_needed_and_what_the_caller_is() {
             Method::PUT,
             "/v1/flags/theirs/freeze",
             None,
-            "this needs ownership of the flag \"theirs\", and the key \"teammate\" is a \
-             member, who changes only the flags they or their teams own",
+            "this needs ownership of the flag \"theirs\", and the key \"teammate\" is an \
+             editor, who changes only the flags they or their teams own",
         ),
         (
             'M',
             Method::POST,
             "/v1/groups",
             Some(json!({"name": "new"})),
-            "this needs the permission groups.manage, and the key \"member\" is a member",
+            "this needs the permission groups.manage, and the key \"editor\" is an editor",
         ),
         (
             'M',
             Method::GET,
             "/v1/keys",
             None,
-            "this needs the permission keys.manage, and the key \"member\" is a member",
+            "this needs the permission keys.manage, and the key \"editor\" is an editor",
         ),
         (
             'M',
             Method::GET,
             "/v1/webhooks",
             None,
-            "this needs a project admin, and the key \"member\" is a member",
+            "this needs a project admin, and the key \"editor\" is an editor",
         ),
         (
             'M',
             Method::POST,
             "/v1/fields",
             Some(json!({"on": "flag", "name": "ticket"})),
-            "this needs a project admin, and the key \"member\" is a member",
+            "this needs a project admin, and the key \"editor\" is an editor",
         ),
         (
             'P',
@@ -3259,7 +3259,7 @@ async fn a_refusal_says_what_it_needed_and_what_the_caller_is() {
 }
 
 #[tokio::test]
-async fn a_member_changes_a_flag_their_team_owns_and_no_flag_it_does_not() {
+async fn an_editor_changes_a_flag_their_team_owns_and_no_flag_it_does_not() {
     let (api, tokens, _) = roles_fixture().await;
     // The teammate owns "new-radio" only through the team "radio".
     let teammate = &tokens[&'T'];
@@ -3284,29 +3284,29 @@ async fn a_member_changes_a_flag_their_team_owns_and_no_flag_it_does_not() {
         Method::PUT,
         "/v1/flags/new-radio/settings/all",
         Some(json!({"value": "off"})),
-        "this needs ownership of the flag \"new-radio\", and the key \"teammate\" is a member, \
+        "this needs ownership of the flag \"new-radio\", and the key \"teammate\" is an editor, \
          who changes only the flags they or their teams own",
     )
     .await;
 }
 
 #[tokio::test]
-async fn a_member_owns_the_flags_it_creates() {
+async fn an_editor_owns_the_flags_it_creates() {
     let (api, tokens, _) = roles_fixture().await;
-    let member = &tokens[&'M'];
+    let editor = &tokens[&'M'];
 
     api.allowed(
-        member,
+        editor,
         Method::POST,
         "/v1/flags",
         Some(json!({"name": "mine"})),
     )
     .await;
 
-    api.allowed(member, Method::PUT, "/v1/flags/mine/disable", None)
+    api.allowed(editor, Method::PUT, "/v1/flags/mine/disable", None)
         .await;
     let (_, flags) = api
-        .call_as(Some(member), Method::GET, "/v1/flags", None)
+        .call_as(Some(editor), Method::GET, "/v1/flags", None)
         .await;
     let owned: Vec<&Value> = flags["flags"]
         .as_array()
@@ -3319,16 +3319,16 @@ async fn a_member_owns_the_flags_it_creates() {
 }
 
 #[tokio::test]
-async fn a_key_is_given_any_level_but_never_a_system_admin() {
+async fn a_key_is_given_any_role_but_never_a_system_admin() {
     let (api, _, target) = roles_fixture().await;
     let path = format!("/v1/keys/{target}/access");
 
-    let mut levels = Vec::new();
-    for level in ["member", "project_admin", "viewer"] {
+    let mut roles = Vec::new();
+    for role in ["editor", "project_admin", "viewer"] {
         api.expect(
             Method::PUT,
             &path,
-            Some(json!({"level": level})),
+            Some(json!({"role": role})),
             StatusCode::NO_CONTENT,
         )
         .await;
@@ -3342,21 +3342,21 @@ async fn a_key_is_given_any_level_but_never_a_system_admin() {
             .find(|key| key["id"] == target)
             .unwrap()
             .clone();
-        levels.push((listed["level"].clone(), listed.get("system_admin").cloned()));
+        roles.push((listed["role"].clone(), listed.get("system_admin").cloned()));
     }
 
     assert_eq!(
-        levels,
+        roles,
         [
-            (json!("member"), None),
+            (json!("editor"), None),
             (json!("project_admin"), None),
             (json!("viewer"), None),
         ]
     );
     for body in [
-        json!({"level": "system_admin"}),
-        json!({"level": "admin"}),
-        json!({"level": "viewer", "system_admin": true}),
+        json!({"role": "system_admin"}),
+        json!({"role": "admin"}),
+        json!({"role": "viewer", "system_admin": true}),
     ] {
         let (status, _) = api.call(Method::PUT, &path, Some(body.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -3376,28 +3376,44 @@ async fn the_old_role_and_limit_fields_are_refused() {
         (
             "/v1/keys",
             Method::POST,
-            json!({"name": "k", "kind": "operator", "level": "viewer", "groups": ["lab"]}),
+            json!({"name": "k", "kind": "operator", "level": "viewer"}),
         ),
         (
             "/v1/keys",
             Method::POST,
-            json!({"name": "k", "kind": "operator", "level": "member", "own_flags": true}),
+            json!({"name": "k", "kind": "operator", "role": "viewer", "groups": ["lab"]}),
         ),
-        ("/v1/keys/1/access", Method::PUT, json!({"role": "viewer"})),
+        (
+            "/v1/keys",
+            Method::POST,
+            json!({"name": "k", "kind": "operator", "role": "editor", "own_flags": true}),
+        ),
+        ("/v1/keys/1/access", Method::PUT, json!({"level": "viewer"})),
         (
             "/v1/keys/1/access",
             Method::PUT,
-            json!({"level": "viewer", "groups": ["lab"]}),
+            json!({"role": "viewer", "groups": ["lab"]}),
         ),
         (
             "/v1/people/1/access",
             Method::PUT,
-            json!({"level": "member", "own_flags": true}),
+            json!({"role": "editor", "own_flags": true}),
         ),
         (
             "/v1/people/1/access",
             Method::PUT,
             json!({"role": "operator"}),
+        ),
+        (
+            "/v1/keys",
+            Method::POST,
+            json!({"name": "k", "kind": "operator", "role": "member"}),
+        ),
+        ("/v1/keys/1/access", Method::PUT, json!({"role": "member"})),
+        (
+            "/v1/people/1/access",
+            Method::PUT,
+            json!({"role": "member"}),
         ),
     ];
 
@@ -3408,11 +3424,16 @@ async fn the_old_role_and_limit_fields_are_refused() {
             StatusCode::BAD_REQUEST,
             "{method} {path} {body}: {answer}"
         );
+        // Refused for the old word itself, not for some other fault of the body.
+        assert!(
+            answer.to_string().contains("unknown"),
+            "{method} {path} {body}: {answer}"
+        );
     }
 }
 
 #[tokio::test]
-async fn the_key_list_shows_each_keys_level() {
+async fn the_key_list_shows_each_keys_role() {
     let (api, tokens, target) = roles_fixture().await;
 
     let keys = api
@@ -3435,7 +3456,7 @@ async fn the_key_list_shows_each_keys_level() {
             "id": target,
             "name": "target",
             "kind": "operator",
-            "level": "viewer",
+            "role": "viewer",
             "created_by": "alice",
             "created_at": START,
             "revoked_at": null,
@@ -3444,13 +3465,13 @@ async fn the_key_list_shows_each_keys_level() {
     assert_eq!(
         (
             listed("connector")["kind"].clone(),
-            listed("connector")["level"].clone()
+            listed("connector")["role"].clone()
         ),
         (json!("connector"), Value::Null)
     );
     assert_eq!(
         (
-            listed("system admin")["level"].clone(),
+            listed("system admin")["role"].clone(),
             listed("system admin")["system_admin"].clone()
         ),
         (json!("project_admin"), json!(true))
@@ -3458,7 +3479,7 @@ async fn the_key_list_shows_each_keys_level() {
 }
 
 #[tokio::test]
-async fn any_level_revokes_its_own_key_and_no_other() {
+async fn any_role_revokes_its_own_key_and_no_other() {
     let (api, tokens, target) = roles_fixture().await;
 
     let (other, _) = api
@@ -3488,18 +3509,18 @@ async fn any_level_revokes_its_own_key_and_no_other() {
 }
 
 #[tokio::test]
-async fn a_key_with_no_level_is_refused_until_a_project_admin_gives_it_one() {
+async fn a_key_with_no_role_is_refused_until_a_project_admin_gives_it_one() {
     let api = Api::new().await;
     let old = api
         .expect(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "old", "kind": "operator", "level": "project_admin"})),
+            Some(json!({"name": "old", "kind": "operator", "role": "project_admin"})),
             StatusCode::CREATED,
         )
         .await;
     let (id, token) = (old["id"].as_i64().unwrap(), old["key"].as_str().unwrap());
-    sqlx::query("UPDATE api_keys SET level = NULL WHERE id = $1")
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
         .bind(id)
         .execute(&api.pool)
         .await
@@ -3517,7 +3538,7 @@ async fn a_key_with_no_level_is_refused_until_a_project_admin_gives_it_one() {
     api.expect(
         Method::PUT,
         &format!("/v1/keys/{id}/access"),
-        Some(json!({"level": "viewer"})),
+        Some(json!({"role": "viewer"})),
         StatusCode::NO_CONTENT,
     )
     .await;
@@ -3529,7 +3550,7 @@ async fn a_key_with_no_level_is_refused_until_a_project_admin_gives_it_one() {
         before,
         (
             StatusCode::FORBIDDEN,
-            json!({"error": "this needs the permission flags.set, and the key \"old\" has no level: a project admin gives it one"})
+            json!({"error": "this needs the permission flags.set, and the key \"old\" has no role: a project admin gives it one"})
         )
     );
     assert_eq!(after, StatusCode::OK);
@@ -3541,11 +3562,11 @@ async fn a_key_with_access_that_does_not_fit_is_refused() {
     let cases = [
         (
             json!({"name": "k", "kind": "operator"}),
-            "an operator key needs a level: viewer, member or project_admin",
+            "an operator key needs a role: viewer, editor or project_admin",
         ),
         (
-            json!({"name": "k", "kind": "connector", "level": "viewer"}),
-            "a connector key has no level: it reaches only the check-in call",
+            json!({"name": "k", "kind": "connector", "role": "viewer"}),
+            "a connector key has no role: it reaches only the check-in call",
         ),
     ];
 
@@ -3565,14 +3586,14 @@ async fn a_key_with_access_that_does_not_fit_is_refused() {
         .call(
             Method::PUT,
             "/v1/keys/2/access",
-            Some(json!({"level": "viewer"})),
+            Some(json!({"role": "viewer"})),
         )
         .await;
     assert_eq!(
         (status, answer),
         (
             StatusCode::BAD_REQUEST,
-            json!({"error": "a connector key has no level: it reaches only the check-in call"})
+            json!({"error": "a connector key has no role: it reaches only the check-in call"})
         )
     );
 }
@@ -3583,7 +3604,7 @@ async fn a_change_of_access_is_logged() {
     api.expect(
         Method::PUT,
         &format!("/v1/keys/{target}/access"),
-        Some(json!({"level": "member"})),
+        Some(json!({"role": "editor"})),
         StatusCode::NO_CONTENT,
     )
     .await;
@@ -3599,7 +3620,7 @@ async fn a_change_of_access_is_logged() {
             "by_kind": "key",
             "by_id": 1,
             "action": "set_key_access",
-            "detail": {"id": target, "name": "target", "level": "member"},
+            "detail": {"id": target, "name": "target", "role": "editor"},
         })
     );
 }
@@ -3871,12 +3892,12 @@ async fn a_project_admin_lists_the_people_who_signed_in() {
         json!([
             {
                 "id": 1, "issuer": "https://id.example", "subject": "sub-Pat", "name": "Pat",
-                "level": "viewer", "access_from": "provider",
+                "role": "viewer", "access_from": "provider",
                 "first_sign_in": START, "last_sign_in": START,
             },
             {
                 "id": 2, "issuer": "https://id.example", "subject": "sub-Ann", "name": "Ann",
-                "level": "project_admin", "access_from": "provider",
+                "role": "project_admin", "access_from": "provider",
                 "first_sign_in": START, "last_sign_in": START,
             },
         ])
@@ -3884,27 +3905,27 @@ async fn a_project_admin_lists_the_people_who_signed_in() {
 }
 
 #[tokio::test]
-async fn a_project_admin_sets_a_persons_level_in_iof_and_it_is_logged() {
+async fn a_project_admin_sets_a_persons_role_in_iof_and_it_is_logged() {
     let (api, _, _) = roles_fixture().await;
 
     api.expect(
         Method::PUT,
         "/v1/people/1/access",
-        Some(json!({"level": "member"})),
+        Some(json!({"role": "editor"})),
         StatusCode::NO_CONTENT,
     )
     .await;
-    // Sign-in no longer takes the level from the provider.
+    // Sign-in no longer takes the role from the provider.
     api.person("Pat", "lab-team").await;
 
     let (_, people) = api.call(Method::GET, "/v1/people", None).await;
-    assert_eq!(people["people"][0]["level"], "member");
+    assert_eq!(people["people"][0]["role"], "editor");
     assert_eq!(people["people"][0]["access_from"], "iof");
     let logged = api.last_logged().await;
     assert_eq!(logged["action"], "set_person_access");
     assert_eq!(
         logged["detail"],
-        json!({"id": 1, "name": "Pat", "level": "member"})
+        json!({"id": 1, "name": "Pat", "role": "editor"})
     );
 }
 
@@ -3916,7 +3937,7 @@ async fn setting_the_access_of_a_person_who_does_not_exist_is_refused() {
         .call(
             Method::PUT,
             "/v1/people/9/access",
-            Some(json!({"level": "viewer"})),
+            Some(json!({"role": "viewer"})),
         )
         .await;
 
@@ -4030,7 +4051,7 @@ async fn each_read_answers_as_the_document_describes() {
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
 
     let mut errors = Vec::new();
-    for (method, route, path, _, allows) in level_table() {
+    for (method, route, path, _, allows) in role_table() {
         // A route no project admin reaches is read by the project tests, and a plugin's guide,
         // of the schema IoF's guides have, by tests/guides.rs.
         if method != Method::GET || !allows.contains('P') || route.starts_with("/v1/plugin-guides/")
@@ -4798,10 +4819,10 @@ async fn an_import_is_found_by_its_flags_without_reading_its_entry() {
     assert_eq!(actions("b").await, ["create_flag"]);
 }
 
-// A caller with no level: IOF-172, IOF-175. See design/roles.md.
+// A caller with no role: IOF-172, IOF-175. See design/roles.md.
 
 impl Api {
-    /// Makes an operator key with `access`, its `level`, and returns its ID and token.
+    /// Makes an operator key with `access`, its `role`, and returns its ID and token.
     async fn key(&self, name: &str, access: Value) -> (i64, String) {
         let mut body = access;
         body["name"] = json!(name);
@@ -4839,20 +4860,20 @@ impl Api {
     }
 }
 
-/// A key with no level reaches no route a viewer may call, apart from the list of the
+/// A key with no role reaches no route a viewer may call, apart from the list of the
 /// projects it may choose and IoF's guides and release notes, which need no key. A plugin's guide is found
-/// as the list finds it, which finds none with no level.
+/// as the list finds it, which finds none with no role.
 #[tokio::test]
-async fn a_key_with_no_level_reaches_no_route_a_viewer_may_call() {
+async fn a_key_with_no_role_reaches_no_route_a_viewer_may_call() {
     let (fixture, _, target) = roles_fixture().await;
-    let (id, token) = fixture.key("none", json!({"level": "viewer"})).await;
-    sqlx::query("UPDATE api_keys SET level = NULL WHERE id = $1")
+    let (id, token) = fixture.key("none", json!({"role": "viewer"})).await;
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
         .bind(id)
         .execute(&fixture.pool)
         .await
         .unwrap();
     let mut wrong = Vec::new();
-    for (method, route, path, body, allows) in level_table() {
+    for (method, route, path, body, allows) in role_table() {
         if !allows.contains('V') {
             continue;
         }
@@ -4913,10 +4934,10 @@ fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 13] {
     ]
 }
 
-/// The level fixture with "new-radio" owned by alice alone, as "theirs" is.
+/// The role fixture with "new-radio" owned by alice alone, as "theirs" is.
 async fn alices_fixture() -> Api {
     let (api, ..) = roles_fixture().await;
-    // The member is the third key.
+    // The editor is the third key.
     for owner in ["key/3", "team/1"] {
         api.expect(
             Method::DELETE,
@@ -4929,17 +4950,17 @@ async fn alices_fixture() -> Api {
     api
 }
 
-/// The fixture of `alices_fixture` with a member "dev". It owns no flag yet.
+/// The fixture of `alices_fixture` with an editor "dev". It owns no flag yet.
 async fn dev_fixture() -> (Api, i64, String) {
     let api = alices_fixture().await;
-    let (id, token) = api.key("dev", json!({"level": "member"})).await;
+    let (id, token) = api.key("dev", json!({"role": "editor"})).await;
     (api, id, token)
 }
 
 #[tokio::test]
-async fn a_member_changes_only_the_flags_it_owns() {
+async fn an_editor_changes_only_the_flags_it_owns() {
     let (api, dev, token) = dev_fixture().await;
-    let not_owned = "this needs ownership of the flag \"new-radio\", and the key \"dev\" is a member, who changes only the flags they or their teams own";
+    let not_owned = "this needs ownership of the flag \"new-radio\", and the key \"dev\" is an editor, who changes only the flags they or their teams own";
     for (method, path, body) in flag_changes("new-radio") {
         api.refused(&token, method, &path, body, not_owned).await;
     }
@@ -4990,7 +5011,7 @@ async fn a_flag_with_no_owners_is_changed_only_by_a_project_admin() {
         Method::PUT,
         disable,
         None,
-        "this needs ownership of the flag \"new-radio\", and the key \"dev\" is a member, who changes only the flags they or their teams own",
+        "this needs ownership of the flag \"new-radio\", and the key \"dev\" is an editor, who changes only the flags they or their teams own",
     )
     .await;
     api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
@@ -4998,7 +5019,7 @@ async fn a_flag_with_no_owners_is_changed_only_by_a_project_admin() {
 }
 
 #[tokio::test]
-async fn a_member_reads_every_flag_and_device() {
+async fn an_editor_reads_every_flag_and_device() {
     let (api, _, token) = dev_fixture().await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
     api.set("/v1/flags/new-radio/settings/groups/beta", "off")
@@ -5051,7 +5072,7 @@ async fn a_flag_owned_by_a_team_is_owned_by_each_member() {
         Method::PUT,
         disable,
         None,
-        "this needs ownership of the flag \"new-radio\", and the key \"dev\" is a member, who changes only the flags they or their teams own",
+        "this needs ownership of the flag \"new-radio\", and the key \"dev\" is an editor, who changes only the flags they or their teams own",
     )
     .await;
 
@@ -5084,7 +5105,7 @@ async fn a_flag_owned_by_a_team_is_owned_by_each_member() {
 }
 
 #[tokio::test]
-async fn a_member_who_is_a_person_owns_through_a_provider_group() {
+async fn an_editor_who_is_a_person_owns_through_a_provider_group() {
     let api = alices_fixture().await;
     api.expect(
         Method::PUT,
@@ -5104,7 +5125,7 @@ async fn a_member_who_is_a_person_owns_through_a_provider_group() {
     api.expect(
         Method::PUT,
         "/v1/people/1/access",
-        Some(json!({"level": "member"})),
+        Some(json!({"role": "editor"})),
         StatusCode::NO_CONTENT,
     )
     .await;
@@ -5120,7 +5141,7 @@ async fn a_member_who_is_a_person_owns_through_a_provider_group() {
 #[tokio::test]
 async fn an_owner_that_does_not_fit_is_refused_and_a_revoked_one_stays_listed() {
     let api = alices_fixture().await;
-    let (gone, _) = api.key("gone", json!({"level": "project_admin"})).await;
+    let (gone, _) = api.key("gone", json!({"role": "project_admin"})).await;
     let owners = "/v1/flags/new-radio/owners";
     // Key 7 is the connector key.
     for (method, path, status, sentence) in [
@@ -5692,30 +5713,30 @@ async fn a_percentage_needs_what_setting_the_flag_for_its_target_needs() {
     .await;
     let allowed = StatusCode::NO_CONTENT;
     let refused = StatusCode::FORBIDDEN;
-    // The key's level, whether it owns new_ui, then the answers for the group lab, the
+    // The key's role, whether it owns new_ui, then the answers for the group lab, the
     // group beta and all devices.
     let cases = [
         (
             "a",
-            json!({"level": "viewer"}),
+            json!({"role": "viewer"}),
             false,
             [refused, refused, refused],
         ),
         (
             "b",
-            json!({"level": "member"}),
+            json!({"role": "editor"}),
             false,
             [refused, refused, refused],
         ),
         (
             "c",
-            json!({"level": "member"}),
+            json!({"role": "editor"}),
             true,
             [allowed, allowed, allowed],
         ),
         (
             "d",
-            json!({"level": "project_admin"}),
+            json!({"role": "project_admin"}),
             false,
             [allowed, allowed, allowed],
         ),
@@ -6584,7 +6605,7 @@ async fn a_device_removed_between_two_pages_moves_no_other_off_them() {
     assert_eq!(second["total"], 4);
 }
 
-// Previewing a change: IOF-320. The route's place in the level table is above.
+// Previewing a change: IOF-320. The route's place in the role table is above.
 
 /// d1, d2 and d3 have checked in, and d1 and d2 reverted `new-radio`. The group `lab` holds
 /// d1 and d9, which never checked in.
@@ -6961,8 +6982,8 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
 #[tokio::test]
 async fn a_preview_needs_what_the_change_needs() {
     let api = fleet_to_preview().await;
-    let (_, viewer) = api.key("viewer", json!({"level": "viewer"})).await;
-    let (_, member) = api.key("member", json!({"level": "member"})).await;
+    let (_, viewer) = api.key("viewer", json!({"role": "viewer"})).await;
+    let (_, editor) = api.key("editor", json!({"role": "editor"})).await;
 
     api.refused(
         &viewer,
@@ -6973,11 +6994,11 @@ async fn a_preview_needs_what_the_change_needs() {
     )
     .await;
     api.refused(
-        &member,
+        &editor,
         Method::POST,
         PREVIEW,
         Some(json!({"change": "retry"})),
-        "this needs ownership of the flag \"new-radio\", and the key \"member\" is a member, \
+        "this needs ownership of the flag \"new-radio\", and the key \"editor\" is an editor, \
          who changes only the flags they or their teams own",
     )
     .await;

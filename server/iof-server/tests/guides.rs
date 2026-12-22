@@ -238,7 +238,7 @@ async fn a_bad_key_is_refused_even_for_a_guide() {
 
 /// A key in `project` who is a viewer.
 async fn viewer(install: &Install, project: &str, name: &str) -> String {
-    let body = json!({"name": name, "kind": "operator", "level": "viewer"});
+    let body = json!({"name": name, "kind": "operator", "role": "viewer"});
     let (status, made) = install
         .call(&install.root, project, Method::POST, "/v1/keys", Some(body))
         .await;

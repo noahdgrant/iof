@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/templates.rs`](../server/iof-server/src/api/templates.rs), [`0027_flag_templates.sql`](../server/iof-server/migrations/0027_flag_templates.sql); the web UI's in `web/src/templates` |
-| Related | [Server design](server.md); [access levels design](roles.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [MCP server design](mcp.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [MCP server design](mcp.md) |
 
 ## Summary
 
@@ -56,11 +56,11 @@ A group, field or owner a template names can be removed after the template is wr
 
 ### Who may
 
-| Action | Level | Needs |
+| Action | Role | Needs |
 |---|---|---|
-| List and read templates | any level | — |
+| List and read templates | any role | — |
 | Make, change and delete templates, and require one | project admin (IOF-359): a template reaches every flag made from it | `flag-templates.manage` |
-| Create a flag from one | member (IOF-358) | `flags.create` |
+| Create a flag from one | editor (IOF-358) | `flags.create` |
 
 Using a template needs no permission for what it sets, since a project admin chose it (IOF-358). Managing one is not covered by that: it needs `flag-templates.manage` (see [Security](#security)).
 
@@ -95,7 +95,7 @@ The offer reads both previews first and shows each setting with the flags it cha
 
 ### Requiring a template
 
-`GET /v1/flag-template-requirement` answers `{"required": false}` to any level, and `PUT` with `{"required": true}` or `false` sets it. A new project does not require one, so a project works as before until its project admins turn it on. Setting it takes `flag-templates.manage`, a project admin's, as managing a template does (IOF-359): it decides what every later flag starts with.
+`GET /v1/flag-template-requirement` answers `{"required": false}` to any role, and `PUT` with `{"required": true}` or `false` sets it. A new project does not require one, so a project works as before until its project admins turn it on. Setting it takes `flag-templates.manage`, a project admin's, as managing a template does (IOF-359): it decides what every later flag starts with.
 
 With it on, `POST /v1/flags` with no `template` is refused with 400, which is the one place the API, `iof` and the MCP server create a flag; an [import](import.md#a-flag-in-a-file) keeps to it in its own comparison. Two refusals keep it from meaning nothing:
 

@@ -5,7 +5,7 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! permissions the caller's level grants, and a member's ownership of the flag, as "Each
+//! permissions the caller's role grants, and an editor's ownership of the flag, as "Each
 //! route" in `design/roles.md` says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -617,12 +617,12 @@ async fn openapi(Extension(caller): Extension<Caller>) -> Answer {
     Ok(([(header::CONTENT_TYPE, "application/json")], OPENAPI).into_response())
 }
 
-/// Refuses a caller whose level does not grant `permission`.
+/// Refuses a caller whose role does not grant `permission`.
 fn needs(caller: &Caller, permission: Permission) -> Result<(), Error> {
     allowed(roles::permission(caller, permission))
 }
 
-/// Refuses a missing flag, a member who does not own this one,
+/// Refuses a missing flag, an editor who does not own this one,
 /// and a flag whose lifecycle state does not take the change. Every route that changes what
 /// devices run calls it.
 async fn may_change(
@@ -635,7 +635,7 @@ async fn may_change(
     lifecycle::takes(transaction, &caller.project, flag, takes).await
 }
 
-/// Refuses a missing flag, and a member who does not own it.
+/// Refuses a missing flag, and an editor who does not own it.
 async fn may_own(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
@@ -812,7 +812,7 @@ async fn create_flags(
     Ok((StatusCode::CREATED, Json(json!({"flags": created}))).into_response())
 }
 
-/// Makes a flag, which its creator owns, so a member can roll it out.
+/// Makes a flag, which its creator owns, so an editor can roll it out.
 async fn write_flag(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
@@ -903,7 +903,7 @@ async fn delete_flag(
 }
 
 /// Every flag, ordered by name, with its owners, limits, settings and whether it is
-/// disabled. Every level reads every flag. Device settings name devices, so they need
+/// disabled. Every role reads every flag. Device settings name devices, so they need
 /// `devices.read`. So does what `counts` asks for: each flag's counts of devices, which
 /// take the longer the larger the fleet.
 async fn list_flags(
@@ -1588,7 +1588,7 @@ async fn may_enable<'a>(
 }
 
 /// Enables the flag. Unless `restore_on_enable` is set, it also deletes the flag's settings at
-/// every level, keeping its limits, and ends its freeze, so the flag stays off until an
+/// every role, keeping its limits, and ends its freeze, so the flag stays off until an
 /// operator sets it again. A
 /// flag closed as kept is on again and keeps its settings, which it does not use (IOF-71).
 /// A flag that is not disabled is refused, so enabling it by mistake cannot clear its settings.
@@ -2407,19 +2407,19 @@ struct NewKey {
     name: String,
     kind: Kind,
     #[serde(default)]
-    level: Option<roles::Level>,
+    role: Option<roles::Role>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewAccess {
-    level: roles::Level,
+    role: roles::Role,
 }
 
 /// The API's answer to a refused key change.
 fn key_error(error: keys::Error) -> Error {
     match error {
-        keys::Error::EmptyName | keys::Error::LevelNeeded | keys::Error::ConnectorAccess => {
+        keys::Error::EmptyName | keys::Error::RoleNeeded | keys::Error::ConnectorAccess => {
             Error::BadRequest(error.to_string())
         }
         keys::Error::NameInUse(_) | keys::Error::SystemAccess => Error::Conflict(error.to_string()),
@@ -2455,7 +2455,7 @@ async fn create_key(
         &caller.project,
         &key.name,
         key.kind,
-        key.level,
+        key.role,
         &caller.name,
         (api.clock)(),
     )
@@ -2471,7 +2471,7 @@ async fn create_key(
         "id": id,
         "name": created.name,
         "kind": created.kind,
-        "level": created.level,
+        "role": created.role,
     });
     api.log(&mut transaction, &caller, "create_key", answer.clone())
         .await?;
@@ -2515,7 +2515,7 @@ async fn list_keys(
     Ok(Json(page.answer("keys", listed)).into_response())
 }
 
-/// Replaces an operator key's level.
+/// Replaces an operator key's role.
 async fn set_key_access(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2527,7 +2527,7 @@ async fn set_key_access(
         return Err(key_error(keys::Error::SystemAccess));
     }
     let mut transaction = api.begin().await?;
-    keys::set_access(&mut transaction, id, access.level)
+    keys::set_access(&mut transaction, id, access.role)
         .await
         .map_err(key_error)?;
     let set = keys::list(&mut transaction, &caller.project, false)
@@ -2536,7 +2536,7 @@ async fn set_key_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the key was just changed");
-    let detail = json!({"id": id, "name": set.name, "level": set.level});
+    let detail = json!({"id": id, "name": set.name, "role": set.role});
     api.log(&mut transaction, &caller, "set_key_access", detail)
         .await?;
     transaction.commit().await?;
@@ -2602,7 +2602,7 @@ const PEOPLE: List = List {
     searched: &["t.name", "t.subject"],
 };
 
-/// Lists every person, with the level each has in the project.
+/// Lists every person, with the role each has in the project.
 async fn list_people(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -2621,7 +2621,7 @@ async fn list_people(
     Ok(Json(page.answer("people", listed)).into_response())
 }
 
-/// Sets a person's level in the project, so sign-in no longer takes it from the identity
+/// Sets a person's role in the project, so sign-in no longer takes it from the identity
 /// provider there.
 async fn set_person_access(
     State(api): State<Api>,
@@ -2632,7 +2632,7 @@ async fn set_person_access(
     let Path(id) = id?;
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
     let mut transaction = api.begin().await?;
-    people::set_access(&mut transaction, &caller.project, id, access.level)
+    people::set_access(&mut transaction, &caller.project, id, access.role)
         .await
         .map_err(person_error)?;
     let set = people::list(&mut transaction, &caller.project)
@@ -2641,7 +2641,7 @@ async fn set_person_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the person was just changed");
-    let detail = json!({"id": id, "name": set.name, "level": set.level});
+    let detail = json!({"id": id, "name": set.name, "role": set.role});
     api.log(&mut transaction, &caller, "set_person_access", detail)
         .await?;
     transaction.commit().await?;

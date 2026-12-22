@@ -544,8 +544,8 @@ async fn a_deleted_flag_leaves_nothing_of_its_freeze() {
 async fn freezing_needs_what_disabling_does_and_unfreezing_what_setting_for_all_does() {
     let install = on_for(&["d1"]).await;
     let mut keys = Vec::new();
-    for (name, level) in [("vic", "viewer"), ("mo", "member"), ("ann", "member")] {
-        let body = json!({"name": name, "kind": "operator", "level": level});
+    for (name, role) in [("vic", "viewer"), ("mo", "editor"), ("ann", "editor")] {
+        let body = json!({"name": name, "kind": "operator", "role": role});
         let key = install.ok(Method::POST, "/v1/keys", Some(body)).await;
         keys.push((name, key["key"].as_str().unwrap().to_owned()));
         if name == "ann" {
@@ -553,8 +553,8 @@ async fn freezing_needs_what_disabling_does_and_unfreezing_what_setting_for_all_
             install.ok(Method::PUT, &path, None).await;
         }
     }
-    // A member who does not own the flag changes nothing of it.
-    let not_owner = "this needs ownership of the flag \"radio\", and the key \"mo\" is a member, \
+    // An editor who does not own the flag changes nothing of it.
+    let not_owner = "this needs ownership of the flag \"radio\", and the key \"mo\" is an editor, \
                      who changes only the flags they or their teams own"
         .to_owned();
     for (method, change, permission) in [

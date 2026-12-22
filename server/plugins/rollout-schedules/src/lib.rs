@@ -283,7 +283,7 @@ fn why(status: u16, body: &Value) -> String {
 }
 
 /// Makes `percent` the setting of the target, as an operator's call to the API does, with
-/// the plugin's level: the change is checked, put to decision hooks and logged as the plugin's.
+/// the plugin's role: the change is checked, put to decision hooks and logged as the plugin's.
 fn apply(project: &str, flag: &str, group: Option<&str>, percent: u8) -> Result<(), String> {
     let path = match group {
         Some(group) => format!(

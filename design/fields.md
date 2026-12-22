@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`api/fields/edit.rs`](../server/iof-server/src/api/fields/edit.rs), [`0044_edit_fields.sql`](../server/iof-server/migrations/0044_edit_fields.sql), [`0038_field_choices.sql`](../server/iof-server/migrations/0038_field_choices.sql), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`made_groups.rs`](../server/iof-server/src/made_groups.rs), [`0031_groups_from_fields.sql`](../server/iof-server/migrations/0031_groups_from_fields.sql), [`web/src/fields`](../web/src/fields) |
-| Related | [Server design](server.md); [projects design](projects.md); [access levels design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
+| Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 to 2026-12-10.
 
@@ -58,7 +58,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 | Constraint | Source |
 |---|---|
 | Flags are on or off; a field is never a flag's value | AGENTS.md, "Flags are on or off" |
-| A member can't change which devices a group holds | IOF-159, IOF-238 |
+| An editor can't change which devices a group holds | IOF-159, IOF-238 |
 | IoF sets no maximum on fields, values or devices | AGENTS.md, "The consumer decides" |
 | Messages are defined once, in `protocol/iof.cddl` | AGENTS.md |
 
@@ -197,7 +197,7 @@ Groups made at check-ins are not put to [decision hooks](decision-hooks.md): a n
 
 ### Who may do what
 
-What each route needs is in ["Each route"](roles.md#each-route) of the access levels design. The reasons:
+What each route needs is in ["Each route"](roles.md#each-route) of the roles design. The reasons:
 
 - A device's values and a group's match take `groups.manage`, as a group's devices do: each changes which devices a group holds.
 - A flag's values take `flags.create`: whoever may describe a new flag.
@@ -280,11 +280,11 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 
 ## Security
 
-The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL, and a prefix is compared as text, never as a pattern; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). Through a field that makes groups it can also make new groups, up to the field's limit, which hold no setting until an operator gives one. Only a project admin changes a device's value, a condition or a definition, so a member can't change which devices a group holds. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
+The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL, and a prefix is compared as text, never as a pattern; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). Through a field that makes groups it can also make new groups, up to the field's limit, which hold no setting until an operator gives one. Only a project admin changes a device's value, a condition or a definition, so an editor can't change which devices a group holds. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
 
 ## Validation
 
-- API tests of defining, setting, changing and removing, of each condition, all of and any of, a prefix that holds `_` or `%` and one in another case, version order with two, three and four numbers and pre-releases, and the missing value, of a device joining and leaving, of each refusal and each level, and of two projects.
+- API tests of defining, setting, changing and removing, of each condition, all of and any of, a prefix that holds `_` or `%` and one in another case, version order with two, three and four numbers and pre-releases, and the missing value, of a device joining and leaving, of each refusal and each role, and of two projects.
 - Server tests of a value from a connector's key, with no key and a wrong one, for an undefined field and an operator's, and of an operator's attempt; agent tests of when a report carries the values.
 - Check-in tests that a changed field changes the device's next set.
 - Check-in tests of a field that makes groups: a new value, a taken name, a value that can't be a name, the limit, an emptied group's settings, a removed group made again, a condition that can't change, and the mark taken off; and of removing a group that something names.

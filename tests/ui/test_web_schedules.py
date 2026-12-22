@@ -614,8 +614,8 @@ def test_a_reader_sees_the_schedule_templates_and_no_control(app, schedules_on):
         expect(app.button(change)).to_have_count(0)
     app.check("reader")
 
-    # A member sets the flags they own, but a schedule template reaches every flag.
-    app.give(VIEWER, "member")
+    # An editor sets the flags they own, but a schedule template reaches every flag.
+    app.give(VIEWER, "editor")
     expect(app.row("standard")).to_be_visible()
     expect(app.button("Create")).to_have_count(0)
 
@@ -653,8 +653,8 @@ def test_people_are_offered_the_schedules_they_may_change(app, schedules_on):
     expect(rows.get_by_role("button")).to_have_count(0)
     app.check("viewer")
 
-    # A member owns none of these, so changes none.
-    app.give(VIEWER, "member")
+    # An editor owns none of these, so changes none.
+    app.give(VIEWER, "editor")
     expect(rows).to_have_count(2)
     app.settle()
     expect(rows.get_by_role("button")).to_have_count(0)

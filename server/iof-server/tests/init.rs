@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 use iof_server::database;
 use iof_server::keys::{self, Kind};
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 
 struct Workspace {
     dir: tempfile::TempDir,
@@ -83,8 +83,8 @@ fn prints_the_first_admin_key_once_on_stdout() {
     .unwrap();
     assert_eq!(caller.name, "alice");
     assert_eq!(
-        (caller.level, caller.system_admin),
-        (Some(Level::ProjectAdmin), true)
+        (caller.role, caller.system_admin),
+        (Some(Role::ProjectAdmin), true)
     );
     let created_by: String = block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
@@ -121,14 +121,14 @@ fn works_again_once_no_system_admin_key_is_left() {
     assert_eq!(init(&config, "alice").status.code(), Some(0));
     block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
-        keys::set_access(&mut connection, 1, Level::ProjectAdmin)
+        keys::set_access(&mut connection, 1, Role::ProjectAdmin)
             .await
             .unwrap();
         keys::create(
             &mut connection,
             "bob",
             Kind::Operator,
-            Some(Level::ProjectAdmin),
+            Some(Role::ProjectAdmin),
             "alice",
             2,
         )

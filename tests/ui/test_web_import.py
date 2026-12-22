@@ -543,7 +543,7 @@ def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):
 def test_an_export_imports_to_the_same_state_in_another_project(app, fleet, tmp_path):
     app.sign_in()
     fleet.api("POST", "/v1/projects", {"name": "copy"})
-    fleet.api("PUT", f"/v1/people/{app.id_of(ADMIN)}/access", {"level": "project_admin"}, project="copy")
+    fleet.api("PUT", f"/v1/people/{app.id_of(ADMIN)}/access", {"role": "project_admin"}, project="copy")
     app.settle()
     app.page.reload()
     app.listed()
@@ -582,13 +582,13 @@ def test_an_export_imports_to_the_same_state_in_another_project(app, fleet, tmp_
 
 def test_who_is_offered_an_import_and_an_export(app, fleet):
     app.sign_in(VIEWER)
-    for offered, level in [
+    for offered, role in [
         (["Export"], "viewer"),
-        # An import may change any flag and group, so a member makes none.
-        (["Export"], "member"),
+        # An import may change any flag and group, so an editor makes none.
+        (["Export"], "editor"),
         (["Export", "Import"], "project_admin"),
     ]:
-        app.give(VIEWER, level)
+        app.give(VIEWER, role)
         app.heading("Flags")
         app.settle()
         for button in ["Export", "Import"]:
@@ -664,11 +664,11 @@ def test_an_export_that_fails_says_why(app, seeded):
     app.heading("Flags")
     app.settle()
     # The server refuses it after the page was read.
-    refused = "this needs the permission devices.read, and the person \"Vic Viewer\" has no level: a project admin gives it one"
+    refused = "this needs the permission devices.read, and the person \"Vic Viewer\" has no role: a project admin gives it one"
     app.watch.expect_refusal(f"{seeded.url}/api/v1/export", 403)
     app.page.route("**/api/v1/export", lambda route: route.fulfill(status=403, json={"error": refused}))
     app.button("Export").click()
-    expect(app.page.get_by_role("dialog", name="Not exported").get_by_role("alert")).to_contain_text("has no level")
+    expect(app.page.get_by_role("dialog", name="Not exported").get_by_role("alert")).to_contain_text("has no role")
     app.check("not-exported")
     app.confirm("Close")
     expect(app.button("Export")).to_be_focused()

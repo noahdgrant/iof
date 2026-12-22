@@ -18,10 +18,10 @@ use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::database;
 use iof_server::keys::{self, Kind};
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 
 /// A project admin.
-const ADMIN: Level = Level::ProjectAdmin;
+const ADMIN: Role = Role::ProjectAdmin;
 use iof_server::server::{App, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

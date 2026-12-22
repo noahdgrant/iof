@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Attachment, ChangeLogQuery, Client, Condition, DeviceQuery, FieldEdit, FieldTarget, Fields,
-    FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Level, Limits,
+    FirmwareLimit, FlagChange, FlagQuery, FlagSelector, FlagState, Health, KeyQuery, Limits,
     ManySetting, NewFlag, OnNoAnswer, Page, Party, PluginFieldSource, PluginGrant, PluginHook,
-    Reported, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
+    Reported, Role, Scope, Setting, StaleCriteria, StandingChange, TeamLink, TemplateParts,
     TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
@@ -169,7 +169,7 @@ pub enum Noun {
     #[command(after_help = "Example:\n  iof mcp\n\n\
                             An MCP client starts this command and talks to it until it closes stdin. Each tool\n\
                             is one route of the operator API, called with IOF_KEY, so give the agent a key of\n\
-                            its own with the least level it needs. stdout carries only MCP messages.")]
+                            its own with the least role it needs. stdout carries only MCP messages.")]
     Mcp,
 }
 
@@ -1288,26 +1288,26 @@ pub struct ChangeList {
 
 /// What a key or a person may do in the project.
 #[derive(Clone, Copy, ValueEnum)]
-pub enum LevelArg {
+pub enum RoleArg {
     /// Reads flags, devices, groups, fields and the change log
     Viewer,
     /// A viewer that also creates flags and changes those they or one of their teams own
-    Member,
+    Editor,
     /// Everything in the project
     ProjectAdmin,
 }
 
-impl From<LevelArg> for Level {
-    fn from(level: LevelArg) -> Self {
-        match level {
-            LevelArg::Viewer => Level::Viewer,
-            LevelArg::Member => Level::Member,
-            LevelArg::ProjectAdmin => Level::ProjectAdmin,
+impl From<RoleArg> for Role {
+    fn from(role: RoleArg) -> Self {
+        match role {
+            RoleArg::Viewer => Role::Viewer,
+            RoleArg::Editor => Role::Editor,
+            RoleArg::ProjectAdmin => Role::ProjectAdmin,
         }
     }
 }
 
-/// What a new key may do: a level in the project, or the check-in call alone. No key is made a
+/// What a new key may do: a role in the project, or the check-in call alone. No key is made a
 /// system admin this way: `iof-server init` makes the first, and a person is made one with
 /// `iof system-admin add`.
 #[derive(Clone, Copy, ValueEnum)]
@@ -1315,7 +1315,7 @@ pub enum KeyAccess {
     /// An operator key that reads flags, devices, groups, fields and the change log
     Viewer,
     /// An operator key that also creates flags and changes those it or its teams own
-    Member,
+    Editor,
     /// An operator key that does everything in the project
     ProjectAdmin,
     /// A key that reaches only the check-in call
@@ -1324,20 +1324,20 @@ pub enum KeyAccess {
 
 #[derive(Subcommand)]
 pub enum KeyVerb {
-    /// Create an operator key with a level, or a connector key. The key is printed once and
+    /// Create an operator key with a role, or a connector key. The key is printed once and
     /// never again
-    #[command(after_help = "Example:\n  iof key create bob member")]
+    #[command(after_help = "Example:\n  iof key create bob editor")]
     Create {
         name: String,
-        #[arg(value_name = "LEVEL")]
+        #[arg(value_name = "ROLE")]
         access: KeyAccess,
     },
     /// List every key you manage, revoked ones included, or those asked for
     #[command(after_help = "Example:\n  iof key list --search deploy --revoked false")]
     List(KeyList),
-    /// Replace an operator key's level
+    /// Replace an operator key's role
     #[command(after_help = "Example:\n  iof key set 3 viewer")]
-    Set { id: i64, level: LevelArg },
+    Set { id: i64, role: RoleArg },
     /// Revoke a key, after which it is refused
     #[command(after_help = "Example:\n  iof key revoke 3 --yes")]
     Revoke {
@@ -1353,9 +1353,9 @@ pub enum PersonVerb {
     /// List every person who has signed in to the web UI that you manage, or those asked for
     #[command(after_help = "Example:\n  iof person list --sort -last_sign_in --limit 20")]
     List(Paging),
-    /// Set a person's level in IoF, so sign-in no longer takes it from the identity provider
-    #[command(after_help = "Example:\n  iof person set 2 member")]
-    Set { id: i64, level: LevelArg },
+    /// Set a person's role in IoF, so sign-in no longer takes it from the identity provider
+    #[command(after_help = "Example:\n  iof person set 2 editor")]
+    Set { id: i64, role: RoleArg },
 }
 
 #[derive(Subcommand)]
@@ -1388,10 +1388,10 @@ pub enum TeamVerb {
     #[command(after_help = "Example:\n  iof team set 2 --key 3 --person 1")]
     Set {
         id: i64,
-        /// A key that is a member. Repeat for more
+        /// A key that is a member of the team. Repeat for more
         #[arg(long = "key", value_name = "ID")]
         keys: Vec<i64>,
-        /// A person who is a member. Repeat for more
+        /// A person who is a member of the team. Repeat for more
         #[arg(long = "person", value_name = "ID")]
         people: Vec<i64>,
     },
@@ -1573,7 +1573,7 @@ pub enum PluginVerb {
     Disable { name: String },
     /// Replace all that a plugin is granted. What no option names is not granted
     #[command(
-        after_help = "Example:\n  iof plugin grant watch --in-project default --level member \
+        after_help = "Example:\n  iof plugin grant watch --in-project default --role editor \
                       --event flag.disabled --storage-bytes 65536"
     )]
     Grant {
@@ -1907,9 +1907,9 @@ pub struct GrantOptions {
     /// A project it acts in; give once for each
     #[arg(long = "in-project", value_name = "PROJECT")]
     pub projects: Vec<String>,
-    /// Its level in each of them; without one it calls no operation
+    /// Its role in each of them; without one it calls no operation
     #[arg(long)]
-    pub level: Option<LevelArg>,
+    pub role: Option<RoleArg>,
     /// An event it receives; give once for each
     #[arg(long = "event", value_name = "EVENT")]
     pub events: Vec<String>,
@@ -1941,7 +1941,7 @@ impl From<&GrantOptions> for PluginGrant {
     fn from(options: &GrantOptions) -> Self {
         PluginGrant {
             projects: options.projects.clone(),
-            level: options.level.map(Level::from),
+            role: options.role.map(Role::from),
             events: options.events.clone(),
             storage_bytes: options.storage_bytes,
             clock: options.clock,
@@ -1988,7 +1988,7 @@ pub enum ProjectVerb {
     /// names it first
     #[command(
         after_help = "Example:\n  iof project rename heat-pump heat-pump-2\n\n\
-                            Its keys, people's levels, flags and devices go with it. Scripts and\n\
+                            Its keys, people's roles, flags and devices go with it. Scripts and\n\
                             IOF_PROJECT that name the old name are refused afterwards."
     )]
     Rename { from: String, to: String },
@@ -2003,7 +2003,7 @@ pub enum SystemAdminVerb {
         /// The person's ID
         id: i64,
     },
-    /// Stop a person being a system admin. They keep the level given in each project
+    /// Stop a person being a system admin. They keep the role given in each project
     #[command(after_help = "Example:\n  iof system-admin remove 2 --yes")]
     Remove {
         /// The person's ID
@@ -3092,15 +3092,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Key(verb) => match verb {
             KeyVerb::Create { name, access } => {
-                let (kind, level) = match access {
+                let (kind, role) = match access {
                     KeyAccess::Connector => (iof_client::KeyKind::Connector, None),
-                    KeyAccess::Viewer => (iof_client::KeyKind::Operator, Some(Level::Viewer)),
-                    KeyAccess::Member => (iof_client::KeyKind::Operator, Some(Level::Member)),
+                    KeyAccess::Viewer => (iof_client::KeyKind::Operator, Some(Role::Viewer)),
+                    KeyAccess::Editor => (iof_client::KeyKind::Operator, Some(Role::Editor)),
                     KeyAccess::ProjectAdmin => {
-                        (iof_client::KeyKind::Operator, Some(Level::ProjectAdmin))
+                        (iof_client::KeyKind::Operator, Some(Role::ProjectAdmin))
                     }
                 };
-                printed(client.create_key(name, kind, level).await?)
+                printed(client.create_key(name, kind, role).await?)
             }
             KeyVerb::List(list) => {
                 let query = KeyQuery {
@@ -3109,8 +3109,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 };
                 printed(client.find_keys(&query).await?)
             }
-            KeyVerb::Set { id, level } => {
-                client.set_key_access(*id, (*level).into()).await?;
+            KeyVerb::Set { id, role } => {
+                client.set_key_access(*id, (*role).into()).await?;
                 Ok(None)
             }
             KeyVerb::Revoke { id, yes } => {
@@ -3121,8 +3121,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Person(verb) => match verb {
             PersonVerb::List(paging) => printed(client.find_people(&paging.into()).await?),
-            PersonVerb::Set { id, level } => {
-                client.set_person_access(*id, (*level).into()).await?;
+            PersonVerb::Set { id, role } => {
+                client.set_person_access(*id, (*role).into()).await?;
                 Ok(None)
             }
         },

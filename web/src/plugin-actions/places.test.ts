@@ -28,7 +28,7 @@ const ACTIONS = [
   action("no-guide", "look"),
 ];
 const GUIDES = [guide("tickets", "Ticket sync", "Links flags to tickets."), { name: "zephyr", title: "Zephyr", summary: "", plugin: null }];
-const reader = { level: "viewer", permissions: ["devices.read"] } as unknown as Session;
+const reader = { role: "viewer", permissions: ["devices.read"] } as unknown as Session;
 
 it("gives a place to each plugin with project-wide actions the person may run, named by its guide's title or else its name", () => {
   expect(placesOf(ACTIONS, GUIDES, reader)).toEqual([

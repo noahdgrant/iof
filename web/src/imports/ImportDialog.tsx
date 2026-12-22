@@ -311,7 +311,7 @@ function Counted({ counts: { reach, failed, again }, shown, readsDevices }: { co
     <div className="mt-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1">
       <p ref={said} tabIndex={-1} role="status" className={cn("outline-none", failed ? "text-warn" : !reach && "text-ink-muted")}>
         {!readsDevices
-          ? "Your level can't see devices, so how many get or lose a flag is not shown."
+          ? "Your role can't see devices, so how many get or lose a flag is not shown."
           : failed
             ? `The devices could not be counted. ${failed}`
             : reach

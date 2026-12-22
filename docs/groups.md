@@ -9,7 +9,7 @@ A group is a set of devices you set a flag for together, such as your testers or
 - **Listed**: it holds the device IDs you give it. A device can be listed before it has ever checked in, and joins the group once it does.
 - **Defined by fields**: it holds the devices whose [device fields](device-fields.md), or firmware version, meet its conditions. A device joins and leaves as its values change, and its next flag set follows.
 
-You need the project admin level to create and change groups, and to see them, a level that may read devices.
+You need the project admin role to create and change groups, and to see them, a role that may read devices.
 
 ## The group list
 
@@ -54,7 +54,7 @@ On the group's page, press **Delete**. A group that any flag has a setting or pe
 
 ## Keep every flag off for a group
 
-A **standing exclusion** is a group every flag of the project is off for, the flags made later included, such as bench rigs that run test firmware. It comes before every rule that can turn a flag on, so only removing it lets its devices have a flag again. Standing exclusions are on **Standards**, the first page under Govern; adding and removing one needs the project admin level, and the group must exist first.
+A **standing exclusion** is a group every flag of the project is off for, the flags made later included, such as bench rigs that run test firmware. It comes before every rule that can turn a flag on, so only removing it lets its devices have a flag again. Standing exclusions are on **Standards**, the first page under Govern; adding and removing one needs the project admin role, and the group must exist first.
 
 1. Choose **Standards** in the rail. Its first part is **Standing exclusions**.
 2. Press **Add exclusion**, and choose the group under **Group**. Before anything changes, the dialog says how many devices the group holds and how many flags it turns off for them at their next check-in, then what it does to each flag, a flag closed as kept among them.
@@ -62,6 +62,6 @@ A **standing exclusion** is a group every flag of the project is off for, the fl
 
 The Standards page lists the exclusion with who added it and when, how many devices it holds, why, and how many open flags it keeps from closing as kept. A decision hook can refuse it, and the dialog then says why. A flag's page lists the project's standing exclusions first in its targeting rules, with how many of the devices that declare it each keeps off, and a device's page names the exclusion that holds it.
 
-While an exclusion holds a device that declares a flag, that flag can't be closed as kept, since the next firmware drops the flag's check and IoF could no longer keep those devices off; it can still be closed as dropped. Letting a device out of the group, by removing it from the list, changing the group's conditions or changing the device's values, needs the project admin level too, and is put to the decision hooks for each flag it turns on.
+While an exclusion holds a device that declares a flag, that flag can't be closed as kept, since the next firmware drops the flag's check and IoF could no longer keep those devices off; it can still be closed as dropped. Letting a device out of the group, by removing it from the list, changing the group's conditions or changing the device's values, needs the project admin role too, and is put to the decision hooks for each flag it turns on.
 
 To end an exclusion, press **Remove** on its row on Standards: the dialog lists what it turns back on, flag by flag, before you confirm.

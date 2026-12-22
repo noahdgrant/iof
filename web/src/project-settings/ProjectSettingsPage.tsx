@@ -74,7 +74,7 @@ function RenameProject({ project, csrf, onClose, from }: Context & { from: strin
         <input data-start required autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
       </Labelled>
       <p className="text-ink-muted">
-        Its flags, devices, keys and people's levels go with it. Saved links and scripts that name {from} stop working, and the name is free for a new project.
+        Its flags, devices, keys and people's roles go with it. Saved links and scripts that name {from} stop working, and the name is free for a new project.
         Where the server's configuration names {from}, name the new name there and restart the server first.
         {isDefault && " It stays the default project, which a page or call that names no project is of."}
       </p>
@@ -177,8 +177,8 @@ export function ProjectSettingsPage() {
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Project settings" />;
   const manages = may(session, "flag-templates.manage");
-  // The server tells the fields to anyone with a level, and lets only a project admin define them.
-  const readsFields = session.level !== null;
+  // The server tells the fields to anyone with a role, and lets only a project admin define them.
+  const readsFields = session.role !== null;
   const managesFields = admin(session);
   const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
   const name = detail.data?.name;

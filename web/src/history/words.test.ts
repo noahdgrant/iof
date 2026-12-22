@@ -88,11 +88,11 @@ it("says which field made a group", () => {
 });
 
 it("says who was given what access, by name", () => {
-  expect(words("create_key", { id: 3, name: "ci", kind: "operator", level: "member" })).toBe("created the key ci as a member");
-  expect(words("set_key_access", { id: 3, name: "ci", level: "project_admin" })).toBe("made the key ci a project admin");
-  expect(words("set_person_access", { id: 1, name: "Ada", level: "viewer" })).toBe("made Ada a viewer");
-  expect(words("set_person_access", { id: 1, name: "Ada", level: null })).toBe("gave Ada no level");
-  expect(words("create_key", { id: 4, name: "root", kind: "operator", level: "project_admin", system_admin: true })).toBe("created the system admin key root");
+  expect(words("create_key", { id: 3, name: "ci", kind: "operator", role: "editor" })).toBe("created the key ci as an editor");
+  expect(words("set_key_access", { id: 3, name: "ci", role: "project_admin" })).toBe("made the key ci a project admin");
+  expect(words("set_person_access", { id: 1, name: "Ada", role: "viewer" })).toBe("made Ada a viewer");
+  expect(words("set_person_access", { id: 1, name: "Ada", role: null })).toBe("gave Ada no role");
+  expect(words("create_key", { id: 4, name: "root", kind: "operator", role: "project_admin", system_admin: true })).toBe("created the system admin key root");
   expect(words("add_owner", { flag: "new-ui", kind: "team", id: 2, name: "Modem" })).toBe("made the team Modem an owner of new-ui");
   // An entry from before the log kept names.
   expect(words("revoke_key", { id: 3 })).toBe("revoked the key 3");
