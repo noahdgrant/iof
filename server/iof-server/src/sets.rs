@@ -58,6 +58,9 @@ impl From<ApplyError> for CheckInError {
 
 impl From<sqlx::Error> for CheckInError {
     fn from(error: sqlx::Error) -> Self {
+        // A wait that ran out, such as a statement PostgreSQL ended at `statement_timeout`,
+        // is noted in the request's budget, which answers for it.
+        database::ran_out(&error);
         Self::Database(error.to_string())
     }
 }

@@ -812,7 +812,11 @@ pub async fn device(
     project: &str,
     device_id: &str,
 ) -> Result<Option<Device>, String> {
-    let failed = |error: sqlx::Error| format!("cannot read device {device_id}: {error}");
+    let failed = |error: sqlx::Error| {
+        // A wait that ran out is noted in the request's budget, which answers for it.
+        crate::database::ran_out(&error);
+        format!("cannot read device {device_id}: {error}")
+    };
     let Some(row) = sqlx::query(
         "SELECT d.first_check_in, d.last_check_in, d.firmware_version, d.hardware_revision,
              d.protocol_major, d.protocol_minor, d.key_ids, d.report_sequence, d.held_set,

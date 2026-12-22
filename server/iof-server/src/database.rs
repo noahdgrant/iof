@@ -358,22 +358,36 @@ impl Pool {
     /// wait and statement by what is left of the budget once the connection is taken, to
     /// set in the round trip that begins the transaction, so the wait for its turn is
     /// bounded too.
+    ///
+    /// No connection is pinged before it is lent, so one found broken as the transaction
+    /// begins, with nothing written, is put aside, as its pool pings it as it comes back,
+    /// and the transaction begun on another. Once the database has ended every session, as
+    /// when it restarts, each idle connection is broken, so it tries no more often than
+    /// the pool has connections, and once more.
     async fn begin_with(
         &self,
-        beginning: impl FnOnce(Option<String>) -> Result<String, String>,
+        beginning: impl Fn(Option<String>) -> Result<String, String>,
     ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
-        let connection = self.reading().await?;
-        let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
-        let beginning = beginning(timeouts).map_err(sqlx::Error::Protocol)?;
-        let statement = sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(beginning));
-        Transaction::begin(
-            MaybePoolConnection::PoolConnection(connection),
-            Some(statement),
-        )
-        .await
-        .inspect_err(|error| {
-            ran_out(error);
-        })
+        let mut tries = self.pool.options().get_max_connections();
+        loop {
+            let connection = self.reading().await?;
+            let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
+            let statement = beginning(timeouts).map_err(sqlx::Error::Protocol)?;
+            let statement = sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(statement));
+            let begun = Transaction::begin(
+                MaybePoolConnection::PoolConnection(connection),
+                Some(statement),
+            )
+            .await;
+            match begun {
+                Err(error) if tries > 0 && is_broken(&error) => tries -= 1,
+                begun => {
+                    return begun.inspect_err(|error| {
+                        ran_out(error);
+                    });
+                }
+            }
+        }
     }
 
     /// A connection for a few statements that only read, outside a transaction, where one
@@ -398,9 +412,18 @@ impl Pool {
 
     /// A connection that only reads, for a caller's authentication, beside the requests'
     /// own: it waits for no change, and no plugin's read. Within a request, the wait for it
-    /// draws on its [`Budget`].
+    /// draws on its [`Budget`]. No connection is pinged before it is lent: an
+    /// authentication that fails asks [`broken`] whether its connection was, and if so runs
+    /// again on another, no more often than [`Self::authentication_tries`] says.
     pub(crate) async fn authenticating(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
         budget::bounded(self.auth.acquire()).await
+    }
+
+    /// How often an authentication may run again on another connection, its own found
+    /// broken: as often as the pool has connections, each of which may be, as when the
+    /// database has restarted.
+    pub(crate) fn authentication_tries(&self) -> u32 {
+        self.auth.options().get_max_connections()
     }
 
     /// Waits for the turn of the plugin `id` among every copy, on a connection of the pool
@@ -636,6 +659,29 @@ pub(crate) fn is_deadlock(error: &sqlx::Error) -> bool {
         .as_database_error()
         .and_then(|error| error.code())
         .is_some_and(|code| code == "40P01")
+}
+
+/// Whether `connection`, on which a statement failed, is broken, as one whose session
+/// PostgreSQL ended is: then it is closed, not given back to its pool. It is pinged, which
+/// only a failure costs.
+pub(crate) async fn broken(mut connection: PoolConnection<sqlx::Any>) -> bool {
+    if connection.ping().await.is_ok() {
+        return false;
+    }
+    let _ = connection.detach().close().await;
+    true
+}
+
+/// Whether a failure is of a connection that was broken before it was used: it ended, or
+/// PostgreSQL ended its session.
+fn is_broken(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_) => true,
+        sqlx::Error::Database(error) => error
+            .code()
+            .is_some_and(|code| code.starts_with("08") || code.starts_with("57P0")),
+        _ => false,
+    }
 }
 
 /// Whether a failure is PostgreSQL giving up on a lock or a statement that ran out of time:

@@ -179,18 +179,29 @@ async fn authenticate(
     headers: &HeaderMap,
     needs: Kind,
 ) -> Result<(Caller, bool), Response> {
-    let mut connection = app
-        .database
-        .authenticating()
-        .await
-        .map_err(|error| internal(&error.to_string()))?;
-    let caller = keys::authenticate(&mut connection, bearer(headers), needs)
-        .await
-        .map_err(refused)?;
-    let default = crate::projects::is_default(&mut connection, &caller.project)
-        .await
-        .map_err(|error| internal(&error.to_string()))?;
-    drop(connection);
+    let mut tries = app.database.authentication_tries();
+    let (caller, default) = loop {
+        let mut connection = app
+            .database
+            .authenticating()
+            .await
+            .map_err(|error| internal(&error.to_string()))?;
+        let caller = match keys::authenticate(&mut connection, bearer(headers), needs).await {
+            Ok(caller) => caller,
+            // A connection is not pinged before it is lent: one found broken is put aside.
+            Err(keys::Error::Database(_))
+                if tries > 0 && crate::database::broken(connection).await =>
+            {
+                tries -= 1;
+                continue;
+            }
+            Err(error) => return Err(refused(error)),
+        };
+        let default = crate::projects::is_default(&mut connection, &caller.project)
+            .await
+            .map_err(|error| internal(&error.to_string()))?;
+        break (caller, default);
+    };
     app.uses
         .note(&app.database, caller.id, crate::api::system_time())
         .await;

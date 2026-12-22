@@ -475,19 +475,28 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
     {
         budget.operator();
     }
-    let checked = match api.pool.authenticating().await {
-        Ok(mut connection) => {
-            let checked =
-                keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
-                    .await;
-            drop(connection);
-            if let Ok(caller) = &checked {
-                api.uses.note(&api.pool, caller.id, (api.clock)()).await;
-            }
-            checked
+    let mut tries = api.pool.authentication_tries();
+    let checked = loop {
+        let mut connection = match api.pool.authenticating().await {
+            Ok(connection) => connection,
+            Err(error) => break Err(keys::Error::Database(error.to_string())),
+        };
+        let checked =
+            keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref())
+                .await;
+        // A connection is not pinged before it is lent: one found broken is put aside.
+        if matches!(checked, Err(keys::Error::Database(_)))
+            && tries > 0
+            && crate::database::broken(connection).await
+        {
+            tries -= 1;
+            continue;
         }
-        Err(error) => Err(keys::Error::Database(error.to_string())),
+        break checked;
     };
+    if let Ok(caller) = &checked {
+        api.uses.note(&api.pool, caller.id, (api.clock)()).await;
+    }
     match checked {
         Ok(caller) => {
             request.extensions_mut().insert(caller);
