@@ -110,9 +110,9 @@ def test_a_confirmation_counts_the_devices_a_change_turns_on_and_off(app, fleet)
 
 def test_the_rail_names_a_system_admin_as_one(app, fleet):
     app.sign_in()
-    expect(app.account()).to_contain_text("Ada Admin Project admin")
+    expect(app.account()).to_contain_text("Ada Admin, Project admin")
     app.system_admin(ADMIN)
-    expect(app.account()).to_contain_text("Ada Admin System admin")
+    expect(app.account()).to_contain_text("Ada Admin, System admin")
     app.check("system-admin")
 
 

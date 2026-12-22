@@ -149,7 +149,9 @@ function Frame({ children, openToAnyone = false }: { children: ReactNode; openTo
             className="mt-auto flex flex-col items-start gap-1.5 border-t border-nav-line px-2 pt-3 text-xs text-nav-ink-muted"
           >
             <span className="break-words">
-              {data.name} <RoleBadge role={data.role} systemAdmin={data.system_admin} />
+              {data.name}
+              {/* A pause, so that a screen reader tells the name from the role. */}
+              <span className="sr-only">, </span> <RoleBadge role={data.role} systemAdmin={data.system_admin} />
             </span>
             <SettingsMenu csrf={data.csrf} onShortcuts={() => setOpen("shortcuts")} />
           </div>

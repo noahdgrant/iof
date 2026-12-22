@@ -3424,6 +3424,11 @@ async fn the_old_role_and_limit_fields_are_refused() {
             StatusCode::BAD_REQUEST,
             "{method} {path} {body}: {answer}"
         );
+        // Refused for the old word itself, not for some other fault of the body.
+        assert!(
+            answer.to_string().contains("unknown"),
+            "{method} {path} {body}: {answer}"
+        );
     }
 }
 
