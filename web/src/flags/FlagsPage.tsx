@@ -285,7 +285,7 @@ export function FlagsPage() {
     meta: { slow: true },
   });
   const teams = useTeams(search.project);
-  // A person with no level is refused both, in the same words.
+  // A person with no role is refused both, in the same words.
   const failed = page.error ?? teams.error ?? counts.error;
   const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
   const [creating, setCreating] = useState(false);
@@ -296,7 +296,7 @@ export function FlagsPage() {
   const [chosen, setChosen] = useState<{ project: string | undefined; names: Set<string> }>({ project: search.project, names: new Set() });
   const picked = chosen.project === search.project ? chosen.names : new Set<string>();
   const [narrowing, setNarrowing] = useState(false);
-  // Narrowing needs flags.limits, and a member may narrow only the flags they own.
+  // Narrowing needs flags.limits, and an editor may narrow only the flags they own.
   const picking = may(session.data, "flags.limits")
     ? {
         chosen: picked,
@@ -374,7 +374,7 @@ export function FlagsPage() {
               readsDevices,
               counted: counts.data,
               uncounted: counts.isError,
-              // A member changes only the flags they own.
+              // An editor changes only the flags they own.
               may: (change, flag) => mayOnFlag(session.data, NEEDS[change], flag),
               flip: (flag, change) => setConfirming({ flag, change }),
               rollOut: setRolling,

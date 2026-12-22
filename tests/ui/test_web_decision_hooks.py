@@ -127,8 +127,8 @@ def test_a_change_a_hook_refuses_says_why_in_its_confirmation(app, seeded):
 def test_only_a_project_admin_is_offered_decision_hooks(app, seeded):
     seeded.api("POST", "/v1/decision-hooks", {"url": URL, "timeout_ms": 2000, "on_no_answer": "deny"})
     app.sign_in(VIEWER)
-    for level in ["viewer", "member"]:
-        app.give(VIEWER, level)
+    for role in ["viewer", "editor"]:
+        app.give(VIEWER, role)
         app.open("decision-hooks")
         app.heading("Decision hooks")
         main = app.page.get_by_role("main")

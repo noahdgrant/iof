@@ -115,10 +115,10 @@ A system admin installs it from the release, or builds it with `cargo build --re
 iof plugin install github:noahdgrant/iof/lookup@<version>
 ```
 
-Grant it the project as its field source, a level that reads devices, storage, the clock and your service's host:
+Grant it the project as its field source, a role that reads devices, storage, the clock and your service's host:
 
 ```sh
-iof plugin grant lookup --in-project default --level viewer --storage-bytes <bytes> \
+iof plugin grant lookup --in-project default --role viewer --storage-bytes <bytes> \
   --clock --host directory.example.net \
   --field-source-timeout <ms> --field-source-max-concurrent <count>
 ```

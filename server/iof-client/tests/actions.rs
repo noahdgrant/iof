@@ -17,13 +17,14 @@ use iof_client::{
     FlagDetail, FlagEffect, FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus,
     FlagTemplate, Flags, FlagsSet, Group, GroupDetail, GroupDevices, GroupLimit, GroupMember,
     Groups, Health, ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept,
-    KeptOff, Key, KeyKind, KeyQuery, Keys, Level, Limits, ListedLimits, ListedTemplateSettings,
+    KeptOff, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits, ListedTemplateSettings,
     ManySetting, Member, MemberChanges, NamedFlag, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer,
     Owner, Page, Party, PartyKind, People, Person, PluginFieldSource, PluginGrant, PluginHook,
     Preview, Project, ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts,
-    RevertsOf, Rollout, Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag, StaleCriteria,
-    StaleFlag, StandingChange, StandingExclusion, StandingExclusions, StandingPreview, Team,
-    TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    RevertsOf, Role, Rollout, Rollouts, Scope, SetFlag, Setting, Settings, SkippedFlag,
+    StaleCriteria, StaleFlag, StandingChange, StandingExclusion, StandingExclusions,
+    StandingPreview, Team, TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings,
+    Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -53,7 +54,7 @@ impl Server {
             &mut connection,
             "alice",
             keys::Kind::Operator,
-            Some(roles::Level::ProjectAdmin),
+            Some(roles::Role::ProjectAdmin),
             "test",
             0,
         )
@@ -82,7 +83,7 @@ impl Server {
             .unwrap();
     }
 
-    /// Records a sign-in to the web UI by a person named `name`, who has no level yet.
+    /// Records a sign-in to the web UI by a person named `name`, who has no role yet.
     async fn person(&self, name: &str) -> i64 {
         let identity = iof_server::oidc::Identity {
             subject: format!("sub-{name}"),
@@ -110,7 +111,7 @@ impl Server {
     }
 
     /// pump-3, with every optional field of a device and of its one flag set: a refused
-    /// set, a flag on at the all-devices level that the device reverted before a restart,
+    /// set, a flag on at the all-devices role that the device reverted before a restart,
     /// and an operator's retry of that revert.
     async fn populated_device(&self) {
         self.client.create_flag("dark-mode", "").await.unwrap();
@@ -1149,12 +1150,12 @@ async fn standing_exclusions_are_previewed_added_listed_and_removed_through_the_
 
 /// IOF-400: only a project admin manages standing exclusions.
 #[tokio::test]
-async fn a_member_may_list_standing_exclusions_and_not_change_them() {
+async fn an_editor_may_list_standing_exclusions_and_not_change_them() {
     let server = Server::start().await;
     server.client.create_group("lab").await.unwrap();
     let created = server
         .client
-        .create_key("bob", KeyKind::Operator, Some(Level::Member))
+        .create_key("bob", KeyKind::Operator, Some(Role::Editor))
         .await
         .unwrap();
     let operator = client(&server.url, &created.key);
@@ -1667,7 +1668,7 @@ async fn every_answer_round_trips_the_servers_json() {
     );
     let group = json!({"name": "pumps"});
     round_trips::<Group>(&server.raw(Method::POST, "/v1/groups", Some(group)).await);
-    let key = json!({"name": "bob", "kind": "operator", "level": "viewer"});
+    let key = json!({"name": "bob", "kind": "operator", "role": "viewer"});
     round_trips::<CreatedKey>(&server.raw(Method::POST, "/v1/keys", Some(key)).await);
     server
         .client
@@ -1792,17 +1793,17 @@ async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
     let server = Server::start().await;
     let created = server
         .client
-        .create_key("bob", KeyKind::Operator, Some(Level::Viewer))
+        .create_key("bob", KeyKind::Operator, Some(Role::Viewer))
         .await
         .unwrap();
     assert_eq!(
         (
             created.name.as_str(),
             created.kind.as_str(),
-            created.level,
+            created.role,
             created.system_admin
         ),
-        ("bob", "operator", Some(Level::Viewer), false)
+        ("bob", "operator", Some(Role::Viewer), false)
     );
     let bob = client(&server.url, &created.key);
     assert_eq!(bob.devices().await, Ok(Devices { devices: vec![] }));
@@ -1820,12 +1821,12 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
     let server = Server::start().await;
     let bob = server
         .client
-        .create_key("bob", KeyKind::Operator, Some(Level::ProjectAdmin))
+        .create_key("bob", KeyKind::Operator, Some(Role::ProjectAdmin))
         .await
         .unwrap();
 
     assert_eq!(
-        server.client.set_key_access(bob.id, Level::Member).await,
+        server.client.set_key_access(bob.id, Role::Editor).await,
         Ok(())
     );
     let Keys { keys } = server.client.keys().await.unwrap();
@@ -1836,7 +1837,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
             id: bob.id,
             name: "bob".to_owned(),
             kind: "operator".to_owned(),
-            level: Some(Level::Member),
+            role: Some(Role::Editor),
             created_by: "alice".to_owned(),
             created_at: NOW,
             revoked_at: None,
@@ -1847,21 +1848,21 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
         server.last().await,
         log(
             "set_key_access",
-            json!({"id": bob.id, "name": "bob", "level": "member"})
+            json!({"id": bob.id, "name": "bob", "role": "editor"})
         )
     );
     let error = client(&server.url, &bob.key).keys().await.unwrap_err();
     assert_eq!(
         error,
         Error::Forbidden(
-            "this needs the permission keys.manage, and the key \"bob\" is a member".to_owned()
+            "this needs the permission keys.manage, and the key \"bob\" is an editor".to_owned()
         )
     );
 }
 
-/// IOF-161: a key and a person are each given any of the three levels of a project.
+/// IOF-161: a key and a person are each given any of the three roles of a project.
 #[tokio::test]
-async fn a_key_and_a_person_are_given_each_level() {
+async fn a_key_and_a_person_are_given_each_role() {
     let server = Server::start().await;
     let ann = server.person("Ann").await;
     let bob = server
@@ -1871,22 +1872,22 @@ async fn a_key_and_a_person_are_given_each_level() {
         .unwrap_err();
     assert!(matches!(bob, Error::BadRequest(_)), "{bob:?}");
 
-    for level in [Level::Viewer, Level::Member, Level::ProjectAdmin] {
-        let name = format!("key-{}", level.as_str());
+    for role in [Role::Viewer, Role::Editor, Role::ProjectAdmin] {
+        let name = format!("key-{}", role.as_str());
         let made = server
             .client
-            .create_key(&name, KeyKind::Operator, Some(level))
+            .create_key(&name, KeyKind::Operator, Some(role))
             .await
             .unwrap();
-        server.client.set_key_access(made.id, level).await.unwrap();
-        server.client.set_person_access(ann, level).await.unwrap();
+        server.client.set_key_access(made.id, role).await.unwrap();
+        server.client.set_person_access(ann, role).await.unwrap();
 
         let keys = server.client.keys().await.unwrap().keys;
         let listed = keys.iter().find(|key| key.id == made.id).unwrap();
         let person = &server.client.people().await.unwrap().people[0];
         assert_eq!(
-            (made.level, listed.level, person.level),
-            (Some(level), Some(level), Some(level))
+            (made.role, listed.role, person.role),
+            (Some(role), Some(role), Some(role))
         );
     }
 }
@@ -1969,7 +1970,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
     let ann = server.person("Ann").await;
 
     assert_eq!(
-        server.client.set_person_access(ann, Level::Member).await,
+        server.client.set_person_access(ann, Role::Editor).await,
         Ok(())
     );
 
@@ -1981,7 +1982,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
                 issuer: "https://id.example".to_owned(),
                 subject: "sub-Ann".to_owned(),
                 name: "Ann".to_owned(),
-                level: Some(Level::Member),
+                role: Some(Role::Editor),
                 system_admin: false,
                 access_from: "iof".to_owned(),
                 first_sign_in: NOW,
@@ -1993,7 +1994,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
         server.last().await,
         log(
             "set_person_access",
-            json!({"id": ann, "name": "Ann", "level": "member"})
+            json!({"id": ann, "name": "Ann", "role": "editor"})
         )
     );
 }
@@ -2303,7 +2304,7 @@ async fn system_admins_are_made_through_the_client_and_nobody_else_may() {
     );
     let person = &root.people().await.unwrap().people[0];
     assert!(person.system_admin);
-    assert_eq!(person.level, Some(Level::ProjectAdmin));
+    assert_eq!(person.role, Some(Role::ProjectAdmin));
 }
 
 #[tokio::test]
@@ -2882,7 +2883,7 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
     assert_eq!((made.state.as_str(), made.enabled), ("off", false));
     let grant = PluginGrant {
         projects: vec!["default".to_owned()],
-        level: Some(Level::Member),
+        role: Some(Role::Editor),
         events: vec!["flag.disabled".to_owned()],
         decision_hook: Some(PluginHook {
             on_no_answer: OnNoAnswer::Allow,
@@ -3503,7 +3504,7 @@ async fn each_change_log_filter_narrows_the_list() {
     let server = Server::start().await;
     let client = &server.client;
     let bob = client
-        .create_key("bob", KeyKind::Operator, Some(Level::ProjectAdmin))
+        .create_key("bob", KeyKind::Operator, Some(Role::ProjectAdmin))
         .await
         .unwrap()
         .key;

@@ -9,13 +9,13 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`web/src/schedules`](../web/src/schedules) |
-| Related | [Schedule templates decision](rollout-schedules/decisions/2026-12-17-presets.md); [schedule templates in the web UI decision](rollout-schedules/decisions/2026-12-17-presets-in-the-web-ui.md); [create, schedule template and edit decision](rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md); [a flag's rollout decision](rollout-schedules/decisions/2026-12-18-a-flags-rollout.md); [edit a schedule decision](rollout-schedules/decisions/2026-12-21-edit-a-schedule.md); [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [access levels design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
+| Related | [Schedule templates decision](rollout-schedules/decisions/2026-12-17-presets.md); [schedule templates in the web UI decision](rollout-schedules/decisions/2026-12-17-presets-in-the-web-ui.md); [create, schedule template and edit decision](rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md); [a flag's rollout decision](rollout-schedules/decisions/2026-12-18-a-flags-rollout.md); [edit a schedule decision](rollout-schedules/decisions/2026-12-21-edit-a-schedule.md); [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08. Schedule templates are [proposed](rollout-schedules/decisions/2026-12-17-presets.md) on 2026-12-17, and `schedule-template-for` and the schedule templates page [on the same day](rollout-schedules/decisions/2026-12-17-presets-in-the-web-ui.md), under another name. The words create, schedule template and edit are [proposed](rollout-schedules/decisions/2026-12-18-schedule-template-create-edit.md) on 2026-12-18. Editing a schedule is [proposed](rollout-schedules/decisions/2026-12-21-edit-a-schedule.md) on 2026-12-21.
 
 ## Summary
 
-Rollout schedules are a first-party [plugin](plugins.md) that ships with `iof-server` and is off until a system admin turns it on. An operator gives a flag's [percentage rollout](percentage.md) a schedule: ordered steps, each a percentage and a wait. The plugin sets the first step now. It sets each next one once the step's wait is over and an operator-set share of the step's devices have confirmed the flag. It pauses when more devices than an operator-set limit have reverted the flag, and when anyone else changes the flag. Disabling a flag stops it. Each step is an ordinary percentage change, made with the plugin's level, put to decision hooks and logged under the plugin's name.
+Rollout schedules are a first-party [plugin](plugins.md) that ships with `iof-server` and is off until a system admin turns it on. An operator gives a flag's [percentage rollout](percentage.md) a schedule: ordered steps, each a percentage and a wait. The plugin sets the first step now. It sets each next one once the step's wait is over and an operator-set share of the step's devices have confirmed the flag. It pauses when more devices than an operator-set limit have reverted the flag, and when anyone else changes the flag. Disabling a flag stops it. Each step is an ordinary percentage change, made with the plugin's role, put to decision hooks and logged under the plugin's name.
 
 ## Problem
 
@@ -58,7 +58,7 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 
 The source is `server/plugins/rollout-schedules`, in the workspace of the plugins that build for WebAssembly, and CI builds it with the others. A release ships the component beside the server: as a release asset, `iof-plugin-rollout-schedules-<version>.wasm` with its checksum, that a system admin downloads and installs. It is installed under the name `rollout-schedules`, which `iof` and the web UI look for, and a system admin installs it, grants it and turns it on like any plugin.
 
-Its grant needs: the projects it works in; a level that may set every flag of the project and read devices, `project_admin`, since a member sets only the flags it owns; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.disabled`, `flag.enabled`, `flag.deleted`, `flag.state_set` and `flag.frozen`. The level is the plugin's own: it limits what a step can do, as a key's level does. The caller's access is checked apart (below).
+Its grant needs: the projects it works in; a role that may set every flag of the project and read devices, `project_admin`, since an editor sets only the flags it owns; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.disabled`, `flag.enabled`, `flag.deleted`, `flag.state_set` and `flag.frozen`. The role is the plugin's own: it limits what a step can do, as a key's role does. The caller's access is checked apart (below).
 
 A new or upgraded install runs no schedule, since it has no plugin on (IOF-208).
 
@@ -96,7 +96,7 @@ The timer is set for the end of the wait, and no later than a short fixed interv
 
 ### Taking a step
 
-A step is `PUT /v1/flags/{flag}/settings/all` or `.../groups/{group}` with `value` set to the percentage, called through `host.call` with the plugin's level. It is therefore an ordinary change: the level is checked, the project's decision hooks are asked, and the change log records `set_setting` by the plugin with `by_kind` `plugin` (IOF-204, IOF-215). A step that raises the percentage is a change a hook may deny (IOF-221); one that lowers it is not sent to a hook (IOF-224).
+A step is `PUT /v1/flags/{flag}/settings/all` or `.../groups/{group}` with `value` set to the percentage, called through `host.call` with the plugin's role. It is therefore an ordinary change: the role is checked, the project's decision hooks are asked, and the change log records `set_setting` by the plugin with `by_kind` `plugin` (IOF-204, IOF-215). A step that raises the percentage is a change a hook may deny (IOF-221); one that lowers it is not sent to a hook (IOF-224).
 
 A refusal of the first step, at the create, refuses the create and leaves no schedule. A refusal of a later step pauses the schedule, with the API's sentence, the hook's reason included, as the reason. It retries only if an operator resumes it.
 
@@ -146,7 +146,7 @@ Disabling a flag stops the schedule for good: no step runs after it, and enablin
 
 ### Operators' access (IOF-236)
 
-Creating, editing, pausing, resuming and stopping are actions of the plugin, called through the [action route](plugins.md#actions). The server holds the caller to the access the action declares before the plugin sees the request: setting a flag, at the group the request names or at all devices, as `PUT /v1/flags/{flag}/settings/...` needs it (`flags.set`, or `flags.set-all`), and for a member the flag among those it owns (IOF-184, IOF-173). `list`, `schedule-template-list` and `schedule-template-for` need `devices.read`. `schedule-template-create`, `schedule-template-edit` and `schedule-template-delete` name no flag, so the route holds them to setting any flag for all devices: a project admin ([plugins design](plugins.md#actions)). A schedule template decides how every flag scheduled from it reaches devices, so it is worth that permission (IOF-387). A connector's key has no level and is refused. The plugin's own level then limits the step it makes, apart from the caller's.
+Creating, editing, pausing, resuming and stopping are actions of the plugin, called through the [action route](plugins.md#actions). The server holds the caller to the access the action declares before the plugin sees the request: setting a flag, at the group the request names or at all devices, as `PUT /v1/flags/{flag}/settings/...` needs it (`flags.set`, or `flags.set-all`), and for an editor the flag among those it owns (IOF-184, IOF-173). `list`, `schedule-template-list` and `schedule-template-for` need `devices.read`. `schedule-template-create`, `schedule-template-edit` and `schedule-template-delete` name no flag, so the route holds them to setting any flag for all devices: a project admin ([plugins design](plugins.md#actions)). A schedule template decides how every flag scheduled from it reaches devices, so it is worth that permission (IOF-387). A connector's key has no role and is refused. The plugin's own role then limits the step it makes, apart from the caller's.
 
 The change log records each of the five with `plugin_action`, the operator's name and the flag and group, beside the plugin's own `set_setting`, and each create, edit and removal of a schedule template with `plugin_action` and no flag or group.
 
@@ -181,14 +181,14 @@ Nothing in the database but the plugin's storage and timer, which the plugins de
 - **Pause only on events.** Smaller, and a change made while the plugin was off, or an event dropped when it was turned off, would be missed. The fingerprint costs one read a look.
 - **Count confirmations from events** rather than the device list. Cheaper per look, and wrong after a restart or a missed event. The list is the truth.
 - **A resume that sets the step again.** It would undo a rollback that paused the schedule, which IOF-235 forbids.
-- **Check the caller in the plugin.** A plugin can't see the caller's level and what it owns; the server can, so the access check is the server's and an action says what it needs.
+- **Check the caller in the plugin.** A plugin can't see the caller's role and what it owns; the server can, so the access check is the server's and an action says what it needs.
 
 ## Failure modes and risks
 
 | Failure | Effect | Handling |
 |---|---|---|
 | The plugin can't read the flag or devices | The schedule stays as it is and says so | Looked at again next time |
-| A step is refused, by a hook or the plugin's level | The schedule pauses with the reason | An operator resumes, or stops |
+| A step is refused, by a hook or the plugin's role | The schedule pauses with the reason | An operator resumes, or stops |
 | The plugin traps, runs too long or fails | It is stopped and shown failed (plugins design). No step is taken | A system admin turns it on again. Schedules resume from storage, and a change made meanwhile is found |
 | The plugin's storage is full | The change that needed it fails | Grant more storage |
 | A very large fleet | Each look reads every device | Bounded by the plugin's memory limit, which the operator sets |
@@ -197,7 +197,7 @@ Nothing in the database but the plugin's storage and timer, which the plugins de
 
 ## Security
 
-The plugin holds only its grant, and a step is an operation the API would allow its level. An operator can create a schedule only for a flag and target they could set (IOF-236), and the plugin's level is checked again for the step. A schedule can't raise a percentage against a hook's denial or of a disabled flag. Names an operator gives are put in paths percent-encoded. What a plugin returns is shown with control characters removed, and the pages escape it.
+The plugin holds only its grant, and a step is an operation the API would allow its role. An operator can create a schedule only for a flag and target they could set (IOF-236), and the plugin's role is checked again for the step. A schedule can't raise a percentage against a hook's denial or of a disabled flag. Names an operator gives are put in paths percent-encoded. What a plugin returns is shown with control characters removed, and the pages escape it.
 
 ## Validation
 

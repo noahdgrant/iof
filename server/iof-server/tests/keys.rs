@@ -7,10 +7,10 @@ use sqlx::AnyConnection;
 
 use iof_server::database;
 use iof_server::keys::{self, Caller, Error, Holder, Kind};
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 
 /// A project admin.
-const ADMIN: Option<Level> = Some(Level::ProjectAdmin);
+const ADMIN: Option<Role> = Some(Role::ProjectAdmin);
 
 /// An `api_keys` row: name, kind, fingerprint, created by, created at, revoked at.
 type KeyRow = (String, String, Vec<u8>, String, i64, Option<i64>);
@@ -46,7 +46,7 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
             id,
             name: "alice".to_string(),
             kind: Kind::Operator,
-            level: Some(Level::ProjectAdmin),
+            role: Some(Role::ProjectAdmin),
             holder: Holder::Key,
             project: "default".to_string(),
             system_admin: false,
@@ -54,19 +54,19 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
     );
 }
 
-// Levels: IOF-68, IOF-161.
+// Roles: IOF-68, IOF-161.
 
 #[tokio::test]
-async fn a_key_with_a_level_that_does_not_fit_its_kind_is_refused() {
+async fn a_key_with_a_role_that_does_not_fit_its_kind_is_refused() {
     let (_dir, mut connection) = migrated().await;
     let cases = [
-        (Kind::Operator, None, Error::LevelNeeded),
-        (Kind::Connector, Some(Level::Viewer), Error::ConnectorAccess),
+        (Kind::Operator, None, Error::RoleNeeded),
+        (Kind::Connector, Some(Role::Viewer), Error::ConnectorAccess),
     ];
 
-    for (kind, level, expected) in cases {
+    for (kind, role, expected) in cases {
         assert_eq!(
-            keys::create(&mut connection, "k", kind, level, "alice", 1).await,
+            keys::create(&mut connection, "k", kind, role, "alice", 1).await,
             Err(expected)
         );
     }
@@ -78,7 +78,7 @@ async fn a_key_with_a_level_that_does_not_fit_its_kind_is_refused() {
 }
 
 #[tokio::test]
-async fn a_project_admin_changes_an_operator_keys_level_but_not_a_connectors() {
+async fn a_project_admin_changes_an_operator_keys_role_but_not_a_connectors() {
     let (_dir, mut connection) = migrated().await;
     let (bob, token) = keys::create(&mut connection, "bob", Kind::Operator, ADMIN, "alice", 1)
         .await
@@ -94,32 +94,32 @@ async fn a_project_admin_changes_an_operator_keys_level_but_not_a_connectors() {
     .await
     .unwrap();
 
-    keys::set_access(&mut connection, bob, Level::Member)
+    keys::set_access(&mut connection, bob, Role::Editor)
         .await
         .unwrap();
     let caller = keys::authenticate(&mut connection, &token, Kind::Operator)
         .await
         .unwrap();
 
-    assert_eq!(caller.level, Some(Level::Member));
+    assert_eq!(caller.role, Some(Role::Editor));
     assert!(caller.own_flags());
     assert_eq!(
-        keys::set_access(&mut connection, gateway, Level::ProjectAdmin).await,
+        keys::set_access(&mut connection, gateway, Role::ProjectAdmin).await,
         Err(Error::ConnectorAccess)
     );
     assert_eq!(
-        keys::set_access(&mut connection, 99, Level::ProjectAdmin).await,
+        keys::set_access(&mut connection, 99, Role::ProjectAdmin).await,
         Err(Error::NotFound(99))
     );
 }
 
 #[tokio::test]
-async fn a_key_with_no_level_has_none() {
+async fn a_key_with_no_role_has_none() {
     let (_dir, mut connection) = migrated().await;
     let (_, token) = keys::create(&mut connection, "old", Kind::Operator, ADMIN, "root", 1)
         .await
         .unwrap();
-    sqlx::raw_sql("UPDATE api_keys SET level = NULL")
+    sqlx::raw_sql("UPDATE api_keys SET role = NULL")
         .execute(&mut connection)
         .await
         .unwrap();
@@ -128,7 +128,7 @@ async fn a_key_with_no_level_has_none() {
         .await
         .unwrap();
 
-    assert_eq!(caller.level, None);
+    assert_eq!(caller.role, None);
 }
 
 #[tokio::test]
@@ -324,9 +324,9 @@ async fn two_live_keys_cannot_share_a_name() {
         .await
         .unwrap();
 
-    for (kind, level) in [(Kind::Operator, ADMIN), (Kind::Connector, None)] {
+    for (kind, role) in [(Kind::Operator, ADMIN), (Kind::Connector, None)] {
         assert_eq!(
-            keys::create(&mut connection, "alice", kind, level, "root", 2).await,
+            keys::create(&mut connection, "alice", kind, role, "root", 2).await,
             Err(Error::NameInUse("alice".to_string()))
         );
     }

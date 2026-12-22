@@ -334,7 +334,7 @@ async fn list_declared(State(api): State<Api>, Extension(caller): Extension<Call
 }
 
 /// Refuses a caller that may not set the flag's attachments: those who may set its field
-/// values: `flags.create`, on owned flags only for a member.
+/// values: `flags.create`, on owned flags only for an editor.
 async fn may_attach(api: &Api, caller: &Caller, flag: &str) -> Result<(), Error> {
     needs(caller, Permission::FlagsCreate)?;
     let mut transaction = api.begin().await?;

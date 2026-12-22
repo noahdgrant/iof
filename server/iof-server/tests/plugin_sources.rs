@@ -438,7 +438,7 @@ async fn only_a_system_admin_manages_publishers() {
         .ok(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "boss", "kind": "operator", "level": "project_admin"})),
+            Some(json!({"name": "boss", "kind": "operator", "role": "project_admin"})),
         )
         .await;
     let admin = key["key"].as_str().unwrap().to_owned();

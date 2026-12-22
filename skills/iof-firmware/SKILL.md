@@ -43,7 +43,7 @@ Ask too for the operator's public keys and their key IDs, the device ID (the nam
 
 - Declare each flag as a file in the flags folder, by the name the operator gives it in IoF, and ask whether each is a live flag or a restart flag. A firmware with a restart flag defines `iof_app_restart_pending`.
 - Start each flag file with a `#` line that says what the flag turns on, such as `# Uses the new radio profile.`, not when it changes: `iof flag sync` makes it the flag's description.
-- To have the firmware's CI create its new flags, off, in IoF, use the GitHub Action or GitLab CI file of [the CI guide][docs/ci.md]. Its key needs the level member; ask the operator for it.
+- To have the firmware's CI create its new flags, off, in IoF, use the GitHub Action or GitLab CI file of [the CI guide][docs/ci.md]. Its key needs the role editor; ask the operator for it.
 - Define `iof_app_flag_changed` and `iof_app_report_ready`, and call `iof_init` early.
 - Read a flag with `iof_flag_is_on` where the new behaviour starts, and keep the old behaviour as the path taken when it reads off: off is the safe state.
 - A flag with no confirm call yet may state `confirm-after-seconds <n>` or `confirm-after-boots <n>` (or both) in its flag file. Ask the developer for the numbers; there is no default.

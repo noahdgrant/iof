@@ -38,7 +38,7 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     dialog.get_by_role("checkbox", name="Ada Admin").check()
     dialog.get_by_label("Search people").fill("")
     dialog.get_by_role("checkbox", name="Vic Viewer").check()
-    # A connector key has no level, so it is not offered.
+    # A connector key has no role, so it is not offered.
     expect(dialog.get_by_role("group", name="Keys").get_by_role("checkbox")).to_have_count(1)
     dialog.get_by_role("checkbox", name="ci-script").check()
     expect(dialog).to_contain_text("This adds 3.")
@@ -122,7 +122,7 @@ def test_no_teams_and_a_viewer(app, seeded):
     app.check("no-teams")
 
     team = seeded.api("POST", "/v1/teams", {"name": "firmware"})["id"]
-    keys = [seeded.api("POST", "/v1/keys", {"name": f"ci-{n:02}", "kind": "operator", "level": "viewer"})["id"] for n in range(14)]
+    keys = [seeded.api("POST", "/v1/keys", {"name": f"ci-{n:02}", "kind": "operator", "role": "viewer"})["id"] for n in range(14)]
     seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": key} for key in keys]})
     app.settle()
     app.page.reload()

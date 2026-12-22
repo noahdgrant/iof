@@ -101,4 +101,4 @@
   (func (export "status") (result (list $status-line))
     (canon lift (core func $core "status") (memory $memory)))
   ;; What it needs, as the section "iof:plugin-needs" holds it.
-  (@custom "iof:plugin-needs" "{\"name\":\"example\",\"interface\":\"0.6.0\",\"memory_bytes\":1048576,\"call_timeout_ms\":1000}"))
+  (@custom "iof:plugin-needs" "{\"name\":\"example\",\"interface\":\"0.7.0\",\"memory_bytes\":1048576,\"call_timeout_ms\":1000}"))

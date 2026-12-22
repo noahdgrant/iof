@@ -6,7 +6,7 @@ Give new flags what they start with, and roll out a template's flags by a schedu
 
 A flag template is what a new flag starts with, set by a project admin: a description, firmware and hardware limits, owners, [flag field](flag-fields.md) values, and settings for all devices and for groups, each on, off or a percentage. Every part is optional, and a template sets nothing for a single device. A flag made from a template gets a copy of what the template gives, and then changes as any flag does: changing the template later changes no flag made from it, except where you choose to [turn its flags off for a group](#turn-the-flags-of-a-template-off-for-a-group).
 
-Templates are how a project ships every flag the same way, such as off for a group of protected devices and owned by a release team, without each creator remembering it. Making, changing and deleting templates needs the project admin level; anyone who may create a flag may create one from a template, with no permission for what the template sets.
+Templates are how a project ships every flag the same way, such as off for a group of protected devices and owned by a release team, without each creator remembering it. Making, changing and deleting templates needs the project admin role; anyone who may create a flag may create one from a template, with no permission for what the template sets.
 
 ## Make a template
 
@@ -33,7 +33,7 @@ A project admin can require that every new flag comes from a template, an import
 
 ## Turn the flags of a template off for a group
 
-To turn every flag made from one template off for a group of devices, and have the template give the same to the flags made from it later, give the template a setting for the group and apply it to its flags in the same step. You need the project admin level, the template, and the group, made on Groups.
+To turn every flag made from one template off for a group of devices, and have the template give the same to the flags made from it later, give the template a setting for the group and apply it to its flags in the same step. You need the project admin role, the template, and the group, made on Groups.
 
 1. Choose **Flag templates** in the rail, and choose the template's name to open it.
 2. Press **Add group**, choose the group under **Group**, and choose **Off** under **Serve**. Press **Save**.
@@ -51,7 +51,7 @@ Schedule templates are under **Rollout schedules** › **Schedule templates**, a
 
 ## Roll out the flags of a template by a schedule template
 
-A flag template whose **Rollout** names a schedule template gives each flag made from it that rollout, so each one rolls out step by step the same way. You need the rollout schedules plugin on in the project, a schedule template, and a level that may manage templates, create flags and set any flag for all devices.
+A flag template whose **Rollout** names a schedule template gives each flag made from it that rollout, so each one rolls out step by step the same way. You need the rollout schedules plugin on in the project, a schedule template, and a role that may manage templates, create flags and set any flag for all devices.
 
 1. **Make the flag template.** On **Flag templates**, press **Create**. Type the template's **Name** and a **Description** for the flags made from it. Under **Rollout**, choose the **Schedule template**, and press **Create**. The template's row lists Rollout among what it gives.
 2. **Make a flag from it.** On **Flags**, press **Create**. Type the flag's **Name**, the one its firmware declares, and choose the template under **Template**. Press **Create**, then choose the flag's name to open its page. Its rollout names the schedule template, which **Create a schedule** picks.

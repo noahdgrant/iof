@@ -2,14 +2,14 @@
 //!
 //! A key is a random token whose prefix names its kind. It is returned once, when it is
 //! created, and only its SHA-256 fingerprint is stored. A request presents the token and
-//! the kind of key the action needs; anything else is refused. An operator key has a level
+//! the kind of key the action needs; anything else is refused. An operator key has a role
 //! in its project (`design/roles.md`); a connector key has none.
 
 use sha2::{Digest, Sha256};
 use sqlx::AnyConnection;
 
 use crate::database::Bit;
-use crate::roles::Level;
+use crate::roles::Role;
 
 /// Who a key belongs to, and so what it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -71,10 +71,10 @@ pub struct Caller {
     pub id: i64,
     pub name: String,
     pub kind: Kind,
-    /// `None` for a connector key and for a person no one has given a level.
-    pub level: Option<Level>,
+    /// `None` for a connector key and for a person no one has given a role.
+    pub role: Option<Role>,
     pub holder: Holder,
-    /// The project the caller acts in. Its level is the one it has there, and nothing it
+    /// The project the caller acts in. Its role is the one it has there, and nothing it
     /// does reaches another (IOF-187).
     pub project: String,
     /// Whether the caller manages the server (IOF-239). It is then a project admin in every
@@ -88,9 +88,9 @@ impl Caller {
         format!("the {} \"{}\"", self.holder.as_str(), self.name)
     }
 
-    /// Whether the caller changes only the flags it owns: a member does.
+    /// Whether the caller changes only the flags it owns: an editor does.
     pub fn own_flags(&self) -> bool {
-        self.level.is_some_and(Level::own_flags)
+        self.role.is_some_and(Role::own_flags)
     }
 
     /// Whether the caller is the key with this ID.
@@ -105,7 +105,7 @@ pub struct Listed {
     pub id: i64,
     pub name: String,
     pub kind: &'static str,
-    pub level: Option<Level>,
+    pub role: Option<Role>,
     pub created_by: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
@@ -124,9 +124,9 @@ pub enum Error {
     /// A key that is not revoked already has this name.
     NameInUse(String),
     EmptyName,
-    /// An operator key is made without a level.
-    LevelNeeded,
-    /// A connector key is given a level, or its access is changed.
+    /// An operator key is made without a role.
+    RoleNeeded,
+    /// A connector key is given a role, or its access is changed.
     ConnectorAccess,
     /// No key has this ID.
     NotFound(i64),
@@ -138,7 +138,7 @@ pub enum Error {
     },
     /// No project has this name. Only a system admin is told so.
     UnknownProject(String),
-    /// A system admin key's level is changed.
+    /// A system admin key's role is changed.
     SystemAccess,
     Database(String),
 }
@@ -150,11 +150,11 @@ impl std::fmt::Display for Error {
             Error::WrongKind => f.write_str("this key is not allowed to do that"),
             Error::NameInUse(name) => write!(f, "a key named \"{name}\" already exists"),
             Error::EmptyName => f.write_str("a key needs a name"),
-            Error::LevelNeeded => {
-                f.write_str("an operator key needs a level: viewer, member or project_admin")
+            Error::RoleNeeded => {
+                f.write_str("an operator key needs a role: viewer, editor or project_admin")
             }
             Error::ConnectorAccess => {
-                f.write_str("a connector key has no level: it reaches only the check-in call")
+                f.write_str("a connector key has no role: it reaches only the check-in call")
             }
             Error::NotFound(id) => write!(f, "no key has the ID {id}"),
             Error::OtherProject { asked, name, home } => write!(
@@ -185,38 +185,38 @@ pub async fn create(
     connection: &mut AnyConnection,
     name: &str,
     kind: Kind,
-    level: Option<Level>,
+    role: Option<Role>,
     created_by: &str,
     now: i64,
 ) -> Result<(i64, String), Error> {
     let project = crate::projects::default_name(connection)
         .await
         .map_err(database)?;
-    create_in(connection, &project, name, kind, level, created_by, now).await
+    create_in(connection, &project, name, kind, role, created_by, now).await
 }
 
 /// Creates a key of `project` and returns its ID and the token. The token is not stored, so
 /// this is the only time anyone sees it. `now` is Unix milliseconds.
-/// An operator key needs a level, and a connector key takes none. The name of a live
+/// An operator key needs a role, and a connector key takes none. The name of a live
 /// system admin key is refused, since its changes are logged in every project.
 pub async fn create_in(
     connection: &mut AnyConnection,
     project: &str,
     name: &str,
     kind: Kind,
-    level: Option<Level>,
+    role: Option<Role>,
     created_by: &str,
     now: i64,
 ) -> Result<(i64, String), Error> {
     named(connection, name, "system_admin = 1").await?;
-    let level = stored(kind, level)?;
+    let role = stored(kind, role)?;
     insert(
         connection,
         NewRow {
             project,
             name,
             kind,
-            level,
+            role,
             system_admin: false,
             created_by,
             now,
@@ -244,7 +244,7 @@ pub async fn create_system_admin(
             project: &project,
             name,
             kind: Kind::Operator,
-            level: Some(Level::ProjectAdmin),
+            role: Some(Role::ProjectAdmin),
             system_admin: true,
             created_by,
             now,
@@ -280,7 +280,7 @@ struct NewRow<'a> {
     project: &'a str,
     name: &'a str,
     kind: Kind,
-    level: Option<Level>,
+    role: Option<Role>,
     system_admin: bool,
     created_by: &'a str,
     now: i64,
@@ -293,7 +293,7 @@ async fn insert(connection: &mut AnyConnection, row: NewRow<'_>) -> Result<(i64,
     let token = format!("{}{}", row.kind.prefix(), hex::encode(secret));
     let id = sqlx::query_scalar(
         "INSERT INTO api_keys \
-         (name, kind, fingerprint, created_by, created_at, level, project, system_admin) \
+         (name, kind, fingerprint, created_by, created_at, role, project, system_admin) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     )
     .bind(row.name)
@@ -301,7 +301,7 @@ async fn insert(connection: &mut AnyConnection, row: NewRow<'_>) -> Result<(i64,
     .bind(fingerprint(&token))
     .bind(row.created_by)
     .bind(row.now)
-    .bind(row.level.map(Level::as_str))
+    .bind(row.role.map(Role::as_str))
     .bind(row.project)
     .bind(i64::from(row.system_admin))
     .fetch_one(connection)
@@ -361,17 +361,17 @@ async fn accepted(
     needs: Kind,
     project: Option<&str>,
 ) -> Result<Caller, Error> {
-    /// ID, name, kind, level, project and system admin.
+    /// ID, name, kind, role, project and system admin.
     type Row = (i64, String, String, Option<String>, String, Bit);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id, name, kind, level, project, system_admin FROM api_keys \
+        "SELECT id, name, kind, role, project, system_admin FROM api_keys \
          WHERE fingerprint = $1 AND revoked_at IS NULL",
     )
     .bind(fingerprint)
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let (id, name, kind, level, home, Bit(system_admin)) = row.ok_or(Error::Refused)?;
+    let (id, name, kind, role, home, Bit(system_admin)) = row.ok_or(Error::Refused)?;
     if kind != needs.as_str() {
         return Err(Error::WrongKind);
     }
@@ -399,10 +399,10 @@ async fn accepted(
         name,
         kind: needs,
         // A system admin is a project admin in every project, as a person who is one is.
-        level: if system_admin {
-            Some(Level::ProjectAdmin)
+        role: if system_admin {
+            Some(Role::ProjectAdmin)
         } else {
-            level.as_deref().and_then(Level::named)
+            role.as_deref().and_then(Role::named)
         },
         holder: Holder::Key,
         project,
@@ -410,14 +410,14 @@ async fn accepted(
     })
 }
 
-/// Checks `level` against the key's kind: an operator key needs one, and a connector key
+/// Checks `role` against the key's kind: an operator key needs one, and a connector key
 /// takes none.
-fn stored(kind: Kind, level: Option<Level>) -> Result<Option<Level>, Error> {
-    match (kind, level) {
+fn stored(kind: Kind, role: Option<Role>) -> Result<Option<Role>, Error> {
+    match (kind, role) {
         (Kind::Connector, None) => Ok(None),
         (Kind::Connector, Some(_)) => Err(Error::ConnectorAccess),
-        (Kind::Operator, None) => Err(Error::LevelNeeded),
-        (Kind::Operator, Some(level)) => Ok(Some(level)),
+        (Kind::Operator, None) => Err(Error::RoleNeeded),
+        (Kind::Operator, Some(role)) => Ok(Some(role)),
     }
 }
 
@@ -439,7 +439,7 @@ pub async fn list(
         Bit,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, kind, level, created_by, created_at, revoked_at, system_admin \
+        "SELECT id, name, kind, role, created_by, created_at, revoked_at, system_admin \
          FROM api_keys \
          WHERE (system_admin = 0 AND project = $1) OR (system_admin = 1 AND $2) ORDER BY id",
     )
@@ -451,7 +451,7 @@ pub async fn list(
     Ok(rows
         .into_iter()
         .map(
-            |(id, name, kind, level, created_by, created_at, revoked_at, system_admin)| Listed {
+            |(id, name, kind, role, created_by, created_at, revoked_at, system_admin)| Listed {
                 system_admin: system_admin.0,
                 id,
                 name,
@@ -460,7 +460,7 @@ pub async fn list(
                 } else {
                     Kind::Operator.as_str()
                 },
-                level: level.as_deref().and_then(Level::named),
+                role: role.as_deref().and_then(Role::named),
                 created_by,
                 created_at,
                 revoked_at,
@@ -498,19 +498,15 @@ pub async fn reach(connection: &mut AnyConnection, id: i64) -> Result<Reach, Err
     })
 }
 
-/// Replaces the level of the operator key with this ID, in its own project. A connector
-/// key is refused, since it has no level. A system admin key given a level this way becomes
+/// Replaces the role of the operator key with this ID, in its own project. A connector
+/// key is refused, since it has no role. A system admin key given a role this way becomes
 /// a key of the default project, which the operator API does not allow: it is how the
 /// server host narrows one.
-pub async fn set_access(
-    connection: &mut AnyConnection,
-    id: i64,
-    level: Level,
-) -> Result<(), Error> {
+pub async fn set_access(connection: &mut AnyConnection, id: i64, role: Role) -> Result<(), Error> {
     let key = reach(connection, id).await?;
-    let level = stored(key.kind, Some(level))?;
-    sqlx::query("UPDATE api_keys SET level = $1, system_admin = 0 WHERE id = $2")
-        .bind(level.map(Level::as_str))
+    let role = stored(key.kind, Some(role))?;
+    sqlx::query("UPDATE api_keys SET role = $1, system_admin = 0 WHERE id = $2")
+        .bind(role.map(Role::as_str))
         .bind(id)
         .execute(connection)
         .await

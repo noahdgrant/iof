@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`decision_hooks.rs`](../server/iof-server/src/decision_hooks.rs), [`api/hooks.rs`](../server/iof-server/src/api/hooks.rs), [`0009_decision_hooks.sql`](../server/iof-server/migrations/0009_decision_hooks.sql) |
-| Related | [Server design](server.md); [access levels design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md); [templates design](templates.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md); [templates design](templates.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
@@ -74,7 +74,7 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
 | Create a flag that is off everywhere | Never | |
 | Any other edit of a field, marking it as one that must be known among them | Never (IOF-224): it turns no flag on, or changes only who groups hold | |
-| Keys, people, levels, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
+| Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
 `on` counts as 100%. A percentage takes in the same devices at every target, so shares can be compared. What a target's devices get without its setting is:
 
@@ -126,7 +126,7 @@ A [plugin](plugins.md) granted as a decision hook is asked beside the registered
 
 ### While the hooks decide
 
-The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a level, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-173). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the template it is created from was changed or deleted, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
+The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a role, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-173). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the template it is created from was changed or deleted, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
 
 ### State
 
@@ -167,7 +167,7 @@ allow_http = false   # the default
 
 ## Security
 
-A hook can stop a project's flags from being turned on, and never stops them being turned off. A project admin chooses where the server sends, an internal address included, as for webhooks. IoF reads at most 64 KiB of an answer and follows no redirect. The status and the reason of an answer are shown to the caller of the change and kept in the change log, which every level reads, so a hook should put no secret in a reason. URLs with a user name or password are refused, and only a URL's origin is shown in errors and the change log. Secrets are stored as they are, since signing needs them. A service verifies the signature and refuses an old `webhook-timestamp`.
+A hook can stop a project's flags from being turned on, and never stops them being turned off. A project admin chooses where the server sends, an internal address included, as for webhooks. IoF reads at most 64 KiB of an answer and follows no redirect. The status and the reason of an answer are shown to the caller of the change and kept in the change log, which every role reads, so a hook should put no secret in a reason. URLs with a user name or password are refused, and only a URL's origin is shown in errors and the change log. Secrets are stored as they are, since signing needs them. A service verifies the signature and refuses an old `webhook-timestamp`.
 
 Whoever can manage a project's hooks can remove them, which needs a project admin.
 
@@ -179,7 +179,7 @@ Whoever can manage a project's hooks can remove them, which needs a project admi
 - With a hook that denies everything, an import that adds a device to a group set `on`, in the file or as stored, or gives it a value that puts it in one, or takes it out of a group set `off` where all devices are `on`, or changes a condition so that a field that must be known no longer holds it off, is refused whole, each asked about the setting that turns it on, at its line; one that widens a flag's limits is asked about the limits only, but about a group's setting too where the device's new group turns it on, as when it leaves one group set `on` for another; one that adds a device only to a group set `off`, or to one with no setting where all devices are off, is made unasked; and one whose group's new condition a device comes to meet while the hooks decide is refused with 409 (IOF-221, IOF-224, IOF-277).
 - Tests cover allow, deny with a reason, a timeout and an unreachable service under each rule, an answer that is no decision, retries and signatures (IOF-222, IOF-223).
 - Tests hold a hook open, then turn the flag off, remove the device, or take away the caller's key, session, permission, group, device or ownership, and then allow.
-- API, `iof` and web UI tests manage hooks and refuse a viewer and a member (IOF-240).
+- API, `iof` and web UI tests manage hooks and refuse a viewer and an editor (IOF-240).
 
 ## Rollout and back-out
 

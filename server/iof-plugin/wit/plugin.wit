@@ -1,10 +1,10 @@
-// The IoF plugin interface, version 0.6.0 (IOF-196, IOF-403, IOF-233). A plugin is a WebAssembly component
+// The IoF plugin interface, version 0.7.0 (IOF-196, IOF-403, IOF-233). A plugin is a WebAssembly component
 // of the world `plugin`. See docs/plugins.md and design/plugins.md.
 //
 // The server makes a new instance for each call it makes, so nothing a plugin keeps in
 // memory lasts to the next: what must last goes in its storage.
 
-package iof:plugin@0.6.0;
+package iof:plugin@0.7.0;
 
 /// What the server offers a plugin. Each function is held to the plugin's grant, and one
 /// the grant does not cover answers `not-granted`.
@@ -41,7 +41,7 @@ interface host {
         failed(string),
     }
 
-    /// Calls an operation of the operator API in `project`, with the plugin's level
+    /// Calls an operation of the operator API in `project`, with the plugin's role
     /// there. `path` starts `/v1/`, and `body` is JSON.
     call: func(project: string, method: string, path: string, body: option<string>) -> result<response, error>;
 
@@ -227,9 +227,9 @@ world plugin {
     export supply: func(question: string) -> result<supplied, string>;
 
     /// An operator asks for one of the plugin's actions. `request` is the JSON
-    /// `{"action", "plugin", "project", "by", "by_kind", "level", "body"}`, where `plugin` is
-    /// the name the plugin is installed under, as a flag's attachments name it, `level` is the
-    /// operator's level in the project, `viewer`, `member` or `project_admin`, and `body` is the
+    /// `{"action", "plugin", "project", "by", "by_kind", "role", "body"}`, where `plugin` is
+    /// the name the plugin is installed under, as a flag's attachments name it, `role` is the
+    /// operator's role in the project, `viewer`, `editor` or `project_admin`, and `body` is the
     /// operator's JSON, and the answer is the JSON the operator gets. The server has already held the
     /// operator to the action's `needs`. An error is a refusal the operator is told of, and
     /// does not stop the plugin.

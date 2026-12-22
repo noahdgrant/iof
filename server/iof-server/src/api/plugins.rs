@@ -506,7 +506,7 @@ async fn act(
         "project": caller.project,
         "by": caller.name,
         "by_kind": caller.holder.as_str(),
-        "level": caller.level,
+        "role": caller.role,
         "body": body,
     });
     let answer = api

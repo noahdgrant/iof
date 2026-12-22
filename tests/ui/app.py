@@ -138,10 +138,10 @@ class App:
         people = self.server.api("GET", "/v1/people")["people"]
         return next(each["id"] for each in people if each["name"] == person["name"])
 
-    def give(self, person, level, project="default"):
-        """Gives `person`, who has signed in before, the `level` in the project: viewer, member
+    def give(self, person, role, project="default"):
+        """Gives `person`, who has signed in before, the `role` in the project: viewer, editor
         or project_admin."""
-        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/access", {"level": level}, project=project)
+        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/access", {"role": role}, project=project)
         self.settle()
         self.page.reload()
 

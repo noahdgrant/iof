@@ -14,7 +14,7 @@ use support::{Attached, Install, TIMEOUT, text_plugin_declaring};
 
 /// The probe's grant: the default project, as an operator.
 fn granted() -> Value {
-    json!({"projects": ["default"], "level": "project_admin", "storage_bytes": 65536})
+    json!({"projects": ["default"], "role": "project_admin", "storage_bytes": 65536})
 }
 
 /// A server with the probe installed as `probe`, granted the default project and on, and
@@ -334,9 +334,9 @@ async fn a_value_its_schema_or_its_plugin_refuses_is_not_stored() {
 #[tokio::test]
 async fn whoever_may_set_a_flags_field_values_sets_its_attachments() {
     let install = probed().await;
-    let viewer = key(&install, "viewer", json!({"level": "viewer"})).await;
-    let own = key(&install, "own", json!({"level": "member"})).await;
-    let operator = key(&install, "operator", json!({"level": "project_admin"})).await;
+    let viewer = key(&install, "viewer", json!({"role": "viewer"})).await;
+    let own = key(&install, "own", json!({"role": "editor"})).await;
+    let operator = key(&install, "operator", json!({"role": "project_admin"})).await;
 
     let body = Some(json!({"text": "x"}));
     for (token, method) in [
@@ -715,9 +715,9 @@ async fn one_attachment_of_a_template_is_set_and_taken_off_and_the_rest_stays() 
         .await;
     assert!(refused.contains("refuses the note of noted"), "{refused}");
 
-    let member = key(&install, "member", json!({"level": "member"})).await;
+    let editor = key(&install, "editor", json!({"role": "editor"})).await;
     let (status, _) = install
-        .call(&member, "default", Method::DELETE, path, None)
+        .call(&editor, "default", Method::DELETE, path, None)
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
@@ -741,7 +741,7 @@ async fn a_template_saved_whole_keeps_an_attachment_whose_plugin_lost_the_grant(
     .await;
     assert_eq!(status, StatusCode::CREATED);
     install
-        .grant("probe", json!({"projects": [], "level": "project_admin"}))
+        .grant("probe", json!({"projects": [], "role": "project_admin"}))
         .await;
 
     let saved = install
@@ -862,9 +862,9 @@ async fn only_a_project_admin_sets_a_templates_attachment() {
     let install = probed().await;
     let (status, _) = template(&install, json!({"name": "noted"})).await;
     assert_eq!(status, StatusCode::CREATED);
-    let viewer = key(&install, "viewer", json!({"level": "viewer"})).await;
-    let own = key(&install, "own", json!({"level": "member"})).await;
-    let admin = key(&install, "admin", json!({"level": "project_admin"})).await;
+    let viewer = key(&install, "viewer", json!({"role": "viewer"})).await;
+    let own = key(&install, "own", json!({"role": "editor"})).await;
+    let admin = key(&install, "admin", json!({"role": "project_admin"})).await;
     let path = "/v1/flag-templates/noted/attachments/probe/note";
     let body = Some(json!({"text": "x"}));
     for token in [&viewer, &own] {

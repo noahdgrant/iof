@@ -102,7 +102,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -494,15 +494,15 @@ async fn a_change_that_can_turn_devices_on_is_asked_flag_by_flag() {
     }
 }
 
-/// IOF-390: it needs what setting each flag alone needs. A member is refused the whole change
+/// IOF-390: it needs what setting each flag alone needs. An editor is refused the whole change
 /// when it chooses a flag it does not own, naming those flags.
 #[tokio::test]
 async fn it_needs_what_each_flag_alone_needs() {
     let install = Install::new().await;
     install.group("beta", &[]).await;
-    let viewer = install.key("v", json!({"level": "viewer"})).await;
-    let admin = install.key("a", json!({"level": "project_admin"})).await;
-    let owner = install.key("own", json!({"level": "member"})).await;
+    let viewer = install.key("v", json!({"role": "viewer"})).await;
+    let admin = install.key("a", json!({"role": "project_admin"})).await;
+    let owner = install.key("own", json!({"role": "editor"})).await;
     install.flag("theirs").await;
     install.flag("others").await;
     let (status, _) = install

@@ -184,8 +184,8 @@ export function DeviceList({ group }: { group?: string }) {
     placeholderData: keepPreviousData,
   });
   const { data: session } = useSession(project);
-  // The server refuses the definitions to a person with no level.
-  const fields = useFields(project, { enabled: session !== undefined && session.level !== null });
+  // The server refuses the definitions to a person with no role.
+  const fields = useFields(project, { enabled: session !== undefined && session.role !== null });
   const [typedGroup, setTypedGroup] = useState("");
   const groups = useGroupSearch(project, typedGroup, { enabled: group === undefined });
   const rows = page.data?.rows ?? [];

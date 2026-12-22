@@ -67,7 +67,7 @@ function GrantFacts({ grant }: { grant: Grant }) {
   return (
     <Facts>
       <Fact name="Projects">{grant.projects.join(", ") || <None />}</Fact>
-      <Fact name="Level">{as ?? <None />}</Fact>
+      <Fact name="Role">{as ?? <None />}</Fact>
       <Fact name="Storage">{grant.storage_bytes === null ? <None /> : bytes(grant.storage_bytes)}</Fact>
       <Fact name="Clock and timers">{grant.clock ? "Yes" : <None />}</Fact>
       <Fact name="Hosts it may call" className="col-span-2">

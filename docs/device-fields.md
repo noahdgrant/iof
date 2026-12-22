@@ -50,7 +50,7 @@ History shows each part that changed, before and after.
 
 Open the device from **Devices** and press **Edit fields** beside **Fields**. Give each field operators set a value, from its list where it has one, and press **Save**. A field left empty has no value. The dialog starts from the device's values, and saving replaces all of them. Its next flag set follows any group it joins or leaves.
 
-The device's page lists every value with who set it and when. Setting values needs the project admin level, since a value can move a device into or out of a group, and letting a device out of a [standing exclusion](groups.md#keep-every-flag-off-for-a-group) this way is put to the decision hooks.
+The device's page lists every value with who set it and when. Setting values needs the project admin role, since a value can move a device into or out of a group, and letting a device out of a [standing exclusion](groups.md#keep-every-flag-off-for-a-group) this way is put to the decision hooks.
 
 ## Make groups from a field
 

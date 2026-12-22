@@ -858,7 +858,7 @@ fn manages(caller: &Caller) -> Result<(), Error> {
     allowed(roles::admin(caller))
 }
 
-/// The change log's detail of a registration. Every level reads the log, so it holds only
+/// The change log's detail of a registration. Every role reads the log, so it holds only
 /// the URL's origin.
 fn recorded(id: i64, registration: &Registration) -> Value {
     json!({

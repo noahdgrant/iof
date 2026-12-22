@@ -279,7 +279,7 @@ impl Ui {
             schedules,
         };
         // Only a system admin is told that a project does not exist; anyone else is
-        // refused as for one they have no level in.
+        // refused as for one they have no role in.
         if session.caller.system_admin && !session.projects.contains(&session.caller.project) {
             let message = format!("no project is named \"{}\"", session.caller.project);
             return Err(Unanswered::NoProject(message));

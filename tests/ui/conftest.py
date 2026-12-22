@@ -52,7 +52,7 @@ def seeded(server):
     server.api("PUT", "/v1/flags/new-ui/settings/groups/lab", {"value": "on"})
     server.check_in("sensor-1", ["new-ui", "fast-boot"], {"new-ui": ON_TRIAL, "fast-boot": REVERTED})
     server.check_in("sensor-2", ["new-ui"], {"new-ui": CONFIRMED})
-    server.api("POST", "/v1/keys", {"name": "ci-script", "kind": "operator", "level": "member"})
+    server.api("POST", "/v1/keys", {"name": "ci-script", "kind": "operator", "role": "editor"})
     return server
 
 
@@ -87,7 +87,7 @@ def turn_on_schedules(server, component):
     server.api(
         "PUT",
         "/v1/plugins/rollout-schedules/grant",
-        {"projects": ["default"], "level": "project_admin", "storage_bytes": 1_048_576, "clock": True},
+        {"projects": ["default"], "role": "project_admin", "storage_bytes": 1_048_576, "clock": True},
     )
     server.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": True})
 

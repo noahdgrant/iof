@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, IOF-374 to IOF-377, and IOF-295 for these |
 | Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`api/moves.rs`](../server/iof-server/src/api/moves.rs), [`0024_close_with_an_outcome.sql`](../server/iof-server/migrations/0024_close_with_an_outcome.sql), [`check.rs`](../server/iof-cli/src/check.rs), [`ci/flag-sync`](../ci/flag-sync) |
-| Related | [Server design](server.md); [access levels design](roles.md); [webhooks design](webhooks.md); [freezing design](freezing.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [freezing design](freezing.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
 
 Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md), among them [where a deleted name is kept and what a disabled flag does when it is closed](lifecycle/decisions/2026-12-14-deleted-names-and-disabled-flags.md).
 
@@ -67,7 +67,7 @@ flowchart TD
 
 ### States
 
-The `flags` table holds `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": "active" | "kept" | "dropped"}` moves a flag. It needs `flags.close`, and `flags.set-all` as well to close as kept or to reopen, and ownership of the flag for a member. A move to the state the flag is in needs the same and does nothing. Kept and dropped are not moved between directly: the flag is reopened first. Each move is logged as `set_state` with `flag`, `state`, `from` and the number of devices declaring the flag, and told to webhooks and plugins as `flag.state_set`.
+The `flags` table holds `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": "active" | "kept" | "dropped"}` moves a flag. It needs `flags.close`, and `flags.set-all` as well to close as kept or to reopen, and ownership of the flag for an editor. A move to the state the flag is in needs the same and does nothing. Kept and dropped are not moved between directly: the flag is reopened first. Each move is logged as `set_state` with `flag`, `state`, `from` and the number of devices declaring the flag, and told to webhooks and plugins as `flag.state_set`.
 
 Closing as kept and reopening a dropped flag can turn a flag on, so they are sent to [decision hooks](decision-hooks.md). Closing as dropped and reopening a kept flag only move devices toward off, so they are not (IOF-224).
 
@@ -106,7 +106,7 @@ Reopening a kept flag can turn it off on most of the fleet: every device its set
 
 Closing is how a flag is finished with. Deleting is for one made by mistake, and everything about it says so: the web UI keeps it at the foot of the flag's page, away from closing, says to close the flag instead, and asks for the flag's name to be typed; `iof flag delete` says the same and needs `--yes`.
 
-`DELETE /v1/flags/{name}` needs `flags.delete`, a permission apart from `flags.close`, and for a member ownership of the flag. It removes the flag and turns it off on each device at its next check-in (IOF-94). While any device's last full report declares the flag it is refused with 409, with the number of devices and every firmware version they run, each with its count, for a caller with `devices.read`; with `force=true` it goes ahead, and the log entry holds `forced` and `devices`.
+`DELETE /v1/flags/{name}` needs `flags.delete`, a permission apart from `flags.close`, and for an editor ownership of the flag. It removes the flag and turns it off on each device at its next check-in (IOF-94). While any device's last full report declares the flag it is refused with 409, with the number of devices and every firmware version they run, each with its count, for a caller with `devices.read`; with `force=true` it goes ahead, and the log entry holds `forced` and `devices`.
 
 The `flags` table records whether any device has ever declared the flag: a full report that does marks it, one that arrives late too, and so does replacing or removing the record of a device that declared it before the flag was made. Deleting such a flag, or one a device declares then, puts its name in `deleted_flags`. It stays taken for ever, and with it the flag's identifier, which is made from the name, so a device that comes back with old firmware never gets another flag's answer, and creating the name again, by an import too, is refused, saying why. Only a flag no device has declared frees its name. The preview of `{"change": "delete"}` answers `effect` and, as `name_stays_taken`, which it will be.
 
@@ -134,7 +134,7 @@ The web UI closes, reopens and deletes a flag from the flag's page, each after a
 
 ### Creating a firmware's flags from its CI
 
-`iof flag sync <folder>` reads the folder as `iof flag check` does, in the same code, and creates each flag it declares that the project lacks, in one call to `POST /v1/flag-batches`, so one transaction creates every flag or none (IOF-374). A new flag has no settings, so it is off for every device until an operator sets it; that is why CI may create flags with no person watching, and why a member key, which needs only `flags.create` for it, runs it. It changes no flag that exists. It warns of each declared flag that is closed, as `iof flag check` does, and `--dry-run` says what it would create and creates nothing.
+`iof flag sync <folder>` reads the folder as `iof flag check` does, in the same code, and creates each flag it declares that the project lacks, in one call to `POST /v1/flag-batches`, so one transaction creates every flag or none (IOF-374). A new flag has no settings, so it is off for every device until an operator sets it; that is why CI may create flags with no person watching, and why an editor key, which needs only `flags.create` for it, runs it. It changes no flag that exists. It warns of each declared flag that is closed, as `iof flag check` does, and `--dry-run` says what it would create and creates nothing.
 
 A new flag's description is the text of the first `#` comment line of its flag file with text in it, which the agent's build already passes over, or none when the file has none, so a template's description is not used for it (IOF-375). `--template NAME` starts each new flag from the template, and a project that requires one refuses a sync without it before any flag is created, a dry run included. `--min-firmware VERSION` gives each new flag the limit `VERSION..`, which narrows a template's limits as limits given at creation do ([server design](server.md#narrowing-limits)). CI passes the version it builds, which is the first to declare the flag; the [decision](../requirements/iof/decisions/2026-12-16-flag-limits-at-creation-in-bulk-and-from-ci.md) chose that over a version written in each flag file.
 

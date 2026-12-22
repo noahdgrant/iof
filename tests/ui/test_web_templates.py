@@ -299,9 +299,9 @@ def test_only_those_who_manage_templates_are_offered_changes(app, seeded):
     seeded.api("POST", "/v1/flag-templates", {"name": "bare"})
     sign_in(app, person=VIEWER)
     rail = app.page.get_by_role("navigation", name="Pages")
-    for level in [None, "member"]:
-        if level:
-            app.give(VIEWER, level)
+    for role in [None, "editor"]:
+        if role:
+            app.give(VIEWER, role)
         expect(row(app, "bare")).to_have_count(1)
         app.settle()
         # The name opens the template only for those who may change it.

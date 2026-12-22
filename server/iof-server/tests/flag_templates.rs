@@ -105,7 +105,7 @@ impl Install {
         answer
     }
 
-    /// The token of a new operator key with `access`, such as `{"level": "viewer"}`.
+    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
     async fn key(&self, name: &str, access: Value) -> String {
         let mut body = json!({"name": name, "kind": "operator"});
         body.as_object_mut()
@@ -422,10 +422,10 @@ async fn managing_templates_needs_a_project_admin() {
     install
         .template(json!({"name": "radio", "settings": {"groups": {"beta": "on", "gamma": "on"}}}))
         .await;
-    let templater = install.key("t", json!({"level": "project_admin"})).await;
+    let templater = install.key("t", json!({"role": "project_admin"})).await;
     let refused = [
-        ("viewer", json!({"level": "viewer"})),
-        ("member", json!({"level": "member"})),
+        ("viewer", json!({"role": "viewer"})),
+        ("editor", json!({"role": "editor"})),
     ];
     for (name, access) in refused {
         let token = install.key(name, access).await;
@@ -449,10 +449,10 @@ async fn managing_templates_needs_a_project_admin() {
             .await;
         assert_eq!(status, StatusCode::OK, "{name} reads");
     }
-    let member = install.key("m2", json!({"level": "member"})).await;
+    let editor = install.key("m2", json!({"role": "editor"})).await;
     let (_, answer) = install
         .call(
-            &member,
+            &editor,
             "default",
             Method::DELETE,
             "/v1/flag-templates/radio",
@@ -461,11 +461,11 @@ async fn managing_templates_needs_a_project_admin() {
         .await;
     assert_eq!(
         answer["error"],
-        "this needs the permission flag-templates.manage, and the key \"m2\" is a member"
+        "this needs the permission flag-templates.manage, and the key \"m2\" is an editor"
     );
 
     // Every caller sees every group's settings.
-    let viewer = install.key("lv", json!({"level": "viewer"})).await;
+    let viewer = install.key("lv", json!({"role": "viewer"})).await;
     for path in ["/v1/flag-templates/radio", "/v1/flag-templates"] {
         let (_, answer) = install
             .call(&viewer, "default", Method::GET, path, None)
@@ -636,8 +636,8 @@ async fn using_a_template_needs_only_flags_create() {
     install
         .template(json!({"name": "all", "settings": {"all_devices": "off"}}))
         .await;
-    let creator = install.key("c", json!({"level": "member"})).await;
-    let viewer = install.key("v", json!({"level": "viewer"})).await;
+    let creator = install.key("c", json!({"role": "editor"})).await;
+    let viewer = install.key("v", json!({"role": "viewer"})).await;
     let create = async |token: &str, flag: &str, template: &str| {
         let body = json!({"name": flag, "template": template});
         install
@@ -835,7 +835,7 @@ async fn a_preview_counts_the_devices_a_new_flag_turns_on_and_asks_no_hook() {
         install.send(Method::POST, path, Some(body)).await.0,
         StatusCode::CONFLICT
     );
-    let viewer = install.key("viewer", json!({"level": "viewer"})).await;
+    let viewer = install.key("viewer", json!({"role": "viewer"})).await;
     let (status, _) = install
         .call(
             &viewer,
@@ -1199,8 +1199,8 @@ async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged(
     let install = Install::new().await;
     install.template(json!({"name": "radio"})).await;
     let refused = [
-        ("viewer", json!({"level": "viewer"})),
-        ("member", json!({"level": "member"})),
+        ("viewer", json!({"role": "viewer"})),
+        ("editor", json!({"role": "editor"})),
     ];
     for (name, access) in refused {
         let token = install.key(name, access).await;
@@ -1246,7 +1246,7 @@ async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged(
 #[tokio::test]
 async fn a_flag_is_given_its_limits_when_created_with_only_the_permission_to_create() {
     let install = Install::new().await;
-    let creator = install.key("ci", json!({"level": "member"})).await;
+    let creator = install.key("ci", json!({"role": "editor"})).await;
     let limits = json!({
         "firmware": [{"exact": "1.4.2"}, {"min": "2.0.0", "max": "2.9.0"}, {"exact": "nightly-7"}],
         "hardware": ["B", "C"],
@@ -1439,7 +1439,7 @@ async fn batch(install: &Install, token: &str, body: Value) -> (StatusCode, Valu
 #[tokio::test]
 async fn a_batch_creates_every_flag_off_with_only_the_permission_to_create() {
     let install = Install::new().await;
-    let creator = install.key("ci", json!({"level": "member"})).await;
+    let creator = install.key("ci", json!({"role": "editor"})).await;
     let limits = json!({"firmware": [{"min": "2.1.0"}], "hardware": []});
     let body = json!({
         "flags": [

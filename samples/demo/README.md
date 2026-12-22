@@ -4,9 +4,9 @@ What the [demo guide](../../docs/demo.md) runs, and the `demo` stage of the [Doc
 
 | File | What it is |
 |---|---|
-| [`start.sh`](start.sh) | What the container runs: it makes a signing key and a client secret, starts Dex and the server, signs each person in once and gives them their level and team, turns the plugin on, defines the device field `region` and the flag field `risk`, creates the sample flags, starts the devices, and brings each flag to the state the guide describes, all with the `iof` tool |
+| [`start.sh`](start.sh) | What the container runs: it makes a signing key and a client secret, starts Dex and the server, signs each person in once and gives them their role and team, turns the plugin on, defines the device field `region` and the flag field `risk`, creates the sample flags, starts the devices, and brings each flag to the state the guide describes, all with the `iof` tool |
 | [`devices.txt`](devices.txt) | The simulated devices, each with its firmware version, hardware revision and region, and the trials it fails |
-| [`people.txt`](people.txt) | The people who can sign in, each with their level and team |
+| [`people.txt`](people.txt) | The people who can sign in, each with their role and team |
 | [`../linux/demo`](../linux/demo/README.md) | The simulated devices' program |
 | [`dex.yaml`](dex.yaml) | Dex's configuration, to which `start.sh` adds the people |
 | [`sign-in.py`](sign-in.py) | Signs in through Dex as a browser does, and prints what the web UI's session says of the person |

@@ -15,7 +15,7 @@ use crate::database::Location;
 use crate::plugins::publishers::Entry as Publisher;
 use crate::plugins::{Configured, Maximum};
 use crate::projects;
-use crate::roles::Level;
+use crate::roles::Role;
 use crate::signer::Credential;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -125,7 +125,7 @@ struct WebhooksTable {
 }
 
 /// The `[oidc]` table: the OIDC provider people sign in to the web UI with (IOF-163), and
-/// how their level comes from it (IOF-164). See "Sign-in" in `design/ui.md`.
+/// how their role comes from it (IOF-164). See "Sign-in" in `design/ui.md`.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Oidc {
@@ -147,13 +147,13 @@ pub struct Oidc {
     pub map: Vec<Mapping>,
 }
 
-/// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `level`
+/// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `role`
 /// in one project.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Mapping {
     pub provider_group: String,
-    pub level: Level,
+    pub role: Role,
     /// The project the entry gives access in; the default one when left out.
     #[serde(default)]
     pub project: Option<String>,

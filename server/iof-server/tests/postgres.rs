@@ -432,7 +432,7 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     call(two, &admin, Method::POST, "/v1/webhooks", Some(hook)).await;
     let plugin = "/v1/plugins/rollout-schedules";
     let grant = json!({
-        "projects": ["default"], "level": "project_admin", "storage_bytes": 1 << 20, "clock": true,
+        "projects": ["default"], "role": "project_admin", "storage_bytes": 1 << 20, "clock": true,
         "events": ["flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled",
             "flag.deleted"],
     });
@@ -601,7 +601,7 @@ async fn a_copy_that_stops_part_way_through_a_schedule_step_loses_none_of_it() {
     call(&owner, &admin, Method::POST, "/v1/flags", Some(flag)).await;
     let plugin = "/v1/plugins/rollout-schedules";
     let grant = json!({
-        "projects": ["default"], "level": "project_admin", "storage_bytes": 1 << 20, "clock": true,
+        "projects": ["default"], "role": "project_admin", "storage_bytes": 1 << 20, "clock": true,
     });
     let path = format!("{plugin}/grant");
     call(&owner, &admin, Method::PUT, &path, Some(grant)).await;
@@ -1261,7 +1261,7 @@ INSERT INTO devices (id, first_check_in, last_check_in, key_ids, project)
 INSERT INTO device_flags VALUES ('d', 'f', 'reverted', 0, 'reset', 4, 'lab', 1);
 INSERT INTO retries VALUES ('d', 'f', 4, 'alice', 5, 'lab');
 INSERT INTO device_sets VALUES ('d', 9, x'0001', x'ff00', 1, NULL, 'lab');
-INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, project, level)
+INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, project, role)
     VALUES (5, 'k', 'operator', zeroblob(32), 'test', 1, 'lab', 'viewer');
 INSERT INTO change_log (id, at, key_name, action, detail) VALUES (11, 1, 'k', 'a', '{}');
 INSERT INTO change_log_flags VALUES ('lab', 'f', 11);
@@ -1269,8 +1269,8 @@ INSERT INTO install_log VALUES (3, 1, 'k', 'key', 5, 'a', '{}');
 UPDATE meta SET last_set_number = 9;
 INSERT INTO people (id, issuer, subject, name, access_from, first_sign_in, last_sign_in)
     VALUES (2, 'i', 's', 'n', 'iof', 1, 2);
-INSERT INTO person_access (person, project, level, access_from)
-    VALUES (2, 'lab', 'member', 'iof');
+INSERT INTO person_access (person, project, role, access_from)
+    VALUES (2, 'lab', 'editor', 'iof');
 INSERT INTO sessions VALUES (x'aa', 2, 100);
 INSERT INTO sign_ins VALUES ('s', 'n', 'v', 100);
 INSERT INTO teams (id, name, created_at, project) VALUES (4, 't', 1, 'lab');

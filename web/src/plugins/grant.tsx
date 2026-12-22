@@ -2,13 +2,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { answered, operator, type Level } from "../api/client.ts";
+import { answered, operator, type Role } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { EventBoxes } from "../components/events.tsx";
 import { Checked, field, Labelled } from "../components/form.tsx";
 import { wrongSize } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
-import { levelWords } from "../lib/person.ts";
+import { roleWords } from "../lib/person.ts";
 import { draftOf, grantOf, type Grant, type GrantDraft, type Plugin, wrongAbove0 } from "./describe.ts";
 
 const HOOKS = {
@@ -19,7 +19,7 @@ const HOOKS = {
 
 // The projects to choose from are read when the form opens, and not again.
 
-const LEVELS: Level[] = ["viewer", "member", "project_admin"];
+const ROLES: Role[] = ["viewer", "editor", "project_admin"];
 
 const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => (
   <label className="flex min-w-0 cursor-pointer items-baseline gap-2">
@@ -70,12 +70,12 @@ export function GrantPlugin({ plugin, csrf, onClose }: Context & { plugin: Plugi
           ))}
         </div>
       </fieldset>
-      <Labelled label="Level, with which it calls the API in them">
-        <select className={field} value={draft.level} onChange={(event) => set({ level: event.target.value as Level | "" })}>
+      <Labelled label="Role, with which it calls the API in them">
+        <select className={field} value={draft.role} onChange={(event) => set({ role: event.target.value as Role | "" })}>
           <option value="">None: it calls nothing</option>
-          {LEVELS.map((level) => (
-            <option key={level} value={level}>
-              {levelWords(level)}
+          {ROLES.map((role) => (
+            <option key={role} value={role}>
+              {roleWords(role)}
             </option>
           ))}
         </select>

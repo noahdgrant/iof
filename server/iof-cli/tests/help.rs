@@ -252,7 +252,7 @@ fn no_command_has_a_replaced_verb() {
     }
 }
 
-/// #656: four fixed levels replace custom roles, and a system admin an install admin, with no
+/// #656: four fixed roles replace custom roles, and a system admin an install admin, with no
 /// alias for the old commands or their flags.
 #[test]
 fn roles_and_install_admins_are_gone() {
@@ -272,26 +272,27 @@ fn roles_and_install_admins_are_gone() {
         &["iof", "key", "create", "bob", "system-admin"],
         &["iof", "key", "set", "3", "admin"],
         &["iof", "person", "set", "2", "operator"],
-        &["iof", "key", "create", "bob", "member", "--group", "beta"],
-        &["iof", "key", "set", "3", "member", "--own-flags"],
-        &["iof", "person", "set", "2", "member", "--group", "beta"],
+        &["iof", "key", "create", "bob", "editor", "--group", "beta"],
+        &["iof", "key", "set", "3", "editor", "--own-flags"],
+        &["iof", "person", "set", "2", "editor", "--group", "beta"],
         &["iof", "plugin", "grant", "watch", "--role", "operator"],
+        &["iof", "plugin", "grant", "watch", "--level", "viewer"],
         &["iof", "plugin", "grant", "watch", "--own-flags"],
         &["iof", "plugin", "grant", "watch", "--group", "beta"],
     ] {
         assert!(Cli::try_parse_from(old).is_err(), "{old:?} still parses");
     }
-    for level in ["viewer", "member", "project-admin", "connector"] {
-        let parsed = Cli::try_parse_from(["iof", "key", "create", "bob", level]);
-        assert!(parsed.is_ok(), "{level}: {:?}", parsed.err());
+    for role in ["viewer", "editor", "project-admin", "connector"] {
+        let parsed = Cli::try_parse_from(["iof", "key", "create", "bob", role]);
+        assert!(parsed.is_ok(), "{role}: {:?}", parsed.err());
     }
-    for level in ["viewer", "member", "project-admin"] {
+    for role in ["viewer", "editor", "project-admin"] {
         for noun in ["key", "person"] {
-            let parsed = Cli::try_parse_from(["iof", noun, "set", "3", level]);
-            assert!(parsed.is_ok(), "{noun} {level}: {:?}", parsed.err());
+            let parsed = Cli::try_parse_from(["iof", noun, "set", "3", role]);
+            assert!(parsed.is_ok(), "{noun} {role}: {:?}", parsed.err());
         }
-        let parsed = Cli::try_parse_from(["iof", "plugin", "grant", "watch", "--level", level]);
-        assert!(parsed.is_ok(), "grant {level}: {:?}", parsed.err());
+        let parsed = Cli::try_parse_from(["iof", "plugin", "grant", "watch", "--role", role]);
+        assert!(parsed.is_ok(), "grant {role}: {:?}", parsed.err());
     }
     for noun in ["key", "person"] {
         let parsed = Cli::try_parse_from(["iof", noun, "set", "3", "system-admin"]);

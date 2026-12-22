@@ -23,7 +23,7 @@ const ACTIONS = [
   action("b", "start", { needs: "setting_a_flag", applies_to: "flag" }),
 ];
 
-const session = (permissions: string[], level: Session["level"] = "member") => ({ permissions, level }) as Session;
+const session = (permissions: string[], role: Session["role"] = "editor") => ({ permissions, role }) as Session;
 const names = (found: [string, PluginAction[]][]) => found.map(([plugin, actions]) => [plugin, actions.map(({ name }) => name)]);
 
 it("offers each placement's actions by plugin, in the server's order", () => {
@@ -38,7 +38,7 @@ it("offers each placement's actions by plugin, in the server's order", () => {
   ]);
 });
 
-it("offers only what the person's level allows", () => {
+it("offers only what the person's role allows", () => {
   expect(names(offered(ACTIONS, "project", session(["devices.read"])))).toEqual([
     ["a", ["look"]],
     ["b", ["list"]],

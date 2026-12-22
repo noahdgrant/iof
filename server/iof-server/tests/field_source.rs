@@ -61,7 +61,7 @@ fn lists_on(answer: &Value) -> bool {
 fn source(timeout_ms: u64, max_concurrent: u64, hosts: &[String]) -> Value {
     json!({
         "projects": ["default"],
-        "level": "viewer",
+        "role": "viewer",
         "storage_bytes": 65536,
         "hosts": hosts,
         "field_source": {"timeout_ms": timeout_ms, "max_concurrent": max_concurrent},
@@ -453,7 +453,7 @@ async fn an_answer_that_names_a_field_twice_takes_none_of_them() {
 async fn a_supply_keeps_its_storage_and_reads_the_api_and_changes_nothing_else() {
     let install = fleet().await;
     let mut grant = source(TIMEOUT - 1, 1, &[]);
-    grant["level"] = json!("project_admin");
+    grant["role"] = json!("project_admin");
     grant["clock"] = json!(true);
     let commands = "set mine kept\ntimer later 60000\nemit default hello {}\n\
                     call default POST /v1/groups {\"name\":\"made\"}\n\
@@ -782,18 +782,18 @@ async fn a_managing_groups_action_needs_a_project_admin() {
         .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
         .await;
     let path = "/v1/plugins/probe/actions/regroup";
-    for (level, allowed) in [
+    for (role, allowed) in [
         ("project_admin", true),
-        ("member", false),
+        ("editor", false),
         ("viewer", false),
     ] {
-        let body = json!({"name": format!("k-{level}"), "kind": "operator", "level": level});
+        let body = json!({"name": format!("k-{role}"), "kind": "operator", "role": role});
         let key = install.ok(Method::POST, "/v1/keys", Some(body)).await;
         let token = key["key"].as_str().unwrap();
         let (status, answer) = install
             .call(token, "default", Method::POST, path, Some(json!({})))
             .await;
-        assert_eq!(status.is_success(), allowed, "{level}: {status} {answer}");
+        assert_eq!(status.is_success(), allowed, "{role}: {status} {answer}");
     }
 }
 

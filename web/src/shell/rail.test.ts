@@ -10,19 +10,19 @@ it("shows the stale flags to those who may read devices, as the API does", () =>
   expect(shown(["flags.create"])).toBe(false);
 });
 
-it("puts Standards first under Govern, for anyone with a level in the project and never for one without", () => {
+it("puts Standards first under Govern, for anyone with a role in the project and never for one without", () => {
   const govern = RAIL.find(({ heading }) => heading === "Govern")!;
   expect(govern.pages[0]).toMatchObject({ to: "/standards", label: "Standards" });
-  const shown = (level: Session["level"]) => govern.pages[0]!.shown!({ level, permissions: [] } as unknown as Session);
-  for (const level of ["project_admin", "member", "viewer"] as const) expect(shown(level)).toBe(true);
+  const shown = (role: Session["role"]) => govern.pages[0]!.shown!({ role, permissions: [] } as unknown as Session);
+  for (const role of ["project_admin", "editor", "viewer"] as const) expect(shown(role)).toBe(true);
   expect(shown(null)).toBe(false);
 });
 
 it("shows the project settings to the project's admins alone", () => {
   const settings = RAIL.flatMap(({ pages }) => pages).find(({ to }) => to === "/project-settings")!;
-  const shown = (level: Session["level"]) => settings.shown!({ level, permissions: [], system_admin: false } as unknown as Session);
+  const shown = (role: Session["role"]) => settings.shown!({ role, permissions: [], system_admin: false } as unknown as Session);
   expect(shown("project_admin")).toBe(true);
-  expect(shown("member")).toBe(false);
+  expect(shown("editor")).toBe(false);
   expect(shown("viewer")).toBe(false);
 });
 
@@ -31,12 +31,12 @@ it("puts Device fields before Groups, which are made from them", () => {
   expect(fleet.pages.map(({ label }) => label)).toEqual(["Devices", "Device fields", "Groups"]);
 });
 
-it("has no Roles page: the four levels are fixed", () => {
+it("has no Roles page: the four roles are fixed", () => {
   expect(RAIL.flatMap(({ pages }) => pages).map(({ to }) => to)).not.toContain("/roles");
 });
 
 it("puts each plugin's place under Release after the built-in pages, among the plugins' own pages by title", () => {
-  const session = { level: "project_admin", permissions: ["devices.read", "flag-templates.manage"], schedules: true } as unknown as Session;
+  const session = { role: "project_admin", permissions: ["devices.read", "flag-templates.manage"], schedules: true } as unknown as Session;
   const places = [
     { to: "/p/$plugin", params: { plugin: "tickets" }, label: "Ticket sync" },
     { to: "/p/$plugin", params: { plugin: "audit" }, label: "Audit trail" },
@@ -49,7 +49,7 @@ it("puts each plugin's place under Release after the built-in pages, among the p
 });
 
 it("offers the places in the palette with the pages, where their route is built", () => {
-  const session = { level: "viewer", permissions: [], schedules: false, system_admin: false } as unknown as Session;
+  const session = { role: "viewer", permissions: [], schedules: false, system_admin: false } as unknown as Session;
   const places = [{ to: "/p/$plugin", params: { plugin: "probe" }, label: "The probe plugin" }];
   const built = { "/flags": {}, "/p/$plugin": {} };
   expect(pagesFor(session, built, places).map(({ label }) => label)).toEqual(["Flags", "The probe plugin"]);

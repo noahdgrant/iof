@@ -39,7 +39,7 @@ import { flagsSearch } from "./search.ts";
 const TAGS = { Disabled: "crit", "Rolling out": "warn", On: "good", Off: "neutral" } as const;
 
 function permissions(flag: Flag, session: Session): May {
-  // A member changes only the flags they own. A closed flag takes no change of setting, and
+  // An editor changes only the flags they own. A closed flag takes no change of setting, and
   // one closed as dropped no disabling or retry either.
   const lifecycle = flag.state;
   const holds = (permission: string) => mayOnFlag(session, permission, flag);
@@ -301,8 +301,8 @@ export function FlagPage() {
         <FlagFields
           flag={flag}
           project={project}
-          // The server tells the project's fields to anyone with a level.
-          readsFields={session.data.level !== null}
+          // The server tells the project's fields to anyone with a role.
+          readsFields={session.data.role !== null}
           onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined}
         />
       </div>

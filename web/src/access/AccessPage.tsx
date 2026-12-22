@@ -4,17 +4,17 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useState, type ReactNode } from "react";
 
-import { answered, operator, type Session } from "../api/client.ts";
+import { answered, operator, type Role, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { RowMenu, type RowChange } from "../components/row-menu.tsx";
 import { ShownOnce } from "../components/secret.tsx";
-import { Badge } from "../components/ui/badge.tsx";
+import { Badge, type Kind } from "../components/ui/badge.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { shownLevel, type Holder, type Key, type Person } from "./describe.ts";
+import { shownRole, type Holder, type Key, type Person } from "./describe.ts";
 import { CreateKey, RevokeKey, SetAccess, SetSystemAdmin } from "./dialogs.tsx";
 import { keysQuery, keysSearch, peopleQuery, peopleSearch, type KeysSearch, type PeopleSearch } from "./search.ts";
 
@@ -40,17 +40,20 @@ const Named = ({ name, id, title = name }: { name: string; id: number; title?: s
   </div>
 );
 
-function LevelOf({ holder }: { holder: Holder & { kind?: Key["kind"] } }) {
-  const level = shownLevel(holder);
-  if (holder.system_admin) return <Badge kind="good">{level}</Badge>;
-  return holder.level === null ? <Badge>{level}</Badge> : <Line>{level}</Line>;
+/** The badge colour of each role, one for each. */
+const BADGES: Record<Role, Kind> = { viewer: "info", editor: "good", project_admin: "warn" };
+
+function RoleOf({ holder }: { holder: Holder & { kind?: Key["kind"] } }) {
+  const role = shownRole(holder);
+  if (holder.system_admin) return <Badge kind="crit">{role}</Badge>;
+  return <Badge kind={holder.role === null ? "neutral" : BADGES[holder.role]}>{role}</Badge>;
 }
 
 /** The column that says what a person or a key may do in the project. */
-const levels = <Row extends Holder & { kind?: Key["kind"] }>() =>
-  createColumnHelper<Features, Row>().display({ id: "level", header: "Level", cell: ({ row: { original } }) => <LevelOf holder={original} /> });
+const roles = <Row extends Holder & { kind?: Key["kind"] }>() =>
+  createColumnHelper<Features, Row>().display({ id: "role", header: "Role", cell: ({ row: { original } }) => <RoleOf holder={original} /> });
 
-const WIDTHS = { level: "20%", from: "18%", last_sign_in: "16%", created_by: "20%", created_at: "16%", changes: "52px" };
+const WIDTHS = { role: "20%", from: "18%", last_sign_in: "16%", created_by: "20%", created_at: "16%", changes: "52px" };
 
 const person = createColumnHelper<Features, Person>();
 
@@ -60,13 +63,13 @@ const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
       header: "Person",
       cell: ({ row: { original } }) => <Named name={original.name} id={original.id} title={`${original.subject} at ${original.issuer}`} />,
     }),
-    levels<Person>(),
+    roles<Person>(),
     person.display({
       id: "from",
       header: "Access from",
       cell: ({ row: { original } }) =>
-        // A system admin's access comes from neither, and neither does that of no level.
-        original.system_admin || original.level === null ? "—" : original.access_from === "provider" ? "Identity provider" : "IoF",
+        // A system admin's access comes from neither, and neither does that of no role.
+        original.system_admin || original.role === null ? "—" : original.access_from === "provider" ? "Identity provider" : "IoF",
     }),
     person.accessor("last_sign_in", {
       header: "Last sign-in",
@@ -77,7 +80,7 @@ const peopleColumns = (session: Session, ask: (asked: Ask) => void) =>
       header: () => <span className="sr-only">Changes</span>,
       cell: ({ row: { original } }) => {
         const changes: RowChange[] = [];
-        // The level of a system admin is not set in a project.
+        // The role of a system admin is not set in a project.
         if (!original.system_admin) changes.push({ label: "Set access", onSelect: () => ask({ kind: "person", person: original }) });
         if (session.system_admin) {
           changes.push({
@@ -96,7 +99,7 @@ const key = createColumnHelper<Features, Key>();
 const keyColumns = (ask: (asked: Ask) => void) =>
   key.columns([
     key.accessor("name", { header: "Key", cell: ({ row: { original } }) => <Named name={original.name} id={original.id} /> }),
-    levels<Key>(),
+    roles<Key>(),
     key.accessor("created_by", { header: "Created by", cell: ({ row: { original } }) => <Line>{original.created_by}</Line> }),
     key.accessor("created_at", { header: "Created", cell: ({ row: { original } }) => <Ago at={original.created_at} /> }),
     key.display({
@@ -104,7 +107,7 @@ const keyColumns = (ask: (asked: Ask) => void) =>
       header: () => <span className="sr-only">Changes</span>,
       cell: ({ row: { original } }) => {
         const changes: RowChange[] = [{ label: "Revoke", danger: true, onSelect: () => ask({ kind: "revoke", revoked: original }) }];
-        // A connector key and a system admin key have no level to set.
+        // A connector key and a system admin key have no role to set.
         if (original.kind === "operator" && !original.system_admin) {
           changes.unshift({ label: "Set access", onSelect: () => ask({ kind: "key", operatorKey: original }) });
         }

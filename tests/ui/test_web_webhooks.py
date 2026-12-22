@@ -165,8 +165,8 @@ def test_only_a_project_admin_is_offered_webhooks(app, seeded):
     seeded.api("POST", "/v1/webhooks", {"url": URL, "events": ["plugin"]})
     app.sign_in(VIEWER)
     pages = app.page.get_by_role("navigation", name="Pages")
-    for level in ["viewer", "member"]:
-        app.give(VIEWER, level)
+    for role in ["viewer", "editor"]:
+        app.give(VIEWER, role)
         for path, heading in [("webhooks", "Webhooks"), ("webhooks/1", "Webhook 1")]:
             app.open(path)
             app.heading(heading)

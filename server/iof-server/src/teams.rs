@@ -84,7 +84,7 @@ pub enum Error {
     NameInUse(String),
     /// No team, key or person has this ID.
     NotFound(Party),
-    /// A connector key has no level, so it can neither own a flag nor be a member.
+    /// A connector key has no role, so it can neither own a flag nor be a member.
     Connector(i64),
     /// A team's member is a team.
     TeamMember,

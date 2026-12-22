@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import/counts.rs`](../server/iof-server/src/api/import/counts.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
-| Related | [Server design](server.md); [access levels design](roles.md); [templates design](templates.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [templates design](templates.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
 
 ## Summary
 
@@ -35,7 +35,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 ### Non-goals
 
 - **Reading other flag tools' files** (IOF-300). `iof convert` writes an import file from them, outside the server, as the [converters design](converters.md) says (IOF-378 to IOF-384, [decision](../requirements/iof/decisions/2026-12-16-converters-from-other-tools.md)).
-- **History, access and the install:** the change log, keys, people, levels, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
+- **History, access and the install:** the change log, keys, people, roles, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
 - **A backup.** It restores no device state, so `iof-server backup` stays the way to keep an install.
 - **Removing what the file leaves out** (IOF-276).
 
@@ -126,7 +126,7 @@ It needs what the import needs, and `devices.read`, whatever the file holds. Lik
 
 ### Who may
 
-An import may change anything, so one that does more than create flags needs a project admin, and a member makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [access levels design](roles.md#each-route) lists, a field definition or its group mark a project admin (IOF-237), a template or the requirement `flag-templates.manage`, and a standing exclusion `standing-exclusions.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
+An import may change anything, so one that does more than create flags needs a project admin, and an editor makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, a field definition or its group mark a project admin (IOF-237), a template or the requirement `flag-templates.manage`, and a standing exclusion `standing-exclusions.manage`. The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
 
 An answer shows what the project holds now, such as the devices that leave a group, and even which lines are changes tells what it holds. So a file that says what a group holds, a value of a device or a device's setting also needs `devices.read`, whether or not the line changes anything. That is checked before the file is compared.
 
@@ -182,7 +182,7 @@ The file is input from an operator with power over the whole project. Its size i
 
 - `iof-server/tests/import.rs`: the guide's sample imported and checked against the schema, the guide's answers, each error at its line, the dry run, the round trip, of a project with templates, the requirement and groups a connector's field made too, each permission and limit, hooks that allow and deny, hooks asked about what a file's changes of who groups hold turn on and about nothing else, files of thousands of settings and devices, the digest, the one log entry and the events.
 - `iof-server/tests/import_counts.rs`: random files imported into random fleets, where each count is what the devices' own check-ins then show; a flag the file reaches only through a group; who is refused; a project that changes before and while it is counted.
-- The level table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
+- The role table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
 
 ## Open questions
 

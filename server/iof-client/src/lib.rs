@@ -1,5 +1,5 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
-//! devices, keys and the people who sign in to the web UI with their levels, and teams
+//! devices, keys and the people who sign in to the web UI with their roles, and teams
 //! (`design/roles.md`), webhooks (`design/webhooks.md`), decision
 //! hooks (`design/decision-hooks.md`), custom fields and the groups they define
 //! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), standing exclusions
@@ -54,7 +54,7 @@ pub enum Error {
     BadRequest(String),
     /// 401: the key is missing, unknown or revoked.
     Unauthorized(String),
-    /// 403: the key may not make this call: its level does not allow it, it is a member and
+    /// 403: the key may not make this call: its role does not allow it, it is an editor and
     /// does not own the flag, or it is a connector key. The message says what the call
     /// needed.
     Forbidden(String),
@@ -521,22 +521,22 @@ fn decode<T: DeserializeOwned>(status: StatusCode, answer: Option<Value>) -> Res
 /// system admin is a project admin in every project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Level {
+pub enum Role {
     /// Reads flags, devices, groups, fields and the change log.
     Viewer,
     /// A viewer that also creates flags and changes those they or one of their teams own.
-    Member,
+    Editor,
     /// Everything in the project.
     ProjectAdmin,
 }
 
-impl Level {
-    /// The level's name as the API spells it: `viewer`, `member` or `project_admin`.
+impl Role {
+    /// The role's name as the API spells it: `viewer`, `editor` or `project_admin`.
     pub fn as_str(self) -> &'static str {
         match self {
-            Level::Viewer => "viewer",
-            Level::Member => "member",
-            Level::ProjectAdmin => "project_admin",
+            Role::Viewer => "viewer",
+            Role::Editor => "editor",
+            Role::ProjectAdmin => "project_admin",
         }
     }
 }
@@ -1190,13 +1190,13 @@ pub struct Person {
     pub issuer: String,
     pub subject: String,
     pub name: String,
-    /// The person's level in the project; `None` until one is given. A system admin's is
+    /// The person's role in the project; `None` until one is given. A system admin's is
     /// `project_admin`.
-    pub level: Option<Level>,
+    pub role: Option<Role>,
     /// The person manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub system_admin: bool,
-    /// `provider` when sign-in sets the level, `iof` when a project admin does.
+    /// `provider` when sign-in sets the role, `iof` when a project admin does.
     pub access_from: String,
     /// Unix milliseconds.
     pub first_sign_in: i64,
@@ -1603,8 +1603,8 @@ pub struct CreatedKey {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// The key's level; `None` for a connector key. A system admin key's is `project_admin`.
-    pub level: Option<Level>,
+    /// The key's role; `None` for a connector key. A system admin key's is `project_admin`.
+    pub role: Option<Role>,
     /// The key manages the server, as a project admin in every project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub system_admin: bool,
@@ -1697,8 +1697,8 @@ pub struct PluginDecisionHook {
 pub struct PluginGrant {
     /// The projects it acts in.
     pub projects: Vec<String>,
-    /// Its level in each of them; without one it calls no operation.
-    pub level: Option<Level>,
+    /// Its role in each of them; without one it calls no operation.
+    pub role: Option<Role>,
     /// The events it receives, such as `flag.disabled`.
     pub events: Vec<String>,
     /// The size of its storage, or `None` for none.
@@ -1972,9 +1972,9 @@ pub struct Key {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// The key's level; `None` for a connector key, and for an operator key no one has
+    /// The key's role; `None` for a connector key, and for an operator key no one has
     /// given one. A system admin key's is `project_admin`.
-    pub level: Option<Level>,
+    pub role: Option<Role>,
     /// The name of the key that made it.
     pub created_by: String,
     /// Unix milliseconds.
@@ -2404,7 +2404,7 @@ impl Client {
     /// Sets one setting on every flag `many` chooses, in one change. A change that can turn
     /// devices on is put to the decision hooks flag by flag, and one denial refuses it with
     /// [`Error::Forbidden`]. A chosen flag that is closed refuses it with [`Error::Conflict`],
-    /// and a member that chooses one they do not own is refused with [`Error::Forbidden`]. It answers each flag set and each `skip_set` left.
+    /// and an editor that chooses one they do not own is refused with [`Error::Forbidden`]. It answers each flag set and each `skip_set` left.
     pub async fn set_flags(&self, many: &ManySetting<'_>) -> Result<FlagsSet, Error> {
         self.answer(Method::POST, &["flag-settings"], Some(many.body()))
             .await
@@ -2907,18 +2907,18 @@ impl Client {
             .await
     }
 
-    /// Creates a key. An operator key needs a `level`, and a connector key takes none; the
+    /// Creates a key. An operator key needs a `role`, and a connector key takes none; the
     /// server refuses either mistake with [`Error::BadRequest`]. The answer holds the key,
     /// which the server never shows again.
     pub async fn create_key(
         &self,
         name: &str,
         kind: KeyKind,
-        level: Option<Level>,
+        role: Option<Role>,
     ) -> Result<CreatedKey, Error> {
         let mut body = json!({"name": name, "kind": kind});
-        if let Some(level) = level {
-            body["level"] = json!(level);
+        if let Some(role) = role {
+            body["role"] = json!(role);
         }
         self.answer(Method::POST, &["keys"], Some(body)).await
     }
@@ -2935,9 +2935,9 @@ impl Client {
         self.list(&["keys"], &parameters).await
     }
 
-    /// Replaces an operator key's level.
-    pub async fn set_key_access(&self, id: i64, level: Level) -> Result<(), Error> {
-        let body = json!({"level": level});
+    /// Replaces an operator key's role.
+    pub async fn set_key_access(&self, id: i64, role: Role) -> Result<(), Error> {
+        let body = json!({"role": role});
         self.done(
             Method::PUT,
             &["keys", &id.to_string(), "access"],
@@ -2962,10 +2962,10 @@ impl Client {
         self.list(&["people"], &page.query()).await
     }
 
-    /// Sets a person's level in IoF, so sign-in no longer takes it from the identity
+    /// Sets a person's role in IoF, so sign-in no longer takes it from the identity
     /// provider.
-    pub async fn set_person_access(&self, id: i64, level: Level) -> Result<(), Error> {
-        let body = json!({"level": level});
+    pub async fn set_person_access(&self, id: i64, role: Role) -> Result<(), Error> {
+        let body = json!({"role": role});
         self.done(
             Method::PUT,
             &["people", &id.to_string(), "access"],

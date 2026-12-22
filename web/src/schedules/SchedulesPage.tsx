@@ -21,7 +21,7 @@ import { act, barred, duration, isLive, liveFirst, rule, STATES, why, type Sched
 
 export type Ask = (schedule: Schedule, change: Change) => void;
 
-/** Whether the person's level lets them set the schedule's flag where the schedule does. */
+/** Whether the person's role lets them set the schedule's flag where the schedule does. */
 const maySet = (session: Session, { group }: Schedule) => may(session, group === null ? "flags.set-all" : "flags.set");
 
 /** The schedule's steps in order, with the one it is at. */
@@ -66,15 +66,15 @@ export function Steps({ schedule }: { schedule: Schedule }) {
  * offered no Resume, which the plugin would refuse. */
 export function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
   const sets = maySet(session, schedule);
-  // A member changes only the flags they own, and a paused schedule resumes only on a flag
+  // An editor changes only the flags they own, and a paused schedule resumes only on a flag
   // that may take a step, which the flag says.
-  const member = session.level === "member";
+  const editor = session.role === "editor";
   const paused = schedule.state === "paused";
   const flag = useQuery({
     ...flagQuery(schedule.flag, project),
-    enabled: sets && (member || paused),
+    enabled: sets && (editor || paused),
   });
-  if (!sets || (member && !flag.data?.owned)) return null;
+  if (!sets || (editor && !flag.data?.owned)) return null;
   const held = !flag.data || barred(flag.data) !== undefined;
   const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (

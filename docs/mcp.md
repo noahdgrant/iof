@@ -22,16 +22,16 @@ Each action of the [operator API](../design/server.md#operator-api) is a tool of
 
 ### 1. Give the agent a key of its own
 
-The agent can do what its key can, and the change log names the key. Make one with the least [level](../design/roles.md#levels) that does the job. A viewer reads and changes nothing:
+The agent can do what its key can, and the change log names the key. Make one with the least [role](../design/roles.md#roles) that does the job. A viewer reads and changes nothing:
 
 ```sh
 iof key create agent viewer
 ```
 
-A member creates flags and changes only those it owns:
+An editor creates flags and changes only those it owns:
 
 ```sh
-iof key create agent member
+iof key create agent editor
 ```
 
 The command prints the key once.

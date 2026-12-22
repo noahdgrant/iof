@@ -126,7 +126,7 @@ export function AddOwner({ flag, session, project, csrf, onClose }: Context & { 
         })
       }
     >
-      <p className="mb-3 text-ink-muted">An owner can change the flag as a member, who changes only the flags they or their teams own.</p>
+      <p className="mb-3 text-ink-muted">An owner can change the flag as an editor, who changes only the flags they or their teams own.</p>
       <fieldset className="mb-3 flex flex-wrap gap-4">
         <legend className="sr-only">Kind of owner</legend>
         {(["team", "person", "key"] as const).map((each) => (

@@ -209,8 +209,8 @@ def test_the_switch_is_for_those_who_may_change_the_flag_for_every_device(app, s
     for name in ["new-ui on", "fast-boot on"]:
         expect(switch.and_(app.page.get_by_label(name, exact=True))).to_be_disabled()
 
-    # A member changes only the flags they own.
-    app.give(VIEWER, "member")
+    # An editor changes only the flags they own.
+    app.give(VIEWER, "editor")
     app.listed()
     expect(switch.and_(app.page.get_by_label("new-ui on", exact=True))).to_be_enabled()
     expect(switch.and_(app.page.get_by_label("fast-boot on", exact=True))).to_be_disabled()
@@ -268,7 +268,7 @@ def test_only_those_who_may_narrow_a_flag_s_limits_can_choose_it(app, seeded):
     app.listed()
     expect(boxes).to_have_count(0)
 
-    app.give(VIEWER, "member")
+    app.give(VIEWER, "editor")
     app.listed()
     expect(app.page.get_by_label("Choose new-ui", exact=True)).to_be_enabled()
     expect(app.page.get_by_label("Choose fast-boot", exact=True)).to_be_disabled()

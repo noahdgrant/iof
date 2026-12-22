@@ -16,7 +16,7 @@ use tower::ServiceExt;
 
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
@@ -62,7 +62,7 @@ impl Fleet {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let admin = Level::ProjectAdmin;
+        let admin = Role::ProjectAdmin;
         let (_, alice) = keys::create(
             &mut connection,
             "alice",
@@ -512,9 +512,9 @@ async fn a_group_is_removed_only_when_nothing_names_it() {
     );
     fleet.set("groups/beta", "unset").await;
 
-    // A member removes none.
-    let member = json!({"name": "bob", "kind": "operator", "level": "member"});
-    let bob = fleet.done(Method::POST, "/v1/keys", member).await;
+    // An editor removes none.
+    let editor = json!({"name": "bob", "kind": "operator", "role": "editor"});
+    let bob = fleet.done(Method::POST, "/v1/keys", editor).await;
     let bob_key = bob["key"].as_str().unwrap();
     let (status, answer) = fleet
         .call_as(bob_key, Method::DELETE, "/v1/groups/beta", None)

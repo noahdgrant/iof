@@ -98,7 +98,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     edit(app, "Grant")
     dialog.get_by_label("default").check()
     # It asks for reports, which is a project admin's.
-    dialog.get_by_label("Level").select_option("project_admin")
+    dialog.get_by_label("Role").select_option("project_admin")
     dialog.get_by_label("flag.disabled").check()
     dialog.get_by_label("Storage").fill("64 KB")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
@@ -125,7 +125,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     granted = section(app, "Grant")
     for says in [
         "Projectsdefault",
-        "LevelProject admin",
+        "RoleProject admin",
         "Storage64 KiB",
         "Clock and timersYes",
         "api.example.net, tickets.example.net:8443",
@@ -244,7 +244,7 @@ def test_a_form_says_that_what_it_replaces_changed_meanwhile(app, seeded, compon
     app.confirm("Install")
     app.heading("example")
     for title, path, change in [
-        ("Grant", "grant", {"projects": ["default"], "level": "viewer"}),
+        ("Grant", "grant", {"projects": ["default"], "role": "viewer"}),
         ("Settings", "settings", {"settings": {"group": "lab"}}),
         ("Limits", "limits", {"call_timeout_ms": 400}),
     ]:

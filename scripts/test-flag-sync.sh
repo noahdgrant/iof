@@ -71,9 +71,9 @@ EOF
   sed -n 's/.*serving \(http:[^ ]*\).*/\1/p' "$dir/iof-server.log" | head -n 1 >"$dir/url"
   [ -s "$dir/url" ] || fail "iof-server did not say where it serves: $(cat "$dir/iof-server.log")"
 
-  # The firmware's CI has a member's key, which creates flags and changes only its own
+  # The firmware's CI has an editor's key, which creates flags and changes only its own
   # (docs/ci.md).
-  admin key create firmware-ci member | jq -r .key >"$dir/ci-key"
+  admin key create firmware-ci editor | jq -r .key >"$dir/ci-key"
   # A flag the firmware has had, one closed as kept that it still declares, and one it no
   # longer declares.
   for flag in shipped kept-one old-one; do

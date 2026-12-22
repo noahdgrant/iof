@@ -2,7 +2,7 @@
 //! way. See "Sign-in" in `design/ui.md`.
 //!
 //! A person is known by the issuer and subject of their ID token. A person with a live
-//! session is a caller like an operator key, with a level in each project, so the operator
+//! session is a caller like an operator key, with a role in each project, so the operator
 //! API checks them the same way. Session tokens are returned once and only their SHA-256
 //! fingerprints are stored, as with keys.
 
@@ -14,7 +14,7 @@ use crate::config::Mapping;
 use crate::database::Bit;
 use crate::keys::{Caller, Holder, Kind};
 use crate::oidc::Identity;
-use crate::roles::Level;
+use crate::roles::Role;
 use crate::teams;
 
 /// A person as an admin lists them.
@@ -24,8 +24,8 @@ pub struct Listed {
     pub issuer: String,
     pub subject: String,
     pub name: String,
-    pub level: Option<Level>,
-    /// `provider` when each sign-in sets the level from the identity provider's groups,
+    pub role: Option<Role>,
+    /// `provider` when each sign-in sets the role from the identity provider's groups,
     /// `iof` when a project admin sets it.
     pub access_from: &'static str,
     pub first_sign_in: i64,
@@ -39,7 +39,7 @@ pub struct Listed {
 pub enum Error {
     /// No person has this ID.
     NotFound(i64),
-    /// The person manages the server, so no project's level of theirs can be set.
+    /// The person manages the server, so no project's role of theirs can be set.
     SystemAdmin(i64),
     Database(String),
 }
@@ -79,7 +79,7 @@ fn mapped<'a>(
 }
 
 /// Records a sign-in and returns the person's ID. A new person takes their access from
-/// the provider when `map` has entries, and otherwise starts with no level until a project
+/// the provider when `map` has entries, and otherwise starts with no role until a project
 /// admin gives them one. In each project where a person's access comes from the provider, they
 /// get it again from `map` at each sign-in. Teams linked to a provider group take the
 /// person in or let them go. `now` is Unix milliseconds.
@@ -135,15 +135,15 @@ pub async fn sign_in(
         if set_by != "provider" {
             continue;
         }
-        let level = mapped(map, identity, project, &default).map(|entry| entry.level);
+        let role = mapped(map, identity, project, &default).map(|entry| entry.role);
         sqlx::query(
-            "INSERT INTO person_access (person, project, level, access_from)
+            "INSERT INTO person_access (person, project, role, access_from)
              VALUES ($1, $2, $3, 'provider')
-             ON CONFLICT (person, project) DO UPDATE SET level = excluded.level",
+             ON CONFLICT (person, project) DO UPDATE SET role = excluded.role",
         )
         .bind(id)
         .bind(project)
-        .bind(level.map(Level::as_str))
+        .bind(role.map(Role::as_str))
         .execute(&mut *transaction)
         .await
         .map_err(database)?;
@@ -189,7 +189,7 @@ pub async fn session(
     session_in(connection, token, &project, now).await
 }
 
-/// The person whose session `token` is, while it has not expired, with the level they have
+/// The person whose session `token` is, while it has not expired, with the role they have
 /// in `project`. A system admin is a project admin there whatever it is. `now`
 /// is Unix milliseconds. Expired sessions are deleted as they are met.
 pub async fn session_in(
@@ -203,10 +203,10 @@ pub async fn session_in(
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    /// ID, name, system admin and level.
+    /// ID, name, system admin and role.
     type Row = (i64, String, Bit, Option<String>);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT p.id, p.name, p.system_admin, a.level
+        "SELECT p.id, p.name, p.system_admin, a.role
          FROM sessions s JOIN people p ON p.id = s.person
          LEFT JOIN person_access a ON a.person = p.id AND a.project = $2
              AND $2 IN (SELECT name FROM projects)
@@ -217,19 +217,19 @@ pub async fn session_in(
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let Some((id, name, Bit(system_admin), level)) = row else {
+    let Some((id, name, Bit(system_admin), role)) = row else {
         return Ok(None);
     };
-    let level = if system_admin {
-        Some(Level::ProjectAdmin)
+    let role = if system_admin {
+        Some(Role::ProjectAdmin)
     } else {
-        level.as_deref().and_then(Level::named)
+        role.as_deref().and_then(Role::named)
     };
     Ok(Some(Caller {
         id,
         name,
         kind: Kind::Operator,
-        level,
+        role,
         holder: Holder::Person,
         project: project.to_owned(),
         system_admin,
@@ -296,7 +296,7 @@ pub async fn take_sign_in(
         .map_err(database)
 }
 
-/// Every person, ordered by ID, with the level each has in `project`. A system admin is a
+/// Every person, ordered by ID, with the role each has in `project`. A system admin is a
 /// project admin there.
 pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Listed>, Error> {
     type Row = (
@@ -314,7 +314,7 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
         .await
         .map_err(database)?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.id, p.issuer, p.subject, p.name, a.level,
+        "SELECT p.id, p.issuer, p.subject, p.name, a.role,
                 coalesce(a.access_from, CASE WHEN $1 = $2 THEN p.access_from ELSE 'provider' END),
                 p.first_sign_in, p.last_sign_in, p.system_admin
          FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = $1
@@ -328,19 +328,19 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
     Ok(rows
         .into_iter()
         .map(
-            |(id, issuer, subject, name, level, from, first, last, system)| {
+            |(id, issuer, subject, name, role, from, first, last, system)| {
                 let system = bool::from(system);
-                let level = if system {
-                    Some(Level::ProjectAdmin)
+                let role = if system {
+                    Some(Role::ProjectAdmin)
                 } else {
-                    level.as_deref().and_then(Level::named)
+                    role.as_deref().and_then(Role::named)
                 };
                 Listed {
                     id,
                     issuer,
                     subject,
                     name,
-                    level,
+                    role,
                     access_from: if from == "provider" {
                         "provider"
                     } else {
@@ -355,12 +355,12 @@ pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<L
         .collect())
 }
 
-/// Sets the person's level in `project`, so sign-in leaves it alone there from now on.
+/// Sets the person's role in `project`, so sign-in leaves it alone there from now on.
 pub async fn set_access(
     connection: &mut AnyConnection,
     project: &str,
     id: i64,
-    level: Level,
+    role: Role,
 ) -> Result<(), Error> {
     let system_admin: Option<Bit> =
         sqlx::query_scalar("SELECT system_admin FROM people WHERE id = $1")
@@ -373,13 +373,13 @@ pub async fn set_access(
         return Err(Error::SystemAdmin(id));
     }
     sqlx::query(
-        "INSERT INTO person_access (person, project, level, access_from)
+        "INSERT INTO person_access (person, project, role, access_from)
          VALUES ($1, $2, $3, 'iof')
-         ON CONFLICT (person, project) DO UPDATE SET level = excluded.level, access_from = 'iof'",
+         ON CONFLICT (person, project) DO UPDATE SET role = excluded.role, access_from = 'iof'",
     )
     .bind(id)
     .bind(project)
-    .bind(level.as_str())
+    .bind(role.as_str())
     .execute(connection)
     .await
     .map_err(database)?;

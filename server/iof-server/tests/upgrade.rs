@@ -14,7 +14,7 @@ use tower::ServiceExt;
 use iof_server::config::Mapping;
 use iof_server::keys::{self, Kind};
 use iof_server::oidc::Identity;
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::{api, database, people, teams};
 
 /// A data file as the release before projects left it: the first five migrations, which
@@ -186,29 +186,29 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
         .unwrap();
     assert_eq!(next, 3);
     // The admin key with no limits manages the server; the one limited to groups becomes a
-    // viewer, and the connector key has no level.
-    for (name, kind, level, system_admin) in [
-        ("boss", Kind::Operator, Some(Level::ProjectAdmin), true),
-        ("lab-boss", Kind::Operator, Some(Level::Viewer), false),
+    // viewer, and the connector key has no role.
+    for (name, kind, role, system_admin) in [
+        ("boss", Kind::Operator, Some(Role::ProjectAdmin), true),
+        ("lab-boss", Kind::Operator, Some(Role::Viewer), false),
         ("lwm2m", Kind::Connector, None, false),
     ] {
         let caller = keys::authenticate(&mut connection, &format!("token-of-{name}"), kind)
             .await
             .unwrap();
         assert_eq!(
-            (caller.project.as_str(), caller.level, caller.system_admin),
-            ("default", level, system_admin),
+            (caller.project.as_str(), caller.role, caller.system_admin),
+            ("default", role, system_admin),
             "{name}"
         );
     }
     // So does an admin an admin made, and not one the identity provider's groups made.
     let listed = people::list(&mut connection, "default").await.unwrap();
-    let access: Vec<(&str, Option<Level>, bool, &str)> = listed
+    let access: Vec<(&str, Option<Role>, bool, &str)> = listed
         .iter()
         .map(|person| {
             (
                 person.name.as_str(),
-                person.level,
+                person.role,
                 person.system_admin,
                 person.access_from,
             )
@@ -217,9 +217,9 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
     assert_eq!(
         access,
         [
-            ("Ada", Some(Level::ProjectAdmin), true, "iof"),
-            ("Vic", Some(Level::Viewer), false, "iof"),
-            ("Pia", Some(Level::ProjectAdmin), false, "provider"),
+            ("Ada", Some(Role::ProjectAdmin), true, "iof"),
+            ("Vic", Some(Role::Viewer), false, "iof"),
+            ("Pia", Some(Role::ProjectAdmin), false, "provider"),
         ]
     );
     // A session carries on.
@@ -228,17 +228,17 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        (vic.name.as_str(), vic.level, vic.project.as_str()),
-        ("Vic", Some(Level::Viewer), "default")
+        (vic.name.as_str(), vic.role, vic.project.as_str()),
+        ("Vic", Some(Role::Viewer), "default")
     );
-    // A level an admin set before the upgrade is the default project's alone: the identity
+    // A role an admin set before the upgrade is the default project's alone: the identity
     // provider's map gives Vic one in a project made since.
     iof_server::projects::create(&mut connection, "lab", 5)
         .await
         .unwrap();
     let map = ["default", "lab"].map(|project| Mapping {
         provider_group: "staff".to_owned(),
-        level: Level::Member,
+        role: Role::Editor,
         project: Some(project.to_owned()),
     });
     let identity = Identity {
@@ -249,19 +249,19 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
     people::sign_in(&mut connection, "i", &identity, &map, 6)
         .await
         .unwrap();
-    for (project, level) in [("default", Level::Viewer), ("lab", Level::Member)] {
+    for (project, role) in [("default", Role::Viewer), ("lab", Role::Editor)] {
         let vic = people::session_in(&mut connection, "vics-session", project, 7)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(vic.level, Some(level), "{project}");
+        assert_eq!(vic.role, Some(role), "{project}");
     }
     // A live key's name is still taken, and the same name is free in another project.
     let again = keys::create(
         &mut connection,
         "lab-boss",
         Kind::Operator,
-        Some(Level::Viewer),
+        Some(Role::Viewer),
         "test",
         5,
     )

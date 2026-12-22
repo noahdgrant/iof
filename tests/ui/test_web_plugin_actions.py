@@ -15,7 +15,7 @@ def probe_on(seeded, component):
     """The probe plugin installed, granted the default project and on."""
     wasm = component.with_name("iof_plugin_probe.wasm").read_bytes()
     seeded.api("POST", "/v1/plugins", {"name": "probe", "component": base64.b64encode(wasm).decode()})
-    seeded.api("PUT", "/v1/plugins/probe/grant", {"projects": ["default"], "level": "project_admin"})
+    seeded.api("PUT", "/v1/plugins/probe/grant", {"projects": ["default"], "role": "project_admin"})
     seeded.api("PUT", "/v1/plugins/probe/enabled", {"enabled": True})
     return seeded
 

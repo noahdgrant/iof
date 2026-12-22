@@ -31,14 +31,14 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Fleet",
     pages: [
       { to: "/devices", label: "Devices" },
-      { to: "/device-fields", label: "Device fields", shown: ({ level }) => level !== null },
+      { to: "/device-fields", label: "Device fields", shown: ({ role }) => role !== null },
       { to: "/groups", label: "Groups" },
     ],
   },
   {
     heading: "Govern",
     pages: [
-      { to: "/standards", label: "Standards", shown: ({ level }) => level !== null },
+      { to: "/standards", label: "Standards", shown: ({ role }) => role !== null },
       { to: "/history", label: "History", shown: (session) => may(session, "change-log.read") },
       { to: "/access", label: "Access", shown: (session) => may(session, "people.manage") || may(session, "keys.manage") },
       { to: "/teams", label: "Teams" },

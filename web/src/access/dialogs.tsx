@@ -1,24 +1,24 @@
-/** The changes to who may do what: a person's or a key's level, making and revoking keys,
+/** The changes to who may do what: a person's or a key's role, making and revoking keys,
  * and who is a system admin. */
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { answered, operator, type Level, type Session } from "../api/client.ts";
+import { answered, operator, type Role, type Session } from "../api/client.ts";
 import type { components } from "../api/schema";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
-import { levelWords } from "../lib/person.ts";
-import { LEVELS, type Holder, type Key, type Person } from "./describe.ts";
+import { roleWords } from "../lib/person.ts";
+import { ROLES, type Holder, type Key, type Person } from "./describe.ts";
 
 type Asked = Context & { session: Session };
 
-/** The three levels of a project, each with what it may do, all shown. */
-export function LevelChoice({ level, onPick }: { level: Level | undefined; onPick: (level: Level) => void }) {
+/** The three roles of a project, each with what it may do, all shown. */
+export function RoleChoice({ role, onPick }: { role: Role | undefined; onPick: (role: Role) => void }) {
   const name = useId();
   return (
     <fieldset className="mb-3 grid gap-2">
-      <legend className="mb-1 text-xs text-ink-muted">Level</legend>
-      {(Object.entries(LEVELS) as [Level, { says: string }][]).map(([each, { says }], index) => (
+      <legend className="mb-1 text-xs text-ink-muted">Role</legend>
+      {(Object.entries(ROLES) as [Role, { says: string }][]).map(([each, { says }], index) => (
         <label
           key={each}
           className="flex cursor-pointer gap-2.5 rounded-lg border border-line p-2.5 hover:border-primary has-checked:border-primary has-checked:bg-surface-hover has-checked:ring-1 has-checked:ring-primary"
@@ -27,15 +27,15 @@ export function LevelChoice({ level, onPick }: { level: Level | undefined; onPic
             type="radio"
             name={name}
             className="mt-1 self-start accent-primary"
-            data-start={(level === undefined ? index === 0 : level === each) || undefined}
+            data-start={(role === undefined ? index === 0 : role === each) || undefined}
             aria-labelledby={`${name}-${each}`}
             aria-describedby={`${name}-${each}-says`}
-            checked={level === each}
+            checked={role === each}
             onChange={() => onPick(each)}
           />
           <span>
             <b id={`${name}-${each}`} className="block font-semibold">
-              {levelWords(each)}
+              {roleWords(each)}
             </b>
             <span id={`${name}-${each}-says`} className="block text-xs text-ink-muted">
               {says}
@@ -47,7 +47,7 @@ export function LevelChoice({ level, onPick }: { level: Level | undefined; onPic
   );
 }
 
-/** The level `holder` has now, which its row may no longer be on the page to say. */
+/** The role `holder` has now, which its row may no longer be on the page to say. */
 function useLast(kind: "person" | "key", holder: Holder & { id: number; name: string }, project: string | undefined) {
   const query = { q: holder.name };
   const { data } = useQuery({
@@ -62,27 +62,27 @@ function useLast(kind: "person" | "key", holder: Holder & { id: number; name: st
     },
   });
   const now = data === undefined ? holder : data;
-  return now && { level: now.level };
+  return now && { role: now.role };
 }
 
-/** Sets the level of a person or a key in the project, starting with the one it has. */
+/** Sets the role of a person or a key in the project, starting with the one it has. */
 export function SetAccess({ person, operatorKey, project, csrf, onClose }: Asked & { person?: Person; operatorKey?: Key }) {
   const holder = (person ?? operatorKey)!;
-  const [level, setLevel] = useState<Level | undefined>(holder.level ?? undefined);
+  const [role, setRole] = useState<Role | undefined>(holder.role ?? undefined);
   const last = useLast(person ? "person" : "key", holder, project);
-  const at = { params: { path: { id: holder.id } }, headers: { "X-IoF-CSRF": csrf }, body: { level: level! } };
+  const at = { params: { path: { id: holder.id } }, headers: { "X-IoF-CSRF": csrf }, body: { role: role! } };
   return (
     <ChangeDialog
       title={`Set the access of ${holder.name}`}
       project={project}
       onClose={onClose}
       label="Save"
-      ready={level !== undefined && level !== holder.level}
+      ready={role !== undefined && role !== holder.role}
       replaces={last}
       change={() => (person ? operator(project).PUT("/v1/people/{id}/access", at) : operator(project).PUT("/v1/keys/{id}/access", at))}
     >
-      <LevelChoice level={level} onPick={setLevel} />
-      {person?.access_from === "provider" && person.level !== null && (
+      <RoleChoice role={role} onPick={setRole} />
+      {person?.access_from === "provider" && person.role !== null && (
         <p className="text-warn">Their access comes from the identity provider. Once set here, signing in no longer changes it.</p>
       )}
     </ChangeDialog>
@@ -100,17 +100,17 @@ const KINDS: Record<Kind, { label: string; says: string }> = {
 export function CreateKey({ project, csrf, onClose, onMade }: Asked & { onMade: (made: components["schemas"]["NewKeyCreated"]) => void }) {
   const [typed, setTyped] = useState("");
   const [kind, setKind] = useState<Kind>("operator");
-  const [level, setLevel] = useState<Level>();
+  const [role, setRole] = useState<Role>();
   const name = typed.trim();
   const kinds: Kind[] = ["operator", "connector"];
-  const body = kind === "operator" ? { name, kind, level: level! } : { name, kind };
+  const body = kind === "operator" ? { name, kind, role: role! } : { name, kind };
   return (
     <ChangeDialog<components["schemas"]["NewKeyCreated"]>
       title="Create key"
       project={project}
       onClose={onClose}
       label="Create"
-      ready={name !== "" && (kind !== "operator" || level !== undefined)}
+      ready={name !== "" && (kind !== "operator" || role !== undefined)}
       change={() => operator(project).POST("/v1/keys", { headers: { "X-IoF-CSRF": csrf }, body })}
       onSecret={onMade}
     >
@@ -135,7 +135,7 @@ export function CreateKey({ project, csrf, onClose, onMade }: Asked & { onMade: 
         </select>
       </Labelled>
       <p className="mb-3 text-xs text-ink-muted">{KINDS[kind].says}</p>
-      {kind === "operator" && <LevelChoice level={level} onPick={setLevel} />}
+      {kind === "operator" && <RoleChoice role={role} onPick={setRole} />}
     </ChangeDialog>
   );
 }
@@ -179,7 +179,7 @@ export function SetSystemAdmin({ person, project, csrf, onClose }: Asked & { per
       <p>
         {made
           ? "They are a project admin in every project, and manage the server: its projects, its plugins and who is a system admin."
-          : "They keep the level they were given in each project, and have none where they were given none."}
+          : "They keep the role they were given in each project, and have none where they were given none."}
       </p>
     </ChangeDialog>
   );

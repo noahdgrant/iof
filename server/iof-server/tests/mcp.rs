@@ -1,5 +1,5 @@
 //! The MCP server at `/mcp`, used by the official MCP client over HTTP against the routes
-//! the server serves, with keys of differing levels (IOF-227 to IOF-229). Each
+//! the server serves, with keys of differing roles (IOF-227 to IOF-229). Each
 //! test has its own server and database.
 
 use iof_server_test_support::database as test_database;
@@ -18,7 +18,7 @@ use sqlx::AnyPool;
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::plugins::{Options, Plugins};
-use iof_server::roles::Level;
+use iof_server::roles::Role;
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
@@ -71,15 +71,15 @@ impl Server {
             pool,
             admin: String::new(),
         };
-        server.admin = server.key("alice", Level::ProjectAdmin).await;
+        server.admin = server.key("alice", Role::ProjectAdmin).await;
         server
     }
 
     /// A new operator key of the default project.
-    async fn key(&self, name: &str, level: Level) -> String {
+    async fn key(&self, name: &str, role: Role) -> String {
         let mut connection = self.pool.acquire().await.unwrap();
         let kind = keys::Kind::Operator;
-        keys::create(&mut connection, name, kind, Some(level), "test", 0)
+        keys::create(&mut connection, name, kind, Some(role), "test", 0)
             .await
             .unwrap()
             .1
@@ -200,7 +200,7 @@ async fn a_read_answers_what_the_api_answers() {
 #[tokio::test]
 async fn a_change_is_made_and_logged_under_the_key() {
     let server = Server::start().await;
-    let bot = server.key("release-bot", Level::Member).await;
+    let bot = server.key("release-bot", Role::Editor).await;
     let client = server.connect(&bot, None).await;
     done(
         &client,
@@ -276,9 +276,9 @@ async fn one_setting_is_given_to_many_flags_after_a_dry_run() {
 }
 
 #[tokio::test]
-async fn a_level_without_the_permission_is_refused_with_what_it_needed() {
+async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
     let server = Server::start().await;
-    let viewer = server.key("dashboard", Level::Viewer).await;
+    let viewer = server.key("dashboard", Role::Viewer).await;
     let client = server.connect(&viewer, None).await;
     let refusal = refused(
         &client,
@@ -295,13 +295,13 @@ async fn a_level_without_the_permission_is_refused_with_what_it_needed() {
     );
 }
 
-/// IOF-400: only a project admin manages standing exclusions, and every level reads them.
+/// IOF-400: only a project admin manages standing exclusions, and every role reads them.
 #[tokio::test]
-async fn a_member_is_refused_a_standing_exclusion() {
+async fn an_editor_is_refused_a_standing_exclusion() {
     let server = Server::start().await;
     let admin = server.connect(&server.admin, None).await;
     done(&admin, "createGroup", json!({"body": {"name": "lab"}})).await;
-    let operator = server.key("release-bot", Level::Member).await;
+    let operator = server.key("release-bot", Role::Editor).await;
     let client = server.connect(&operator, None).await;
 
     let why = json!({"group": "lab", "body": {"why": "no new behaviour"}});
@@ -324,12 +324,12 @@ async fn a_member_is_refused_a_standing_exclusion() {
 }
 
 #[tokio::test]
-async fn a_member_changes_only_the_flags_it_owns() {
+async fn an_editor_changes_only_the_flags_it_owns() {
     let server = Server::start().await;
     let admin = server.connect(&server.admin, None).await;
     done(&admin, "createFlag", json!({"body": {"name": "dark-mode"}})).await;
-    let member = server.key("beta-bot", Level::Member).await;
-    let client = server.connect(&member, None).await;
+    let editor = server.key("beta-bot", Role::Editor).await;
+    let client = server.connect(&editor, None).await;
     done(
         &client,
         "createFlag",
@@ -352,7 +352,7 @@ async fn a_member_changes_only_the_flags_it_owns() {
     assert_eq!(refusal["status"], 403);
     assert_eq!(
         refusal["error"],
-        "this needs ownership of the flag \"dark-mode\", and the key \"beta-bot\" is a member, \
+        "this needs ownership of the flag \"dark-mode\", and the key \"beta-bot\" is an editor, \
          who changes only the flags they or their teams own"
     );
 }
@@ -426,7 +426,7 @@ async fn a_request_without_a_live_operator_key_is_refused() {
 #[tokio::test]
 async fn a_revoked_key_is_refused_at_its_next_request() {
     let server = Server::start().await;
-    let bot = server.key("release-bot", Level::Member).await;
+    let bot = server.key("release-bot", Role::Editor).await;
     let client = server.connect(&bot, None).await;
     done(&client, "listFlags", json!({})).await;
     server
@@ -809,20 +809,20 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("retry", json!({"name": "f", "body": {"device": "pump-3"}})).await;
     let key = run(
         "createKey",
-        json!({"body": {"name": "k", "kind": "operator", "level": "viewer"}}),
+        json!({"body": {"name": "k", "kind": "operator", "role": "viewer"}}),
     )
     .await["id"]
         .clone();
     run("listKeys", json!({})).await;
     run(
         "setKeyAccess",
-        json!({"id": key, "body": {"level": "project_admin"}}),
+        json!({"id": key, "body": {"role": "project_admin"}}),
     )
     .await;
     run("listPeople", json!({})).await;
     run(
         "setPersonAccess",
-        json!({"id": person, "body": {"level": "viewer"}}),
+        json!({"id": person, "body": {"role": "viewer"}}),
     )
     .await;
     run(
@@ -1030,7 +1030,7 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     });
     done(&client, "installPlugin", json!({"body": installed})).await;
     let grant = json!({
-        "projects": ["default"], "level": "project_admin", "clock": true, "storage_bytes": 1_048_576,
+        "projects": ["default"], "role": "project_admin", "clock": true, "storage_bytes": 1_048_576,
         "events": ["flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled"],
     });
     let name = "rollout-schedules";
@@ -1175,7 +1175,7 @@ async fn the_lookup_plugins_actions_are_tools_a_project_admin_alone_may_call() {
     });
     done(&client, "installPlugin", json!({"body": installed})).await;
     let grant = json!({
-        "projects": ["default"], "level": "viewer", "clock": true, "storage_bytes": 1_048_576,
+        "projects": ["default"], "role": "viewer", "clock": true, "storage_bytes": 1_048_576,
         "hosts": [service.address().to_string()],
         "field_source": {"timeout_ms": 5000, "max_concurrent": 2},
     });
@@ -1238,11 +1238,11 @@ async fn the_lookup_plugins_actions_are_tools_a_project_admin_alone_may_call() {
     );
     let neither = refused(&admin, "lookup__changed", json!({})).await;
     assert_eq!(neither["status"], 400, "{neither}");
-    for (name, level, called) in [
-        ("eve", Level::Viewer, "a viewer"),
-        ("bea", Level::Member, "a member"),
+    for (name, role, called) in [
+        ("eve", Role::Viewer, "a viewer"),
+        ("bea", Role::Editor, "an editor"),
     ] {
-        let key = server.key(name, level).await;
+        let key = server.key(name, role).await;
         let client = server.connect(&key, None).await;
         for (tool, arguments) in [
             ("lookup__try", json!({"device": "d1"})),
@@ -1419,7 +1419,7 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     let installed = json!({"name": "watch", "component": component,
                            "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     done(&client, "installPlugin", json!({"body": installed})).await;
-    let grant = json!({"projects": ["default"], "level": "project_admin"});
+    let grant = json!({"projects": ["default"], "role": "project_admin"});
     done(
         &client,
         "setPluginGrant",
@@ -1433,7 +1433,7 @@ async fn each_action_of_a_plugin_on_in_the_project_is_a_tool_with_its_input() {
     )
     .await;
     done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
-    let operator = server.key("oli", Level::ProjectAdmin).await;
+    let operator = server.key("oli", Role::ProjectAdmin).await;
     let client = server.connect(&operator, None).await;
 
     let tools = client.list_all_tools().await.unwrap();
@@ -1530,7 +1530,7 @@ async fn an_attachment_is_set_through_its_tool_and_a_refused_value_says_why() {
     let installed = json!({"name": "watch", "component": component,
                            "memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     done(&client, "installPlugin", json!({"body": installed})).await;
-    let grant = json!({"projects": ["default"], "level": "project_admin"});
+    let grant = json!({"projects": ["default"], "role": "project_admin"});
     let granted = json!({"name": "watch", "body": grant});
     done(&client, "setPluginGrant", granted).await;
     let enabled = json!({"name": "watch", "body": {"enabled": true}});

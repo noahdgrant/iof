@@ -7,7 +7,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import turn_on_schedules
-from people import MEMBER, VIEWER
+from people import EDITOR, VIEWER
 from server import ON_TRIAL, REVERTED
 
 
@@ -234,7 +234,7 @@ def test_a_standing_exclusion_is_removed_once_the_decision_hooks_allow_it(app, s
     expect(log.get_by_role("link", name="lab", exact=True).first).to_be_visible()
 
 
-def test_anyone_with_a_level_reads_the_page_and_only_a_project_admin_changes_or_sees_the_hooks(app, seeded):
+def test_anyone_with_a_role_reads_the_page_and_only_a_project_admin_changes_or_sees_the_hooks(app, seeded):
     seeded.api("PUT", "/v1/standing-exclusions/lab", {"why": "Bench rigs run test firmware"})
     seeded.api("POST", "/v1/decision-hooks", {"url": "https://review.example.net/iof", "timeout_ms": 5000, "on_no_answer": "deny"})
     sign_in(app, person=VIEWER)
@@ -253,8 +253,8 @@ def test_anyone_with_a_level_reads_the_page_and_only_a_project_admin_changes_or_
     expect(part(app, "Schedule templates")).to_have_count(0)
     app.check("viewer")
 
-    # A member reads the same, and changes none of it.
-    app.give(VIEWER, "member")
+    # An editor reads the same, and changes none of it.
+    app.give(VIEWER, "editor")
     expect(exclusions).to_contain_text("Bench rigs run test firmware")
     expect(row(app, "Standing exclusions", "lab")).to_contain_text("2 flags")
     app.settle()
@@ -268,10 +268,10 @@ def test_anyone_with_a_level_reads_the_page_and_only_a_project_admin_changes_or_
     expect(row(app, "Approval", "https://review.example.net/iof")).to_contain_text("Refuse the change")
 
 
-def test_a_member_reads_the_standards_and_changes_none(app, seeded):
+def test_an_editor_reads_the_standards_and_changes_none(app, seeded):
     seeded.api("PUT", "/v1/standing-exclusions/lab", {"why": "Bench rigs run test firmware"})
     seeded.api("POST", "/v1/decision-hooks", {"url": "https://review.example.net/iof", "timeout_ms": 5000, "on_no_answer": "deny"})
-    sign_in(app, person=MEMBER)
+    sign_in(app, person=EDITOR)
     exclusions, approval = part(app, "Standing exclusions"), part(app, "Approval")
     expect(exclusions).to_contain_text("Bench rigs run test firmware")
     # Anyone who reads devices is told how many each holds.
@@ -281,4 +281,4 @@ def test_a_member_reads_the_standards_and_changes_none(app, seeded):
     expect(app.button("Remove lab")).to_have_count(0)
     expect(approval).to_contain_text("Only the project's admins see which services approve changes.")
     expect(approval).not_to_contain_text("review.example.net")
-    app.check("member")
+    app.check("editor")

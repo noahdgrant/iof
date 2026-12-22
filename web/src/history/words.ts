@@ -47,8 +47,8 @@ interface Detail {
   match?: Record<string, string>;
   conditions?: Condition[];
   any?: boolean;
-  /** A key's or a person's level: viewer, member or project_admin. */
-  level?: string | null;
+  /** A key's or a person's role: viewer, editor or project_admin. */
+  role?: string | null;
   system_admin?: boolean;
   provider_group?: string | null;
   members?: unknown[];
@@ -98,10 +98,10 @@ function target({ scope, group: to, device: on }: Detail): Phrase {
 
 const listed = (parts: Phrase[]): Phrase => parts.flatMap((part, at) => (at === 0 ? part : [", ", ...part]));
 
-const LEVELS: Record<string, string> = { viewer: "a viewer", member: "a member", project_admin: "a project admin" };
+const ROLES: Record<string, string> = { viewer: "a viewer", editor: "an editor", project_admin: "a project admin" };
 
-/** What a key or a person was given: `made ... <level>`, or no level. */
-const access = (who: Phrase, { level }: Detail): Phrase => (level ? say`made ${who} ${LEVELS[level] ?? level}` : say`gave ${who} no level`);
+/** What a key or a person was given: `made ... <role>`, or no role. */
+const access = (who: Phrase, { role }: Detail): Phrase => (role ? say`made ${who} ${ROLES[role] ?? role}` : say`gave ${who} no role`);
 
 function fields(of: Phrase, { fields = {} }: Detail): Phrase {
   const values = Object.entries(fields).map(([name, value]) => `${name} = ${value}`);
@@ -305,7 +305,7 @@ export const ACTIONS: Record<Action, Words> = {
   create_key: people("Key created", (given) => {
     if (given.kind === "connector") return say`created the connector key ${named(given)}`;
     if (given.system_admin) return say`created the system admin key ${named(given)}`;
-    return given.level ? say`created the key ${named(given)} as ${LEVELS[given.level] ?? given.level}` : say`created the key ${named(given)}`;
+    return given.role ? say`created the key ${named(given)} as ${ROLES[given.role] ?? given.role}` : say`created the key ${named(given)}`;
   }),
   revoke_key: people("Key revoked", (given) => say`revoked the key ${named(given)}`),
   set_key_access: people("Key's access set", (given) => access(say`the key ${named(given)}`, given)),
