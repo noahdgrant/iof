@@ -46,7 +46,7 @@ Another system that wants to know that a flag was disabled or reverted has to po
 |---|---|
 | A slow or failing endpoint never delays a flag change or a check-in | This feature |
 | One program and one data file | Server design, "Architecture" |
-| Every request that changes something takes the server's one database connection in turn | Server design, "State and data" |
+| Every request that changes something takes its turn at the database: on SQLite the server's one connection, on PostgreSQL its project's turn or the install's ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)) | Server design, "State and data" |
 | The operator sets a value that depends on the product, such as a timeout | AGENTS.md, "The consumer decides" |
 
 ## Design

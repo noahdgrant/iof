@@ -110,7 +110,7 @@ A device IoF has never seen gets an empty set that asks for a full report. When 
 
 **Choosing the key.** IoF signs with the newest key ID that its signer offers and the device last reported holding. For a device it hasn't heard from, it uses the newest the signer offers. If that device refuses on signature, its report lists the keys it holds. When they leave out the key the current set is signed with, IoF signs it again with one of them, unless the set was refused for another reason; when the signer offers none of them, IoF offers the device no set and the refusal stays shown.
 
-**Set numbers** only increase. Each is the larger of the last number plus one and the server's Unix time in milliseconds, so numbers keep rising after a reinstall or restored backup if the server's clock is right. IoF takes no number from a report, so a false report can't push numbers ahead. A set refused as older is rebuilt once IoF's numbers have passed the one the device holds.
+**Set numbers** only increase. On SQLite each is the larger of the last number plus one and the server's Unix time in milliseconds. On PostgreSQL they come from a sequence, which starts at the larger of the last number and the clock when it is made and at each move or restore, and rises by one for each set ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)). Either way numbers keep rising after a reinstall or restored backup if the server's clock is right. IoF takes no number from a report, so a false report can't push numbers ahead. A set refused as older is rebuilt once IoF's numbers have passed the one the device holds.
 
 ### Flag states
 

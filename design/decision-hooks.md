@@ -43,7 +43,7 @@ An operator may have rules IoF does not know, such as a release freeze or a tick
 
 | Constraint | Source |
 |---|---|
-| Every request that changes something takes the server's one database connection in turn | Server design, "State and data" |
+| Every request that changes something takes its turn at the database: on SQLite the server's one connection, on PostgreSQL its project's turn or the install's ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)) | Server design, "State and data" |
 | Off is the safe state | AGENTS.md |
 | The operator sets a timeout, and there is no default where a wrong one would be unsafe | AGENTS.md, IOF-223 |
 | A request is given up after `request_timeout_seconds` | Server design, "The edge" |
