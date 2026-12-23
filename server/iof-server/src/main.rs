@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
 use iof_server::config::Transport;
 use iof_server::database::Location;
 use iof_server::install::{self, Database, Settings};
-use iof_server::{api, config::Config, database, keys, server};
+use iof_server::{api, config::Config, database, keys, open_files, server};
 
 /// The IoF server.
 ///
@@ -306,6 +306,7 @@ fn lock(location: &Location) -> Result<Option<File>, String> {
 
 fn serve(config: &Path) -> Result<(), String> {
     let config = Config::load(config)?;
+    open_files::raise();
     let _lock = lock(&config.database)?;
     runtime()?.block_on(async {
         // On PostgreSQL the server migrates as it joins the install.
