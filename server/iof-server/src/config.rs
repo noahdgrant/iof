@@ -22,6 +22,9 @@ use crate::signer::Credential;
 pub struct Config {
     /// The address and port the server listens on.
     pub listen: SocketAddr,
+    /// The address and port of the copy's metrics, over plain HTTP with no key. Without it
+    /// they are not served (IOF-410).
+    pub metrics_listen: Option<SocketAddr>,
     /// Where the state is: the SQLite file `database` names, created when it does not
     /// exist, or the PostgreSQL database of `[postgres]`. The operator sets one of them.
     pub database: Location,
@@ -231,6 +234,7 @@ struct PostgresTable {
 #[serde(deny_unknown_fields)]
 struct File {
     listen: SocketAddr,
+    metrics_listen: Option<SocketAddr>,
     database: Option<PathBuf>,
     postgres: Option<PostgresTable>,
     max_body_bytes: usize,
@@ -368,6 +372,7 @@ impl Config {
         }
         Ok(Self {
             listen: file.listen,
+            metrics_listen: file.metrics_listen,
             database,
             connections,
             max_body_bytes: file.max_body_bytes,

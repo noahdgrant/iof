@@ -36,6 +36,7 @@ use crate::database::{Budget, Location, Pool};
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::made_groups::Through;
+use crate::metrics::{self, Metrics};
 use crate::plugins::{Options, Plugins, source as sources};
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
@@ -505,13 +506,21 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Location::Sqlite(_) => None,
         Location::Postgres(url) => Some(cluster::join(url, &signers).await?),
     };
-    let pool = crate::database::serving_pool(
+    let mut pool = crate::database::serving_pool(
         config.database.clone(),
         Some(config.request_timeout),
         config.connections,
     )
     .await?
     .timed_waits(config.database_wait);
+    let metrics = match config.metrics_listen {
+        Some(address) => {
+            let metrics = Metrics::new(config.request_timeout)?;
+            pool = pool.measured(metrics.waits());
+            Some((metrics, metrics::Endpoint::bind(address).await?))
+        }
+        None => None,
+    };
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
     refuse_a_second_default_signer(&pool, &signers).await?;
     let mapped_projects: Vec<Option<String>> = config
@@ -582,7 +591,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             None
         }
     };
-    let app = App::with_signers(pool, signers)
+    let app = App::with_signers(pool.clone(), signers)
         .mapped_projects(mapped_projects)
         .webhooks(registration)
         .decision_hooks(hooks)
@@ -596,8 +605,11 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    let service = router(routes(app, config.restore_on_enable).merge(ui), config)
-        .into_make_service_with_connect_info::<SocketAddr>();
+    let mut edge = router(routes(app, config.restore_on_enable).merge(ui), config);
+    if let Some((metrics, _)) = &metrics {
+        edge = metrics.counting(edge);
+    }
+    let service = edge.into_make_service_with_connect_info::<SocketAddr>();
     let mut server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     // axum-server leaves the header timeout off, so a client that never finished its
@@ -606,6 +618,18 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .http_builder()
         .http1()
         .header_read_timeout(config.request_timeout);
+    let handle = axum_server::Handle::new();
+    let server = server.handle(handle.clone());
+    let metrics_address = metrics.as_ref().map(|(_, endpoint)| endpoint.address());
+    let ready = |scheme: &str, address| {
+        ready(scheme, address);
+        if let Some(address) = metrics_address {
+            eprintln!("iof-server: metrics on http://{address}/metrics");
+        }
+    };
+    // Served until this function returns, which drops it.
+    let _metrics = metrics
+        .map(|(metrics, endpoint)| endpoint.serve(metrics, pool, plugins.reads().clone(), handle));
     // One copy at a time sends webhooks and runs plugins' events and timers.
     let work = move |running: &mut JoinSet<()>| {
         if let Some(dispatcher) = &dispatcher {
@@ -768,6 +792,7 @@ mod tests {
     fn config(timeout: Duration, limit: RateLimit) -> Config {
         Config {
             listen: "127.0.0.1:0".parse().unwrap(),
+            metrics_listen: None,
             database: Location::Sqlite("iof.db".into()),
             connections: 1,
             max_body_bytes: 100,
