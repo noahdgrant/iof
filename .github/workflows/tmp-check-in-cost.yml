@@ -4,6 +4,7 @@ name: Check-in cost trial
 on:
   push:
     branches: [perf/remember-project-settings]
+    paths: [scripts/tmp-check-in-cost.py]
 permissions:
   contents: read
 defaults:
