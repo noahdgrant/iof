@@ -8,7 +8,7 @@ The CPU each copy's cgroup counted says whether the run measured the copies or t
 
 - The one copy must have been throttled in most of its periods, so that what it answered is a
   copy's ceiling.
-- Three copies answer at most three times what one does. Many more means the one copy
+- The one copy must answer at least half of what each of the three does. Less means it
   collapsed: offered more than it could serve, it spent its CPU on check-ins it refused.
 - Three copies under their quota while PostgreSQL and the harness had CPU to spare fail: then
   something other than CPU, such as a turn they share, limits the copies.
@@ -26,9 +26,10 @@ USAGE = "usage: scripts/capacity-gate.py <one copy's results> <three copies' res
 # Three copies answer at least this many times what one does. A turn shared again holds them
 # under it, with room for a shared runner's noise.
 MARGIN = 1.5
-# Each of several copies answers at most this many times what the one does, with room for a
-# shared runner's noise. Past it, the one answered less than a copy can.
-COLLAPSED = 1.25
+# The one copy collapsed when each of several answers more than this many times what it does.
+# It is offered three times as far past its ceiling as they are, and refusing the rest takes
+# CPU, so it answers less than each of them, but no less than half.
+COLLAPSED = 2
 # A copy is held at its quota when it was throttled in more than this share of its periods.
 THROTTLED = 0.5
 # PostgreSQL and the harness used what the runner had left when they kept this share of the

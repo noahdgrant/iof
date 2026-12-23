@@ -66,11 +66,14 @@ verdict "three under 1.5 times one" 1 "1.33 times one copy's 300.0, under 1.5" \
   "$work/one.json" "$work/slow.json"
 # One copy that collapsed under what it was offered makes three look better, and fails.
 results "$work/collapsed-one.json" 1 25 0.9 1.5
-verdict "one copy that collapsed" 1 "over 3.75: the one copy answered less than a copy can" \
+verdict "one copy that collapsed" 1 "over 6: the one copy answered less than a copy can" \
   "$work/collapsed-one.json" "$work/three.json"
 results "$work/none-one.json" 1 0 0.9 1.5
 verdict "one copy that answered nothing" 1 "the one copy answered less than a copy can" \
   "$work/none-one.json" "$work/three.json"
+results "$work/busy-one-copy.json" 1 125 0.9 1.5
+verdict "one copy that spent some of its CPU refusing" 0 "4.80 times as many" \
+  "$work/busy-one-copy.json" "$work/three.json"
 results "$work/failed.json" 3 600 0.9 3 check_ins.failed=2
 verdict "an answer other than 200 or 503" 1 "3 copies: 2 check-ins got an answer other than 200 or 503" \
   "$work/one.json" "$work/failed.json"
@@ -117,7 +120,7 @@ status=0
 
 workflow=.github/workflows/release.yml
 grep -qF 'server/iof-load/scenarios/capacity.toml' "$workflow" || fail "$workflow does not run the capacity scenario"
-grep -Eq 'scripts/load\.sh --cpu-quota 50% --uid ' "$workflow" || fail "$workflow does not cap each copy's CPU"
+grep -Eq 'scripts/load\.sh --cpu-quota 15% --uid ' "$workflow" || fail "$workflow does not cap each copy's CPU"
 grep -qF 'for copies in 1 3; do' "$workflow" || fail "$workflow does not run it on one copy and on three"
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
 grep -qF '"$RUNNER_TEMP/capacity-$copies.json"' "$workflow" || fail "$workflow does not keep each run's results"
