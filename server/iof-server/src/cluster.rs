@@ -13,6 +13,7 @@ use sqlx::{Connection, Row};
 use tokio::task::JoinSet;
 
 use crate::database::postgres::{self, JOINING, OWNER, SERVING};
+use crate::health::Health;
 use crate::signer::{Identity, Signers};
 
 /// How often a member sees that it is still one, and looks for the timed work to be free.
@@ -156,8 +157,8 @@ impl Member {
     /// Runs `work` while this copy owns the timed work, and waits to own it while another
     /// does. A copy that loses its connection stops the work at once, since the database
     /// has freed its locks and another may take it up. It returns only when the copy
-    /// cannot take its place again, with why.
-    pub(crate) async fn lead(mut self, work: impl Fn(&mut JoinSet<()>)) -> String {
+    /// cannot take its place again, with why. `health` says whether it has its place.
+    pub(crate) async fn lead(mut self, health: &Health, work: impl Fn(&mut JoinSet<()>)) -> String {
         loop {
             let mut running = JoinSet::new();
             let mut owner = false;
@@ -186,11 +187,14 @@ impl Member {
                 }
                 tokio::time::sleep(TICK).await;
             };
+            health.has_database(false);
             running.shutdown().await;
             eprintln!("iof-server: lost the connection that holds its place: {lost}");
             if let Err(why) = self.rejoin().await {
                 return why;
             }
+            health.has_database(true);
+            eprintln!("iof-server: this copy has its place in the install again");
         }
     }
 

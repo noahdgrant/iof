@@ -301,6 +301,20 @@ Copies that are serving follow at once. Then give every other copy the same valu
 
 Put any load balancer in front. It need not keep a client on one copy. If it passes connections through, each copy sees the client's address; if it ends them itself, every request comes from its address, so set `rate_limit_requests` for all of them together. Each copy counts its own limit.
 
+Have the load balancer ask each copy `GET /health/ready`, over the scheme the copy serves, and send requests only to the copies that answer 200. A copy answers 503 while it can't reach PostgreSQL or has lost its place in the install, and 200 again once it is back. It answers 200 however busy it is, so an overload takes no copy out. The question needs no key, counts toward no rate limit and is not logged. How often to ask, and how many answers to wait for before taking a copy out, depend on your load balancer: until then, check-ins sent to a copy that lost its database fail, and those devices get their flags at a later one. In HAProxy, for example:
+
+<!-- guide-test: skip, a load balancer needs several copies -->
+```
+backend iof
+    option httpchk GET /health/ready
+    http-check expect status 200
+    default-server check check-ssl ssl verify required ca-file /etc/ssl/certs/ca-certificates.crt
+    server one iof-1.example.net:8443 verifyhost iof-1.example.net
+    server two iof-2.example.net:8443 verifyhost iof-2.example.net
+```
+
+`GET /health/live` answers 200 while the process answers at all. Use it for what restarts a copy that hangs, and never `/health/ready`: restarting a copy doesn't bring its database back.
+
 One copy at a time sends webhooks and runs plugins' timers, and another takes over when it stops. Work that was under way is done again, so a webhook receiver should drop an event ID it has seen.
 
 Copies may start at once: they join and apply their files one at a time. A copy that cannot reach PostgreSQL because it is down, restarting or full tries again, waiting longer each time: for a limited number of attempts as it starts, and for as long as that lasts once it serves. Any other failure, such as a refused password, stops it, so run each copy under something that restarts it.
