@@ -406,7 +406,8 @@ async fn postgresql_a_change_finds_the_connection_other_requests_leave() {
     drop(held);
 }
 
-/// On PostgreSQL a check-in that waits for its project's turn, or for its device's record,
+/// On PostgreSQL a check-in that waits for its project's or its device's turn, or for its
+/// device's record,
 /// waits no longer than its budget, as `lock_timeout` is set to what is left of it.
 #[tokio::test]
 async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budget() {
@@ -418,14 +419,18 @@ async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budge
         server.send(server.check_in(false)).await.status,
         StatusCode::OK
     );
-    use iof_server::database::locks::{INSTALL, LOCKS, PROJECTS};
+    use iof_server::database::locks::{DEVICES, INSTALL, LOCKS, PROJECTS, device_key};
     let turn = format!(
         "BEGIN; SELECT pg_advisory_xact_lock_shared({LOCKS}, {INSTALL}); \
          SELECT pg_advisory_xact_lock({PROJECTS}, hashtext('default'))"
     );
+    let device = format!(
+        "BEGIN; SELECT pg_advisory_xact_lock({DEVICES}, {})",
+        device_key("default", "d")
+    );
     let row = "BEGIN; SELECT 1 FROM devices WHERE id = 'd' FOR UPDATE";
 
-    for holding in [turn.as_str(), row] {
+    for holding in [turn.as_str(), device.as_str(), row] {
         test_database::run(&mut holder, holding).await;
         let sent = Instant::now();
         let answer = server.send(server.check_in(true)).await;

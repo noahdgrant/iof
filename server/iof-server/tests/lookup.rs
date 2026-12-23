@@ -16,6 +16,7 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers};
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::open_sign1;
 use iof_server::config::SignerConfig;
+use iof_server::database::locks::{DEVICES, device_key};
 use iof_server::signer::Signer;
 use iof_server_test_support::database as test_database;
 
@@ -1503,7 +1504,7 @@ async fn a_check_in_tried_again_after_a_deadlock_still_asks_the_field_source() {
     check_in(&install, "d1").await;
     install.advance(REFRESH_SECONDS * 1000);
     // The next report declares `new-radio` as if for the first time, so the check-in locks
-    // its row after the device's record.
+    // its row while it holds the device's turn.
     let sql = "UPDATE flags SET declared = 0 WHERE name = 'new-radio'";
     test_database::run(&mut holder, sql).await;
     let sql = "BEGIN; SELECT name FROM flags WHERE name = 'new-radio' FOR UPDATE";
@@ -1511,10 +1512,13 @@ async fn a_check_in_tried_again_after_a_deadlock_still_asks_the_field_source() {
 
     let steer = async {
         test_database::waiting_in(&mut holder, "flags", 1).await;
-        // The device's record, which the check-in holds: each waits for the other, and
+        // The device's turn, which the check-in holds: each waits for the other, and
         // PostgreSQL rolls the check-in back, as the holder's check waits an hour.
-        let sql = "UPDATE devices SET last_check_in = last_check_in WHERE id = 'd1'";
-        test_database::run(&mut holder, sql).await;
+        let sql = format!(
+            "SELECT pg_advisory_xact_lock({DEVICES}, {})",
+            device_key("default", "d1")
+        );
+        test_database::run(&mut holder, &sql).await;
         test_database::run(&mut holder, "ROLLBACK").await;
     };
     let (answer, ()) = tokio::join!(check_in_with(&install, "d1", "1.0.1", "A"), steer);
@@ -1525,7 +1529,7 @@ async fn a_check_in_tried_again_after_a_deadlock_still_asks_the_field_source() {
 }
 
 /// IOF-339, IOF-408: the field source's answer is stored while the same device checks in
-/// on another copy. The answer waits for the device's record, which the other check-in
+/// on another copy. The answer waits for the device's turn, which the other check-in
 /// holds, so neither loses what the other wrote, and the later decision's set is stored.
 #[tokio::test]
 async fn an_answer_is_stored_while_the_device_checks_in_on_another_copy() {
@@ -1540,7 +1544,7 @@ async fn an_answer_is_stored_while_the_device_checks_in_on_another_copy() {
     install.advance(REFRESH_SECONDS * 1000);
     install.flag("other").await;
     // The answer waits to be kept by the plugin, and the other check-in waits on the flag
-    // it declares first, holding the device's record.
+    // it declares first, holding the device's turn.
     let sql = "BEGIN; SELECT id FROM plugins WHERE name = 'lookup' FOR NO KEY UPDATE";
     test_database::run(&mut plugin_row, sql).await;
     let sql = "BEGIN; SELECT name FROM flags WHERE name = 'other' FOR UPDATE";
@@ -1563,7 +1567,7 @@ async fn an_answer_is_stored_while_the_device_checks_in_on_another_copy() {
         let held = async {
             test_database::waiting_in(&mut flag_row, "flags", 1).await;
             test_database::run(&mut plugin_row, "ROLLBACK").await;
-            test_database::waiting_in(&mut flag_row, "devices", 1).await;
+            test_database::waiting(&mut flag_row, 2).await;
             test_database::run(&mut flag_row, "ROLLBACK").await;
         };
         let (checked, ()) = tokio::join!(checking, held);

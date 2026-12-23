@@ -582,7 +582,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             None
         }
     };
-    let app = App::with_signers(pool, signers)
+    let app = App::with_signers(pool.clone(), signers)
         .mapped_projects(mapped_projects)
         .webhooks(registration)
         .decision_hooks(hooks)
@@ -649,6 +649,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             served.map_err(|error| format!("stopped serving on {address}: {error}"))
         }
         why = timed => Err(why),
+        // Every copy writes the times of the check-ins it served.
+        never = crate::last_check_ins::run(&pool) => match never {},
     }
 }
 

@@ -25,6 +25,8 @@ use sqlx::pool::{MaybePoolConnection, PoolConnection};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
+use crate::last_check_ins::LastCheckIns;
+
 pub use budget::Budget;
 pub(crate) use budget::{Uncommitted, bounded, commit, ran_out};
 pub use copy::move_to_postgres;
@@ -32,7 +34,9 @@ pub use copy::move_to_postgres;
 /// The keys of the advisory locks of turns on PostgreSQL, and what a serving connection
 /// calls its session, from which the tests' check of turns is written.
 pub mod locks {
-    pub use super::postgres::{APPLICATION, INSTALL, LOCKS, PLUGINS, PROJECTS};
+    pub use super::postgres::{
+        APPLICATION, DEVICES, INSTALL, LOCKS, PLUGINS, PROJECTS, device_key,
+    };
 }
 #[cfg(test)]
 pub(crate) use snapshots::tests::opened;
@@ -284,6 +288,7 @@ pub(crate) async fn serving_pool(
         postgres,
         timed_wait: None,
         deadlocks: Arc::default(),
+        last_check_ins: Arc::default(),
     })
 }
 
@@ -343,6 +348,8 @@ pub struct Pool {
     /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
     /// locks should leave at none.
     deadlocks: Arc<AtomicU64>,
+    /// The last check-in times this copy has yet to write.
+    last_check_ins: Arc<LastCheckIns>,
 }
 
 impl Pool {
@@ -585,6 +592,13 @@ impl Pool {
         self.changes.as_ref()
     }
 
+    /// Holds a last check-in time as a committed check-in at `now` does, for a test of how
+    /// they are written. Not built into the server.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn hold_last_check_in(&self, project: &str, device: &str, now: i64) {
+        self.last_check_ins.hold(project, device, now);
+    }
+
     /// A connection of the pool's own for a unit test's fixtures, taken out of the pool,
     /// that writes outside a transaction as a serving connection does not.
     #[cfg(test)]
@@ -597,6 +611,11 @@ impl Pool {
                 .unwrap();
         }
         connection
+    }
+
+    /// The last check-in times this copy has yet to write.
+    pub(crate) fn last_check_ins(&self) -> &LastCheckIns {
+        &self.last_check_ins
     }
 
     /// Counts a check-in rolled back for a deadlock, to be tried again.
@@ -713,10 +732,15 @@ pub(crate) enum Turn<'a> {
     /// step of a freeze, an import. The install's turn shared and the project's alone.
     Change(&'a str),
     /// What runs beside the project's check-ins and waits only for a change of it: a
-    /// check-in's transaction, a sign-in's for the project whose access and teams it syncs,
-    /// and a webhook delivery's record. Both turns shared: what these do to each other row
-    /// locks keep right.
+    /// check-in's storing of a signed set, a batch of last check-in times, a sign-in's for
+    /// the project whose access and teams it syncs, and a webhook delivery's record. Both
+    /// turns shared: what these do to each other row locks keep right.
     Shared(&'a str),
+    /// A check-in's transaction that applies its report or decides its set, for the project
+    /// and the device: as `Shared`, and then the device's turn alone, so a device's
+    /// check-ins run one at a time on every copy. A turn and not a lock of the device's row,
+    /// which PostgreSQL writes to: a check-in that changes nothing writes nothing.
+    CheckIn(&'a str, &'a str),
     /// Work kept right by a lock or a row of its own, beside check-ins: timed work under
     /// the owner's lock, a plugin's row and storage, sessions and sign-ins. The install's
     /// turn shared.

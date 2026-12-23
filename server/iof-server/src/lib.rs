@@ -12,6 +12,7 @@ mod field_source;
 mod freezes;
 pub mod install;
 pub mod keys;
+pub mod last_check_ins;
 mod lined;
 pub mod made_groups;
 mod mcp;
