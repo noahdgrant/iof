@@ -15,8 +15,8 @@ The shared settings are compile definitions. Serial adds `IOF_SERIAL_REPORT_SIZE
 **Check:** `cmake -S . -B build && cmake --build build`.
 
 <!-- x-release-please-start-version -->
-[agent/ports/posix/include/iof/mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/posix/include/iof/mqtt.h
-[agent/ports/posix/include/iof/posix_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/posix/include/iof/posix_serial.h
-[docs/linux.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/linux.md
-[samples/linux/serial]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/linux/serial
+[agent/ports/posix/include/iof/mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.4.0/agent/ports/posix/include/iof/mqtt.h
+[agent/ports/posix/include/iof/posix_serial.h]: https://github.com/noahdgrant/iof/blob/v0.4.0/agent/ports/posix/include/iof/posix_serial.h
+[docs/linux.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/linux.md
+[samples/linux/serial]: https://github.com/noahdgrant/iof/tree/v0.4.0/samples/linux/serial
 <!-- x-release-please-end -->

@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "iof-azure-twin-connector"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "axum",
  "azure_messaging_eventhubs",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "iof-mqtt-connector"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
