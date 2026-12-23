@@ -10,6 +10,7 @@ use iof_protocol::report::{
 };
 use iof_protocol::vectors;
 use iof_server::database::{self, Pool};
+use iof_server::last_check_ins::write_held;
 use iof_server::reports::{ApplyError, Device, DeviceFlag, Outcome, apply, device, retry};
 
 /// A migrated database: the server's pool, which a check-in takes its turn on, and a
@@ -135,6 +136,7 @@ async fn a_check_in_without_a_report_from_a_device_with_a_record_asks_for_nothin
     send(&pool, &full(1, Vec::new())).await;
 
     apply(&pool, "default", "d", None, 200).await.unwrap();
+    write_held(&pool).await.unwrap();
 
     let device = record(&mut connection).await;
     assert_eq!(device.first_check_in, 100);
@@ -328,6 +330,7 @@ async fn an_older_changes_only_report_is_ignored_but_the_check_in_is_recorded() 
     stale.held_set = Some(1);
     stale.states = vec![state("a", FlagState::Off)];
     let outcome = send(&pool, &stale).await;
+    write_held(&pool).await.unwrap();
 
     assert_eq!(outcome, Outcome::Ignored);
     let device = record(&mut connection).await;

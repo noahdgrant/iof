@@ -15,7 +15,7 @@ pub type File = (&'static str, &'static [u8]);
 
 /// The first part of a path that belongs to the server's other interfaces, so that an
 /// unknown route of one is not found, not answered with a page.
-const SERVER_PATHS: &[&str] = &["api", "connector", "mcp", "v1"];
+const SERVER_PATHS: &[&str] = &["api", "connector", "health", "mcp", "v1"];
 
 /// Whether `path` may name a page of the application, on this server and no other.
 pub(super) fn is_page(path: &str) -> bool {

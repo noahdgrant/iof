@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -600,6 +600,134 @@ fn requests_over_the_rate_limit_are_refused() {
         ["404", "404", "429"],
         "{logged}"
     );
+}
+
+/// Asks for one of the health check's routes.
+fn health(server: &Server, route: &str) -> String {
+    let response = exchange(
+        TcpStream::connect(server.address).unwrap(),
+        &format!("GET /health/{route} HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n"),
+    );
+    // Neither answer holds anything of the install.
+    assert_eq!(response.split_once("\r\n\r\n").unwrap().1, "");
+    status_line(&response).to_owned()
+}
+
+const YES: &str = "HTTP/1.1 200 OK";
+const NO: &str = "HTTP/1.1 503 Service Unavailable";
+
+/// Asks whether the server can serve until it answers `status`.
+fn wait_until_ready_is(server: &Server, status: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while health(server, "ready") != status {
+        assert!(Instant::now() < deadline, "never answered {status}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// IOF-414: the health check takes no key, uses up no peer's requests, which a load
+/// balancer shares with every client behind it, and writes nothing to the log.
+#[test]
+fn the_health_check_passes_no_edge() {
+    let workspace = Workspace::new();
+    let config = workspace.config_with_edge(
+        "insecure_http = true\n",
+        "request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 1\n\
+         rate_limit_window_seconds = 3600\n",
+    );
+    let mut server = start(&config, "http");
+
+    for _ in 0..3 {
+        assert_eq!(health(&server, "live"), YES);
+        assert_eq!(health(&server, "ready"), YES);
+    }
+    let served = exchange(TcpStream::connect(server.address).unwrap(), GET);
+    let refused = exchange(TcpStream::connect(server.address).unwrap(), GET);
+    assert_eq!(health(&server, "ready"), YES);
+
+    assert_eq!(status_line(&served), "HTTP/1.1 404 Not Found");
+    assert_eq!(status_line(&refused), "HTTP/1.1 429 Too Many Requests");
+    let logged = server.stop();
+    assert_eq!(logged.lines().count(), 2, "{logged}");
+}
+
+/// IOF-414: a server whose database is gone is alive and cannot serve, and can again once
+/// it is back.
+#[test]
+fn a_server_that_cannot_read_its_database_says_it_cannot_serve() {
+    let workspace = Workspace::new();
+    let server = start(&workspace.config("insecure_http = true\n"), "http");
+    let away = workspace.path("away.db");
+
+    std::fs::rename(workspace.path("iof.db"), &away).unwrap();
+    wait_until_ready_is(&server, NO);
+    let alive = health(&server, "live");
+    std::fs::rename(&away, workspace.path("iof.db")).unwrap();
+    wait_until_ready_is(&server, YES);
+
+    assert_eq!(alive, YES);
+}
+
+/// IOF-415: while another holds the database, so requests that need it are refused, the
+/// server says it can serve, at once.
+#[test]
+fn a_server_that_is_only_busy_says_it_can_serve() {
+    use sqlx::Connection;
+    let workspace = Workspace::new();
+    let config = workspace.config_with_edge(
+        "insecure_http = true\n",
+        "request_timeout_seconds = 30\ndatabase_wait_ms = 200\nrate_limit_requests = 1000\n\
+         rate_limit_window_seconds = 60\n",
+    );
+    let key = admin(&config);
+    let server = start(&config, "http");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut holding = runtime.block_on(async {
+        let url = format!("sqlite://{}", workspace.path("iof.db").display());
+        let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
+        sqlx::raw_sql("BEGIN IMMEDIATE")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        connection
+    });
+
+    // Past several of the server's own reads of the database.
+    let until = Instant::now() + Duration::from_secs(4);
+    let address = server.address;
+    let changes: Vec<_> = (0..4)
+        .map(|_| {
+            let key = key.clone();
+            std::thread::spawn(move || {
+                let mut refused = 0;
+                while Instant::now() < until {
+                    let answer = api_post(address, &key, "/v1/flags", "{\"name\": \"f\"}");
+                    refused += usize::from(status_line(&answer) == NO);
+                }
+                refused
+            })
+        })
+        .collect();
+    let mut asked = 0;
+    while Instant::now() < until {
+        assert_eq!(health(&server, "ready"), YES);
+        assert_eq!(health(&server, "live"), YES);
+        asked += 1;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let refused: usize = changes.into_iter().map(|one| one.join().unwrap()).sum();
+    assert!(refused > 0, "no change was refused");
+    assert!(asked > 1, "the health check waited for the database");
+    runtime.block_on(async {
+        sqlx::raw_sql("ROLLBACK")
+            .execute(&mut holding)
+            .await
+            .unwrap();
+    });
 }
 
 #[test]
@@ -1247,4 +1375,55 @@ fn a_server_out_of_open_files_says_so_and_serves_again_once_some_close() {
     let log = server.stop();
     let said = "cannot accept connections: it holds all of the 100 files it may have open";
     assert_eq!(log.matches(said).count(), 1, "{log}");
+}
+
+/// A serving copy writes the last check-in times it holds within seconds, by itself.
+#[test]
+fn a_known_devices_last_check_in_is_written_within_seconds() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let path = workspace.path("iof.db");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let key = runtime.block_on(async {
+        iof_server::database::migrate(&path).await.unwrap();
+        let mut connection = iof_server::database::open(&path).await.unwrap();
+        let connector = iof_server::keys::Kind::Connector;
+        iof_server::keys::create(&mut connection, "lwm2m", connector, None, "alice", 1)
+            .await
+            .unwrap()
+            .1
+    });
+    let server = start(&config, "http");
+    let check_in = format!(
+        "POST /connector/v1/devices/d/check-ins HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\
+         Authorization: Bearer {key}\r\nContent-Type: application/json\r\n\
+         Content-Length: 2\r\n\r\n{{}}"
+    );
+    let times = || -> (i64, i64) {
+        runtime.block_on(async {
+            let mut connection = iof_server::database::open(&path).await.unwrap();
+            sqlx::query_as("SELECT first_check_in, last_check_in FROM devices")
+                .fetch_one(&mut connection)
+                .await
+                .unwrap()
+        })
+    };
+    for _ in 0..2 {
+        let answer = exchange(TcpStream::connect(server.address).unwrap(), &check_in);
+        assert_eq!(status_line(&answer), "HTTP/1.1 200 OK");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let started = std::time::Instant::now();
+    loop {
+        let (first, last) = times();
+        if last > first {
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 60, "the time was not written");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
 }

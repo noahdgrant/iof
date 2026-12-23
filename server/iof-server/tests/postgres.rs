@@ -30,6 +30,10 @@ use iof_server::database::{self, Location};
 use iof_server::sets::check_in as library_check_in;
 use iof_server::signer::{Credential, ServiceSigner, Signer};
 
+#[path = "support/balancer.rs"]
+mod balancer;
+
+use balancer::Balancer;
 use iof_server_test_support::component as build;
 use iof_server_test_support::database as test_database;
 
@@ -886,6 +890,111 @@ async fn copies_that_lose_their_connections_rejoin_and_one_does_the_timed_work()
     for server in &copies {
         call(server, &admin, Method::GET, "/v1/flags", None).await;
     }
+}
+
+/// A way to PostgreSQL that can be cut, as a network is.
+struct Relay {
+    url: String,
+    cut: tokio::sync::watch::Sender<bool>,
+}
+
+impl Relay {
+    /// Passes connections on to the server of `url`, a connection URL.
+    async fn to(url: &str) -> Self {
+        let mut through = reqwest::Url::parse(url).unwrap();
+        let database = format!(
+            "{}:{}",
+            through.host_str().unwrap(),
+            through.port().unwrap_or(5432)
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        through.set_host(Some("127.0.0.1")).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        through.set_port(Some(port)).unwrap();
+        let (cut, state) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            loop {
+                let (mut near, _) = listener.accept().await.unwrap();
+                let (mut state, database) = (state.clone(), database.clone());
+                tokio::spawn(async move {
+                    if *state.borrow() {
+                        return;
+                    }
+                    let mut far = tokio::net::TcpStream::connect(database).await.unwrap();
+                    tokio::select! {
+                        _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
+                        _ = state.wait_for(|cut| *cut) => {}
+                    }
+                });
+            }
+        });
+        Self {
+            url: through.to_string(),
+            cut,
+        }
+    }
+}
+
+/// IOF-414: a load balancer that asks each copy whether it can serve stops sending to one
+/// whose database is out of reach, so every check-in is answered, and sends to it again
+/// once the database is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_balancer_skips_a_copy_whose_database_is_out_of_reach() {
+    if !postgres() {
+        return;
+    }
+    let install = Install::new();
+    let config = install.plain_config();
+    let admin = init(&config);
+    let relay = Relay::to(install.url()).await;
+    install.secret("relayed-url", relay.url.as_bytes());
+    let relayed = install.path("relayed.toml");
+    let body = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&relayed, body.replace("postgres-url", "relayed-url")).unwrap();
+    let whole = Server::start(&config);
+    let cut_off = Server::start(&relayed);
+    let connector = call(
+        &whole,
+        &admin,
+        Method::POST,
+        "/v1/keys",
+        Some(json!({"name": "gateway", "kind": "connector"})),
+    )
+    .await;
+    let connector = connector["key"].as_str().unwrap();
+    let balancer = Balancer::start().await;
+    balancer.add(&whole.url);
+    balancer.add(&cut_off.url);
+    let both = async || {
+        until("both copies to be sent to", async || {
+            (balancer.sends_to(&whole.url) && balancer.sends_to(&cut_off.url)).then_some(())
+        })
+        .await;
+    };
+    both().await;
+
+    relay.cut.send(true).unwrap();
+    until("the copy to be skipped", async || {
+        (!balancer.sends_to(&cut_off.url)).then_some(())
+    })
+    .await;
+    let before = balancer.answered(&cut_off.url);
+    // Each check-in is asserted to be answered.
+    let load = Load::start(&Arc::new(Mutex::new(vec![balancer.url.clone()])), connector);
+    load.busy().await;
+    let skipped = balancer.answered(&cut_off.url) == before;
+    let live = reqwest::get(format!("{}/health/live", cut_off.url)).await;
+
+    relay.cut.send(false).unwrap();
+    both().await;
+    until("the copy to answer check-ins again", async || {
+        (balancer.answered(&cut_off.url) > before).then_some(())
+    })
+    .await;
+    load.finish().await;
+
+    assert!(skipped, "a check-in went to the copy that cannot serve");
+    assert!(live.unwrap().status().is_success());
 }
 
 /// A copy that cannot take its place again, for a reason that does not pass, stops.

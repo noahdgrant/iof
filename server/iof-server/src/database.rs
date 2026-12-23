@@ -25,6 +25,10 @@ use sqlx::pool::{MaybePoolConnection, PoolConnection};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
+use crate::last_check_ins::LastCheckIns;
+use crate::metrics::Waits;
+use crate::project_settings::Remembered;
+
 pub use budget::Budget;
 pub(crate) use budget::{Uncommitted, bounded, commit, ran_out};
 pub use copy::move_to_postgres;
@@ -32,7 +36,9 @@ pub use copy::move_to_postgres;
 /// The keys of the advisory locks of turns on PostgreSQL, and what a serving connection
 /// calls its session, from which the tests' check of turns is written.
 pub mod locks {
-    pub use super::postgres::{APPLICATION, INSTALL, LOCKS, PLUGINS, PROJECTS};
+    pub use super::postgres::{
+        APPLICATION, DEVICES, INSTALL, LOCKS, PLUGINS, PROJECTS, device_key,
+    };
 }
 #[cfg(test)]
 pub(crate) use snapshots::tests::opened;
@@ -284,6 +290,9 @@ pub(crate) async fn serving_pool(
         postgres,
         timed_wait: None,
         deadlocks: Arc::default(),
+        remembered: Arc::default(),
+        waits: None,
+        last_check_ins: Arc::default(),
     })
 }
 
@@ -343,9 +352,20 @@ pub struct Pool {
     /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
     /// locks should leave at none.
     deadlocks: Arc<AtomicU64>,
+    /// What this copy remembers of each project for its check-ins.
+    remembered: Arc<Remembered>,
+    /// Where each wait for the database is timed, when the copy serves its metrics.
+    waits: Option<Waits>,
+    /// The last check-in times this copy has yet to write.
+    last_check_ins: Arc<LastCheckIns>,
 }
 
 impl Pool {
+    /// What this copy remembers of each project for its check-ins.
+    pub(crate) fn remembered(&self) -> &Remembered {
+        &self.remembered
+    }
+
     /// Begins a transaction that writes, taking `turn`. Within a request, the wait for a
     /// connection and for the turn draws on its [`Budget`].
     pub(crate) async fn begin(
@@ -399,10 +419,14 @@ impl Pool {
         &self,
         beginning: impl Fn(Option<String>) -> Result<String, String>,
     ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.requests.start_timer());
         let mut tries =
             self.pool.options().get_max_connections() + u32::from(self.changes.is_some());
         loop {
-            let connection = self.reading().await?;
+            let connection = self.take().await?;
             let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
             let statement = beginning(timeouts).map_err(sqlx::Error::Protocol)?;
             let statement = sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(statement));
@@ -430,6 +454,15 @@ impl Pool {
     /// SQLite's too. Within a request, the wait for it draws on its [`Budget`], and its
     /// first ends at half of it.
     pub(crate) async fn reading(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.requests.start_timer());
+        self.take().await
+    }
+
+    /// A serving connection, taken in the request's turn and within its [`Budget`].
+    async fn take(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
         let Some(budget) = Budget::current() else {
             return self.pool.acquire().await;
         };
@@ -463,6 +496,10 @@ impl Pool {
     /// authentication that fails asks [`broken`] whether its connection was, and if so runs
     /// again on another, no more often than [`Self::authentication_tries`] says.
     pub(crate) async fn authenticating(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.authentication.start_timer());
         budget::bounded(self.auth.acquire()).await
     }
 
@@ -482,6 +519,10 @@ impl Pool {
         let Some(turns) = &self.turns else {
             return Ok(None);
         };
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.plugin_turns.start_timer());
         let mut connection = budget::bounded(turns.acquire()).await?;
         let budget = Budget::current();
         let milliseconds = budget.as_ref().map_or(0, |budget| {
@@ -537,6 +578,32 @@ impl Pool {
         self
     }
 
+    /// The pool, which times each wait for the database in `waits`.
+    #[must_use]
+    pub(crate) fn measured(mut self, waits: Waits) -> Self {
+        self.waits = Some(waits);
+        self
+    }
+
+    /// Each pool's name in the metrics, how many of its connections are in use and how
+    /// many it has. It takes none to say so.
+    pub(crate) fn usage(&self) -> Vec<(&'static str, u32, u32)> {
+        [
+            ("requests", Some(&self.pool)),
+            ("changes", self.changes.as_ref()),
+            ("authentication", Some(&self.auth)),
+            ("plugin_turns", self.turns.as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(name, pool)| {
+            let pool = pool?;
+            let idle = u32::try_from(pool.num_idle()).unwrap_or(u32::MAX);
+            let in_use = pool.size().saturating_sub(idle);
+            Some((name, in_use, pool.options().get_max_connections()))
+        })
+        .collect()
+    }
+
     /// Runs `work`, timed work, so each of its transactions waits for the database within
     /// `database_wait_ms`, if [`Self::timed_waits`] set it, and in arriving order with
     /// check-ins. A transaction that runs out fails, and the work tries again at its next
@@ -586,6 +653,13 @@ impl Pool {
         self.changes.as_ref()
     }
 
+    /// Holds a last check-in time as a committed check-in at `now` does, for a test of how
+    /// they are written. Not built into the server.
+    #[cfg(any(test, feature = "fixtures"))]
+    pub fn hold_last_check_in(&self, project: &str, device: &str, now: i64) {
+        self.last_check_ins.hold(project, device, now);
+    }
+
     /// A connection of the pool's own for a unit test's fixtures, taken out of the pool,
     /// that writes outside a transaction as a serving connection does not.
     #[cfg(test)]
@@ -598,6 +672,11 @@ impl Pool {
                 .unwrap();
         }
         connection
+    }
+
+    /// The last check-in times this copy has yet to write.
+    pub(crate) fn last_check_ins(&self) -> &LastCheckIns {
+        &self.last_check_ins
     }
 
     /// Counts a check-in rolled back for a deadlock, to be tried again.
@@ -714,10 +793,15 @@ pub(crate) enum Turn<'a> {
     /// step of a freeze, an import. The install's turn shared and the project's alone.
     Change(&'a str),
     /// What runs beside the project's check-ins and waits only for a change of it: a
-    /// check-in's transaction, a sign-in's for the project whose access and teams it syncs,
-    /// and a webhook delivery's record. Both turns shared: what these do to each other row
-    /// locks keep right.
+    /// check-in's storing of a signed set, a batch of last check-in times, a sign-in's for
+    /// the project whose access and teams it syncs, and a webhook delivery's record. Both
+    /// turns shared: what these do to each other row locks keep right.
     Shared(&'a str),
+    /// A check-in's transaction that applies its report or decides its set, for the project
+    /// and the device: as `Shared`, and then the device's turn alone, so a device's
+    /// check-ins run one at a time on every copy. A turn and not a lock of the device's row,
+    /// which PostgreSQL writes to: a check-in that changes nothing writes nothing.
+    CheckIn(&'a str, &'a str),
     /// Work kept right by a lock or a row of its own, beside check-ins: timed work under
     /// the owner's lock, a plugin's row and storage, sessions and sign-ins. The install's
     /// turn shared.
@@ -828,6 +912,45 @@ async fn migrate_sqlite(path: &Path) -> Result<(), String> {
         .await
         .map_err(|error| failed(&error))?;
     connection.close().await.map_err(|error| failed(&error))
+}
+
+/// Sees whether the SQLite database at `path` is there and can be read, on one connection
+/// of its own that only reads and stays open, so that looking again opens no file.
+pub(crate) struct Reader {
+    path: PathBuf,
+    connection: Option<SqliteConnection>,
+}
+
+impl Reader {
+    pub(crate) fn new(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            connection: None,
+        }
+    }
+
+    /// Reads it now.
+    pub(crate) async fn read(&mut self) -> Result<(), String> {
+        let path = self.path.clone();
+        // An open file can be read after its name is gone. Off the thread that serves, as a
+        // disk that hangs would hold it.
+        tokio::task::spawn_blocking(move || std::fs::metadata(path))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("{}: {error}", self.path.display()))?;
+        if self.connection.is_none() {
+            let options = sqlite_options(&self.path).read_only(true);
+            let opened = SqliteConnection::connect_with(&options).await;
+            self.connection = Some(opened.map_err(reason)?);
+        }
+        if let Some(connection) = &mut self.connection {
+            sqlx::query("SELECT count(*) FROM sqlite_schema")
+                .execute(connection)
+                .await
+                .map_err(reason)?;
+        }
+        Ok(())
+    }
 }
 
 /// Makes SQLite keep the changes to the database at `path` in a write-ahead log, which the

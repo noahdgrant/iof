@@ -18,7 +18,7 @@ use iof_protocol::flag_set::listed_on;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
-use iof_server::database::locks::PROJECTS;
+use iof_server::database::locks::{DEVICES, PROJECTS, device_key};
 use iof_server::database::{self, Location, Pool};
 use iof_server::made_groups::Through;
 use iof_server::sets::{check_in, check_in_with_fields};
@@ -164,7 +164,7 @@ async fn a_check_in_waits_only_for_a_change_of_its_project() {
 }
 
 /// IOF-408: check-ins of one project run at once, on every copy: one that waits for its
-/// device's record stops no other device's.
+/// device's turn stops no other device's.
 #[tokio::test]
 async fn check_ins_of_one_project_run_at_once_on_two_copies() {
     let Some(mut copies) = copies().await else {
@@ -172,7 +172,10 @@ async fn check_ins_of_one_project_run_at_once_on_two_copies() {
     };
     finished(copies.check_in(&copies.one.clone(), "default", "a", None)).await;
     copies
-        .run("BEGIN; SELECT id FROM devices WHERE id = 'a' FOR UPDATE")
+        .run(&format!(
+            "BEGIN; SELECT pg_advisory_xact_lock({DEVICES}, {})",
+            device_key("default", "a")
+        ))
         .await;
 
     let waits = copies.check_in(&copies.one.clone(), "default", "a", None);
@@ -291,6 +294,7 @@ async fn check_ins_at_once_make_no_group_past_a_fields_cap() {
                 "default",
                 device,
                 None,
+                None,
                 Some(&fields),
                 Through::UNNAMED,
                 NOW,
@@ -398,17 +402,17 @@ async fn stored(copies: &mut Copies, device: &str) -> (i64, Vec<u8>, i64) {
     (number, bytes, last)
 }
 
-/// IOF-53, IOF-408: a second check-in of a device, on another copy, waits at the device's
-/// record while the first decides, then decides after it: its set is numbered higher, and
+/// IOF-53, IOF-408: a second check-in of a device, on another copy, waits for the device's
+/// turn while the first decides, then decides after it: its set is numbered higher, and
 /// it is the set stored.
 #[tokio::test]
-async fn a_check_in_of_a_device_deciding_holds_a_second_at_its_record() {
+async fn a_check_in_of_a_device_deciding_holds_a_second_at_its_turn() {
     let Some(mut copies) = copies().await else {
         return;
     };
     flags_on(&mut copies, &["f", "g"]).await;
     finished(copies.check_in(&copies.one.clone(), "default", "d", None)).await;
-    // The first holds the record and waits here to mark `f` declared.
+    // The first holds the turn and waits here to mark `f` declared.
     copies
         .run("BEGIN; SELECT name FROM flags WHERE name = 'f' FOR UPDATE")
         .await;
@@ -426,7 +430,7 @@ async fn a_check_in_of_a_device_deciding_holds_a_second_at_its_record() {
         "d",
         Some(numbered(full("d", &["g"]), 3)),
     );
-    test_database::waiting_in(&mut copies.test, "devices", 1).await;
+    test_database::waiting(&mut copies.test, 2).await;
     copies.run("ROLLBACK").await;
     let first = finished(first).await.unwrap();
     let second = finished(second).await.unwrap();
