@@ -1693,12 +1693,15 @@ async fn contents(path: &Path) -> Vec<String> {
     .unwrap();
     let mut rows = Vec::new();
     for table in tables {
-        let columns: Vec<String> =
-            sqlx::query_scalar("SELECT name FROM pragma_table_info($1) ORDER BY cid")
-                .bind(&table)
-                .fetch_all(&mut connection)
-                .await
-                .unwrap();
+        let columns: Vec<String> = sqlx::query_scalar(
+            // Each write of a project's rows gives it a new one, a copy of them included.
+            "SELECT name FROM pragma_table_info($1) WHERE name <> 'settings_version'
+                 ORDER BY cid",
+        )
+        .bind(&table)
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
         let quoted: Vec<String> = columns.iter().map(|c| format!("quote({c})")).collect();
         let read = format!("SELECT {} FROM {table}", quoted.join(" || ',' || "));
         let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(read))
