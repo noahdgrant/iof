@@ -10,6 +10,7 @@ pub mod database;
 pub mod decision_hooks;
 mod field_source;
 mod freezes;
+mod health;
 pub mod install;
 pub mod keys;
 mod lined;

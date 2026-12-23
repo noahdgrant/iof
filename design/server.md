@@ -40,6 +40,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-40 to IOF-42, IOF-73, IOF-120: operator and connector keys, a change log.
 - IOF-43, IOF-44: everything is available through an API and a command-line tool that uses only that API.
 - IOF-53, IOF-54, IOF-56: at least 100 devices, no fixed maximum, self-hosted.
+- IOF-414, IOF-415: a [health check](#health) for a load balancer.
 - IOF-248 to IOF-250: a load harness, whose results each release publishes.
 - IOF-55, IOF-121: Apache-2.0, in Rust.
 - IOF-186 to IOF-194: projects, as the [projects design](projects.md) has them.
@@ -347,7 +348,7 @@ It overwrites nothing. Run again with the same values, it finds the configuratio
 
 ### The edge
 
-Every request passes these before any route, outermost first (IOF-56):
+Every request but the [health check's](#health) passes these before any route, outermost first (IOF-56):
 
 1. **Log:** one line on stderr with the peer address, method, path and status. The query string is left out.
 2. **Rate limit:** each peer, an IPv4 address or an IPv6 /64, may make `rate_limit_requests` requests in each fixed window of `rate_limit_window_seconds`. The rest get 429. Peers are counted apart, so one peer over its limit does not refuse an operator disabling a flag or a connector's check-in from another address. A peer is forgotten once its window has ended.
@@ -355,6 +356,23 @@ Every request passes these before any route, outermost first (IOF-56):
 4. **Body limit:** a body over `max_body_bytes` gets 413.
 
 Each connection is an open file, and systemd and Docker start a program with a soft limit of 1,024 of them under a far higher hard one. Past the limit nothing is accepted, so no order of requests helps an operator whose disable cannot connect (IOF-409). So `serve` raises its soft limit to the hard one before it starts. Raising it is safe, as nothing in the server uses `select`, which the low limit protects. A server that reaches the hard limit says so in its log, at most once a minute, and accepts again as connections close.
+
+### Health
+
+Two routes tell a load balancer about a copy (IOF-414). Each answers 200 for yes and 503 for no, with an empty body and no key:
+
+| Route | Yes while |
+|---|---|
+| `GET /health/live` | The process answers at all |
+| `GET /health/ready` | It can serve: it has its database and, on PostgreSQL, its place in the install |
+
+**What decides "can serve"** is what the copy learns beside the requests, so an answer reads one value in memory and asks the database nothing. On PostgreSQL it is the connection that holds the copy's place, on which it asks the database something every second anyway: when that fails or gets no answer, the copy has lost its place, and it can serve again once it has taken it back. On SQLite the copy looks every second that the file is where the configuration says, and reads it on a connection of its own, so a disk that is gone shows even while the open connections can still read what they hold. It opens nothing to do so, as a copy that holds all the files it may is only busy.
+
+**A copy that is only busy can serve** (IOF-415). Neither connection is one that requests wait for, the one kept for operators' changes included, and neither read takes a turn. Being slow, refusing with 503 for want of the database and holding a full queue all leave the answer at yes. A load balancer that took such a copy out would give its check-ins to the others, which would follow it out one after another. The signer is left out for the same reason: every copy asks the same one, and sets already built are served without it.
+
+**Neither route passes [the edge](#the-edge).** A load balancer that ends connections asks from the address all its clients' requests come from, so their rate limit would refuse it. There is no log line for each question, only one when the answer changes.
+
+An unknown path under `/health` is not found, not a page of the web application.
 
 ### State and data
 
@@ -430,6 +448,7 @@ What a plugin's call only reads takes no turn either, so it does not wait behind
 | Clock behind the last set number | Start-up check; "older" refusals | The server logs an error at start; sets resume once the clock passes the number | All devices |
 | Two operators change the same flag | Change log order | Last write wins; both are logged | One flag |
 | Operator disables the wrong flag | Change log | Enable it. By default that clears its settings | All devices |
+| A copy loses its database | `GET /health/ready` answers 503 | A load balancer that asks sends to the other copies until it is back. With one copy, connectors get errors and devices keep their flags | That copy |
 | Two copies on one data file | Lock file | The second refuses to start | None |
 | Check-in rate beyond what SQLite handles | Slow check-ins | Delays, then timeouts at connectors; devices keep their flags. PostgreSQL is the way out | All devices |
 | Report disagrees with the record | Sequence rules | A full report is requested | One device |
@@ -441,7 +460,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 
 ## Security
 
-**New entry points:** the operator API and the connector check-in call, both authenticated by bearer keys. Keys are stored as fingerprints, shown once, revocable (IOF-73), and a connector key reaches only the check-in call (IOF-120). A stolen operator key controls every flag. A stolen connector key reads sets and fakes device status, as the protocol design says.
+**New entry points:** the operator API and the connector check-in call, both authenticated by bearer keys, and the [health check](#health), which takes no key, reads nothing of the request and says only yes or no. Keys are stored as fingerprints, shown once, revocable (IOF-73), and a connector key reaches only the check-in call (IOF-120). A stolen operator key controls every flag. A stolen connector key reads sets and fakes device status, as the protocol design says.
 
 **Signing:** a key file is read only by IoF and refused if others can read it. A service signer sees every payload and is called over HTTPS with a credential read from a file, which is refused if others can read it. Someone who controls the server host controls a key file.
 

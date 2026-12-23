@@ -139,6 +139,7 @@ async fn an_unknown_route_of_another_interface_is_not_answered_with_a_page() {
     for path in [
         "/v1",
         "/v1/nope",
+        "/health/nope",
         "/connector/v1/nope",
         "/mcp/nope",
         "/api",

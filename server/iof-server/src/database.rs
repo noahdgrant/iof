@@ -829,6 +829,45 @@ async fn migrate_sqlite(path: &Path) -> Result<(), String> {
     connection.close().await.map_err(|error| failed(&error))
 }
 
+/// Sees whether the SQLite database at `path` is there and can be read, on one connection
+/// of its own that only reads and stays open, so that looking again opens no file.
+pub(crate) struct Reader {
+    path: PathBuf,
+    connection: Option<SqliteConnection>,
+}
+
+impl Reader {
+    pub(crate) fn new(path: &Path) -> Self {
+        Self {
+            path: path.to_owned(),
+            connection: None,
+        }
+    }
+
+    /// Reads it now.
+    pub(crate) async fn read(&mut self) -> Result<(), String> {
+        let path = self.path.clone();
+        // An open file can be read after its name is gone. Off the thread that serves, as a
+        // disk that hangs would hold it.
+        tokio::task::spawn_blocking(move || std::fs::metadata(path))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("{}: {error}", self.path.display()))?;
+        if self.connection.is_none() {
+            let options = sqlite_options(&self.path).read_only(true);
+            let opened = SqliteConnection::connect_with(&options).await;
+            self.connection = Some(opened.map_err(reason)?);
+        }
+        if let Some(connection) = &mut self.connection {
+            sqlx::query("SELECT count(*) FROM sqlite_schema")
+                .execute(connection)
+                .await
+                .map_err(reason)?;
+        }
+        Ok(())
+    }
+}
+
 /// Makes SQLite keep the changes to the database at `path` in a write-ahead log, which the
 /// file then says itself. Without one, a change waits for every read to end, so a count
 /// would hold up check-ins.

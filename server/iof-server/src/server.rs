@@ -34,6 +34,7 @@ use crate::cluster;
 use crate::config::{Config, RateLimit, Transport};
 use crate::database::{Budget, Location, Pool};
 use crate::decision_hooks;
+use crate::health::Health;
 use crate::keys::{self, Caller, Kind};
 use crate::made_groups::Through;
 use crate::plugins::{Options, Plugins, source as sources};
@@ -596,7 +597,9 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
+    let health = Health::new();
     let service = router(routes(app, config.restore_on_enable).merge(ui), config)
+        .merge(health.routes())
         .into_make_service_with_connect_info::<SocketAddr>();
     let server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
@@ -623,10 +626,13 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     // Ends only when a copy loses its place in the install for good.
     let timed = async {
         match member {
-            Some(member) => member.lead(work).await,
+            Some(member) => member.lead(&health, work).await,
             None => {
                 let mut running = JoinSet::new();
                 work(&mut running);
+                if let Location::Sqlite(path) = &config.database {
+                    health.watch(path).await;
+                }
                 std::future::pending().await
             }
         }
