@@ -423,8 +423,7 @@ impl Pool {
             .waits
             .as_ref()
             .map(|waits| waits.requests.start_timer());
-        let mut tries =
-            self.pool.options().get_max_connections() + u32::from(self.changes.is_some());
+        let mut tries = self.serving_tries();
         loop {
             let connection = self.take().await?;
             let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
@@ -459,6 +458,12 @@ impl Pool {
             .as_ref()
             .map(|waits| waits.requests.start_timer());
         self.take().await
+    }
+
+    /// How often a transaction or a read may begin again on another connection, its own
+    /// found broken: as often as there are connections it may take, each of which may be.
+    pub(crate) fn serving_tries(&self) -> u32 {
+        self.pool.options().get_max_connections() + u32::from(self.changes.is_some())
     }
 
     /// A serving connection, taken in the request's turn and within its [`Budget`].
@@ -846,7 +851,7 @@ pub(crate) async fn broken(mut connection: PoolConnection<sqlx::Any>) -> bool {
 
 /// Whether a failure is of a connection that was broken before it was used: it ended, or
 /// PostgreSQL ended its session.
-fn is_broken(error: &sqlx::Error) -> bool {
+pub(crate) fn is_broken(error: &sqlx::Error) -> bool {
     match error {
         sqlx::Error::Io(_) => true,
         sqlx::Error::Database(error) => error

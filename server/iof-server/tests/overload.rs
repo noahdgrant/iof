@@ -499,6 +499,53 @@ async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budge
     }
 }
 
+/// On PostgreSQL a check-in that changes nothing takes no turn and waits for no row, but its
+/// one read is bounded by its budget too: while something holds the whole table it is
+/// refused, and once that ends the connection that waited serves again.
+#[tokio::test]
+async fn postgresql_a_check_in_that_changes_nothing_waits_out_its_budget_for_its_read() {
+    let server = server(None).await;
+    let Some(mut holder) = test_database::holder(&server.pool).await else {
+        return;
+    };
+    let first = server.send(server.check_in(true)).await;
+    assert_eq!(first.status, StatusCode::OK, "{first:?}");
+    test_database::run(&mut holder, "BEGIN; LOCK TABLE devices").await;
+
+    let sent = Instant::now();
+    let answer = server.send(server.check_in(true)).await;
+    assert_refused(&answer, sent, WAIT);
+    test_database::run(&mut holder, "ROLLBACK").await;
+    let again = server.send(server.check_in(true)).await;
+
+    assert_eq!((again.status, again.body), (StatusCode::OK, first.body));
+}
+
+/// On PostgreSQL a check-in that changes nothing, whose connection the database has ended
+/// since, as when it restarts, is served on another.
+#[tokio::test]
+async fn postgresql_a_check_in_that_changes_nothing_passes_over_a_broken_connection() {
+    let server = server(None).await;
+    let Some(mut holder) = test_database::holder(&server.pool).await else {
+        return;
+    };
+    let first = server.send(server.check_in(true)).await;
+    assert_eq!(first.status, StatusCode::OK, "{first:?}");
+    let ended: i64 = sqlx::query_scalar(
+        "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+         WHERE datname = current_database() AND application_name = $1",
+    )
+    .bind(iof_server::database::locks::APPLICATION)
+    .fetch_one(&mut holder)
+    .await
+    .unwrap();
+
+    let again = server.send(server.check_in(true)).await;
+
+    assert!(ended > 0);
+    assert_eq!((again.status, again.body), (StatusCode::OK, first.body));
+}
+
 /// A check-in that has committed its decision, and runs out of its budget waiting to store
 /// what the signing service signed, is answered 200 with no set and its report is kept. The set
 /// stored before is not served: it has a flag on that the committed decision disabled.

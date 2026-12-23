@@ -4,7 +4,7 @@
 //! `projects.settings_version` names one state of what is remembered. Triggers in the
 //! database give the project a new one in the transaction of every write that changes it,
 //! so a check-in that reads the version it remembered under may use what it remembered.
-//! What belongs to one device is not here: [`Own`] reads it at each check-in.
+//! What belongs to one device is not here: `device_state` reads it at each check-in.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,6 +13,7 @@ use sqlx::AnyConnection;
 
 use crate::conditions::{Condition, FIRMWARE_VERSION};
 use crate::database::Bit;
+use crate::device_state::Own;
 use crate::resolve::{self, Outcome, closed};
 use iof_protocol::flag_set::{Limit, Version};
 
@@ -90,8 +91,8 @@ pub(crate) struct ProjectSettings {
     pub connector_fields: Vec<String>,
     /// The device fields a plugin sets, by name.
     pub plugin_fields: Vec<String>,
-    /// Whether a device field makes groups from its values.
-    pub makes_groups: bool,
+    /// The device fields that make groups from their values, by name.
+    pub group_fields: Vec<String>,
 }
 
 /// A row of `flag_limits`: flag, kind, value, range start and range end.
@@ -241,10 +242,12 @@ impl ProjectSettings {
             must_be_known: HashSet::new(),
             connector_fields: Vec::new(),
             plugin_fields: Vec::new(),
-            makes_groups: false,
+            group_fields: Vec::new(),
         };
         for (name, Bit(must_be_known), Bit(connector), Bit(plugin), Bit(makes_groups)) in fields {
-            settings.makes_groups |= makes_groups;
+            if makes_groups {
+                settings.group_fields.push(name.clone());
+            }
             if connector {
                 settings.connector_fields.push(name.clone());
             }
@@ -258,9 +261,20 @@ impl ProjectSettings {
         Ok(settings)
     }
 
+    /// The version these are the settings of.
+    pub(crate) fn version(&self) -> &str {
+        &self.version
+    }
+
     /// The live connector key with this fingerprint.
     pub(crate) fn key(&self, fingerprint: &[u8]) -> Option<&ConnectorKey> {
         self.keys.get(fingerprint)
+    }
+
+    /// For a frozen flag, whether its freeze keeps the device.
+    pub(crate) fn kept(flag: &Flag, own: &Own) -> Option<bool> {
+        flag.frozen
+            .map(|number| own.kept.contains(&(flag.name.clone(), number)))
     }
 
     /// Those of the groups used here that hold the device: the ones that list it and the
@@ -308,69 +322,6 @@ fn end(flag: &str, text: Option<String>) -> Result<Option<Version>, sqlx::Error>
         })
     })
     .transpose()
-}
-
-/// What of the project's settings belongs to one device, read at each of its check-ins: a
-/// project may have as much of it as it has devices, so no copy remembers it.
-#[derive(Debug, Default)]
-pub(crate) struct Own {
-    /// Its own setting for each flag that has one, as stored.
-    pub settings: HashMap<String, String>,
-    /// Its values of custom fields.
-    fields: HashMap<String, String>,
-    /// The groups that list it.
-    listed: HashSet<String>,
-    /// The freezes that keep it, each by its flag and number.
-    kept: HashSet<(String, i64)>,
-}
-
-impl Own {
-    pub(crate) async fn read(
-        connection: &mut AnyConnection,
-        project: &str,
-        device_id: &str,
-    ) -> Result<Self, sqlx::Error> {
-        let rows: Vec<(String, String, Option<String>, Option<i64>)> = sqlx::query_as(
-            "SELECT 'setting' AS kind, flag AS name, value AS value,
-                 CAST(NULL AS BIGINT) AS number
-             FROM settings WHERE project = $1 AND scope = 'device' AND scope_id = $2
-             UNION ALL SELECT 'field', name, value, NULL
-             FROM device_fields WHERE project = $1 AND device_id = $2
-             UNION ALL SELECT 'group', group_name, NULL, NULL
-             FROM group_devices WHERE project = $1 AND device_id = $2
-             UNION ALL SELECT 'kept', flag, NULL, number
-             FROM frozen_devices WHERE project = $1 AND device_id = $2",
-        )
-        .bind(project)
-        .bind(device_id)
-        .fetch_all(connection)
-        .await?;
-        let mut own = Self::default();
-        for (kind, name, value, number) in rows {
-            match (kind.as_str(), value, number) {
-                ("setting", Some(value), _) => {
-                    own.settings.insert(name, value);
-                }
-                ("field", Some(value), _) => {
-                    own.fields.insert(name, value);
-                }
-                ("group", ..) => {
-                    own.listed.insert(name);
-                }
-                (_, _, Some(number)) => {
-                    own.kept.insert((name, number));
-                }
-                _ => {}
-            }
-        }
-        Ok(own)
-    }
-
-    /// For a frozen flag, whether its freeze keeps the device.
-    pub(crate) fn frozen(&self, flag: &Flag) -> Option<bool> {
-        flag.frozen
-            .map(|number| self.kept.contains(&(flag.name.clone(), number)))
-    }
 }
 
 /// A connector key this copy remembers, with the project it is of.
@@ -442,7 +393,7 @@ impl Remembered {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
@@ -498,17 +449,9 @@ mod tests {
         ("groups", "insert"),
     ];
 
-    /// The tables of what belongs to one device, read at each check-in.
-    const OF_A_DEVICE: &[&str] = &[
-        "settings",
-        "device_fields",
-        "group_devices",
-        "frozen_devices",
-    ];
-
     /// A migrated database, on PostgreSQL when `IOF_TEST_POSTGRES` is set. This crate's own
     /// tests cannot use the support crate, whose `Pool` is another build's.
-    async fn migrated(dir: &tempfile::TempDir) -> Location {
+    pub(crate) async fn migrated(dir: &tempfile::TempDir) -> Location {
         let location = match std::env::var("IOF_TEST_POSTGRES") {
             Err(_) => Location::Sqlite(dir.path().join("iof.db")),
             Ok(server) => {
@@ -528,7 +471,7 @@ mod tests {
         location
     }
 
-    async fn run(connection: &mut AnyConnection, sql: &str) {
+    pub(crate) async fn run(connection: &mut AnyConnection, sql: &str) {
         let bytes = if database::is_postgres(connection) {
             "decode(repeat('00', 32), 'hex')"
         } else {
@@ -545,24 +488,20 @@ mod tests {
     }
 
     /// The words after `FROM` and `JOIN` in this module's queries: a table read here that
-    /// is in neither list fails, so nothing is remembered that no trigger watches.
+    /// is not in the list fails, so nothing is remembered that no trigger watches.
     #[test]
-    fn every_table_read_is_watched_or_a_devices_own() {
+    fn every_table_read_is_watched() {
         let source = include_str!("project_settings.rs");
         let read = source.split("mod tests").next().unwrap();
-        let (settings, own) = read.split_once("impl Own {").unwrap();
-        let tables = |text: &'static str| -> BTreeSet<&'static str> {
-            let words: Vec<&str> = text.split_whitespace().collect();
-            words
-                .windows(2)
-                .filter(|pair| matches!(pair[0], "FROM" | "JOIN" | "\"FROM"))
-                .map(|pair| pair[1])
-                .collect()
-        };
+        let words: Vec<&str> = read.split_whitespace().collect();
+        let tables: BTreeSet<&str> = words
+            .windows(2)
+            .filter(|pair| matches!(pair[0], "FROM" | "JOIN" | "\"FROM"))
+            .map(|pair| pair[1])
+            .collect();
         let watched: BTreeSet<&str> = WATCHED.iter().map(|(table, _)| *table).collect();
 
-        assert_eq!(tables(settings), watched);
-        assert_eq!(tables(own), OF_A_DEVICE.iter().copied().collect());
+        assert_eq!(tables, watched);
     }
 
     /// A migration that makes a watched table again without its triggers, as SQLite's have
@@ -621,6 +560,23 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Numbers that differ from each other, the same in each run.
+    pub(crate) struct Numbers(pub u64);
+
+    impl Numbers {
+        pub(crate) fn below(&mut self, end: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            usize::try_from((self.0 >> 33) % end as u64).unwrap()
+        }
+
+        pub(crate) fn of<'a>(&mut self, list: &[&'a str]) -> &'a str {
+            list[self.below(list.len())]
         }
     }
 
@@ -808,20 +764,6 @@ mod tests {
     /// queries of the operator API say, over projects and devices made at random.
     #[tokio::test]
     async fn a_devices_groups_are_those_the_database_gives() {
-        /// Numbers that differ from each other, the same in each run.
-        struct Numbers(u64);
-        impl Numbers {
-            fn below(&mut self, end: usize) -> usize {
-                self.0 = self
-                    .0
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1);
-                usize::try_from((self.0 >> 33) % end as u64).unwrap()
-            }
-            fn of<'a>(&mut self, list: &[&'a str]) -> &'a str {
-                list[self.below(list.len())]
-            }
-        }
         const VALUES: &[&str] = &[
             "1.0.0",
             "1.2",
@@ -934,9 +876,10 @@ mod tests {
         let mut held = 0;
         for (device, firmware) in firmware.into_iter().enumerate() {
             let device = format!("d{device}");
-            let own = Own::read(&mut connection, "default", &device)
+            let state = crate::device_state::read(&mut connection, "default", &device)
                 .await
                 .unwrap();
+            let own = state.unwrap().own;
             let holding = settings.holding(&own, firmware);
             let used: Vec<String> = sqlx::query_scalar(
                 "SELECT group_name FROM group_members WHERE project = 'default' AND device_id = $1
