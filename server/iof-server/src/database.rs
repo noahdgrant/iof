@@ -427,7 +427,8 @@ impl Pool {
     /// authentication, or what a change checks before it begins, or `ANALYZE`. Nothing
     /// writes on it: on PostgreSQL a serving connection is read-only outside a transaction
     /// begun READ WRITE, so a write fails, and the tests' check of turns fails one on
-    /// SQLite's too. Within a request, the wait for it draws on its [`Budget`].
+    /// SQLite's too. Within a request, the wait for it draws on its [`Budget`], and its
+    /// first ends at half of it.
     pub(crate) async fn reading(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
         let Some(budget) = Budget::current() else {
             return self.pool.acquire().await;
@@ -441,7 +442,7 @@ impl Pool {
             // A change takes whichever comes first: the connection kept for changes, or
             // one of the rest in its turn.
             Some(changes) if queue == queues::Queue::Change => {
-                budget::bounded(async {
+                budget::taking_serving(async {
                     tokio::select! {
                         biased;
                         kept = changes.acquire() => kept,
@@ -450,7 +451,7 @@ impl Pool {
                 })
                 .await?
             }
-            _ => budget::bounded(in_turn).await?,
+            _ => budget::taking_serving(in_turn).await?,
         };
         budget.took_serving();
         Ok(taken)
