@@ -145,7 +145,8 @@ for copy in $(seq "$copies"); do
   for _ in $(seq 600); do
     address="$(sed -n 's|^iof-server: serving \(http://.*\)$|\1|p' "$log")"
     [ -z "$address" ] || break
-    kill -0 "${pids[-1]}" 2>/dev/null || break
+    # Not `kill -0`, which fails on a live process of root's, as sudo is under --uid.
+    [ -d "/proc/${pids[-1]}" ] || break
     sleep 0.1
   done
   if [ -z "$address" ]; then

@@ -65,6 +65,10 @@ repo
 check 'every cited ID is defined' pass 'documents agree: 2 requirements, 3 documents, 0 decisions'
 
 repo
+printf '| IOF-2 | Another two. |\n' >>"$work/repo/requirements/iof.md"
+check 'an ID two requirements have' fail 'requirements/iof.md: defines IOF-2 2 times'
+
+repo
 printf 'Answers IOF-999.\n' >>"$work/repo/design/x.md"
 check 'an ID the requirements do not define' fail 'design/x.md: cites IOF-999, which requirements/iof.md does not define'
 

@@ -87,9 +87,10 @@ Every copy on PostgreSQL opens all its connections as it starts, and a copy that
 
 ## The capacity gate
 
-Each release also checks that copies add check-ins a second (IOF-408). It runs `server/iof-load/scenarios/capacity.toml`, which offers more check-ins than one copy serves, with a webhook endpoint and the example plugin receiving their events, on one PostgreSQL copy and on three, each on an empty database and each copy held to half a CPU (`--cpu-quota 50%`). Each copy serves on one thread, so without the quota one copy, three copies, PostgreSQL and the harness would need more CPUs than the release's runner has. Then `scripts/capacity-gate.py <one copy's results> <three copies' results>` passes only when:
+Each release also checks that copies add check-ins a second (IOF-408). It runs `server/iof-load/scenarios/capacity.toml`, which offers more check-ins than one copy serves, with a webhook endpoint and the example plugin receiving their events, on one PostgreSQL copy and on three, each on an empty database and each copy held to 15% of a CPU (`--cpu-quota 15%`). Each copy serves on one thread, so without the quota one copy, three copies, PostgreSQL and the harness would need more CPUs than the release's runner has. Then `scripts/capacity-gate.py <one copy's results> <three copies' results>` passes only when:
 
 - three copies answered at least 1.5 times as many check-ins a second as one;
+- the one copy answered at least half as many as each of the three. Less means it collapsed under what it was offered, which makes three look better;
 - neither run answered any check-in but 200 and 503;
 - the one copy was throttled in most of its periods, so what it answered is a copy's ceiling;
 - the three copies were each held at their quota. Three copies under their quota while PostgreSQL and the harness had CPU to spare fail: something other than CPU, such as a turn they share, limits them.

@@ -60,4 +60,20 @@ docker exec "$container" pg_isready -q -h 127.0.0.1
 scripts/load.sh "$bin" "$scenarios/small-postgres.toml" "$work/postgres.json" \
   postgres "postgres://postgres:iof@127.0.0.1:$port/iof_load" 3
 check "$scenarios/small-postgres.toml" "$work/postgres.json" postgres 3
+
+# The same fleet with each copy in a scope made with sudo, as the release's capacity gate runs
+# them. The quota is loose: this shows that the copies start and are measured, not their ceiling.
+if [ -d /run/systemd/system ] && sudo -n true 2>/dev/null; then
+  docker exec "$container" createdb -U postgres iof_load_scopes
+  scripts/load.sh --cpu-quota 100% --uid "$(id -un)" "$bin" "$scenarios/small-postgres.toml" \
+    "$work/scopes.json" postgres "postgres://postgres:iof@127.0.0.1:$port/iof_load_scopes" 3
+  check "$scenarios/small-postgres.toml" "$work/scopes.json" postgres 3
+  python3 -c 'import json, sys
+assert all(copy["throttling"]["periods"] > 0 for copy in json.load(open(sys.argv[1]))["server"]["copies"])' \
+    "$work/scopes.json" || fail "the copies' scopes counted no CPU periods"
+elif [ -n "${CI:-}" ]; then
+  fail "CI has no systemd or no sudo without a password, so it would not run the copies in scopes"
+else
+  echo "load: the copies were not run in scopes made with sudo, which needs systemd and sudo without a password; CI runs them"
+fi
 echo "load: two fleets ran, one on SQLite and one on three copies on PostgreSQL, and each result holds its fleet and every measure"

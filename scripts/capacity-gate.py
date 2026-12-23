@@ -8,6 +8,8 @@ The CPU each copy's cgroup counted says whether the run measured the copies or t
 
 - The one copy must have been throttled in most of its periods, so that what it answered is a
   copy's ceiling.
+- The one copy must answer at least half of what each of the three does. Less means it
+  collapsed: offered more than it could serve, it spent its CPU on check-ins it refused.
 - Three copies under their quota while PostgreSQL and the harness had CPU to spare fail: then
   something other than CPU, such as a turn they share, limits the copies.
 - When PostgreSQL and the harness used what the runner had left beside the copies, the run says
@@ -24,6 +26,10 @@ USAGE = "usage: scripts/capacity-gate.py <one copy's results> <three copies' res
 # Three copies answer at least this many times what one does. A turn shared again holds them
 # under it, with room for a shared runner's noise.
 MARGIN = 1.5
+# The one copy collapsed when each of several answers more than this many times what it does.
+# It is offered three times as far past its ceiling as they are, and refusing the rest takes
+# CPU, so it answers less than each of them, but no less than half.
+COLLAPSED = 2
 # A copy is held at its quota when it was throttled in more than this share of its periods.
 THROTTLED = 0.5
 # PostgreSQL and the harness used what the runner had left when they kept this share of the
@@ -125,7 +131,7 @@ def gate(one, three):
                 f"{line} while PostgreSQL and the harness were not saturated "
                 f"({three.spare()}): something other than CPU limits the copies"
             )
-    ratio = three.per_second / one.per_second if one.per_second else 0.0
+    ratio = three.per_second / one.per_second if one.per_second else float("inf")
     if ratio < MARGIN:
         line = (
             f"{three.label()} answered {three.per_second:.1f} check-ins a second, "
@@ -136,6 +142,12 @@ def gate(one, three):
                            f"({three.spare()})")
         else:
             fails.append(line)
+    elif ratio > COLLAPSED * three.copies:
+        fails.append(
+            f"{three.label()} answered {ratio:.2f} times one copy's {one.per_second:.1f} check-ins "
+            f"a second, over {COLLAPSED * three.copies:g}: the one copy answered less than a copy "
+            f"can, and refused {one.refused}"
+        )
     summary = (
         f"one copy answered {one.per_second:.1f} check-ins a second and {three.label()} "
         f"{three.per_second:.1f}, {ratio:.2f} times as many; {one.refused} and "
