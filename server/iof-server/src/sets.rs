@@ -13,12 +13,12 @@
 //! `design/protocol/decisions/2026-12-09-flag-identifiers.md` and
 //! `requirements/iof/decisions/2026-12-16-dotted-versions.md`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 use sqlx::{AnyConnection, Row};
 
-use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
+use iof_protocol::flag_set::{self, FlagSet, Protocol};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
@@ -27,12 +27,11 @@ use crate::database::{
 };
 use crate::field_source::{self, Answer, Call};
 use crate::made_groups::{self, Through};
-use crate::must_know;
 use crate::plugins::{FieldSource, Plugins};
+use crate::project_settings::{Own, ProjectSettings};
 use crate::reports::{self, ApplyError, Device};
-use crate::resolve::{Inputs, Resolution, closed, group_setting_for, resolve, setting_for};
+use crate::resolve::{Inputs, Resolution, group_setting_for, resolve, setting_for};
 use crate::signer::Signer;
-use crate::standing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckInError {
@@ -42,6 +41,9 @@ pub enum CheckInError {
     /// Its wait for the database ran out before anything of it committed, so nothing of
     /// it was kept: answered 503 with `Retry-After`.
     OutOfTime,
+    /// The key it was sent with is no longer the project's, so nothing of it was kept: the
+    /// caller is to be authenticated again.
+    KeyNotHeld,
     Database(String),
 }
 
@@ -162,7 +164,7 @@ pub async fn check_in(
 ) -> Result<Option<Vec<u8>>, CheckInError> {
     let through = Through::UNNAMED;
     check_in_with_fields(
-        database, None, signer, project, device_id, report, None, through, now,
+        database, None, signer, project, device_id, None, report, None, through, now,
     )
     .await
 }
@@ -178,6 +180,11 @@ pub async fn check_in(
 /// applied, the database is let go while the plugin answers, and the answer is stored in
 /// the transaction that decides the set, so the set follows it. A device removed meanwhile
 /// drops the answer. No answer keeps the device's values (IOF-342).
+///
+/// `key` is the fingerprint of the connector key it came with, when the caller took the key
+/// from what this copy remembers: then the check-in first looks, in its own transaction,
+/// whether the project still holds the key, and fails as [`CheckInError::KeyNotHeld`],
+/// having kept nothing, when it does not. `None` is for a key the database has accepted.
 #[allow(clippy::too_many_arguments)]
 pub async fn check_in_with_fields(
     database: &Pool,
@@ -185,6 +192,7 @@ pub async fn check_in_with_fields(
     signer: Option<&Signer>,
     project: &str,
     device_id: &str,
+    key: Option<&[u8]>,
     report: Option<&Report>,
     fields: Option<&serde_json::Value>,
     through: Through<'_>,
@@ -197,6 +205,7 @@ pub async fn check_in_with_fields(
         signer,
         (project, device_id),
         Given {
+            key,
             report,
             fields,
             through,
@@ -220,7 +229,9 @@ pub async fn check_in_with_fields(
             );
             Ok(None)
         }
-        Err(Failed::Other(CheckInError::Invalid(message))) => Err(CheckInError::Invalid(message)),
+        Err(Failed::Other(error @ (CheckInError::Invalid(_) | CheckInError::KeyNotHeld))) => {
+            Err(error)
+        }
         // A second deadlock is answered as a wait that ran out.
         Err(Failed::OutOfTime | Failed::Deadlock(_)) if committed => Ok(None),
         Err(_) if committed && ran_out() => Ok(None),
@@ -238,7 +249,7 @@ async fn serve(
     plugins: Option<&Plugins>,
     signer: Option<&Signer>,
     (project, device_id): (&str, &str),
-    given: Given<'_>,
+    mut given: Given<'_>,
     now: i64,
     committed: &mut bool,
 ) -> Result<Option<Vec<u8>>, Failed> {
@@ -270,6 +281,8 @@ async fn serve(
             Ok(decided) => decided,
         };
         *committed = true;
+        // The key was the project's as the check-in began to be applied.
+        given.key = None;
         let Some((stored, device, pending, signed)) = decided else {
             // The database is let go while the field source answers.
             let asking = std::mem::replace(&mut supplying, Supplying::Done);
@@ -324,9 +337,11 @@ async fn serve(
     }
 }
 
-/// What a check-in carries: the device's report and the connector's field values.
+/// What a check-in carries: the device's report and the connector's field values, and the
+/// fingerprint of its key when the key is still to be looked for in the project.
 #[derive(Clone, Copy)]
 struct Given<'a> {
+    key: Option<&'a [u8]>,
     report: Option<&'a Report>,
     fields: Option<&'a serde_json::Value>,
     through: Through<'a>,
@@ -350,6 +365,7 @@ enum Supplying {
 /// Applies the report and the connector's values of a check-in.
 async fn apply(
     connection: &mut AnyConnection,
+    settings: &ProjectSettings,
     project: &str,
     device_id: &str,
     given: Given<'_>,
@@ -357,7 +373,8 @@ async fn apply(
 ) -> Result<(), Failed> {
     reports::apply_in(connection, project, device_id, given.report, now).await?;
     if let Some(fields) = given.fields {
-        connector_fields::apply(connection, project, device_id, fields, now).await?;
+        let defined = &settings.connector_fields;
+        connector_fields::apply(connection, project, device_id, defined, fields, now).await?;
     }
     Ok(())
 }
@@ -442,21 +459,34 @@ async fn decide(
     supplying: &mut Supplying,
     now: i64,
 ) -> Result<Decision, Failed> {
-    // The project's turn, shared with its other check-ins. The first statement of `apply`
-    // updates the device's record, which holds it against a second check-in of the device
-    // until this one ends.
+    // The project's turn, shared with its other check-ins, so its settings, read or found
+    // unchanged now, stand until this ends: a change of them takes the turn alone.
     let mut transaction = database.begin(Turn::Shared(project)).await?;
+    let remembered = database.remembered();
+    let settings = remembered.current(&mut transaction, project).await?;
+    if let Some(key) = given.key
+        && settings
+            .as_ref()
+            .is_none_or(|settings| settings.key(key).is_none())
+    {
+        return Err(CheckInError::KeyNotHeld.into());
+    }
+    let gone = || CheckInError::Database(format!("no project is named {project:?}"));
+    let mut settings = settings.ok_or_else(gone)?;
+    // The first statement of `apply` updates the device's record, which holds it against a
+    // second check-in of the device until this one ends.
     // `supplying` changes only once the transaction has committed, so an attempt that
     // fails, such as one PostgreSQL rolls back for a deadlock, leaves it for the next.
     let mut answer_stored = false;
     match &*supplying {
         Supplying::Ask(_) => {
-            apply(&mut transaction, project, device_id, given, now).await?;
-            if let Some((source, fields)) =
-                field_source::of_project(&mut transaction, project).await?
+            apply(&mut transaction, &settings, project, device_id, given, now).await?;
+            let fields = &settings.plugin_fields;
+            if let Some(source) =
+                field_source::of_project(&mut transaction, project, fields).await?
             {
                 let question =
-                    field_source::question(&mut transaction, project, device_id, &fields).await?;
+                    field_source::question(&mut transaction, project, device_id, fields).await?;
                 database::commit(transaction).await?;
                 if let Supplying::Ask(call) = std::mem::replace(supplying, Supplying::Done) {
                     *supplying = Supplying::Asking(source, question, call);
@@ -480,23 +510,31 @@ async fn decide(
                 .fetch_optional(&mut *transaction)
                 .await?;
             if since == Some(answer.since) {
-                field_source::store(&mut transaction, project, device_id, answer, now).await?;
+                let defined = &settings.plugin_fields;
+                field_source::store(&mut transaction, project, device_id, defined, answer, now)
+                    .await?;
                 answer_stored = true;
             } else {
-                apply(&mut transaction, project, device_id, given, now).await?;
+                apply(&mut transaction, &settings, project, device_id, given, now).await?;
             }
         }
         Supplying::Asking(..) | Supplying::Done => {
-            apply(&mut transaction, project, device_id, given, now).await?;
+            apply(&mut transaction, &settings, project, device_id, given, now).await?;
         }
     }
-    made_groups::make(&mut transaction, project, device_id, given.through, now).await?;
+    if settings.makes_groups
+        && made_groups::make(&mut transaction, project, device_id, given.through, now).await?
+        && let Some(after) = remembered.current(&mut transaction, project).await?
+    {
+        settings = after;
+    }
     let device = reports::device(&mut transaction, project, device_id)
         .await
         .map_err(CheckInError::Database)?
         .expect("apply creates the device");
     let protocol = Protocol::of_reported(device.protocol_version);
-    let (flags, disabled) = content(&mut transaction, project, &device, protocol).await?;
+    let own = Own::read(&mut transaction, project, device_id).await?;
+    let (flags, disabled) = content(&settings, &own, &device, protocol);
     let requested = device.full_report_requested;
     let mut set = FlagSet {
         protocol,
@@ -668,140 +706,65 @@ async fn stored(
 /// the names of disabled flags. Only flags the device declared and IoF has are resolved.
 /// A flag whose firmware limits an agent of `protocol` can't be told is left out, which
 /// keeps it off there (IOF-98).
-async fn content(
-    connection: &mut AnyConnection,
-    project: &str,
+///
+/// It reads nothing: `settings` is the project's part, `own` and `device` the device's.
+fn content(
+    settings: &ProjectSettings,
+    own: &Own,
     device: &Device,
     protocol: Protocol,
-) -> Result<(Vec<flag_set::Flag>, Vec<String>), CheckInError> {
+) -> (Vec<flag_set::Flag>, Vec<String>) {
     let declared: HashSet<&str> = device
         .declared
         .iter()
         .flatten()
         .map(|flag| flag.name.as_str())
         .collect();
-    let flags: Vec<(String, String, Bit, Bit, Bit)> = sqlx::query_as(
-        "SELECT f.name, f.state, k.flag IS NOT NULL, z.flag IS NOT NULL, y.flag IS NOT NULL
-         FROM flags f
-         LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
-         LEFT JOIN frozen_flags z ON z.project = f.project AND z.flag = f.name
-         LEFT JOIN frozen_devices y ON y.project = z.project AND y.flag = z.flag
-             AND y.number = z.number AND y.device_id = $2
-         WHERE f.project = $1
-         ORDER BY f.name",
-    )
-    .bind(project)
-    .bind(&device.id)
-    .fetch_all(&mut *connection)
-    .await?;
-    let mut hardware: HashMap<String, Vec<String>> = HashMap::new();
-    let mut firmware: HashMap<String, Vec<Limit>> = HashMap::new();
-    let limits: Vec<LimitRow> = sqlx::query_as(
-        "SELECT flag, kind, value, range_min, range_max FROM flag_limits
-         WHERE project = $1 ORDER BY id",
-    )
-    .bind(project)
-    .fetch_all(&mut *connection)
-    .await?;
-    for (flag, kind, value, min, max) in limits {
-        match kind.as_str() {
-            "hardware" => hardware
-                .entry(flag)
-                .or_default()
-                .push(value.unwrap_or_default()),
-            "firmware_exact" => firmware
-                .entry(flag)
-                .or_default()
-                .push(Limit::Exact(value.unwrap_or_default())),
-            _ => {
-                let range = Limit::Range {
-                    min: end(&flag, min)?,
-                    max: end(&flag, max)?,
-                };
-                firmware.entry(flag).or_default().push(range);
-            }
-        }
-    }
-    let mut settings: HashMap<String, Inputs> = HashMap::new();
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT flag, scope, value FROM settings
-         WHERE project = $2 AND (scope = 'all' OR (scope = 'device' AND scope_id = $1)
-            OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_members WHERE project = $2 AND device_id = $1)))",
-    )
-    .bind(&device.id)
-    .bind(project)
-    .fetch_all(&mut *connection)
-    .await?;
-    let held = must_know::held(connection, project, &device.id).await?;
-    let standing = standing::holding(connection, project, &device.id)
-        .await?
-        .is_some();
-    for (flag, scope, value) in rows {
-        let inputs = settings.entry(flag.clone()).or_default();
-        match scope.as_str() {
-            "all" => inputs.all_devices_setting = Some(setting_for(&value, &flag, &device.id)),
-            "device" => inputs.device_setting = Some(setting_for(&value, &flag, &device.id)),
-            _ => {
-                let value = group_setting_for(&value, &flag, &device.id);
-                inputs.group_settings.push(value);
-            }
-        }
-    }
+    let holding = settings.holding(own, device.firmware_version.as_deref());
+    let standing = settings.excluded(&holding);
     let mut on = Vec::new();
     let mut disabled = Vec::new();
-    for (name, state, Bit(is_disabled), Bit(is_frozen), Bit(keeps)) in flags {
-        let reported = device.flags.iter().find(|flag| flag.name == name);
-        let firmware_limits = firmware.remove(&name).unwrap_or_default();
+    for flag in &settings.flags {
+        let name = &flag.name;
+        if !declared.contains(name.as_str()) {
+            continue;
+        }
+        let reported = device.flags.iter().find(|reported| reported.name == *name);
+        let set_to = |value: &String| setting_for(value, name, &device.id);
         let inputs = Inputs {
-            declared: declared.contains(name.as_str()),
+            declared: true,
             standing,
-            closed: closed(&state),
-            disabled: is_disabled,
-            missing_field: held.contains(&name),
-            frozen: is_frozen.then_some(keeps),
-            hardware_limits: hardware.remove(&name).unwrap_or_default(),
+            closed: flag.closed,
+            disabled: flag.disabled,
+            missing_field: settings.missing_field(flag, own),
+            frozen: own.frozen(flag),
+            hardware_limits: flag.hardware.clone(),
             hardware_revision: device.hardware_revision.clone(),
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
-            firmware_limits: firmware_limits.clone(),
+            device_setting: own.settings.get(name).map(set_to),
+            group_settings: flag
+                .groups
+                .iter()
+                .filter(|(group, _)| holding.contains(group.as_str()))
+                .map(|(_, value)| group_setting_for(value, name, &device.id))
+                .collect(),
+            all_devices_setting: flag.all_devices.as_ref().map(set_to),
+            firmware_limits: flag.firmware.clone(),
             firmware_version: device.firmware_version.clone(),
             protocol,
-            ..settings.remove(&name).unwrap_or_default()
         };
         let resolution = resolve(&inputs);
         if resolution == Resolution::Disabled {
-            disabled.push(name);
-        } else if resolution.listed_on() && protocol.carries(&firmware_limits) {
+            disabled.push(name.clone());
+        } else if resolution.listed_on() && protocol.carries(&flag.firmware) {
             on.push(flag_set::Flag {
-                limits: firmware_limits,
+                limits: flag.firmware.clone(),
                 retry: reported.and_then(|flag| flag.retry),
-                name,
+                name: name.clone(),
             });
         }
     }
-    Ok((on, disabled))
-}
-
-/// A row of `flag_limits`: flag, kind, value, range start and range end.
-type LimitRow = (
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
-
-/// One end of a stored firmware range. An end that is not a version is refused rather than
-/// read as open, which would widen the range.
-fn end(flag: &str, text: Option<String>) -> Result<Option<Version>, CheckInError> {
-    text.map(|text| {
-        Version::parse(&text).ok_or_else(|| {
-            CheckInError::Database(format!(
-                "flag {flag:?} has the firmware range end {text:?}, which is not a version"
-            ))
-        })
-    })
-    .transpose()
+    (on, disabled)
 }
 
 #[cfg(test)]
@@ -844,6 +807,7 @@ mod tests {
         .await
         .unwrap();
         let given = Given {
+            key: None,
             report: None,
             fields: None,
             through: Through::UNNAMED,

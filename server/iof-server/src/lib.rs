@@ -19,6 +19,7 @@ mod must_know;
 pub mod oidc;
 pub mod people;
 pub mod plugins;
+mod project_settings;
 pub mod projects;
 pub mod reports;
 pub mod resolve;

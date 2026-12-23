@@ -162,7 +162,7 @@ The change log has one `set_settings` entry: `flags` names each flag set, as an 
 
 ### What happens at a check-in
 
-1. The connector's key is checked (IOF-40), and its project is the device's. A device ID not yet known in the project is created (IOF-12).
+1. The connector's key is checked (IOF-40), and its project is the device's. What the check-in needs of the project comes from [what the copy remembers](#what-a-copy-remembers), once one read has said it still stands. A device ID not yet known in the project is created (IOF-12).
 2. A report in the body is applied (below). Then the values of fields the connector sets, when the body has `fields`, replace those the connector set for the device before, whether or not the report was applied as new (IOF-348, [fields design](fields.md#fields-the-connector-sets)). When the project has fields a plugin sets and a [field source](lookup.md#from-a-plugin) that is on, which the same transaction reads, so a check-in with none takes nothing more, that transaction commits, the database is let go, and the check-in waits up to the grant's `timeout_ms` for the plugin's answer, which a second transaction stores before the rest of this step; no answer in time, or none at all, keeps the device's values (IOF-339, IOF-342). Each value of a field that makes groups and that has no group makes one, in the same transaction (IOF-364, [groups a field makes](fields.md#groups-a-field-makes)).
 3. IoF resolves the device and compares the desired content with the content of the last set it built for the device. The content hash covers the set's payload numbered 0, full-report request included, so IoF compares it with the desired content both with and without the request.
 4. IoF builds a new set if the content differs, or if a full report is requested (IOF-126) and the stored set cannot deliver it: it does not ask for one, or the device already reported holding it. A refused set that asks for one is not rebuilt with the same content, which the device would refuse again; the request goes with the next set the content needs. With no request standing, a stored set that asks for one is not rebuilt. IoF also builds a new set when the device reported its key IDs and they leave out the key the stored set is signed with (IOF-135), unless that set was refused for its content, which it would be again whatever the key. A refusal on signature does not count as refused here: it names set 0, which anyone who can write to the device link can cause. IoF numbers the set, then asks the signer without holding the database, then stores the new set unless the device's stored set has a higher number, and returns it. Sets are numbered one at a time, so the higher number is the later decision. If another check-in decided later and stored its set first, that set is returned.
@@ -374,7 +374,7 @@ SQLite tables, created by forward-only migrations:
 | `device_flags` | Latest reported state per device and flag, waiting for restart, whether its condition confirmed it, reason, revert number |
 | `retries` | Revert numbers being retried |
 | `device_sets` | Last set built per device: number, content hash (of the payload numbered 0, full-report request included), bytes, key ID, refusal reason |
-| `projects` | Names and when made |
+| `projects` | Names and when made, and `settings_version`, which names one state of [what a copy remembers](#what-a-copy-remembers) of the project |
 | `webhooks`, `webhook_deliveries` | Endpoints with their secrets, and the queue and log of what each is sent |
 | `decision_hooks` | Each project's hooks with their secrets, timeouts and rules |
 | `plugins`, `plugin_storage`, `plugin_events`, `plugin_timers` | Each installed plugin with its grant, and what it keeps and has waiting |
@@ -404,7 +404,29 @@ On SQLite requests take one database connection in turn, so none sees what anoth
 
 What a plugin's call only reads takes no turn either, so it does not wait behind check-ins' commits: the plugin's row, the check that it is still on and granted, and its storage. These reads are of a row or two, and run on up to four connections of their own for each copy, which can only read, so none waits for a count of the fleet ([decision and measurement](lookup/decisions/2026-12-21-unchanged-answers-and-plugin-reads.md)). A host function that changes something checks and writes in its turn.
 
+#### What a copy remembers
+
+A check-in reads much that belongs to its project and rarely changes: each flag with its closing, disabling, freeze, limits and settings for all devices and for groups; the conditions of the groups a setting or a standing exclusion uses; the standing exclusions; the definitions of device fields; and the project's live connector keys. A copy remembers these for each project whose devices check in with it, and a check-in asks the database in one read, of `projects.settings_version`, whether they still stand. Only when that is another version does it read them again.
+
+What belongs to the device is read at each check-in: its record, flags and set, its own settings, its field values, the groups that list it and the freezes that keep it. There may be as much of that as there are devices.
+
+**No change is missed** (IOF-53, IOF-243). A check-in reads the version in its own transaction, once it holds its project's turn, which a change takes alone. So it sees every change committed before its turn, through whichever copy, and none is made before it ends. Nothing waits for a time to pass and no copy is notified of anything. The version is read before the settings it names, so they are never older than it, and again after them. When it changed meanwhile, which only a write that takes no turn can cause, that check-in uses what it read and the copy does not remember it.
+
+**No write forgets.** Triggers in the database give the project a new version in the transaction of every write that changes what is remembered, whoever writes: a route, an import, a plugin, a command or a person at the database's own prompt. The migration that adds them says which writes give none and why: those a check-in makes itself, for which check-ins would otherwise wait for each other, and those of what belongs to one device. Tests fail when a table is read that no trigger watches, when a watched table lacks a trigger, as after a migration that makes it again, and when a new column is neither watched nor listed as not read.
+
+A version is random and not a count. A change rolled back, a project that takes another's old name, a restored backup and a database that fails over to a replica that lacks the last changes could each bring a count back for other settings.
+
+**A revoked key is refused at once** (IOF-73). A copy finds a key it remembers by its fingerprint, and the check-in uses it only when the settings its own transaction finds current still hold it. Otherwise nothing of the check-in is kept, and the database is asked for the key, as it is for one the copy does not remember. It is also asked once a minute for each key, when the key's last use is due to be noted.
+
+**How much a copy remembers:** of each project whose devices check in with it, one state, and so at most what the database holds of the settings above for those projects. It does not grow with the fleet or with time. A copy that starts remembers nothing and reads each project at its first check-in.
+
+SQLite does the same with the same triggers.
+
 ## Alternatives considered
+
+**Remember a project's settings for a set time, or until PostgreSQL notifies the copy.** No read at all at most check-ins. It lost because a disable would wait for the time to pass, and a copy that missed a notification, as one that reconnects does, would serve old settings for as long as it missed it.
+
+**Have each change raise the version in the server's code.** No triggers to keep in two dialects. It lost because the writes are in many modules, and one that forgot would leave a disabled flag on.
 
 **Do nothing: send flags with a device platform's configuration sync.** No server to build. It lost because that is the do-nothing that the [protocol design](protocol.md) rejected: no per-device signed sets, no revert tracking.
 
@@ -452,6 +474,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 - **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).
 - **Load:** 100 simulated devices checking in (IOF-53), reporting check-in time. The load harness, `iof-load` in `server/iof-load`, is a fake connector that checks a fleet of the size and check-in pattern a scenario file gives in with running copies, changes a flag for a share of it, brings a share back after a gap with full reports and disables a flag, and measures check-ins per second, latency, the time to the last device's set without the disabled flag, and the servers' CPU, memory and database size (IOF-248, IOF-249). `scripts/load.sh` starts the copies for a run; the checks run two small fleets, one on SQLite and one on three copies on PostgreSQL, and each release runs `server/iof-load/scenarios/release.toml` on both and adds the results to its notes (IOF-250). The [load guide](../docs/load.md) says how to run it.
+- **What a copy remembers:** each kind of change through one copy is seen at the next check-in through another, and a key revoked through one is refused at once by the other, in `tests/copies_see_changes.rs`; the triggers, and that a device's groups are the ones the database gives, in `src/project_settings.rs`.
 - **Backups:** back up, restore and compare; run each migration from the previous release.
 - **Fuzzing** of the report decoder.
 

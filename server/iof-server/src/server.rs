@@ -30,6 +30,8 @@ use tokio::time::Instant;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
+use iof_protocol::report::Report;
+
 use crate::cluster;
 use crate::config::{Config, RateLimit, Transport};
 use crate::database::{Budget, Location, Pool};
@@ -226,47 +228,111 @@ async fn check_in(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let Some(now) = now() else {
+        return internal("the clock is before 1970 or out of range");
+    };
+    let given = given(&body);
+    // A key this copy remembers is looked for in the check-in's own transaction, which
+    // takes no query of its own. Once a minute, as its use is due to be noted, and for a
+    // body that is refused, the database is asked for the key itself.
+    let fingerprint = keys::fingerprint(bearer(&headers));
+    let remembered = app.database.remembered().key(&fingerprint);
+    if let (Ok(given), Some(remembered)) = (&given, remembered)
+        && app.uses.noted(remembered.key.id, now)
+    {
+        let from = Sender {
+            project: &remembered.project,
+            default: remembered.default,
+            key: Through {
+                name: &remembered.key.name,
+                id: Some(remembered.key.id),
+            },
+            fingerprint: Some(&fingerprint),
+        };
+        // One that is not the project's any more is refused, or found in another, below.
+        if let Some(answer) = serve_check_in(&app, from, &device_id, given, now).await {
+            return answer;
+        }
+    }
     let (caller, default) = match authenticate(&app, &headers, Kind::Connector).await {
         Ok(caller) => caller,
         Err(response) => return response,
     };
-    let project = caller.project.clone();
-    let bad = |message: String| error(StatusCode::BAD_REQUEST, &message);
-    let body: CheckIn = match serde_json::from_slice(&body) {
-        Ok(body) => body,
-        Err(failure) => return bad(format!("the body is not a check-in: {failure}")),
+    let given = match given {
+        Ok(given) => given,
+        Err(message) => return error(StatusCode::BAD_REQUEST, &message),
     };
-    let report = match body.report.as_deref().map(|text| BASE64.decode(text)) {
-        None => None,
-        Some(Err(failure)) => return bad(format!("the report is not base64: {failure}")),
-        Some(Ok(bytes)) => match iof_protocol::report::decode(&bytes) {
-            Ok(report) => Some(report),
-            Err(failure) => return bad(failure.to_string()),
+    let from = Sender {
+        project: &caller.project,
+        default,
+        key: Through {
+            name: &caller.name,
+            id: Some(caller.id),
         },
+        fingerprint: None,
     };
-    let Some(now) = now() else {
-        return internal("the clock is before 1970 or out of range");
-    };
-    let signer = app.signers.of(&project, default);
+    serve_check_in(&app, from, &device_id, &given, now)
+        .await
+        .unwrap_or_else(|| internal("a check-in looked for a key it was not given"))
+}
+
+/// What the body of a check-in gives: the report and the connector's field values, or why
+/// it can never be applied.
+fn given(body: &[u8]) -> Result<(Option<Report>, Option<serde_json::Value>), String> {
+    let body: CheckIn = serde_json::from_slice(body)
+        .map_err(|failure| format!("the body is not a check-in: {failure}"))?;
+    let report = body
+        .report
+        .map(|text| {
+            let bytes = BASE64
+                .decode(text)
+                .map_err(|failure| format!("the report is not base64: {failure}"))?;
+            iof_protocol::report::decode(&bytes).map_err(|failure| failure.to_string())
+        })
+        .transpose()?;
+    Ok((report, body.fields))
+}
+
+/// The connector a check-in is from.
+struct Sender<'a> {
+    project: &'a str,
+    /// Whether that is the default project, which signs with `[signer]`.
+    default: bool,
+    key: Through<'a>,
+    /// The key's, when the key is one this copy remembers and the database has not been
+    /// asked for it.
+    fingerprint: Option<&'a [u8]>,
+}
+
+/// Serves a check-in, or gives `None`, with nothing of it kept, when the project no longer
+/// holds the remembered key.
+async fn serve_check_in(
+    app: &App,
+    from: Sender<'_>,
+    device_id: &str,
+    (report, fields): &(Option<Report>, Option<serde_json::Value>),
+    now: i64,
+) -> Option<Response> {
+    let project = from.project;
+    let signer = app.signers.of(project, from.default);
     let served = sets::check_in_with_fields(
         &app.database,
         app.plugins.as_ref(),
         signer,
-        &project,
-        &device_id,
+        project,
+        device_id,
+        from.fingerprint,
         report.as_ref(),
-        body.fields.as_ref(),
-        Through {
-            name: &caller.name,
-            id: Some(caller.id),
-        },
+        fields.as_ref(),
+        from.key,
         now,
     )
     .await;
-    match served {
+    Some(match served {
         Ok(Some(set)) => Json(json!({ "flag_set": BASE64.encode(set) })).into_response(),
         Ok(None) => Json(json!({})).into_response(),
-        Err(CheckInError::Invalid(message)) => bad(message),
+        Err(CheckInError::KeyNotHeld) => return None,
+        Err(CheckInError::Invalid(message)) => error(StatusCode::BAD_REQUEST, &message),
         Err(CheckInError::OutOfTime) => match Budget::current() {
             Some(budget) => busy(&budget),
             None => internal("a check-in ran out of time outside a request"),
@@ -274,7 +340,7 @@ async fn check_in(
         Err(CheckInError::Database(message)) => internal(&format!(
             "check-in from device {device_id:?} of project {project:?} failed: {message}"
         )),
-    }
+    })
 }
 
 /// Refuses a `[projects.<name>.signer]` table of the default project's name now: it signs

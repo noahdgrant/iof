@@ -6,24 +6,8 @@ use sqlx::AnyConnection;
 
 use crate::conditions;
 
-/// The names of `project`'s device fields that `source` sets.
-pub(crate) async fn defined(
-    connection: &mut AnyConnection,
-    project: &str,
-    source: Source,
-) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT name FROM field_definitions \
-         WHERE project = $1 AND target = 'device' AND {} = 1 ORDER BY name",
-        source.column()
-    )))
-    .bind(project)
-    .fetch_all(connection)
-    .await
-}
-
-/// Replaces the values of `device_id`'s fields that the connector sets with those of
-/// `given`, the check-in's `fields`, at `now`. A name that is not such a field is left out,
+/// Replaces the values of `device_id`'s fields that the connector sets, `defined`, with those
+/// of `given`, the check-in's `fields`, at `now`. A name that is not such a field is left out,
 /// so one connector can serve projects that use different fields. A `given` that is not an
 /// object, or a value of such a field that is not text a field holds, takes none of them:
 /// the device keeps its values and the reason goes to stderr, since refusing the check-in
@@ -32,6 +16,7 @@ pub(crate) async fn apply(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
+    defined: &[String],
     given: &Value,
     now: i64,
 ) -> Result<(), sqlx::Error> {
@@ -42,10 +27,9 @@ pub(crate) async fn apply(
         );
         return Ok(());
     };
-    let defined = defined(connection, project, Source::Connector).await?;
     let mut values = Vec::new();
     for name in defined {
-        let Some(value) = given.get(&name) else {
+        let Some(value) = given.get(name) else {
             continue;
         };
         match value.as_str().filter(|value| conditions::is_value(value)) {
