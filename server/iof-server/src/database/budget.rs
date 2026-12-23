@@ -123,6 +123,22 @@ impl Budget {
         self.0.wait.saturating_sub(self.waited()).min(to_cap)
     }
 
+    /// How long the request may wait for a serving connection: until half of its budget is
+    /// spent when it is its first, and what is left of the budget otherwise. Requests take
+    /// their first in the order they came, so past capacity each would reach it just before
+    /// its budget ran out, do part of its work and be refused, and hardly any would be
+    /// answered. One that takes it has half of its budget left to finish in. An operator's
+    /// change goes before those, and timed work, which answers no one, tries again, so
+    /// both have all of it.
+    fn left_to_take_serving(&self) -> Duration {
+        if self.0.each || self.queue() != super::queues::Queue::Arrived {
+            return self.left();
+        }
+        (self.0.wait / 2)
+            .saturating_sub(self.waited())
+            .min(self.left())
+    }
+
     /// The time a `COMMIT` needs, a tenth of the budget: with less left a transaction
     /// rolls back instead, as a commit cannot be cut short once it writes.
     pub(crate) fn margin(&self) -> Duration {
@@ -230,12 +246,27 @@ pub(crate) fn ran_out(error: &sqlx::Error) -> bool {
 pub(crate) async fn bounded<T>(
     waiting: impl Future<Output = Result<T, sqlx::Error>>,
 ) -> Result<T, sqlx::Error> {
+    bounded_by(Budget::left, waiting).await
+}
+
+/// As [`bounded`], for `waiting` that takes a serving connection: see
+/// [`Budget::left_to_take_serving`].
+pub(crate) async fn taking_serving<T>(
+    waiting: impl Future<Output = Result<T, sqlx::Error>>,
+) -> Result<T, sqlx::Error> {
+    bounded_by(Budget::left_to_take_serving, waiting).await
+}
+
+async fn bounded_by<T>(
+    left: impl FnOnce(&Budget) -> Duration,
+    waiting: impl Future<Output = Result<T, sqlx::Error>>,
+) -> Result<T, sqlx::Error> {
     let Some(budget) = Budget::current() else {
         return waiting.await;
     };
     budget.renew();
     budget.taking();
-    let left = budget.left();
+    let left = left(&budget);
     if left.is_zero() {
         budget.run_out();
         return Err(sqlx::Error::PoolTimedOut);
@@ -355,6 +386,39 @@ mod tests {
 
         assert!(matches!(waited, Err(sqlx::Error::PoolTimedOut)));
         assert!(budget.ran_out());
+    }
+
+    /// A request that has just arrived gives up its wait for a connection with half of its
+    /// budget left, so one that is served has time to finish. One under way, an operator's
+    /// change and timed work wait for all of it.
+    #[tokio::test(start_paused = true)]
+    async fn only_a_request_that_has_just_arrived_stops_waiting_for_a_connection_at_half() {
+        let wait = Duration::from_millis(400);
+        let request = || Budget::new(wait, Duration::from_secs(10));
+        let (authenticated, under_way, change) = (request(), request(), request());
+        authenticated.spend(Duration::from_millis(150));
+        under_way.took_serving();
+        change.operator();
+
+        for (budget, lasts) in [
+            (request(), 200),
+            (authenticated, 50),
+            (under_way, 400),
+            (change, 400),
+            (Budget::each_transaction(wait), 400),
+        ] {
+            let started = Instant::now();
+            let waited = budget
+                .clone()
+                .scope(taking_serving(std::future::pending::<
+                    Result<(), sqlx::Error>,
+                >()))
+                .await;
+
+            assert!(matches!(waited, Err(sqlx::Error::PoolTimedOut)));
+            assert_eq!(started.elapsed(), Duration::from_millis(lasts));
+            assert!(budget.ran_out());
+        }
     }
 
     #[tokio::test(start_paused = true)]

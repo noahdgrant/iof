@@ -32,7 +32,10 @@ use iof_server::signer::{Credential, ServiceSigner, Signer};
 /// How long each request may wait for the database.
 const WAIT: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// How much later than `WAIT` a refusal may come, however loaded the machine.
+/// How long a request that has just arrived waits for a connection: one that waited longer
+/// would run out before it finished.
+const FIRST_WAIT: Duration = WAIT.checked_div(2).unwrap();
+/// How much later than its wait a refusal may come, however loaded the machine.
 const SLACK: Duration = Duration::from_secs(3);
 
 struct Server {
@@ -161,9 +164,9 @@ fn sequence() -> Option<u64> {
 }
 
 /// Asserts that `answer` refuses the request for want of the database: 503 with a
-/// `Retry-After` of 1 or 2 seconds, `WAIT` rounded up and twice that, within `WAIT` of
-/// `sent` and `SLACK` more.
-fn assert_refused(answer: &Answer, sent: Instant) {
+/// `Retry-After` of 1 or 2 seconds, `WAIT` rounded up and twice that, once `wait` has passed
+/// since `sent` and within `SLACK` more.
+fn assert_refused(answer: &Answer, sent: Instant, wait: Duration) {
     let took = sent.elapsed();
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
     assert!(
@@ -171,10 +174,10 @@ fn assert_refused(answer: &Answer, sent: Instant) {
         "Retry-After: {answer:?}"
     );
     assert!(
-        took >= WAIT,
+        took >= wait,
         "refused after {took:?}, before its wait ran out"
     );
-    assert!(took < WAIT + SLACK, "refused after {took:?}");
+    assert!(took < wait + SLACK, "refused after {took:?}");
 }
 
 /// Every connection of the serving pool, which every request then waits for.
@@ -312,8 +315,26 @@ async fn a_check_in_that_waits_out_its_budget_is_refused_and_applies_nothing() {
     let sent = Instant::now();
     let answer = server.send(server.check_in(true)).await;
 
-    assert_refused(&answer, sent);
+    assert_refused(&answer, sent, FIRST_WAIT);
     drop(held);
+    assert_eq!(server.device().await, None);
+}
+
+/// IOF-409: a check-in still waiting for its first connection at half of its budget is
+/// refused then, though a connection comes free before the budget ends. Served that late,
+/// past capacity every check-in would run out part of the way, and hardly any be answered.
+#[tokio::test]
+async fn a_check_in_that_could_not_finish_in_time_is_refused_before_it_starts() {
+    let server = server(None).await;
+    let held = hold(&server.pool).await;
+
+    let sent = Instant::now();
+    let waiting = tokio::spawn(send(server.routes.clone(), server.check_in(true)));
+    tokio::time::sleep(WAIT * 4 / 5).await;
+    drop(held);
+    let answer = waiting.await.unwrap();
+
+    assert_refused(&answer, sent, FIRST_WAIT);
     assert_eq!(server.device().await, None);
 }
 
@@ -328,16 +349,19 @@ async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_re
     let mcp = r#"{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "listFlags", "arguments": {}}}"#;
     let requests = [
-        server.operator("GET", "/v1/flags", ""),
-        server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
+        (server.operator("GET", "/v1/flags", ""), FIRST_WAIT),
+        (
+            server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
+            WAIT,
+        ),
     ];
 
-    for request in requests {
+    for (request, wait) in requests {
         let what = format!("{} {}", request.method(), request.uri());
         let sent = Instant::now();
         let answer = server.send(request).await;
 
-        assert_refused(&answer, sent);
+        assert_refused(&answer, sent, wait);
         assert!(answer.body.contains("busy"), "{what}: {answer:?}");
     }
     let sent = Instant::now();
@@ -395,7 +419,7 @@ async fn postgresql_a_change_finds_the_connection_other_requests_leave() {
 
     let sent = Instant::now();
     let check_in = server.send(server.check_in(false)).await;
-    assert_refused(&check_in, sent);
+    assert_refused(&check_in, sent, FIRST_WAIT);
     let sent = Instant::now();
     let disabled = server
         .send(server.operator("PUT", "/v1/flags/a/disable", ""))
@@ -430,7 +454,7 @@ async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budge
         let sent = Instant::now();
         let answer = server.send(server.check_in(true)).await;
 
-        assert_refused(&answer, sent);
+        assert_refused(&answer, sent, WAIT);
         test_database::run(&mut holder, "ROLLBACK").await;
         let device = server.device().await.unwrap();
         assert_eq!(device.report_sequence, None, "{holding}");
