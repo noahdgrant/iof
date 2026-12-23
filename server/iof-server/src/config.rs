@@ -23,7 +23,7 @@ pub struct Config {
     /// The address and port the server listens on.
     pub listen: SocketAddr,
     /// The address and port of the copy's metrics, over plain HTTP with no key. Without it
-    /// they are not served (IOF-410).
+    /// they are not served (IOF-411).
     pub metrics_listen: Option<SocketAddr>,
     /// Where the state is: the SQLite file `database` names, created when it does not
     /// exist, or the PostgreSQL database of `[postgres]`. The operator sets one of them.

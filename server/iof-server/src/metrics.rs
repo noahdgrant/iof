@@ -1,5 +1,5 @@
 //! The copy's metrics, in Prometheus's text format, on an address of their own that
-//! `metrics_listen` gives (IOF-410). See "Metrics" in the server design.
+//! `metrics_listen` gives (IOF-411). See "Metrics" in the server design.
 //!
 //! Counting touches memory alone, and so does reading the page: what only the database
 //! knows is read beside it, on a timer. No label holds anything a fleet or an operator

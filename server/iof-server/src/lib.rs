@@ -21,6 +21,7 @@ pub mod oidc;
 pub mod open_files;
 pub mod people;
 pub mod plugins;
+mod project_settings;
 pub mod projects;
 pub mod reports;
 pub mod resolve;

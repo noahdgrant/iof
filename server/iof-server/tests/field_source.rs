@@ -918,7 +918,7 @@ async fn check_in_at(install: &Install, database: &iof_server::database::Pool, n
     let plugins = Some(&install.plugins);
     let through = Through::UNNAMED;
     check_in_with_fields(
-        database, plugins, None, "default", "d1", None, None, through, now,
+        database, plugins, None, "default", "d1", None, None, None, through, now,
     )
     .await
     .unwrap();

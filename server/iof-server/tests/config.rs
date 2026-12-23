@@ -85,7 +85,7 @@ fn insecure_http_serves_plain_http() {
     assert_eq!(config.transport, Transport::Http);
 }
 
-/// IOF-410: the metrics are served only where the operator says.
+/// IOF-411: the metrics are served only where the operator says.
 #[test]
 fn metrics_listen_is_read_from_the_file() {
     let set = load(&format!(

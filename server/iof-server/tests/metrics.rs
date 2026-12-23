@@ -1,5 +1,5 @@
 //! `metrics_listen`: each copy's metrics, in Prometheus's text format, on an address of
-//! their own (IOF-410). See "Metrics" in the server design.
+//! their own (IOF-411). See "Metrics" in the server design.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
