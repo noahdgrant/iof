@@ -40,8 +40,10 @@ NAME = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(-[a-z0-9]+)*\.md')
 
 # An ID is never renumbered or reused, so the requirements keep every one they defined.
 requirements = root / 'requirements/iof.md'
-known = set(re.findall(r'^\| (IOF-\d+) \|', requirements.read_text(), re.M)) if requirements.exists() else set()
+defined = re.findall(r'^\| (IOF-\d+) \|', requirements.read_text(), re.M) if requirements.exists() else []
+known = set(defined)
 problems = [] if known else ['requirements/iof.md: defines no requirement']
+problems += [f'requirements/iof.md: defines {name} {defined.count(name)} times' for name in sorted(known) if defined.count(name) > 1]
 
 documents = doc_links['documents'](root)
 
