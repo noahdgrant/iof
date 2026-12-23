@@ -301,6 +301,7 @@ fn writes_https_postgres_and_a_signing_key_path_of_the_operators_choice() {
         ("--tls-key", "/etc/iof/tls-key.pem"),
         ("--postgres-url-file", url_file.to_str().unwrap()),
         ("--postgres-connections", "4"),
+        ("--stop-notice-seconds", "15"),
         ("--signing-key", key.to_str().unwrap()),
     ] {
         flags.push(flag.to_owned());
@@ -322,6 +323,7 @@ fn writes_https_postgres_and_a_signing_key_path_of_the_operators_choice() {
         config.database,
         Location::Postgres("postgres://iof@db/iof".to_owned())
     );
+    assert_eq!(config.stop_notice, std::time::Duration::from_secs(15));
     assert_eq!(
         config.signer,
         SignerConfig::File {

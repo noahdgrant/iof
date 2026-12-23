@@ -34,7 +34,8 @@ fn config(dir: &Path, location: &Location, name: &str, top: &str, table: &str) -
         Location::Postgres(url) => {
             secret(&dir.join("postgres-url"), url.as_bytes());
             format!(
-                "postgres.url_file = \"{}\"\npostgres.connections = 2",
+                "postgres.url_file = \"{}\"\npostgres.connections = 2\n\
+                 postgres.stop_notice_seconds = 0",
                 dir.join("postgres-url").display()
             )
         }

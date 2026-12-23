@@ -98,6 +98,7 @@ The keys below are not flags. Add them to `/etc/iof/iof.toml` by hand:
 | Key | How to choose it |
 |---|---|
 | `[signer]` | `configure` writes `kind = "file"` with the key's `path` and its `key_id`. To keep the key in a signing service you run instead, replace them with `kind = "service"`, `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, and delete the key file; the [server design](../design/server.md) gives the service's two calls. |
+| `stop_timeout_seconds` | Optional. How long the server waits for the requests under way when it is [told to stop](#stop-the-server); above 0. Left out, it is `request_timeout_seconds`, which cuts off none of them. A shorter time stops sooner and may cut some off. |
 | `restore_on_enable` | Optional. When a disabled flag is enabled, IoF deletes the flag's settings, so it stays off until an operator chooses who gets it. `true` keeps them instead. |
 | `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (`viewer`, `editor` or `project_admin`) and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise a project admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
 | `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
@@ -140,6 +141,8 @@ User=iof
 Group=iof
 ExecStart=/usr/local/bin/iof-server serve /etc/iof/iof.toml
 Restart=on-failure
+# Longer than the server may take to stop: see "Stop the server".
+TimeoutStopSec=60
 
 [Install]
 WantedBy=multi-user.target
@@ -157,6 +160,12 @@ sudo -u iof iof-server serve /etc/iof/iof.toml
 ```
 
 The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same SQLite file refuses to start.
+
+### Stop the server
+
+`systemctl stop` sends SIGTERM, and Ctrl-C sends SIGINT. On either, the server takes no more requests, answers those under way, finishes the webhook deliveries and plugins' calls it has started, and ends. A second signal ends it at once, with requests unfinished.
+
+It waits for `stop_timeout_seconds`, or `request_timeout_seconds` when you leave that out, and then up to `database_wait_ms` to let go of its database. What is still under way after that is cut off, and the log says how much. Give your supervisor longer than all of it before it kills the server: `TimeoutStopSec` in the unit above, `--stop-timeout` in Docker, `terminationGracePeriodSeconds` in Kubernetes. The 60 seconds in this guide cover its example values; work out your own from yours.
 
 Each connection to the server is an open file. The server raises its own limit on them to the most the machine allows it, so the unit needs no `LimitNOFILE`. If the log says `cannot accept connections: it holds all of the ... files it may have open`, raise that hard limit: `LimitNOFILE` in the unit, or `--ulimit nofile` for a container.
 
@@ -249,15 +258,18 @@ Make a database and a user for IoF on your PostgreSQL server, then give the serv
 sudo chown iof:iof /etc/iof/postgres-url
 ```
 
-For a new install, give `iof-server configure` in step 3 `--postgres-url-file /etc/iof/postgres-url` and `--postgres-connections` in place of `--database`. To change a configuration already written, replace its `database` line in `/etc/iof/iof.toml` with:
+For a new install, give `iof-server configure` in step 3 `--postgres-url-file /etc/iof/postgres-url`, `--postgres-connections` and `--stop-notice-seconds` in place of `--database`. To change a configuration already written, replace its `database` line in `/etc/iof/iof.toml` with:
 
 <!-- guide-test: skip, scripts/check.sh postgres runs the server against PostgreSQL -->
 ```toml
 postgres.url_file = "/etc/iof/postgres-url"
 postgres.connections = 8
+postgres.stop_notice_seconds = 15
 ```
 
 `connections` is how many connections each copy holds for requests, at least 2. Requests other than operators' changes take at most all of them but one, so a change such as disabling a flag finds a connection even while a fleet's check-ins wait for one. Each copy holds as many again for authentication and as many for plugins' turns, one for counts, four for plugins' short reads and one for its place in the install: 3 × `connections` + 6 in all. It opens them all as it starts, and refuses to start when the database can't give them. There is no default and no maximum: set it from what your database can take. Its `max_connections` has to cover that for every copy, and beside them `superuser_reserved_connections` and `reserved_connections`, the extra copy of a rolling deploy, commands such as `iof-server backup`, and the new connection of a copy that rejoins the install, which opens before its old one ends.
+
+`stop_notice_seconds` is how long a copy that is told to stop goes on taking requests after it says it can't serve, so that your load balancer notices before it closes. Set it longer than your load balancer takes to skip a copy: the time between its questions, times the answers it waits for, plus how long it waits for one. There is no default and no maximum. With nothing in front that asks, set 0.
 
 Then carry on as for SQLite. The connection must reach PostgreSQL itself, or a pooler in session mode: a pooler in transaction mode breaks the locks the copies rely on.
 
@@ -315,7 +327,9 @@ backend iof
 
 `GET /health/live` answers 200 while the process answers at all. Use it for what restarts a copy that hangs, and never `/health/ready`: restarting a copy doesn't bring its database back.
 
-One copy at a time sends webhooks and runs plugins' timers, and another takes over when it stops. Work that was under way is done again, so a webhook receiver should drop an event ID it has seen.
+To restart copies without failing a request, stop one, start it, wait until its `GET /health/ready` answers 200, and go on to the next. A copy told to stop answers 503 there at once, goes on taking requests for `stop_notice_seconds`, then [stops](#stop-the-server). Its supervisor has to allow for `stop_notice_seconds` too. Leave enough copies to serve the fleet meanwhile. An upgrade that changes the database still needs [every copy stopped](#back-up-and-upgrade).
+
+One copy at a time sends webhooks and runs plugins' timers, and another takes over when it stops. A copy told to stop finishes what it has started first. When one is killed or loses its connection, work that was under way is done again, so a webhook receiver should drop an event ID it has seen.
 
 Copies may start at once: they join and apply their files one at a time. A copy that cannot reach PostgreSQL because it is down, restarting or full tries again, waiting longer each time: for a limited number of attempts as it starts, and for as long as that lasts once it serves. Any other failure, such as a refused password, stops it, so run each copy under something that restarts it.
 
@@ -391,10 +405,10 @@ sudo docker run --rm -v /etc/iof:/etc/iof "$IMAGE" configure /etc/iof/iof.toml \
   --rate-limit-requests 600 --rate-limit-window-seconds 60 \
   --key-id 1
 sudo docker run --rm -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof "$IMAGE" init /etc/iof/iof.toml alice
-sudo docker run -d --name iof-server --restart unless-stopped \
+sudo docker run -d --name iof-server --restart unless-stopped --stop-timeout 60 \
   -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 "$IMAGE"
 ```
 
-Keep an offline copy of `/etc/iof/signing-key.pem`, and give the public key `configure` printed to the firmware developer, as step 3 says. The database must be in `/var/lib/iof`, the volume.
+Keep an offline copy of `/etc/iof/signing-key.pem`, and give the public key `configure` printed to the firmware developer, as step 3 says. `--stop-timeout` is how long Docker waits for the server to [stop](#stop-the-server) before it kills it. The database must be in `/var/lib/iof`, the volume.
 
 The other `iof-server` commands run the same way, for example `backup` with a second volume to write to. Install `iof` from the release archive, as in step 1.

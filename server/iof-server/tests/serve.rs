@@ -730,6 +730,190 @@ fn a_server_that_is_only_busy_says_it_can_serve() {
     });
 }
 
+impl Server {
+    fn signal(&self, name: &str) {
+        let sent = Command::new("kill")
+            .args([format!("-{name}"), self.child.id().to_string()])
+            .status();
+        assert!(sent.unwrap().success());
+    }
+
+    /// Reads what it says until a line that starts with `start`, and returns the rest of it.
+    fn wait_for(&mut self, start: &str) -> String {
+        let mut line = String::new();
+        while !line.starts_with(start) {
+            line.clear();
+            let read = self.stderr.read_line(&mut line).unwrap();
+            assert!(read > 0, "the server never said {start:?}");
+        }
+        line[start.len()..].trim_end().to_owned()
+    }
+
+    /// Waits until it ends by itself, and returns its exit code and the rest it said.
+    fn ended(&mut self) -> (Option<i32>, String) {
+        let mut rest = String::new();
+        self.stderr.read_to_string(&mut rest).unwrap();
+        (self.child.wait().unwrap().code(), rest)
+    }
+}
+
+const FLAG: &str = "{\"name\": \"f\"}";
+
+/// Sends a request that creates a flag, but for its body, and returns once its route waits
+/// for that: the request is under way until the body is sent.
+fn under_way(server: &Server, key: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(server.address).unwrap();
+    let head = format!(
+        "POST /v1/flags HTTP/1.1\r\nHost: iof\r\nAuthorization: Bearer {key}\r\n\
+         Content-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
+        FLAG.len()
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut going = [0; 25];
+    stream.read_exact(&mut going).unwrap();
+    assert_eq!(&going, b"HTTP/1.1 100 Continue\r\n\r\n");
+    stream
+}
+
+/// IOF-416: told to stop, by either signal, the server closes the connections nothing is
+/// asked on, takes no more, answers what it has under way and ends well. Its metrics can be
+/// read meanwhile.
+#[test]
+fn a_server_told_to_stop_finishes_the_request_under_way() {
+    for signal in ["TERM", "INT"] {
+        let workspace = Workspace::new();
+        let config = workspace.config("insecure_http = true\nmetrics_listen = \"127.0.0.1:0\"\n");
+        let key = admin(&config);
+        let mut server = start(&config, "http");
+        let metrics = server.wait_for("iof-server: metrics on http://");
+        let metrics = metrics.strip_suffix("/metrics").unwrap();
+        let mut idle = TcpStream::connect(server.address).unwrap();
+        idle.write_all(b"GET /health/live HTTP/1.1\r\nHost: iof\r\n\r\n")
+            .unwrap();
+        idle.read_exact(&mut [0; 15]).unwrap();
+        let mut request = under_way(&server, &key);
+
+        server.signal(signal);
+        server.wait_for("iof-server: told to stop");
+        // Ends only once the server closes it.
+        idle.read_to_end(&mut Vec::new()).unwrap();
+        // The listener closes beside the idle connection, in no set order.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while TcpStream::connect(server.address).is_ok() {
+            assert!(Instant::now() < deadline, "{signal}: it takes connections");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let measured = exchange(
+            TcpStream::connect(metrics).unwrap(),
+            "GET /metrics HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+        );
+        let running = server.child.try_wait().unwrap().is_none();
+        request.write_all(FLAG.as_bytes()).unwrap();
+        let mut answer = String::new();
+        request.read_to_string(&mut answer).unwrap();
+        let (code, rest) = server.ended();
+
+        assert_eq!(status_line(&measured), YES, "{signal}");
+        assert!(running, "{signal}: it ended with a request under way");
+        assert_eq!(status_line(&answer), "HTTP/1.1 201 Created", "{signal}");
+        assert!(answer.contains("connection: close"), "{signal}: {answer}");
+        assert_eq!(code, Some(0), "{signal}: {rest}");
+        assert!(rest.ends_with("iof-server: stopped\n"), "{signal}: {rest}");
+    }
+}
+
+/// When the one device in the database last checked in, as it is stored.
+fn stored_check_in(database: &Path) -> i64 {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut connection = iof_server::database::open(database).await.unwrap();
+            sqlx::query_scalar("SELECT last_check_in FROM devices")
+                .fetch_one(&mut connection)
+                .await
+                .unwrap()
+        })
+}
+
+/// The time of a check-in the server holds, and has not written, is written as it stops.
+#[test]
+fn a_server_told_to_stop_writes_the_last_check_in_times_it_holds() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let key = admin(&config);
+    let mut server = start(&config, "http");
+    let body = "{\"name\": \"gateway\", \"kind\": \"connector\"}";
+    let made = api_post(server.address, &key, "/v1/keys", body);
+    let made: serde_json::Value =
+        serde_json::from_str(made.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let connector = made["key"].as_str().unwrap();
+    let check_in = || {
+        let path = "/connector/v1/devices/d/check-ins";
+        let answer = api_post(server.address, connector, path, "{}");
+        assert_eq!(status_line(&answer), YES, "{answer}");
+    };
+    check_in();
+    let first = stored_check_in(&workspace.path("iof.db"));
+    std::thread::sleep(Duration::from_millis(20));
+
+    let second = iof_server::api::system_time();
+    check_in();
+    server.signal("TERM");
+    let (code, said) = server.ended();
+
+    assert_eq!(code, Some(0), "{said}");
+    let stored = stored_check_in(&workspace.path("iof.db"));
+    assert!(
+        first < second && second <= stored,
+        "{first} {second} {stored}"
+    );
+}
+
+/// IOF-416: a request that outlasts `stop_timeout_seconds` is cut off, and the server says
+/// so.
+#[test]
+fn a_server_told_to_stop_waits_no_longer_than_stop_timeout() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\nstop_timeout_seconds = 1\n");
+    let key = admin(&config);
+    let mut server = start(&config, "http");
+    let mut request = under_way(&server, &key);
+
+    server.signal("TERM");
+    let (code, said) = server.ended();
+    let mut answer = String::new();
+    let _ = request.read_to_string(&mut answer);
+
+    assert_eq!(answer, "");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("iof-server: stop_timeout_seconds ran out: cut off 1 connections\n"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_second_signal_stops_the_server_at_once() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let key = admin(&config);
+    let mut server = start(&config, "http");
+    let _request = under_way(&server, &key);
+
+    server.signal("TERM");
+    server.wait_for("iof-server: told to stop");
+    server.signal("INT");
+    let (code, rest) = server.ended();
+
+    assert_eq!(code, Some(0), "{rest}");
+    assert_eq!(
+        rest,
+        "iof-server: told again to stop: stopping with requests unfinished\n"
+    );
+}
+
 #[test]
 fn a_request_that_stalls_is_cut_off() {
     let workspace = Workspace::new();

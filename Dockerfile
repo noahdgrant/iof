@@ -1,12 +1,14 @@
 # The IoF server image: iof-server, a static binary, on a minimal base, as a user who is not root.
 #
 #   docker build -t iof-server .
-#   docker run -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 iof-server
+#   docker run --stop-timeout 60 -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 iof-server
 #
 # The image sets no configuration. The operator writes /etc/iof/iof.toml and the signing
 # key with `iof-server configure` (docs/install.md, "Run it in a container"), and mounts
 # them with the certificate files the configuration names. The database belongs in
 # /var/lib/iof, a volume: `--database /var/lib/iof/iof.db`.
+# `docker stop` kills it after the stop timeout, which has to be longer than the server may
+# take to finish its requests (docs/install.md, "Stop the server").
 # The server runs as user 65532 and refuses a key or credential file others can read, so
 # such a file is owned by 65532 with mode 0600, or the container runs with --user set to
 # the files' owner. The other commands run the same way:

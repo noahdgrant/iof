@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use crate::database::postgres::{self, JOINING, OWNER, SERVING};
 use crate::health::Health;
 use crate::signer::{Identity, Signers};
+use crate::stop::Stop;
 
 /// How often a member sees that it is still one, and looks for the timed work to be free.
 const TICK: Duration = Duration::from_secs(1);
@@ -157,12 +158,29 @@ impl Member {
     /// Runs `work` while this copy owns the timed work, and waits to own it while another
     /// does. A copy that loses its connection stops the work at once, since the database
     /// has freed its locks and another may take it up. It returns only when the copy
-    /// cannot take its place again, with why. `health` says whether it has its place.
-    pub(crate) async fn lead(mut self, health: &Health, work: impl Fn(&mut JoinSet<()>)) -> String {
+    /// cannot take its place again, with why, or once `stop` is told and `work`, which ends
+    /// by itself then, has ended: the timed work is then another copy's to take, and this
+    /// one still has its place, for the requests it is finishing. `health` says whether it
+    /// has its place.
+    pub(crate) async fn lead(
+        mut self,
+        health: &Health,
+        stop: &Stop,
+        work: impl Fn(&mut JoinSet<()>),
+    ) -> Result<Self, String> {
         loop {
             let mut running = JoinSet::new();
             let mut owner = false;
             let lost = loop {
+                while running.try_join_next().is_some() {}
+                if stop.is_told() && running.is_empty() {
+                    if owner {
+                        // Should it fail, the connection is lost and the lock with it.
+                        let _ = postgres::unlock(&mut self.connection, OWNER).await;
+                        eprintln!("iof-server: this copy has handed on the timed work");
+                    }
+                    return Ok(self);
+                }
                 let asked = tokio::time::timeout(TICK * 5, async {
                     if owner {
                         self.connection
@@ -185,17 +203,26 @@ impl Member {
                     Ok(Err(error)) => break error,
                     Err(_) => break "the database did not answer".to_owned(),
                 }
-                tokio::time::sleep(TICK).await;
+                let told = stop.is_told();
+                tokio::select! {
+                    () = tokio::time::sleep(TICK) => {}
+                    () = stop.told(), if !told => {}
+                    Some(_) = running.join_next(), if told => {}
+                }
             };
             health.has_database(false);
             running.shutdown().await;
             eprintln!("iof-server: lost the connection that holds its place: {lost}");
-            if let Err(why) = self.rejoin().await {
-                return why;
-            }
+            self.rejoin().await?;
             health.has_database(true);
             eprintln!("iof-server: this copy has its place in the install again");
         }
+    }
+
+    /// Gives up this copy's place in the install, once it writes nothing more.
+    pub(crate) async fn leave(self) {
+        // Closing the connection frees its locks; so does the end of the process.
+        let _ = self.connection.close().await;
     }
 
     /// Takes this copy's place again, trying for as long as what stops it can pass.

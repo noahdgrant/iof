@@ -42,6 +42,14 @@ pub struct Config {
     /// a check-in that has committed 200 with no set: above 0 and under `request_timeout`.
     /// The operator sets it; there is no default.
     pub database_wait: Duration,
+    /// How long a copy told to stop goes on accepting requests after it says it cannot
+    /// serve, so that a load balancer has asked before it closes, from `[postgres]
+    /// stop_notice_seconds`: the operator sets it, 0 included; there is no default. 0 on
+    /// SQLite, where there is no other copy to send requests to.
+    pub stop_notice: Duration,
+    /// How long it then waits for the requests under way, from `stop_timeout_seconds`.
+    /// `request_timeout` when left out, which no request under way outlasts.
+    pub stop_timeout: Duration,
     /// How many requests the server answers in each window from each peer (an IPv4
     /// address or an IPv6 /64).
     /// The operator sets it; there is no default.
@@ -227,6 +235,9 @@ struct PostgresTable {
     /// How many a database can give each copy depends on its size and on how many copies
     /// share it, so the operator sets it: no default and no maximum.
     connections: u32,
+    /// How soon a load balancer stops sending to a copy is how the operator set it up, and
+    /// too short a time loses requests: no default and no maximum. 0 for none.
+    stop_notice_seconds: u64,
 }
 
 /// The file as written, before the TLS keys are checked against each other.
@@ -240,6 +251,7 @@ struct File {
     max_body_bytes: usize,
     request_timeout_seconds: NonZeroU64,
     database_wait_ms: NonZeroU64,
+    stop_timeout_seconds: Option<NonZeroU64>,
     rate_limit_requests: NonZeroU64,
     rate_limit_window_seconds: NonZeroU64,
     tls_cert: Option<PathBuf>,
@@ -327,6 +339,7 @@ impl Config {
             ));
         }
         let mut connections = 1;
+        let mut stop_notice = Duration::ZERO;
         let database = match (file.database, file.postgres) {
             (Some(path), None) => Location::Sqlite(path),
             (None, Some(table)) => {
@@ -337,6 +350,7 @@ impl Config {
                     ));
                 }
                 connections = table.connections;
+                stop_notice = Duration::from_secs(table.stop_notice_seconds);
                 let url = Credential::read_named("PostgreSQL URL file", &table.url_file)?;
                 let url = url.secret();
                 // The value is not echoed: it may hold a password.
@@ -378,6 +392,12 @@ impl Config {
             max_body_bytes: file.max_body_bytes,
             request_timeout,
             database_wait,
+            stop_notice,
+            stop_timeout: file
+                .stop_timeout_seconds
+                .map_or(request_timeout, |seconds| {
+                    Duration::from_secs(seconds.get())
+                }),
             rate_limit: RateLimit {
                 requests: file.rate_limit_requests.get(),
                 window: Duration::from_secs(file.rate_limit_window_seconds.get()),

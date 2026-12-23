@@ -43,6 +43,7 @@ use crate::metrics::{self, Metrics};
 use crate::plugins::{Options, Plugins, source as sources};
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
+use crate::stop::{Signals, Stop};
 use crate::webhooks::Registration;
 use crate::webhooks::delivery::Dispatcher;
 
@@ -547,9 +548,45 @@ impl Limiter {
 }
 
 /// Opens the signers and the database, binds `config.listen`, calls `ready` with the
-/// scheme and the address it bound, and serves until the process ends. The caller holds
-/// the database lock and has migrated the database.
+/// scheme and the address it bound, and serves until SIGTERM or SIGINT tells it to stop. It
+/// then finishes what it has under way, as "Stopping" in the server design says, or, told
+/// again or before it listens, returns at once with it unfinished. The caller holds the
+/// database lock, has migrated the database, and ends the process without waiting for
+/// tasks still running.
 pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Result<(), String> {
+    let mut signals = Signals::listen()?;
+    let (tell, stop) = Stop::new();
+    let listening = std::cell::Cell::new(false);
+    let serving = serve_until(config, stop, |scheme, address| {
+        listening.set(true);
+        ready(scheme, address);
+    });
+    tokio::pin!(serving);
+    tokio::select! {
+        served = &mut serving => return served,
+        () = signals.next() => {}
+    }
+    if !listening.get() {
+        eprintln!("iof-server: told to stop before it served");
+        return Ok(());
+    }
+    tell.send_replace(true);
+    tokio::select! {
+        served = &mut serving => served,
+        () = signals.next() => {
+            eprintln!("iof-server: told again to stop: stopping with requests unfinished");
+            Ok(())
+        }
+    }
+}
+
+/// As [`serve`], until `stop` is told, and then until what is under way is finished or its
+/// time has run out.
+async fn serve_until(
+    config: &Config,
+    stop: Stop,
+    ready: impl FnOnce(&str, SocketAddr),
+) -> Result<(), String> {
     let tls = match &config.transport {
         Transport::Https { cert, key } => Some(tls(cert, key)?),
         Transport::Http => None,
@@ -677,8 +714,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     if let Some((metrics, _)) = &metrics {
         edge = metrics.counting(edge);
     }
-    let service = edge
-        .merge(health.routes())
+    let service = health
+        .leaving(edge.merge(health.routes()))
         .into_make_service_with_connect_info::<SocketAddr>();
     let server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
@@ -704,28 +741,40 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             eprintln!("iof-server: metrics on http://{address}/metrics");
         }
     };
-    // Served until this function returns, which drops it.
+    // Served until this function returns, which drops it: so while a stop finishes what is
+    // under way too.
     let _metrics = metrics.map(|(metrics, endpoint)| {
-        endpoint.serve(metrics, pool.clone(), plugins.reads().clone(), handle)
+        endpoint.serve(
+            metrics,
+            pool.clone(),
+            plugins.reads().clone(),
+            handle.clone(),
+        )
     });
     // One copy at a time sends webhooks and runs plugins' events and timers.
+    let told = stop.clone();
     let work = move |running: &mut JoinSet<()>| {
         if let Some(dispatcher) = &dispatcher {
-            running.spawn(dispatcher.clone().run());
+            running.spawn(dispatcher.clone().run_until(told.clone()));
         }
-        running.spawn(plugins.clone().run());
+        running.spawn(plugins.clone().run_until(told.clone()));
     };
-    // Ends only when a copy loses its place in the install for good.
+    // Ends when a copy loses its place in the install for good, or has been told to stop
+    // and has handed the timed work on, with the place it still has.
     let timed = async {
         match member {
-            Some(member) => member.lead(&health, work).await,
+            Some(member) => member.lead(&health, &stop, work).await.map(Some),
             None => {
                 let mut running = JoinSet::new();
                 work(&mut running);
                 if let Location::Sqlite(path) = &config.database {
-                    health.watch(path).await;
+                    tokio::select! {
+                        () = health.watch(path) => {}
+                        () = stop.told() => {}
+                    }
                 }
-                std::future::pending().await
+                while running.join_next().await.is_some() {}
+                Ok(None)
             }
         }
     };
@@ -742,13 +791,68 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             }
         }
     };
-    tokio::select! {
-        served = serving => {
-            served.map_err(|error| format!("stopped serving on {address}: {error}"))
+    let serving = async {
+        let served = serving.await;
+        served.map_err(|error| format!("stopped serving on {address}: {error}"))
+    };
+    let timed = async {
+        tokio::select! {
+            ended = timed => ended,
+            () = async {
+                stop.told().await;
+                tokio::time::sleep(config.stop_notice.saturating_add(config.stop_timeout)).await;
+            } => {
+                eprintln!(
+                    "iof-server: stopped waiting for a webhook delivery or a plugin's call: it \
+                     is made again"
+                );
+                Ok(None)
+            }
         }
-        why = timed => Err(why),
+    };
+    let stopping = async {
+        stop.told().await;
+        health.stopping();
+        eprintln!("iof-server: told to stop: finishing the requests under way");
+        // A load balancer sends requests here until it has asked again.
+        tokio::time::sleep(config.stop_notice).await;
+        handle.graceful_shutdown(Some(config.stop_timeout));
+        Ok(())
+    };
+    let ended = async { tokio::try_join!(serving, timed, stopping) };
+    let ((), member, ()) = tokio::select! {
+        ended = ended => ended?,
         // Every copy writes the times of the check-ins it served.
         never = crate::last_check_ins::run(&pool) => match never {},
+    };
+    let cut = handle.connection_count();
+    if cut > 0 {
+        eprintln!("iof-server: stop_timeout_seconds ran out: cut off {cut} connections");
+    }
+    if tokio::time::timeout(config.database_wait, hand_over(&pool, member))
+        .await
+        .is_err()
+    {
+        eprintln!(
+            "iof-server: the database did not answer in time as this copy left it: last \
+             check-in times it held may be lost"
+        );
+    }
+    eprintln!("iof-server: stopped");
+    Ok(())
+}
+
+/// The last thing a copy told to stop does, with every request ended and the timed work
+/// handed on: it writes what it holds in memory, gives up its connections, and then its
+/// place in the install, so the place outlasts its last write. The caller bounds all of it
+/// by `database_wait_ms`.
+async fn hand_over(pool: &Pool, member: Option<cluster::Member>) {
+    if let Err(why) = crate::last_check_ins::write_held(pool).await {
+        eprintln!("iof-server: cannot write last check-in times, which are lost: {why}");
+    }
+    pool.close().await;
+    if let Some(member) = member {
+        member.leave().await;
     }
 }
 
@@ -881,6 +985,8 @@ mod tests {
             max_body_bytes: 100,
             request_timeout: timeout,
             database_wait: timeout / 2,
+            stop_notice: Duration::ZERO,
+            stop_timeout: timeout,
             rate_limit: limit,
             transport: Transport::Http,
             signer: crate::config::SignerConfig::File {

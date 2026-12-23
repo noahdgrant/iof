@@ -41,6 +41,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-43, IOF-44: everything is available through an API and a command-line tool that uses only that API.
 - IOF-53, IOF-54, IOF-56: at least 100 devices, no fixed maximum, self-hosted.
 - IOF-414, IOF-415: a [health check](#health) for a load balancer.
+- IOF-416, IOF-417: [stopping](#stopping) without failing a request.
 - IOF-248 to IOF-250: a load harness, whose results each release publishes.
 - IOF-55, IOF-121: Apache-2.0, in Rust.
 - IOF-186 to IOF-194: projects, as the [projects design](projects.md) has them.
@@ -336,6 +337,8 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | `change_log_retention_days` | Optional. Without it, the log is kept forever |
 | `max_body_bytes` | Request size limit. No default; the server won't start without it |
 | `request_timeout_seconds` | How long a request may take: reading its headers, the TLS handshake, and the answer. No default, 0 refused; the server won't start without it |
+| `stop_timeout_seconds` | Optional, above 0. How long a copy told to stop waits for the requests under way. `request_timeout_seconds` when left out, which none of them outlasts. See [Stopping](#stopping) |
+| `postgres` | In place of `database`: `url_file`, `connections`, and `stop_notice_seconds`, how long a copy told to stop still takes requests after it says it can't serve (0 allowed). No default for any; the server won't start without them. See [Stopping](#stopping) for the last |
 | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer may make this many requests in each window. No default, 0 refused; the server won't start without them |
 | `oidc` | Optional. Sign-in to the web UI: `issuer` (https, or http on a loopback address on a server with `insecure_http`), `client_id`, `client_secret_file` (readable only by its owner), `redirect_url` (https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), `groups_claim`, and `[[oidc.map]]` entries. Without it, sign-in is off and only keys work. Each entry may name a `project`, `default` when left out. See "Sign-in" in the [web UI design](ui.md) |
 | `not_for_production` | Default `false`. `true` marks an install that is only for trying IoF, as the demo image's is: the server says so in its log at start, and the web UI in a banner on every page ([decision](server/decisions/2026-12-21-demo-scenarios.md)) |
@@ -378,7 +381,7 @@ Two routes tell a load balancer about a copy (IOF-414). Each answers 200 for yes
 | Route | Yes while |
 |---|---|
 | `GET /health/live` | The process answers at all |
-| `GET /health/ready` | It can serve: it has its database and, on PostgreSQL, its place in the install |
+| `GET /health/ready` | It can serve: it has its database and, on PostgreSQL, its place in the install, and has not been [told to stop](#stopping) |
 
 **What decides "can serve"** is what the copy learns beside the requests, so an answer reads one value in memory and asks the database nothing. On PostgreSQL it is the connection that holds the copy's place, on which it asks the database something every second anyway: when that fails or gets no answer, the copy has lost its place, and it can serve again once it has taken it back. On SQLite the copy looks every second that the file is where the configuration says, and reads it on a connection of its own, so a disk that is gone shows even while the open connections can still read what they hold. It opens nothing to do so, as a copy that holds all the files it may is only busy.
 
@@ -387,6 +390,19 @@ Two routes tell a load balancer about a copy (IOF-414). Each answers 200 for yes
 **Neither route passes [the edge](#the-edge).** A load balancer that ends connections asks from the address all its clients' requests come from, so their rate limit would refuse it. There is no log line for each question, only one when the answer changes.
 
 An unknown path under `/health` is not found, not a page of the web application.
+
+### Stopping
+
+SIGTERM, which a supervisor sends, and SIGINT, which Ctrl-C sends, tell a copy to stop (IOF-416, IOF-417). It then does these:
+
+1. **It says it can't serve.** `GET /health/ready` answers 503. A load balancer learns that only when it next asks, so the copy goes on taking requests for `stop_notice_seconds`. Every answer from here on closes its connection. So a client that keeps connections open makes its next request on a new one, and few are left idle to be closed just as a request arrives.
+2. **At the same moment it hands on the timed work.** It starts no webhook delivery and no plugin's call, records those under way, and frees the owner's lock, so another copy takes the work at its next look. This does not wait for the requests, and the requests do not wait for it.
+3. **It takes no more connections** once `stop_notice_seconds` has passed, closes the idle ones and finishes the requests under way, for up to `stop_timeout_seconds`. What is left then is cut off: a transaction under way is rolled back, a delivery or a plugin's call is made again by the next owner, and the log says so.
+4. **It writes the [last check-in times](#last-check-in-times) it holds, gives up its connections, then its place in the install**, all within `database_wait_ms`. The place goes last, since an upgrade that finds none taken may change the schema.
+
+The metrics address, where there is one, answers until the end, so the drain can be watched. The process then ends with exit code 0. A second signal ends it at once, with requests unfinished. A signal before it listens ends it too, as nothing is under way.
+
+**The times are the operator's.** `stop_notice_seconds` depends on how often the load balancer asks and how many answers it waits for. IoF can't know that, and too short a time loses requests, so on PostgreSQL there is no default, and 0 is for an install with nothing that asks. It is not a setting on SQLite, where there is no other copy to send requests to and waiting would only lengthen the stop. `stop_timeout_seconds` may be left out, because the operator has already said how long a request may take: `request_timeout_seconds` cuts off none. Neither has a maximum. Whatever stops the copy has to wait longer than both and `database_wait_ms` together before it kills it.
 
 ### State and data
 
@@ -436,7 +452,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 A copy holds the last check-in times of known devices and writes them together every 5 seconds, so a check-in that changes nothing writes nothing, and on PostgreSQL costs no row version, no WAL and no commit to wait for. A device's first check-in, and whatever else a report changes, is written in the check-in's own transaction (`server/iof-server/src/last_check_ins.rs`).
 
-- **What a crash loses** is the times held, at most a few seconds of them, and nothing else (IOF-243). A time is held only once its check-in has committed, and let go only once it is written, so a write that fails, as while the database is away, is tried again at the next. A stop writes them by calling `last_check_ins::write_held` after the last check-in; a server stopped without that call loses them as a crash does.
+- **What a crash loses** is the times held, at most a few seconds of them, and nothing else (IOF-243). A time is held only once its check-in has committed, and let go only once it is written, so a write that fails, as while the database is away, is tried again at the next. A copy that is told to stop writes them after its last check-in ([Stopping](#stopping)). One that is killed, told twice to stop, or can't reach its database as it stops loses them as a crash does.
 - **The interval is a constant,** not a setting, as nothing in a product decides it. One commit then stands for every check-in of a copy in that time, so a longer one saves next to nothing, and at 5 seconds the delay hardly shows where the times are read (below).
 - **The bound** is 100,000 times for a copy, some 10 MB, and those of the check-ins under way as it gets there. Above it, a check-in of a device whose time is not held writes it in its own transaction: slower, and nothing is lost or refused.
 - **A time never moves backwards.** A batch writes a time only over an earlier one, so of two copies the later check-in's stays, whichever writes last. A copy whose clock ran ahead leaves a time that stands until the other clocks pass it.
@@ -509,6 +525,7 @@ SQLite does the same with the same triggers.
 | Clock behind the last set number | Start-up check; "older" refusals | The server logs an error at start; sets resume once the clock passes the number | All devices |
 | Two operators change the same flag | Change log order | Last write wins; both are logged | One flag |
 | Operator disables the wrong flag | Change log | Enable it. By default that clears its settings | All devices |
+| A copy is killed, or cut off as it stops | Load balancer health check; the log, when it was told to stop | The others answer, and another takes the timed work once PostgreSQL sees the connection end. A delivery or a plugin's call under way is made again | Requests it had under way |
 | A copy loses its database | `GET /health/ready` answers 503 | A load balancer that asks sends to the other copies until it is back. With one copy, connectors get errors and devices keep their flags | That copy |
 | Two copies on one data file | Lock file | The second refuses to start | None |
 | Check-in rate beyond what SQLite handles | Slow check-ins | Delays, then timeouts at connectors; devices keep their flags. PostgreSQL is the way out | All devices |

@@ -28,6 +28,7 @@ use crate::keys::{Caller, Holder, Kind};
 use crate::projects;
 use crate::roles::Role;
 use crate::signer::Signings;
+use crate::stop::Stop;
 use crate::webhooks::{self, Registration};
 
 pub use iof_plugin_actions::{Access, Action, Attachment, Placement};
@@ -2920,7 +2921,8 @@ impl Plugins {
 
     /// Does what one plugin has to do now, one call at a time: `start`, then each queued
     /// event in order, then each due timer. What a call queues waits for the next time.
-    async fn work(&self, id: i64) {
+    /// Once `stop` is told it ends after the call under way, and the rest stays queued.
+    async fn work(&self, id: i64, stop: &Stop) {
         let turn = match self.turn(id).await {
             Ok(turn) => turn,
             Err(error) => {
@@ -2928,12 +2930,12 @@ impl Plugins {
                 return;
             }
         };
-        self.work_in_turn(id).await;
+        self.work_in_turn(id, stop).await;
         turn.end().await;
     }
 
     /// As [`Self::work`], in the plugin's turn.
-    async fn work_in_turn(&self, id: i64) {
+    async fn work_in_turn(&self, id: i64, stop: &Stop) {
         let queued: Result<Queued, sqlx::Error> = async {
             let mut reading = self.pool().read().await?;
             let started: Bit = sqlx::query_scalar("SELECT started FROM plugins WHERE id = $1")
@@ -3001,6 +3003,9 @@ impl Plugins {
                 (done, row, sandbox::Export::Timer(name))
             }));
         for (done, row, export) in work {
+            if stop.is_told() {
+                return;
+            }
             let event = matches!(export, sandbox::Export::Event(_)).then_some(row);
             if !self.step_with(id, export, event).await {
                 return;
@@ -3025,21 +3030,32 @@ impl Plugins {
         let mut working = JoinSet::new();
         for id in self.due().await {
             let plugins = self.clone();
-            working.spawn(async move { plugins.pool().timed(plugins.work(id)).await });
+            working.spawn(async move {
+                let stop = Stop::never();
+                plugins.pool().timed(plugins.work(id, &stop)).await;
+            });
         }
         working.join_all().await;
     }
 
     /// Does the plugins' work until the task is dropped. No plugin waits for another.
     pub async fn run(self) {
+        self.run_until(Stop::never()).await;
+    }
+
+    /// As [`Self::run`], until `stop` is told: then it starts nothing, and returns once the
+    /// calls under way are recorded, so none is made again.
+    pub(crate) async fn run_until(self, stop: Stop) {
         let mut working = JoinSet::new();
         let mut busy = HashMap::new();
-        loop {
+        while !stop.is_told() {
             for id in self.due().await {
                 if !busy.values().any(|under_way| *under_way == id) {
                     let plugins = self.clone();
-                    let task =
-                        working.spawn(async move { plugins.pool().timed(plugins.work(id)).await });
+                    let stop = stop.clone();
+                    let task = working.spawn(async move {
+                        plugins.pool().timed(plugins.work(id, &stop)).await;
+                    });
                     busy.insert(task.id(), id);
                 }
             }
@@ -3055,6 +3071,12 @@ impl Plugins {
                     busy.remove(&task);
                 }
                 () = tokio::time::sleep(TICK) => {}
+                () = stop.told() => {}
+            }
+        }
+        while let Some(done) = working.join_next().await {
+            if let Err(error) = done {
+                eprintln!("iof-server: a plugin's work stopped: {error}");
             }
         }
     }

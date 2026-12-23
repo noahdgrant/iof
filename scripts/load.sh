@@ -113,7 +113,8 @@ max_body_bytes=$((65536 + 256 * flags))
   else
     printf '%s' "$url" >"$work/url"
     secret postgres-url "$work/url"
-    printf 'postgres.url_file = "%s"\npostgres.connections = %s\n' "$work/postgres-url" 8
+    printf 'postgres.url_file = "%s"\npostgres.connections = %s\npostgres.stop_notice_seconds = 0\n' \
+      "$work/postgres-url" 8
   fi
   # Deliveries to the harness's own endpoint on this machine, which a scenario with
   # receivers registers. One attempt each, kept for the run.
