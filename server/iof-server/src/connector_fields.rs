@@ -5,6 +5,7 @@ use serde_json::Value;
 use sqlx::AnyConnection;
 
 use crate::conditions;
+use crate::device_state::Own;
 
 /// Replaces the values of `device_id`'s fields that the connector sets, `defined`, with those
 /// of `given`, the check-in's `fields`, at `now`. A name that is not such a field is left out,
@@ -53,6 +54,22 @@ pub(crate) async fn apply(
         now,
     )
     .await
+}
+
+/// Whether [`apply`] with the same arguments would leave the device's values, `own`, as they
+/// are, and have nothing to say of `given`.
+pub(crate) fn as_held(own: &Own, defined: &[String], given: &Value) -> bool {
+    given.as_object().is_some_and(|given| {
+        defined.iter().all(|name| {
+            let of_its_source = !own.given.contains(name);
+            match (given.get(name), own.fields.get(name)) {
+                (Some(value), Some(held)) => of_its_source && value.as_str() == Some(held),
+                (Some(_), None) => false,
+                // One that someone else gave stays when the connector gives none.
+                (None, held) => held.is_none() || !of_its_source,
+            }
+        })
+    })
 }
 
 /// Who sets a device field's values, where a source other than an operator or the device does.

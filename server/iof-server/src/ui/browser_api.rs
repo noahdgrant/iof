@@ -18,6 +18,7 @@ use tower::ServiceExt;
 use super::{Session, Ui, Unanswered, private};
 use crate::api;
 use crate::config::DEFAULT_UI_REFRESH;
+use crate::database::Budget;
 
 /// The header that carries the session's token.
 const CSRF_HEADER: &str = "X-IoF-CSRF";
@@ -94,6 +95,12 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
 /// `/api/v1/...`: the operator API's route `/v1/...`, called in this process as the
 /// person signed in, so it checks their access as it checks a key's.
 async fn operator(State(ui): State<Ui>, request: Request) -> Response {
+    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    // A change goes before check-ins from here, so reading its session does not wait behind
+    // a fleet either.
+    if !reads && let Some(budget) = request.extensions().get::<Budget>() {
+        budget.operator();
+    }
     let session = match signed_in(&ui, request.headers(), request.uri()).await {
         Ok(session) => session,
         // IoF's guides and release notes are read signed out too (IOF-396).
@@ -113,7 +120,6 @@ async fn operator(State(ui): State<Ui>, request: Request) -> Response {
         }
         Err(response) => return response,
     };
-    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
     let token = request
         .headers()
         .get(CSRF_HEADER)

@@ -78,6 +78,8 @@ minisign = "0.10"
 p256 = { version = "0.13.2", features = ["ecdsa", "pem"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }
 rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+# What sqlx tells of each statement it runs, which a test counts them by.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 # The test plugin written by hand in the component text format.
 wat = "1"
 tokio = { version = "1.54.1", features = ["rt", "macros", "test-util"] }
