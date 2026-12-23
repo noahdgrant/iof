@@ -18,6 +18,7 @@ mod mcp;
 pub mod metrics;
 mod must_know;
 pub mod oidc;
+pub mod open_files;
 pub mod people;
 pub mod plugins;
 pub mod projects;

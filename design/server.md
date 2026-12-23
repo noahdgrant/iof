@@ -355,6 +355,8 @@ Every request passes these before any route, outermost first (IOF-56):
 3. **Timeout:** a request whose answer takes longer than `request_timeout_seconds` gets 408. The same value bounds reading a request's headers and the TLS handshake; past it the connection is closed.
 4. **Body limit:** a body over `max_body_bytes` gets 413.
 
+Each connection is an open file, and systemd and Docker start a program with a soft limit of 1,024 of them under a far higher hard one. Past the limit nothing is accepted, so no order of requests helps an operator whose disable cannot connect (IOF-409). So `serve` raises its soft limit to the hard one before it starts. Raising it is safe, as nothing in the server uses `select`, which the low limit protects. A server that reaches the hard limit says so in its log, at most once a minute, and accepts again as connections close.
+
 ### Metrics
 
 With `metrics_listen` set, a copy answers `GET /metrics` there in Prometheus's text format (IOF-410). The [install guide](../docs/install.md#metrics) lists the metrics and which to alert on.

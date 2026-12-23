@@ -610,8 +610,15 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         edge = metrics.counting(edge);
     }
     let service = edge.into_make_service_with_connect_info::<SocketAddr>();
-    let mut server = axum_server::from_tcp(listener)
+    let server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
+    let refusals = crate::open_files::Refusals::default();
+    let mut server = server.accept_error_handler(move |peer: Option<&SocketAddr>, error| {
+        // With a peer, one connection failed, as at its TLS handshake, and the rest go on.
+        if peer.is_none() {
+            refusals.say(error);
+        }
+    });
     // axum-server leaves the header timeout off, so a client that never finished its
     // headers would hold a connection for ever.
     server
