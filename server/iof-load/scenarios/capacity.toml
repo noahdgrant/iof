@@ -1,7 +1,7 @@
 # The capacity scenario (IOF-408): it offers more check-ins than one copy serves, and more than
 # three serve, each held to 15% of a CPU, so what each run answers is the copies' ceiling. The
 # release runs it on one PostgreSQL copy and on three, and scripts/capacity-gate.py compares
-# the two. It offers 2000 check-ins a second, where the release scenario offers about 333. Should copies
+# the two. It offers 4000 check-ins a second, where the release scenario offers about 333. Should copies
 # serve more than it offers, the gate fails, as they were not held at their quota: then raise
 # the offer. The fleet is kept small, so few connections are open at once, and its devices
 # check in often. A webhook endpoint and a plugin receive the check-in events, so the run
@@ -9,7 +9,7 @@
 name = "capacity"
 devices = 8000
 flags = 2
-interval_seconds = 4
+interval_seconds = 2
 changing_share = 0.0
 reconnecting_share = 0.0
 gap_seconds = 0
