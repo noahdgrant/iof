@@ -1,0 +1,62 @@
+# Temporary: runs the release's capacity gate on this branch. Removed before the merge.
+name: Capacity gate trial
+on:
+  push:
+    branches: [fix/release-load-sudo]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  load:
+    name: Load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      # PostgreSQL 17, the image of scripts/checks/postgres/run.
+      postgres:
+        image: postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+        env:
+          POSTGRES_PASSWORD: iof
+          POSTGRES_DB: iof_load
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      - name: Build the server and the harness
+        working-directory: server
+        run: cargo build --locked --release -p iof-server -p iof-load
+      # The plugin that receives the capacity scenario's check-in events, as its webhook
+      # endpoint does.
+      - name: Build the example plugin
+        working-directory: server/plugins
+        run: cargo build --locked --release --target wasm32-wasip2 -p iof-plugin-example
+      # The capacity gate (IOF-408): the capacity scenario offers more than the copies serve,
+      # on one copy and on three, each on an empty database and held to half a CPU in a scope
+      # of its own, which needs sudo here. Three must answer 1.5 times one, and the copies'
+      # throttling says whether the run measured them or the runner.
+      - name: Measure the copies' capacity
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          for copies in 1 3; do
+            docker exec "$POSTGRES" createdb -U postgres "iof_capacity_$copies"
+            scripts/load.sh --cpu-quota 50% --uid "$(id -un)" \
+              --plugin server/plugins/target/wasm32-wasip2/release/iof_plugin_example.wasm \
+              server/target/release \
+              server/iof-load/scenarios/capacity.toml "$RUNNER_TEMP/capacity-$copies.json" \
+              postgres "postgres://postgres:iof@127.0.0.1:5432/iof_capacity_$copies" "$copies"
+          done
+          scripts/capacity-gate.py "$RUNNER_TEMP/capacity-1.json" "$RUNNER_TEMP/capacity-3.json"
+      - name: Show the results
+        if: always()
+        run: cat "$RUNNER_TEMP"/capacity-*.json
