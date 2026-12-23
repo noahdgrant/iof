@@ -45,6 +45,7 @@ fn a_certificate_and_key_serve_https() {
         config,
         Config {
             listen: "127.0.0.1:8443".parse().unwrap(),
+            metrics_listen: None,
             database: iof_server::database::Location::Sqlite(PathBuf::from("iof.db")),
             connections: 1,
             max_body_bytes: 65536,
@@ -82,6 +83,17 @@ fn insecure_http_serves_plain_http() {
     let config = load(&format!("{BASE}insecure_http = true\n")).unwrap();
 
     assert_eq!(config.transport, Transport::Http);
+}
+
+/// IOF-411: the metrics are served only where the operator says.
+#[test]
+fn metrics_listen_is_read_from_the_file() {
+    let set = load(&format!(
+        "{BASE}insecure_http = true\nmetrics_listen = \"127.0.0.1:9464\"\n"
+    ))
+    .unwrap();
+
+    assert_eq!(set.metrics_listen, Some("127.0.0.1:9464".parse().unwrap()));
 }
 
 #[test]

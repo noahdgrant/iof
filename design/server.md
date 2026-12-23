@@ -163,7 +163,7 @@ The change log has one `set_settings` entry: `flags` names each flag set, as an 
 
 ### What happens at a check-in
 
-1. The connector's key is checked (IOF-40), and its project is the device's. A device ID not yet known in the project is created (IOF-12).
+1. The connector's key is checked (IOF-40), and its project is the device's. What the check-in needs of the project comes from [what the copy remembers](#what-a-copy-remembers), once one read has said it still stands. A device ID not yet known in the project is created (IOF-12). A known device's [last check-in time](#last-check-in-times) is held and written a few seconds later.
 2. A report in the body is applied (below). Then the values of fields the connector sets, when the body has `fields`, replace those the connector set for the device before, whether or not the report was applied as new (IOF-348, [fields design](fields.md#fields-the-connector-sets)). When the project has fields a plugin sets and a [field source](lookup.md#from-a-plugin) that is on, which the same transaction reads, so a check-in with none takes nothing more, that transaction commits, the database is let go, and the check-in waits up to the grant's `timeout_ms` for the plugin's answer, which a second transaction stores before the rest of this step; no answer in time, or none at all, keeps the device's values (IOF-339, IOF-342). Each value of a field that makes groups and that has no group makes one, in the same transaction (IOF-364, [groups a field makes](fields.md#groups-a-field-makes)).
 3. IoF resolves the device and compares the desired content with the content of the last set it built for the device. The content hash covers the set's payload numbered 0, full-report request included, so IoF compares it with the desired content both with and without the request.
 4. IoF builds a new set if the content differs, or if a full report is requested (IOF-126) and the stored set cannot deliver it: it does not ask for one, or the device already reported holding it. A refused set that asks for one is not rebuilt with the same content, which the device would refuse again; the request goes with the next set the content needs. With no request standing, a stored set that asks for one is not rebuilt. IoF also builds a new set when the device reported its key IDs and they leave out the key the stored set is signed with (IOF-135), unless that set was refused for its content, which it would be again whatever the key. A refusal on signature does not count as refused here: it names set 0, which anyone who can write to the device link can cause. IoF numbers the set, then asks the signer without holding the database, then stores the new set unless the device's stored set has a higher number, and returns it. Sets are numbered one at a time, so the higher number is the later decision. If another check-in decided later and stored its set first, that set is returned.
@@ -322,6 +322,7 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | Key | Meaning |
 |---|---|
 | `listen` | Address and port |
+| `metrics_listen` | Optional. Address and port of the copy's [metrics](#metrics), over plain HTTP with no key. Without it they are not served |
 | `tls_cert`, `tls_key` | Serve HTTPS with the operator's PEM certificate chain and private key |
 | `insecure_http` | `true` serves plain HTTP. Without `tls_cert` and `tls_key`, it must be set; with them, it must not |
 | `database` | Path of the SQLite file |
@@ -356,6 +357,19 @@ Every request but the [health check's](#health) passes these before any route, o
 4. **Body limit:** a body over `max_body_bytes` gets 413.
 
 Each connection is an open file, and systemd and Docker start a program with a soft limit of 1,024 of them under a far higher hard one. Past the limit nothing is accepted, so no order of requests helps an operator whose disable cannot connect (IOF-409). So `serve` raises its soft limit to the hard one before it starts. Raising it is safe, as nothing in the server uses `select`, which the low limit protects. A server that reaches the hard limit says so in its log, at most once a minute, and accepts again as connections close.
+
+### Metrics
+
+With `metrics_listen` set, a copy answers `GET /metrics` there in Prometheus's text format (IOF-411). The [install guide](../docs/install.md#metrics) lists the metrics and which to alert on.
+
+- **An address of its own.** The counts describe the install, so they are not beside the APIs, whose address devices' connectors reach. The address is off until the operator sets it, serves nothing else, and has no key and no TLS: a monitoring system has no key of IoF's, and checking one would need the database the metrics have to be read without. Who reaches the address is the operator's network to say.
+- **No label without a bound.** Labels are the kind of request (`check_in` or `other`), the HTTP status, the connection pool and the queue. None names a device, flag, project, key, peer or path.
+- **Counted at the edge, outside its other layers**, so the edge's own 429 and 408 count. A request whose client left before the answer is not counted. An MCP tool call the database could not serve in time is refused as the tool's error in a 200, so it counts as one.
+- **Histograms** double their bounds from a millisecond up to `request_timeout_seconds`, which the operator sets, so there is no fixed longest time. A wait for the database is timed whether it ended in a connection or ran out. For a transaction it includes the wait for its turn. Timed work's waits count too.
+- **Nothing read from the database for the page.** The two queues are counted every 10 seconds on the connections that serve plugins' short reads, which no check-in or operator's change waits for, and the page shows the last count. A count that fails or takes that long takes the value off the page, so an old one never looks current. Every copy counts the same install, so they show the same queues.
+- **At the limit on open files.** The endpoint holds one file open only to give it up: it closes that file to accept a reader's connection, and takes it again as that connection closes. Each connection answers one request, so none stays open.
+
+The `prometheus` crate keeps the counts and writes the format.
 
 ### Health
 
@@ -394,7 +408,7 @@ SQLite tables, created by forward-only migrations:
 | `device_flags` | Latest reported state per device and flag, waiting for restart, whether its condition confirmed it, reason, revert number |
 | `retries` | Revert numbers being retried |
 | `device_sets` | Last set built per device: number, content hash (of the payload numbered 0, full-report request included), bytes, key ID, refusal reason |
-| `projects` | Names and when made |
+| `projects` | Names and when made, and `settings_version`, which names one state of [what a copy remembers](#what-a-copy-remembers) of the project |
 | `webhooks`, `webhook_deliveries` | Endpoints with their secrets, and the queue and log of what each is sent |
 | `decision_hooks` | Each project's hooks with their secrets, timeouts and rules |
 | `plugins`, `plugin_storage`, `plugin_events`, `plugin_timers` | Each installed plugin with its grant, and what it keeps and has waiting |
@@ -418,13 +432,60 @@ A check-in applies its report and decides its set in one transaction, or, when i
 
 SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one. A read beside check-ins first empties a log that has grown long, so reads that follow each other do not let it grow without end.
 
+#### Last check-in times
+
+A copy holds the last check-in times of known devices and writes them together every 5 seconds, so a check-in that changes nothing writes nothing, and on PostgreSQL costs no row version, no WAL and no commit to wait for. A device's first check-in, and whatever else a report changes, is written in the check-in's own transaction (`server/iof-server/src/last_check_ins.rs`).
+
+- **What a crash loses** is the times held, at most a few seconds of them, and nothing else (IOF-243). A time is held only once its check-in has committed, and let go only once it is written, so a write that fails, as while the database is away, is tried again at the next. A stop writes them by calling `last_check_ins::write_held` after the last check-in; a server stopped without that call loses them as a crash does.
+- **The interval is a constant,** not a setting, as nothing in a product decides it. One commit then stands for every check-in of a copy in that time, so a longer one saves next to nothing, and at 5 seconds the delay hardly shows where the times are read (below).
+- **The bound** is 100,000 times for a copy, some 10 MB, and those of the check-ins under way as it gets there. Above it, a check-in of a device whose time is not held writes it in its own transaction: slower, and nothing is lost or refused.
+- **A time never moves backwards.** A batch writes a time only over an earlier one, so of two copies the later check-in's stays, whichever writes last. A copy whose clock ran ahead leaves a time that stands until the other clocks pass it.
+- **A batch only updates,** so a device removed meanwhile is not made again. A project renamed meanwhile loses the times held under its old name, and its devices' next check-ins set them.
+- **Turns and locks.** A batch is at most 1,000 devices of one project, in one transaction under the project's turn, shared as a check-in's is. It waits for a connection as timed work does, behind operators' changes, within `database_wait_ms`, and never on the connection kept for them. On PostgreSQL it is one statement that locks the rows in the order of their IDs and passes over any that is held, which the next batch writes. As it waits for no row while it holds others, batches and check-ins never deadlock over them. On SQLite it is one short update for each device: SQLite runs a single one for them all by reading every device of the project.
+- **A device's check-ins run one at a time.** That was the lock of the device's row, which each check-in began by writing. It is now a turn of the device's own on PostgreSQL, an advisory lock taken in the round trip that begins the transaction, after the project's turn and before any row. PostgreSQL writes nothing for it, where it writes a row's lock into the row. Two devices whose keys collide only take turns.
+
+What the delay means to each reader:
+
+| Reader | What a few seconds' delay means |
+|---|---|
+| `GET /v1/devices`, `GET /v1/devices/{id}` and a group's devices, and `iof`, MCP and plugins, which call them | `last_check_in` may be a few seconds behind what else the record shows: a flag just reported confirmed beside the time of the check-in before. A script that waits for a device's next check-in sees it that much later |
+| Those lists sorted by `last_check_in` | Devices that checked in within the last few seconds may stand where their check-in before put them |
+| The web UI's device list, device page, group members and reverted devices | It says "just now" for the first minute, so the delay shows only at the turn of a unit |
+| `iof-server backup` | A backup of a running server holds the times written so far |
+
+Nothing decides by the time: resolution, reports, freezes, rollout schedules, the stale report, webhooks and the field source do not read it. A device's first check-in time, which some do read, is written at once.
+
 #### Reads beside check-ins
 
 On SQLite requests take one database connection in turn, so none sees what another is in the middle of. On PostgreSQL a transaction that writes takes the install's turn and its project's, each shared or alone, so a project's check-ins run at once and its changes do not run beside them, and a route that only reads sees one moment ([decision](server/decisions/2026-12-21-turns-by-project-and-refusing-overload.md)). Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags, and of [an import](import.md#the-counts), give way to the others after each slice of the fleet.
 
+Past capacity, serving requests in the order they came would answer hardly any. The queue grows to `database_wait_ms`, so each request reaches its connection as its wait runs out, does part of its work, rolls back and is refused. So a request that has just arrived gives up its first wait for a connection once half of `database_wait_ms` is spent, before it has cost the database anything but its authentication, and one that is served has half left to finish in (IOF-409). Operators' changes, which go first, and timed work, which tries again, wait for all of it. A setting for the share would be one more thing to tune: what a request needs is far under half at any wait an operator would choose, and a larger share only makes the refused wait longer.
+
 What a plugin's call only reads takes no turn either, so it does not wait behind check-ins' commits: the plugin's row, the check that it is still on and granted, and its storage. These reads are of a row or two, and run on up to four connections of their own for each copy, which can only read, so none waits for a count of the fleet ([decision and measurement](lookup/decisions/2026-12-21-unchanged-answers-and-plugin-reads.md)). A host function that changes something checks and writes in its turn.
 
+#### What a copy remembers
+
+A check-in reads much that belongs to its project and rarely changes: each flag with its closing, disabling, freeze, limits and settings for all devices and for groups; the conditions of the groups a setting or a standing exclusion uses; the standing exclusions; the definitions of device fields; and the project's live connector keys. A copy remembers these for each project whose devices check in with it, and a check-in asks the database in one read, of `projects.settings_version`, whether they still stand. Only when that is another version does it read them again.
+
+What belongs to the device is read at each check-in: its record, flags and set, its own settings, its field values, the groups that list it and the freezes that keep it. There may be as much of that as there are devices.
+
+**No change is missed** (IOF-53, IOF-243). A check-in reads the version in its own transaction, once it holds its project's turn, which a change takes alone. So it sees every change committed before its turn, through whichever copy, and none is made before it ends. Nothing waits for a time to pass and no copy is notified of anything. The version is read before the settings it names, so they are never older than it, and again after them. When it changed meanwhile, which only a write that takes no turn can cause, that check-in uses what it read and the copy does not remember it.
+
+**No write forgets.** Triggers in the database give the project a new version in the transaction of every write that changes what is remembered, whoever writes: a route, an import, a plugin, a command or a person at the database's own prompt. The migration that adds them says which writes give none and why: those a check-in makes itself, for which check-ins would otherwise wait for each other, and those of what belongs to one device. Tests fail when a table is read that no trigger watches, when a watched table lacks a trigger, as after a migration that makes it again, and when a new column is neither watched nor listed as not read.
+
+A version is random and not a count. A change rolled back, a project that takes another's old name, a restored backup and a database that fails over to a replica that lacks the last changes could each bring a count back for other settings.
+
+**A revoked key is refused at once** (IOF-73). A copy finds a key it remembers by its fingerprint, and the check-in uses it only when the settings its own transaction finds current still hold it. Otherwise nothing of the check-in is kept, and the database is asked for the key, as it is for one the copy does not remember. It is also asked once a minute for each key, when the key's last use is due to be noted.
+
+**How much a copy remembers:** of each project whose devices check in with it, one state, and so at most what the database holds of the settings above for those projects. It does not grow with the fleet or with time. A copy that starts remembers nothing and reads each project at its first check-in.
+
+SQLite does the same with the same triggers.
+
 ## Alternatives considered
+
+**Remember a project's settings for a set time, or until PostgreSQL notifies the copy.** No read at all at most check-ins. It lost because a disable would wait for the time to pass, and a copy that missed a notification, as one that reconnects does, would serve old settings for as long as it missed it.
+
+**Have each change raise the version in the server's code.** No triggers to keep in two dialects. It lost because the writes are in many modules, and one that forgot would leave a disabled flag on.
 
 **Do nothing: send flags with a device platform's configuration sync.** No server to build. It lost because that is the do-nothing that the [protocol design](protocol.md) rejected: no per-device signed sets, no revert tracking.
 
@@ -462,6 +523,8 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 
 **New entry points:** the operator API and the connector check-in call, both authenticated by bearer keys, and the [health check](#health), which takes no key, reads nothing of the request and says only yes or no. Keys are stored as fingerprints, shown once, revocable (IOF-73), and a connector key reaches only the check-in call (IOF-120). A stolen operator key controls every flag. A stolen connector key reads sets and fakes device status, as the protocol design says.
 
+**The metrics' address**, when set, answers anyone who reaches it with counts of the install, and with no name or value of it.
+
 **Signing:** a key file is read only by IoF and refused if others can read it. A service signer sees every payload and is called over HTTPS with a credential read from a file, which is refused if others can read it. Someone who controls the server host controls a key file.
 
 **Input:** reports come from authenticated connectors and are decoded with bounded, fuzzed code. `max_body_bytes` stops oversized requests. The request timeout stops a client that holds a connection open without finishing its request. The per-peer rate limit runs before authentication, so a peer without a key can use up only its own limit, not everyone's.
@@ -473,6 +536,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 - **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).
 - **Load:** 100 simulated devices checking in (IOF-53), reporting check-in time. The load harness, `iof-load` in `server/iof-load`, is a fake connector that checks a fleet of the size and check-in pattern a scenario file gives in with running copies, changes a flag for a share of it, brings a share back after a gap with full reports and disables a flag, and measures check-ins per second, latency, the time to the last device's set without the disabled flag, and the servers' CPU, memory and database size (IOF-248, IOF-249). `scripts/load.sh` starts the copies for a run; the checks run two small fleets, one on SQLite and one on three copies on PostgreSQL, and each release runs `server/iof-load/scenarios/release.toml` on both and adds the results to its notes (IOF-250). The [load guide](../docs/load.md) says how to run it.
+- **What a copy remembers:** each kind of change through one copy is seen at the next check-in through another, and a key revoked through one is refused at once by the other, in `tests/copies_see_changes.rs`; the triggers, and that a device's groups are the ones the database gives, in `src/project_settings.rs`.
 - **Backups:** back up, restore and compare; run each migration from the previous release.
 - **Fuzzing** of the report decoder.
 

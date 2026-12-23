@@ -25,6 +25,7 @@ use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::database::{self, Pool};
 use iof_server::keys::{self, Kind};
+use iof_server::metrics::Metrics;
 use iof_server::roles::Role;
 use iof_server::server::{App, refusing, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};
@@ -32,7 +33,10 @@ use iof_server::signer::{Credential, ServiceSigner, Signer};
 /// How long each request may wait for the database.
 const WAIT: Duration = Duration::from_millis(300);
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// How much later than `WAIT` a refusal may come, however loaded the machine.
+/// How long a request that has just arrived waits for a connection: one that waited longer
+/// would run out before it finished.
+const FIRST_WAIT: Duration = WAIT.checked_div(2).unwrap();
+/// How much later than its wait a refusal may come, however loaded the machine.
 const SLACK: Duration = Duration::from_secs(3);
 
 struct Server {
@@ -161,9 +165,9 @@ fn sequence() -> Option<u64> {
 }
 
 /// Asserts that `answer` refuses the request for want of the database: 503 with a
-/// `Retry-After` of 1 or 2 seconds, `WAIT` rounded up and twice that, within `WAIT` of
-/// `sent` and `SLACK` more.
-fn assert_refused(answer: &Answer, sent: Instant) {
+/// `Retry-After` of 1 or 2 seconds, `WAIT` rounded up and twice that, once `wait` has passed
+/// since `sent` and within `SLACK` more.
+fn assert_refused(answer: &Answer, sent: Instant, wait: Duration) {
     let took = sent.elapsed();
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{answer:?}");
     assert!(
@@ -171,10 +175,10 @@ fn assert_refused(answer: &Answer, sent: Instant) {
         "Retry-After: {answer:?}"
     );
     assert!(
-        took >= WAIT,
+        took >= wait,
         "refused after {took:?}, before its wait ran out"
     );
-    assert!(took < WAIT + SLACK, "refused after {took:?}");
+    assert!(took < wait + SLACK, "refused after {took:?}");
 }
 
 /// Every connection of the serving pool, which every request then waits for.
@@ -312,9 +316,59 @@ async fn a_check_in_that_waits_out_its_budget_is_refused_and_applies_nothing() {
     let sent = Instant::now();
     let answer = server.send(server.check_in(true)).await;
 
-    assert_refused(&answer, sent);
+    assert_refused(&answer, sent, FIRST_WAIT);
     drop(held);
     assert_eq!(server.device().await, None);
+}
+
+/// IOF-409: a check-in still waiting for its first connection at half of its budget is
+/// refused then, though a connection comes free before the budget ends. Served that late,
+/// past capacity every check-in would run out part of the way, and hardly any be answered.
+#[tokio::test]
+async fn a_check_in_that_could_not_finish_in_time_is_refused_before_it_starts() {
+    let server = server(None).await;
+    let held = hold(&server.pool).await;
+
+    let sent = Instant::now();
+    let waiting = tokio::spawn(send(server.routes.clone(), server.check_in(true)));
+    tokio::time::sleep(WAIT * 4 / 5).await;
+    drop(held);
+    let answer = waiting.await.unwrap();
+
+    assert_refused(&answer, sent, FIRST_WAIT);
+    assert_eq!(server.device().await, None);
+}
+
+/// IOF-411: the metrics of a copy whose every serving connection is taken, the one kept for
+/// operators' changes among them, are read at once and show it, and name no device.
+#[tokio::test]
+async fn metrics_are_read_while_the_database_is_out_of_reach_and_count_the_refusal() {
+    let server = server(None).await;
+    let metrics = Metrics::new(TIMEOUT).unwrap();
+    let edge = metrics.counting(server.routes.clone());
+    let served = send(edge.clone(), server.check_in(false)).await;
+    assert_eq!(served.status, StatusCode::OK, "{served:?}");
+    let _held = hold(&server.pool).await;
+    let refused = send(edge, check_in_of(&server, "device-of-metrics")).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{refused:?}"
+    );
+
+    let page = metrics.page(&server.pool, 0);
+
+    let held = server.pool.raw().options().get_max_connections();
+    for line in [
+        "iof_requests_total{request=\"check_in\",status=\"200\"} 1".to_owned(),
+        "iof_requests_total{request=\"check_in\",status=\"503\"} 1".to_owned(),
+        "iof_check_in_duration_seconds_count 1".to_owned(),
+        format!("iof_database_connections_in_use{{pool=\"requests\"}} {held}"),
+        format!("iof_database_connections{{pool=\"requests\"}} {held}"),
+    ] {
+        assert!(page.lines().any(|at| at == line), "no {line} in {page}");
+    }
+    assert!(!page.contains("device-of-metrics"), "{page}");
 }
 
 /// Every kind of request waiting for the database is refused the same way, never with 500
@@ -328,16 +382,19 @@ async fn reads_changes_web_ui_and_mcp_requests_that_wait_out_their_budget_are_re
     let mcp = r#"{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "listFlags", "arguments": {}}}"#;
     let requests = [
-        server.operator("GET", "/v1/flags", ""),
-        server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
+        (server.operator("GET", "/v1/flags", ""), FIRST_WAIT),
+        (
+            server.operator("POST", "/v1/flags", r#"{"name": "a"}"#),
+            WAIT,
+        ),
     ];
 
-    for request in requests {
+    for (request, wait) in requests {
         let what = format!("{} {}", request.method(), request.uri());
         let sent = Instant::now();
         let answer = server.send(request).await;
 
-        assert_refused(&answer, sent);
+        assert_refused(&answer, sent, wait);
         assert!(answer.body.contains("busy"), "{what}: {answer:?}");
     }
     let sent = Instant::now();
@@ -395,7 +452,7 @@ async fn postgresql_a_change_finds_the_connection_other_requests_leave() {
 
     let sent = Instant::now();
     let check_in = server.send(server.check_in(false)).await;
-    assert_refused(&check_in, sent);
+    assert_refused(&check_in, sent, FIRST_WAIT);
     let sent = Instant::now();
     let disabled = server
         .send(server.operator("PUT", "/v1/flags/a/disable", ""))
@@ -406,7 +463,8 @@ async fn postgresql_a_change_finds_the_connection_other_requests_leave() {
     drop(held);
 }
 
-/// On PostgreSQL a check-in that waits for its project's turn, or for its device's record,
+/// On PostgreSQL a check-in that waits for its project's or its device's turn, or for its
+/// device's record,
 /// waits no longer than its budget, as `lock_timeout` is set to what is left of it.
 #[tokio::test]
 async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budget() {
@@ -418,19 +476,23 @@ async fn postgresql_a_check_in_waiting_for_its_turn_or_a_row_waits_out_its_budge
         server.send(server.check_in(false)).await.status,
         StatusCode::OK
     );
-    use iof_server::database::locks::{INSTALL, LOCKS, PROJECTS};
+    use iof_server::database::locks::{DEVICES, INSTALL, LOCKS, PROJECTS, device_key};
     let turn = format!(
         "BEGIN; SELECT pg_advisory_xact_lock_shared({LOCKS}, {INSTALL}); \
          SELECT pg_advisory_xact_lock({PROJECTS}, hashtext('default'))"
     );
+    let device = format!(
+        "BEGIN; SELECT pg_advisory_xact_lock({DEVICES}, {})",
+        device_key("default", "d")
+    );
     let row = "BEGIN; SELECT 1 FROM devices WHERE id = 'd' FOR UPDATE";
 
-    for holding in [turn.as_str(), row] {
+    for holding in [turn.as_str(), device.as_str(), row] {
         test_database::run(&mut holder, holding).await;
         let sent = Instant::now();
         let answer = server.send(server.check_in(true)).await;
 
-        assert_refused(&answer, sent);
+        assert_refused(&answer, sent, WAIT);
         test_database::run(&mut holder, "ROLLBACK").await;
         let device = server.device().await.unwrap();
         assert_eq!(device.report_sequence, None, "{holding}");

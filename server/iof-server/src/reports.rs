@@ -9,6 +9,7 @@
 
 use crate::database::{Bit, Pool, Turn};
 use crate::freezes;
+use crate::last_check_ins::LastCheckIns;
 use crate::webhooks;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -119,20 +120,35 @@ pub async fn apply(
     report: Option<&Report>,
     now: i64,
 ) -> Result<Outcome, ApplyError> {
-    let mut transaction = database.begin(Turn::Shared(project)).await?;
-    let outcome = apply_in(&mut transaction, project, device_id, report, now).await?;
+    let held = database.last_check_ins();
+    let mut transaction = database.begin(Turn::CheckIn(project, device_id)).await?;
+    let applied = apply_in(&mut transaction, held, project, device_id, report, now).await?;
     transaction.commit().await?;
-    Ok(outcome)
+    if applied.hold_time {
+        held.hold(project, device_id, now);
+    }
+    Ok(applied.outcome)
 }
 
-/// As [`apply`], in `transaction`, a check-in's, which it leaves to commit.
+/// What [`apply_in`] did.
+pub(crate) struct Applied {
+    pub outcome: Outcome,
+    /// The transaction leaves the device's last check-in time as it was: once it has
+    /// committed, the caller has the time held, to be written with others'.
+    pub hold_time: bool,
+}
+
+/// As [`apply`], in `transaction`, a check-in's under the device's turn, which it leaves to
+/// commit. A known device whose report changes nothing costs one read and no write, unless
+/// `held` has no room for its time.
 pub(crate) async fn apply_in(
     transaction: &mut AnyConnection,
+    held: &LastCheckIns,
     project: &str,
     device_id: &str,
     report: Option<&Report>,
     now: i64,
-) -> Result<Outcome, ApplyError> {
+) -> Result<Applied, ApplyError> {
     if let Some(report) = report
         && report.device_id != device_id
     {
@@ -143,7 +159,26 @@ pub(crate) async fn apply_in(
     }
     // A savepoint of the check-in's transaction.
     let mut transaction = Connection::begin(&mut *transaction).await?;
-    if !record_check_in(&mut transaction, project, device_id, now).await? {
+    // The device's turn keeps this row as it is read here but for its last check-in time.
+    let known: Option<LastReport> = sqlx::query_as(
+        "SELECT report_sequence, held_set, report_take, report_digest FROM devices
+         WHERE project = $1 AND id = $2",
+    )
+    .bind(project)
+    .bind(device_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let hold_time = known.is_some() && held.has_room(project, device_id);
+    if known.is_none() {
+        sqlx::query(
+            "INSERT INTO devices (id, first_check_in, last_check_in, project)
+             VALUES ($1, $2, $2, $3)",
+        )
+        .bind(device_id)
+        .bind(now)
+        .bind(project)
+        .execute(&mut *transaction)
+        .await?;
         let data = json!({"device": device_id});
         webhooks::emit(
             &mut transaction,
@@ -153,20 +188,19 @@ pub(crate) async fn apply_in(
             now,
         )
         .await?;
+    } else if !hold_time {
+        sqlx::query(
+            "UPDATE devices SET last_check_in = $1
+             WHERE project = $2 AND id = $3 AND last_check_in < $1",
+        )
+        .bind(now)
+        .bind(project)
+        .bind(device_id)
+        .execute(&mut *transaction)
+        .await?;
     }
-    let (last, last_held, last_take, last_digest): (
-        Option<i64>,
-        Option<i64>,
-        Option<i64>,
-        Option<Vec<u8>>,
-    ) = sqlx::query_as(
-        "SELECT report_sequence, held_set, report_take, report_digest FROM devices
-         WHERE project = $1 AND id = $2",
-    )
-    .bind(project)
-    .bind(device_id)
-    .fetch_one(&mut *transaction)
-    .await?;
+    let applied = |outcome| Applied { outcome, hold_time };
+    let (last, last_held, last_take, last_digest) = known.unwrap_or_default();
     let outcome = match report {
         None => {
             if last.is_none() {
@@ -181,7 +215,7 @@ pub(crate) async fn apply_in(
             let digest = Sha256::digest(format!("{report:?}")).to_vec();
             if last_digest.as_ref() == Some(&digest) {
                 transaction.commit().await?;
-                return Ok(Outcome::Ignored);
+                return Ok(applied(Outcome::Ignored));
             }
             let take = optional(report.take, "take number")?;
             let sequence = number(report.sequence, "report sequence")?;
@@ -203,7 +237,7 @@ pub(crate) async fn apply_in(
                 let outcome =
                     take_refusal(&mut transaction, project, device_id, report, now).await?;
                 transaction.commit().await?;
-                return Ok(outcome);
+                return Ok(applied(outcome));
             }
             // Read before the report replaces them, to tell what is new to webhooks.
             let before = events::before(&mut transaction, project, device_id).await?;
@@ -257,39 +291,12 @@ pub(crate) async fn apply_in(
         }
     };
     transaction.commit().await?;
-    Ok(outcome)
+    Ok(applied(outcome))
 }
 
-/// Records a check-in at `now`, and answers whether the device was known. A known device
-/// costs one statement. Of two first check-ins at once, the one that waits inserts
-/// nothing and is told the device was known, so only one queues its event (IOF-351).
-async fn record_check_in(
-    connection: &mut AnyConnection,
-    project: &str,
-    device_id: &str,
-    now: i64,
-) -> Result<bool, sqlx::Error> {
-    let update = "UPDATE devices SET last_check_in = $1 WHERE project = $2 AND id = $3";
-    let touch = || sqlx::query(update).bind(now).bind(project).bind(device_id);
-    if touch().execute(&mut *connection).await?.rows_affected() == 1 {
-        return Ok(true);
-    }
-    let inserted = sqlx::query(
-        "INSERT INTO devices (id, first_check_in, last_check_in, project) VALUES ($1, $2, $2, $3)
-         ON CONFLICT (project, id) DO NOTHING",
-    )
-    .bind(device_id)
-    .bind(now)
-    .bind(project)
-    .execute(&mut *connection)
-    .await?
-    .rows_affected();
-    if inserted == 1 {
-        return Ok(false);
-    }
-    touch().execute(connection).await?;
-    Ok(true)
-}
+/// What a device's record says of its last report: its sequence number, the set it held, its
+/// take number and its digest.
+type LastReport = (Option<i64>, Option<i64>, Option<i64>, Option<Vec<u8>>);
 
 /// Marks the flags a full report declares, however late it arrives, and those the device
 /// declared until now, one of which may have been made since it said so. The name of a flag
