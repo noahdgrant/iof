@@ -244,6 +244,7 @@ async fn each_kind_of_change_through_one_copy_is_seen_at_the_next_check_in_throu
             true,
         ),
         (M::PUT, radio("state"), json!({"state": "dropped"}), false),
+        (M::PUT, radio("state"), json!({"state": "active"}), true),
         (M::PUT, radio("state"), json!({"state": "kept"}), true),
     ];
     for (method, path, body, on) in changes {
