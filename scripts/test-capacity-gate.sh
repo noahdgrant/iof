@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/capacity-gate.py, the release's capacity gate (IOF-408), on sample results of
 # one copy and of three: three that answer 1.5 times one pass, and fewer fail; an answer other
-# than 200 or 503 fails; a one copy not throttled, or three under their quota, fails while the
+# than 200 or 503 fails; a one copy that collapsed fails; a one copy not throttled, or three under their quota, fails while the
 # runner had CPU to spare and is inconclusive when PostgreSQL and the harness used it. It also
 # checks that the release workflow runs the capacity scenario on one copy and on three, each
 # under a CPU quota, and the gate after them.
@@ -64,6 +64,13 @@ verdict "three at 1.5 times one" 0 "1.50 times as many" "$work/one.json" "$work/
 results "$work/slow.json" 3 400 0.9 3
 verdict "three under 1.5 times one" 1 "1.33 times one copy's 300.0, under 1.5" \
   "$work/one.json" "$work/slow.json"
+# One copy that collapsed under what it was offered makes three look better, and fails.
+results "$work/collapsed-one.json" 1 25 0.9 1.5
+verdict "one copy that collapsed" 1 "over 3.75: the one copy answered less than a copy can" \
+  "$work/collapsed-one.json" "$work/three.json"
+results "$work/none-one.json" 1 0 0.9 1.5
+verdict "one copy that answered nothing" 1 "the one copy answered less than a copy can" \
+  "$work/none-one.json" "$work/three.json"
 results "$work/failed.json" 3 600 0.9 3 check_ins.failed=2
 verdict "an answer other than 200 or 503" 1 "3 copies: 2 check-ins got an answer other than 200 or 503" \
   "$work/one.json" "$work/failed.json"
