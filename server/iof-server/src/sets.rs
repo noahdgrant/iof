@@ -22,10 +22,9 @@ use iof_protocol::flag_set::{self, FlagSet, Protocol};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
-use crate::database::{
-    self, Bit, Budget, Pool, Turn, Uncommitted, for_no_key_update, is_deadlock, is_postgres,
-};
+use crate::database::{self, Bit, Budget, Pool, Turn, Uncommitted, is_deadlock, is_postgres};
 use crate::field_source::{self, Answer, Call};
+use crate::last_check_ins::LastCheckIns;
 use crate::made_groups::{self, Through};
 use crate::plugins::{FieldSource, Plugins};
 use crate::project_settings::{Own, ProjectSettings};
@@ -363,20 +362,24 @@ enum Supplying {
 }
 
 /// Applies the report and the connector's values of a check-in.
+///
+/// Whether the device's last check-in time is to be held once the transaction has committed.
 async fn apply(
     connection: &mut AnyConnection,
     settings: &ProjectSettings,
+    held: &LastCheckIns,
     project: &str,
     device_id: &str,
     given: Given<'_>,
     now: i64,
-) -> Result<(), Failed> {
-    reports::apply_in(connection, project, device_id, given.report, now).await?;
+) -> Result<bool, Failed> {
+    let applied =
+        reports::apply_in(connection, held, project, device_id, given.report, now).await?;
     if let Some(fields) = given.fields {
         let defined = &settings.connector_fields;
         connector_fields::apply(connection, project, device_id, defined, fields, now).await?;
     }
-    Ok(())
+    Ok(applied.hold_time)
 }
 
 /// How many times a check-in decides a set while flags are being frozen. After that the
@@ -460,8 +463,9 @@ async fn decide(
     now: i64,
 ) -> Result<Decision, Failed> {
     // The project's turn, shared with its other check-ins, so its settings, read or found
-    // unchanged now, stand until this ends: a change of them takes the turn alone.
-    let mut transaction = database.begin(Turn::Shared(project)).await?;
+    // unchanged now, stand until this ends: a change of them takes the turn alone. And the
+    // device's alone, which holds its record against a second check-in of the device.
+    let mut transaction = database.begin(Turn::CheckIn(project, device_id)).await?;
     let remembered = database.remembered();
     let settings = remembered.current(&mut transaction, project).await?;
     if let Some(key) = given.key
@@ -473,21 +477,38 @@ async fn decide(
     }
     let gone = || CheckInError::Database(format!("no project is named {project:?}"));
     let mut settings = settings.ok_or_else(gone)?;
-    // The first statement of `apply` updates the device's record, which holds it against a
-    // second check-in of the device until this one ends.
+    let held = database.last_check_ins();
+    // A `COMMIT` that may have committed counts: the device did check in.
+    let commit = async |transaction, hold_time| {
+        let committed = database::commit(transaction).await;
+        if hold_time && matches!(committed, Ok(()) | Err(Uncommitted::Unknown(_))) {
+            held.hold(project, device_id, now);
+        }
+        committed
+    };
+    let mut hold_time = false;
     // `supplying` changes only once the transaction has committed, so an attempt that
     // fails, such as one PostgreSQL rolls back for a deadlock, leaves it for the next.
     let mut answer_stored = false;
     match &*supplying {
         Supplying::Ask(_) => {
-            apply(&mut transaction, &settings, project, device_id, given, now).await?;
+            hold_time = apply(
+                &mut transaction,
+                &settings,
+                held,
+                project,
+                device_id,
+                given,
+                now,
+            )
+            .await?;
             let fields = &settings.plugin_fields;
             if let Some(source) =
                 field_source::of_project(&mut transaction, project, fields).await?
             {
                 let question =
                     field_source::question(&mut transaction, project, device_id, fields).await?;
-                database::commit(transaction).await?;
+                commit(transaction, hold_time).await?;
                 if let Supplying::Ask(call) = std::mem::replace(supplying, Supplying::Done) {
                     *supplying = Supplying::Asking(source, question, call);
                 }
@@ -497,29 +518,44 @@ async fn decide(
         // The report and the connector's values were applied before the field source was
         // asked. A device removed since starts again, and the answer about it is dropped.
         Supplying::Answered(answer) => {
-            // The record first, held until the end, as a check-in's first statement holds
-            // it: the answer reads and writes back what a second answer for the device
-            // could write at once.
-            let sql = format!(
-                "SELECT first_check_in FROM devices WHERE project = $1 AND id = $2{}",
-                for_no_key_update(&transaction)
-            );
-            let since: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-                .bind(project)
-                .bind(device_id)
-                .fetch_optional(&mut *transaction)
-                .await?;
+            // The answer reads and writes back what a second answer for the device could
+            // write at once, were it not for the device's turn.
+            let since: Option<i64> = sqlx::query_scalar(
+                "SELECT first_check_in FROM devices WHERE project = $1 AND id = $2",
+            )
+            .bind(project)
+            .bind(device_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
             if since == Some(answer.since) {
                 let defined = &settings.plugin_fields;
                 field_source::store(&mut transaction, project, device_id, defined, answer, now)
                     .await?;
                 answer_stored = true;
             } else {
-                apply(&mut transaction, &settings, project, device_id, given, now).await?;
+                hold_time = apply(
+                    &mut transaction,
+                    &settings,
+                    held,
+                    project,
+                    device_id,
+                    given,
+                    now,
+                )
+                .await?;
             }
         }
         Supplying::Asking(..) | Supplying::Done => {
-            apply(&mut transaction, &settings, project, device_id, given, now).await?;
+            hold_time = apply(
+                &mut transaction,
+                &settings,
+                held,
+                project,
+                device_id,
+                given,
+                now,
+            )
+            .await?;
         }
     }
     if settings.makes_groups
@@ -578,7 +614,7 @@ async fn decide(
     let pending = if unchanged {
         None
     } else {
-        // Taken while the device's record and the project's turn are held, so a later
+        // Taken while the device's turn and the project's are held, so a later
         // decision for the device has a higher number, and a freeze, which takes the
         // project's turn alone, falls between the numbers of the sets decided before and
         // after it.
@@ -597,7 +633,7 @@ async fn decide(
     {
         signed_here = Some(signed.0);
     }
-    database::commit(transaction).await?;
+    commit(transaction, hold_time).await?;
     if !answer_stored {
         *supplying = Supplying::Done;
     }

@@ -701,8 +701,9 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         }
     };
     // Served until this function returns, which drops it.
-    let _metrics = metrics
-        .map(|(metrics, endpoint)| endpoint.serve(metrics, pool, plugins.reads().clone(), handle));
+    let _metrics = metrics.map(|(metrics, endpoint)| {
+        endpoint.serve(metrics, pool.clone(), plugins.reads().clone(), handle)
+    });
     // One copy at a time sends webhooks and runs plugins' events and timers.
     let work = move |running: &mut JoinSet<()>| {
         if let Some(dispatcher) = &dispatcher {
@@ -739,6 +740,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             served.map_err(|error| format!("stopped serving on {address}: {error}"))
         }
         why = timed => Err(why),
+        // Every copy writes the times of the check-ins it served.
+        never = crate::last_check_ins::run(&pool) => match never {},
     }
 }
 

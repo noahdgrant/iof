@@ -1248,3 +1248,54 @@ fn a_server_out_of_open_files_says_so_and_serves_again_once_some_close() {
     let said = "cannot accept connections: it holds all of the 100 files it may have open";
     assert_eq!(log.matches(said).count(), 1, "{log}");
 }
+
+/// A serving copy writes the last check-in times it holds within seconds, by itself.
+#[test]
+fn a_known_devices_last_check_in_is_written_within_seconds() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let path = workspace.path("iof.db");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let key = runtime.block_on(async {
+        iof_server::database::migrate(&path).await.unwrap();
+        let mut connection = iof_server::database::open(&path).await.unwrap();
+        let connector = iof_server::keys::Kind::Connector;
+        iof_server::keys::create(&mut connection, "lwm2m", connector, None, "alice", 1)
+            .await
+            .unwrap()
+            .1
+    });
+    let server = start(&config, "http");
+    let check_in = format!(
+        "POST /connector/v1/devices/d/check-ins HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\
+         Authorization: Bearer {key}\r\nContent-Type: application/json\r\n\
+         Content-Length: 2\r\n\r\n{{}}"
+    );
+    let times = || -> (i64, i64) {
+        runtime.block_on(async {
+            let mut connection = iof_server::database::open(&path).await.unwrap();
+            sqlx::query_as("SELECT first_check_in, last_check_in FROM devices")
+                .fetch_one(&mut connection)
+                .await
+                .unwrap()
+        })
+    };
+    for _ in 0..2 {
+        let answer = exchange(TcpStream::connect(server.address).unwrap(), &check_in);
+        assert_eq!(status_line(&answer), "HTTP/1.1 200 OK");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let started = std::time::Instant::now();
+    loop {
+        let (first, last) = times();
+        if last > first {
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 60, "the time was not written");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}

@@ -9,6 +9,7 @@
 use std::io::ErrorKind;
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use sqlx::any::AnyPoolOptions;
 use sqlx::postgres::PgConnection;
 use sqlx::{AnyConnection, Connection};
@@ -22,6 +23,8 @@ pub const LOCKS: i32 = 0x494f46;
 pub const PLUGINS: i32 = 0x494f47;
 /// The first key of a project's turn, whose second is `hashtext` of the project's name.
 pub const PROJECTS: i32 = 0x494f48;
+/// The first key of a device's turn, whose second is [`device_key`].
+pub const DEVICES: i32 = 0x494f49;
 
 /// The install's turn: taken alone by a change to the install, and shared by every other
 /// transaction that writes. Taken for a transaction, so its end frees it.
@@ -90,6 +93,17 @@ pub(super) fn serving(pool: AnyPoolOptions, idle: Option<Duration>) -> AnyPoolOp
     })
 }
 
+/// The second key of the turn of `device` of `project`. Two devices may share one: then a
+/// check-in of one waits for the other's, which does no harm, as a transaction takes one.
+pub fn device_key(project: &str, device: &str) -> i32 {
+    let mut hash = Sha256::new();
+    hash.update(project);
+    hash.update([0]);
+    hash.update(device);
+    let digest = hash.finalize();
+    i32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]])
+}
+
 /// The statements that begin a transaction and take `turn`, in one round trip, with
 /// `timeouts` between the two, so they bound the wait for the turn. The project's name is
 /// written in as a literal and its key computed by PostgreSQL, as the tests' check
@@ -109,6 +123,14 @@ pub(super) fn beginning(turn: super::Turn<'_>, timeouts: Option<String>) -> Resu
         Turn::Install => vec![install("")],
         Turn::Change(name) => vec![install("_shared"), project("", name)?],
         Turn::Shared(name) => vec![install("_shared"), project("_shared", name)?],
+        Turn::CheckIn(name, device) => vec![
+            install("_shared"),
+            project("_shared", name)?,
+            format!(
+                "SELECT pg_advisory_xact_lock({DEVICES}, {})",
+                device_key(name, device)
+            ),
+        ],
         Turn::Work => vec![install("_shared")],
     };
     let statements = std::iter::once("BEGIN READ WRITE".to_owned())
