@@ -46,6 +46,7 @@ const ON_OWN = [
   ["nav-ink", "nav"],
   ["nav-ink-muted", "nav"],
   ["nav-ink", "nav-hover"],
+  ["nav-ink-muted", "nav-hover"],
   ["nav-on-current", "nav-current"],
 ];
 /** What marks out a control or the focus, which WCAG 1.4.11 holds to 3:1. */

@@ -85,8 +85,8 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
       </dl>
       <p className="mt-2 text-xs text-ink-muted">
         {single
-          ? `Those of a single key can be turned off in Preferences.`
-          : `Only ${paletteKeys()} works: those of a single key are turned off in Preferences.`}
+          ? `Those of a single key can be turned off in the menu under your name.`
+          : `Only ${paletteKeys()} works: those of a single key are turned off in the menu under your name.`}
       </p>
       <div className="mt-4 flex justify-end">
         <Button data-start onClick={onClose}>
