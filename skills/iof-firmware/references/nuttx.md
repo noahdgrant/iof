@@ -15,8 +15,8 @@ The shared settings are compile definitions, with `IOF_POSIX_MBEDTLS`, and `IOF_
 **Check:** build with NuttX's CMake build.
 
 <!-- x-release-please-start-version -->
-[agent/ports/posix/include/iof/mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/posix/include/iof/mqtt.h
-[agent/ports/posix/include/iof/posix_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/posix/include/iof/posix_serial.h
-[docs/nuttx.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/nuttx.md
-[samples/nuttx/serial]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/nuttx/serial
+[agent/ports/posix/include/iof/mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.4.0/agent/ports/posix/include/iof/mqtt.h
+[agent/ports/posix/include/iof/posix_serial.h]: https://github.com/noahdgrant/iof/blob/v0.4.0/agent/ports/posix/include/iof/posix_serial.h
+[docs/nuttx.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/nuttx.md
+[samples/nuttx/serial]: https://github.com/noahdgrant/iof/tree/v0.4.0/samples/nuttx/serial
 <!-- x-release-please-end -->
