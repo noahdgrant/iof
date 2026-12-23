@@ -294,6 +294,7 @@ async fn check_ins_at_once_make_no_group_past_a_fields_cap() {
                 "default",
                 device,
                 None,
+                None,
                 Some(&fields),
                 Through::UNNAMED,
                 NOW,

@@ -89,7 +89,7 @@ The firmware developer builds the public key into the firmware, with the key ID:
 | `--tls-cert`, `--tls-key` | `tls_cert`, `tls_key` | The certificate chain and private key, in PEM, which step 4 installs. Without them, give `--insecure-http`, and the server serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
 | `--max-body-bytes` | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
 | `--request-timeout-seconds` | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
-| `--database-wait-ms` | `database_wait_ms` | How long a request may wait for the database in all, in milliseconds: for connections, turns and rows, and a check-in's second transaction. Time with decision hooks, a signer, a field source or a plugin, which have their own timeouts, doesn't count. Above 0 and under `request_timeout_seconds`. A request that waits longer, or past nine tenths of `request_timeout_seconds`, is refused with 503 and a `Retry-After` of a random number of seconds between this, rounded up, and twice that, and nothing of it is kept. An operator request that may already have applied part of its work is answered 500 instead, saying so: check before sending it again. A check-in whose report was already applied gets no set (`200 {}`), and the current one at its next check-in. Set it under how long your connectors wait for an answer, so a server past what it can serve refuses at once instead of answering late. |
+| `--database-wait-ms` | `database_wait_ms` | How long a request may wait for the database in all, in milliseconds: for connections, turns and rows, and a check-in's second transaction. Time with decision hooks, a signer, a field source or a plugin, which have their own timeouts, doesn't count. Above 0 and under `request_timeout_seconds`. A request other than an operator's change that is still waiting for its first connection after half of this is refused too, as it could not finish in time. A request that waits longer, or past nine tenths of `request_timeout_seconds`, is refused with 503 and a `Retry-After` of a random number of seconds between this, rounded up, and twice that, and nothing of it is kept. An operator request that may already have applied part of its work is answered 500 instead, saying so: check before sending it again. A check-in whose report was already applied gets no set (`200 {}`), and the current one at its next check-in. Set it under how long your connectors wait for an answer, so a server past what it can serve refuses at once instead of answering late. |
 | `--rate-limit-requests`, `--rate-limit-window-seconds` | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
 | `--key-id` | `[signer]` `key_id` | The ID the firmware knows the signing key by. |
 
@@ -306,6 +306,41 @@ One copy at a time sends webhooks and runs plugins' timers, and another takes ov
 Copies may start at once: they join and apply their files one at a time. A copy that cannot reach PostgreSQL because it is down, restarting or full tries again, waiting longer each time: for a limited number of attempts as it starts, and for as long as that lasts once it serves. Any other failure, such as a refused password, stops it, so run each copy under something that restarts it.
 
 Set `tcp_keepalives_idle` and `tcp_keepalives_interval` on PostgreSQL, so that it notices a copy cut off from it soon: by default it can take very long. Check-ins of one project share its turn, so a check-in on one copy no longer waits for check-ins on the others: only for one of the same device, for a change of its project, and for the requests ahead of it on its own copy. A change in a project waits for the check-ins of that project under way, and they wait for it; a change to the install, such as to a plugin or a project's name, waits for everything under way.
+
+## Metrics
+
+Each copy can give its metrics to Prometheus, or to anything else that reads its text format. They are off until you give them an address in `/etc/iof/iof.toml`, above its first `[table]`, and restart the server:
+
+<!-- guide-test: skip, the server's tests read its metrics -->
+```toml
+metrics_listen = "127.0.0.1:9464"
+```
+
+They are then at `http://127.0.0.1:9464/metrics`, over plain HTTP with no key. They count and name no device or flag, but they describe your install, so use an address only your monitoring system reaches. Read each copy at its own address, not through the load balancer. In a container, listen on `0.0.0.0:9464` and publish the port only to that system.
+
+| Metric | What it is |
+|---|---|
+| `iof_requests_total` | Requests answered, by `status` and by `request`: `check_in` or `other` |
+| `iof_check_in_duration_seconds` | A histogram of how long each check-in answered 200 took |
+| `iof_database_wait_seconds` | A histogram of each wait for the database, by `pool` |
+| `iof_database_connections_in_use`, `iof_database_connections` | The database connections in use, and all the copy holds, by `pool` |
+| `iof_open_connections`, `iof_open_files_limit` | Connections open to the server, and how many files it may have open. Each connection is one |
+| `iof_queue_waiting` | What waits in each `queue`: `webhook_deliveries`, those to be tried again included, and `plugin_events`. Every copy shows the same count, so take the highest and do not add them up |
+
+The pools are `requests`, `authentication` and, on PostgreSQL, `changes`, the connection kept for operators' changes, and `plugin_turns`.
+
+Alert on these:
+
+| Alert on | Which means |
+|---|---|
+| `up == 0`, which Prometheus sets | The copy does not answer. It still answers its metrics while it refuses requests, so it is stopped or cut off |
+| `rate(iof_requests_total{status="503"}[5m]) > 0` for some minutes | The copy is offered more than its database serves in time. Devices keep their flags and connectors try again, but changes reach devices later. Add a copy, or give the database more |
+| `rate(iof_requests_total{status="408"}[5m]) > 0` | Requests take longer than `request_timeout_seconds`. Look at what they call: a signing service, a decision hook or a plugin |
+| `rate(iof_requests_total{status="429"}[5m]) > 0` | A peer is over `rate_limit_requests`. If it is your connector or load balancer, raise the limit; the log names the peer |
+| `iof_open_connections / iof_open_files_limit > 0.8` | The copy will soon accept no more connections, an operator's included. Raise its limit on open files, or add a copy |
+| `max(iof_queue_waiting) by (queue)` rising for longer than a receiver is usually down | A webhook receiver or a plugin does not keep up, or the server has no `[webhooks]` table to send with |
+
+To see one coming, graph the check-in rate, `rate(iof_check_in_duration_seconds_count[5m])`, with the time most check-ins take, `histogram_quantile(0.95, rate(iof_check_in_duration_seconds_bucket[5m]))`, and the same of `iof_database_wait_seconds_bucket` for the pool `requests`. The server refuses a request other than an operator's change with 503 once half of `database_wait_ms` has passed before its first connection, so alert when that wait nears half.
 
 ## Back up and upgrade
 

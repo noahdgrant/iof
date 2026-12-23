@@ -26,6 +26,8 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
 use crate::last_check_ins::LastCheckIns;
+use crate::metrics::Waits;
+use crate::project_settings::Remembered;
 
 pub use budget::Budget;
 pub(crate) use budget::{Uncommitted, bounded, commit, ran_out};
@@ -288,6 +290,8 @@ pub(crate) async fn serving_pool(
         postgres,
         timed_wait: None,
         deadlocks: Arc::default(),
+        remembered: Arc::default(),
+        waits: None,
         last_check_ins: Arc::default(),
     })
 }
@@ -348,11 +352,20 @@ pub struct Pool {
     /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
     /// locks should leave at none.
     deadlocks: Arc<AtomicU64>,
+    /// What this copy remembers of each project for its check-ins.
+    remembered: Arc<Remembered>,
+    /// Where each wait for the database is timed, when the copy serves its metrics.
+    waits: Option<Waits>,
     /// The last check-in times this copy has yet to write.
     last_check_ins: Arc<LastCheckIns>,
 }
 
 impl Pool {
+    /// What this copy remembers of each project for its check-ins.
+    pub(crate) fn remembered(&self) -> &Remembered {
+        &self.remembered
+    }
+
     /// Begins a transaction that writes, taking `turn`. Within a request, the wait for a
     /// connection and for the turn draws on its [`Budget`].
     pub(crate) async fn begin(
@@ -406,10 +419,14 @@ impl Pool {
         &self,
         beginning: impl Fn(Option<String>) -> Result<String, String>,
     ) -> Result<Transaction<'static, sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.requests.start_timer());
         let mut tries =
             self.pool.options().get_max_connections() + u32::from(self.changes.is_some());
         loop {
-            let connection = self.reading().await?;
+            let connection = self.take().await?;
             let timeouts = Budget::current().map(|budget| budget.postgres_timeouts());
             let statement = beginning(timeouts).map_err(sqlx::Error::Protocol)?;
             let statement = sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(statement));
@@ -434,8 +451,18 @@ impl Pool {
     /// authentication, or what a change checks before it begins, or `ANALYZE`. Nothing
     /// writes on it: on PostgreSQL a serving connection is read-only outside a transaction
     /// begun READ WRITE, so a write fails, and the tests' check of turns fails one on
-    /// SQLite's too. Within a request, the wait for it draws on its [`Budget`].
+    /// SQLite's too. Within a request, the wait for it draws on its [`Budget`], and its
+    /// first ends at half of it.
     pub(crate) async fn reading(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.requests.start_timer());
+        self.take().await
+    }
+
+    /// A serving connection, taken in the request's turn and within its [`Budget`].
+    async fn take(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
         let Some(budget) = Budget::current() else {
             return self.pool.acquire().await;
         };
@@ -448,7 +475,7 @@ impl Pool {
             // A change takes whichever comes first: the connection kept for changes, or
             // one of the rest in its turn.
             Some(changes) if queue == queues::Queue::Change => {
-                budget::bounded(async {
+                budget::taking_serving(async {
                     tokio::select! {
                         biased;
                         kept = changes.acquire() => kept,
@@ -457,7 +484,7 @@ impl Pool {
                 })
                 .await?
             }
-            _ => budget::bounded(in_turn).await?,
+            _ => budget::taking_serving(in_turn).await?,
         };
         budget.took_serving();
         Ok(taken)
@@ -469,6 +496,10 @@ impl Pool {
     /// authentication that fails asks [`broken`] whether its connection was, and if so runs
     /// again on another, no more often than [`Self::authentication_tries`] says.
     pub(crate) async fn authenticating(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.authentication.start_timer());
         budget::bounded(self.auth.acquire()).await
     }
 
@@ -488,6 +519,10 @@ impl Pool {
         let Some(turns) = &self.turns else {
             return Ok(None);
         };
+        let _timed = self
+            .waits
+            .as_ref()
+            .map(|waits| waits.plugin_turns.start_timer());
         let mut connection = budget::bounded(turns.acquire()).await?;
         let budget = Budget::current();
         let milliseconds = budget.as_ref().map_or(0, |budget| {
@@ -541,6 +576,32 @@ impl Pool {
     pub fn timed_waits(mut self, wait: Duration) -> Self {
         self.timed_wait = Some(wait);
         self
+    }
+
+    /// The pool, which times each wait for the database in `waits`.
+    #[must_use]
+    pub(crate) fn measured(mut self, waits: Waits) -> Self {
+        self.waits = Some(waits);
+        self
+    }
+
+    /// Each pool's name in the metrics, how many of its connections are in use and how
+    /// many it has. It takes none to say so.
+    pub(crate) fn usage(&self) -> Vec<(&'static str, u32, u32)> {
+        [
+            ("requests", Some(&self.pool)),
+            ("changes", self.changes.as_ref()),
+            ("authentication", Some(&self.auth)),
+            ("plugin_turns", self.turns.as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(name, pool)| {
+            let pool = pool?;
+            let idle = u32::try_from(pool.num_idle()).unwrap_or(u32::MAX);
+            let in_use = pool.size().saturating_sub(idle);
+            Some((name, in_use, pool.options().get_max_connections()))
+        })
+        .collect()
     }
 
     /// Runs `work`, timed work, so each of its transactions waits for the database within

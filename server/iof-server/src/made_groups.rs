@@ -63,14 +63,15 @@ fn group_name(field: &str, value: &str) -> Option<String> {
 /// through `through`. A value that can't be a group's name, one whose name a group the field
 /// did not make has, and one of a field that has made as many groups as it may make none, and
 /// the reason goes to stderr: refusing the check-in would make the connector drop its
-/// report.
+/// report. Returns whether it made any.
 pub(crate) async fn make(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
     through: Through<'_>,
     now: i64,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
+    let mut made = false;
     let values: Vec<(String, String, Option<i64>)> = sqlx::query_as(
         "SELECT f.name, f.value, d.max_groups FROM device_fields f
          JOIN field_definitions d
@@ -94,6 +95,7 @@ pub(crate) async fn make(
             );
         }
         if outcome == Outcome::Made {
+            made = true;
             let detail = json!({"group": format!("{field}={value}"), "field": field,
                                 "value": value, "device": device_id});
             sqlx::query(
@@ -110,7 +112,7 @@ pub(crate) async fn make(
             .await?;
         }
     }
-    Ok(())
+    Ok(made)
 }
 
 /// Makes `group`, defined by `field` equal to `value`, unless `field` made one for the value
