@@ -103,8 +103,12 @@ export function Palette({ session, places, onClose }: { session: Session; places
   const built = useRouter().routesByPath;
   const [given, setGiven] = useState("");
   const typed = given.trim();
-  const [chosen, setChosen] = useState("");
-  const { results, waiting } = useFound(session, project, typed, chosen);
+  const [picked, setPicked] = useState("");
+  // Until a person moves the choice, with the arrows or the pointer, the choice is the first
+  // one shown, whichever search answered first; cmdk alone would keep the first of the first
+  // answer, wherever the later ones put it.
+  const [moved, setMoved] = useState(false);
+  const { results, waiting } = useFound(session, project, typed, moved ? picked : "");
   const matching = useOffered().filter((offer) => fits(typed, offer));
   // With nothing typed they are the page's own few, all of which a person may want to see.
   const changes = typed === "" ? matching : matching.slice(0, CHANGES);
@@ -124,6 +128,16 @@ export function Palette({ session, places, onClose }: { session: Session; places
   };
 
   const found = results.reduce((sum, { found }) => sum + found.length, 0);
+  const first =
+    (changes[0] && `change ${changes[0].id}`) ??
+    (pages[0] && `page ${pages[0].to} ${pages[0].params?.plugin ?? ""}`) ??
+    results.flatMap(({ find, found, more }) => [
+      ...found.map((each) => choiceOf(find, each)),
+      ...(found.length > 0 && more !== undefined ? [`all ${find.kind}`] : []),
+    ])[0] ??
+    (projects[0] && `project ${projects[0]}`) ??
+    "";
+  const chosen = moved ? picked : first;
   const shown = changes.length + pages.length + projects.length + found;
   const failed = results.flatMap(({ find, error }) => (error ? [`${find.kind}: ${error.message}`] : []));
   const cut = typed !== "" && matching.length > changes.length;
@@ -132,7 +146,11 @@ export function Palette({ session, places, onClose }: { session: Session; places
       <Command
         label="Find a flag, device, group or page, or a change to make"
         value={chosen}
-        onValueChange={setChosen}
+        onValueChange={setPicked}
+        onKeyDown={({ key }) => {
+          if (["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(key)) setMoved(true);
+        }}
+        onPointerMove={() => setMoved(true)}
         shouldFilter={false}
         vimBindings={false}
         loop
