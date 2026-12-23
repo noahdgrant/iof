@@ -1,4 +1,4 @@
-//! The order requests take a serving connection in: operators' changes first, then the
+//! The order requests take a serving connection in, and one to authenticate on: operators' changes first, then the
 //! next transaction of a request under way, then every other request in the order it
 //! came. See "Refusing what it cannot serve" in the server design's decision on turns by
 //! project.

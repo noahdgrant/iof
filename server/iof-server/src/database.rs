@@ -287,6 +287,7 @@ pub(crate) async fn serving_pool(
         auth,
         turns,
         queues: Arc::default(),
+        auth_queues: Arc::default(),
         postgres,
         timed_wait: None,
         deadlocks: Arc::default(),
@@ -345,6 +346,8 @@ pub struct Pool {
     turns: Option<AnyPool>,
     /// The order requests take a connection of `pool` in.
     queues: Arc<queues::Queues>,
+    /// The order requests take a connection of `auth` in, which is the same.
+    auth_queues: Arc<queues::Queues>,
     postgres: bool,
     /// `database_wait_ms`, which timed work waits for the database within for each
     /// transaction: see [`Pool::timed`].
@@ -496,8 +499,9 @@ impl Pool {
     }
 
     /// A connection that only reads, for a caller's authentication, beside the requests'
-    /// own: it waits for no change, and no plugin's read. Within a request, the wait for it
-    /// draws on its [`Budget`]. No connection is pinged before it is lent: an
+    /// own: it waits for no change to be made, and no plugin's read. Within a request, the
+    /// wait for it draws on its [`Budget`], and an operator's change goes first, or it
+    /// would wait behind the authentication of a fleet's check-ins. No connection is pinged before it is lent: an
     /// authentication that fails asks [`broken`] whether its connection was, and if so runs
     /// again on another, no more often than [`Self::authentication_tries`] says.
     pub(crate) async fn authenticating(&self) -> Result<PoolConnection<sqlx::Any>, sqlx::Error> {
@@ -505,7 +509,14 @@ impl Pool {
             .waits
             .as_ref()
             .map(|waits| waits.authentication.start_timer());
-        budget::bounded(self.auth.acquire()).await
+        let Some(budget) = Budget::current() else {
+            return self.auth.acquire().await;
+        };
+        budget::bounded(async {
+            let _pass = self.auth_queues.pass(budget.queue()).await;
+            self.auth.acquire().await
+        })
+        .await
     }
 
     /// How often an authentication may run again on another connection, its own found
@@ -1379,6 +1390,50 @@ mod tests {
         drop(held);
         let begun = pool.timed(pool.begin(Turn::Work)).await.unwrap();
         begun.commit().await.unwrap();
+    }
+
+    /// An operator's change authenticates before the check-ins that wait to.
+    #[tokio::test]
+    async fn an_operators_change_authenticates_before_the_check_ins_that_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let location = Location::Sqlite(dir.path().join("iof.db"));
+        migrate(&location).await.unwrap();
+        let pool = pool(&location).await.unwrap();
+        let mut held = Vec::new();
+        for _ in 0..pool.authentication_tries() {
+            held.push(pool.authenticating().await.unwrap());
+        }
+        let (order, mut said) = tokio::sync::mpsc::unbounded_channel();
+        let authenticate = |name: &'static str| {
+            let budget = Budget::new(Duration::from_secs(20), Duration::from_secs(60));
+            if name == "change" {
+                budget.operator();
+            }
+            let (pool, order) = (pool.clone(), order.clone());
+            tokio::spawn(budget.scope(async move {
+                let _connection = pool.authenticating().await.unwrap();
+                order.send(name).unwrap();
+            }))
+        };
+        let mut waiting = Vec::new();
+        // The first waits in the pool itself, and the rest in their queues.
+        for name in ["check-in 1", "check-in 2", "check-in 3", "change"] {
+            waiting.push(authenticate(name));
+            // One thread runs the tests' tasks, so each reaches its wait before the next.
+            tokio::task::yield_now().await;
+        }
+
+        // One connection, which each then takes in turn.
+        held.pop();
+        for waiting in waiting {
+            waiting.await.unwrap();
+        }
+
+        let mut served = Vec::new();
+        while let Ok(name) = said.try_recv() {
+            served.push(name);
+        }
+        assert_eq!(served, ["check-in 1", "change", "check-in 2", "check-in 3"]);
     }
 
     /// How many sessions hold the turn of the plugin `plugin`, as PostgreSQL sees them.

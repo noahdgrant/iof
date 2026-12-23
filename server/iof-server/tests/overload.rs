@@ -213,9 +213,10 @@ fn check_in_of(server: &Server, device: &str) -> Request<Body> {
 
 /// IOF-409: an operator's disable sent while a fleet's check-ins wait for the database goes
 /// before them, and succeeds within its budget. In arriving order it would wait behind
-/// every check-in sent before it, until each was served or its budget ran out, so it would
-/// be answered after all of them. How long it takes depends on the machine; which it is
-/// answered before does not.
+/// every check-in sent before it, until each was served or refused, so it would be answered
+/// after all of them. How long it takes depends on the machine; which are served before it
+/// does not. One refused before it took no connection from it, however many are on a slow
+/// machine.
 #[tokio::test]
 async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let server = server(None).await;
@@ -254,7 +255,7 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     let count = check_ins.len();
     for check_in in check_ins {
         let (answer, answered) = check_in.await.unwrap();
-        before += usize::from(answered < done);
+        before += usize::from(answer.status == StatusCode::OK && answered < done);
         assert!(
             matches!(
                 answer.status,
@@ -269,7 +270,7 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
     assert!(refused > 0, "no check-in was refused");
     assert!(
         before < count / 2,
-        "{before} of the {count} check-ins sent before the disable were answered before it"
+        "{before} of the {count} check-ins sent before the disable were served before it"
     );
 }
 
