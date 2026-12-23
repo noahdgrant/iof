@@ -12,6 +12,7 @@ const badge = cva("inline-block rounded px-1.5 text-xs font-medium whitespace-no
       good: "bg-good-soft text-good",
       warn: "bg-warn-soft text-warn",
       crit: "bg-crit-soft text-crit",
+      strong: "bg-primary text-on-primary",
     },
   },
   defaultVariants: { kind: "neutral" },

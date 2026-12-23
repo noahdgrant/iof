@@ -17,8 +17,6 @@ const button = cva(
         secondary: "border border-line bg-surface text-ink no-underline enabled:hover:border-primary",
         /* Beside the buttons a page is for. */
         quiet: "border border-transparent text-ink-muted enabled:hover:border-line enabled:hover:text-ink",
-        /* On the navigation rail. */
-        rail: "border border-nav-line text-nav-ink hover:bg-nav-hover",
       },
     },
     defaultVariants: { variant: "secondary" },

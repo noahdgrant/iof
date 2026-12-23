@@ -81,7 +81,7 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
             "Standing exclusions",
             "Closed as dropped",
             "Disabled",
-            "Unsupported devices",
+            "Supported devices",
             "Devices that reverted it stay off",
             "Closed as kept",
             "Frozen",
@@ -91,7 +91,7 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
             "Otherwise off",
         ]
     )
-    for unused in ["Closed as dropped", "Disabled", "Unsupported devices", "Closed as kept", "Frozen", "Individual devices", "All devices"]:
+    for unused in ["Closed as dropped", "Disabled", "Supported devices", "Closed as kept", "Frozen", "Individual devices", "All devices"]:
         expect(app.rule(unused)).to_contain_text("Not in use")
     expect(app.rule("Device groups")).not_to_contain_text("Not in use")
     expect(app.rule("Device groups")).to_contain_text("1 device in the group")
@@ -280,7 +280,7 @@ def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
 @pytest.mark.changes("PUT /v1/flags/{name}/limits")
 def test_a_flags_limits_are_set(app, seeded):
     app.open_flag("new-ui")
-    rule, dialog = app.rule("Unsupported devices"), app.dialog()
+    rule, dialog = app.rule("Supported devices"), app.dialog()
     firmware = dialog.get_by_role("group")
 
     app.button("Edit limits").click()
@@ -303,8 +303,9 @@ def test_a_flags_limits_are_set(app, seeded):
     app.confirm("Save")
     limits = {"firmware": [{"exact": "1.3.0"}, {"min": "1.4.0"}], "hardware": ["rev-b", "rev-c"]}
     app.made("set_limits", {"flag": "new-ui", **limits}, says="changed the limits of the flag")
-    expect(rule).to_contain_text("1.3.0, 1.4.0 and later")
-    expect(rule).to_contain_text("rev-b, rev-c")
+    expect(rule).to_contain_text("1.3.0 or 1.4.0 and later")
+    expect(rule).to_contain_text("rev-b or rev-c")
+    expect(rule).to_contain_text("The flag can only be on for devices with both:")
 
     # It starts with what is there, so taking one away keeps the rest.
     app.button("Edit limits").click()

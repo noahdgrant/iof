@@ -376,7 +376,7 @@ export function Rules(props: {
 
       <Step
         number={number()}
-        title="Unsupported devices"
+        title="Supported devices"
         muted={!limits || dropped}
         aside={
           <>
@@ -389,24 +389,25 @@ export function Rules(props: {
           </>
         }
       >
-        {!limits && !dropped && <Note>No limits are set, so the flag works on every firmware version and hardware revision.</Note>}
+        {!limits && !dropped && <Note>The flag works on every firmware version and hardware revision.</Note>}
         {limits && (
           <>
+            <Note>The flag can only be on for devices with{hardware.length > 0 && firmware.length > 0 ? " both" : ""}:</Note>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 text-xs">
               {hardware.length > 0 && (
                 <>
                   <dt className="text-ink-muted">Hardware</dt>
-                  <dd>{hardware.join(", ")}</dd>
+                  <dd>{hardware.join(" or ")}</dd>
                 </>
               )}
               {firmware.length > 0 && (
                 <>
                   <dt className="text-ink-muted">Firmware</dt>
-                  <dd>{firmware.map(limitWords).join(", ")}</dd>
+                  <dd>{firmware.map(limitWords).join(" or ")}</dd>
                 </>
               )}
             </dl>
-            <Note>The flag's code works on these only. Any other device runs with it off, whatever the rules below say.</Note>
+            <Note>It stays off on every other device. The rules below decide for these.</Note>
           </>
         )}
       </Step>

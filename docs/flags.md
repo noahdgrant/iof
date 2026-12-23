@@ -87,9 +87,9 @@ Press **Disable** to turn the flag off on every device at once, whatever its set
 
 ## Limits: firmware and hardware
 
-A flag's limits are the firmware versions and hardware revisions its code works on. A device outside them runs with the flag off, whatever the rules say, and its own firmware holds to them after an offline update too. With no limits the flag works on every firmware version and hardware revision.
+A flag's limits are the firmware versions and hardware revisions its code works on. A device outside them runs with the flag off, whatever the rules say, and its own firmware holds to them after an offline update too. With no limits the flag works on every firmware version and hardware revision. A device has to match one of the firmware versions or ranges, when there are any, and also one of the hardware revisions, when there are any.
 
-Under **Unsupported devices**, press **Edit limits**. Add a row for each firmware version or range with **Add firmware**, and one for each hardware revision with **Add hardware revision**, then press **Save**. Limits given when a flag is made from a template can only narrow the template's.
+Under **Supported devices**, press **Edit limits**. Add a row for each firmware version or range with **Add firmware**, and one for each hardware revision with **Add hardware revision**, then press **Save**. Limits given when a flag is made from a template can only narrow the template's.
 
 To narrow the limits of many flags at once, choose them with the boxes on the flag list and press **Narrow limits**. It shows each flag's limits before and after and how many devices it turns off, and refuses where a flag would be left nowhere to run.
 

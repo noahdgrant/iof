@@ -94,8 +94,8 @@ class App:
         return self.page.get_by_role("group", name="Account")
 
     def settings(self):
-        """Opens the settings menu."""
-        self.page.get_by_role("button", name="Preferences").click()
+        """Opens the account menu."""
+        self.account().get_by_role("button").click()
         expect(self.page.get_by_role("menu")).to_be_visible()
 
     def shown(self, name=None):

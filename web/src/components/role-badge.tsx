@@ -8,6 +8,6 @@ const KINDS: Record<Role, Kind> = { viewer: "info", editor: "good", project_admi
 /** `role`, or a system admin as one; no role, and what `children` names in its place, such as
  * a connector key, are neutral. */
 export function RoleBadge({ role, systemAdmin = false, children }: { role: Role | null; systemAdmin?: boolean; children?: string }) {
-  const kind = systemAdmin ? "crit" : role === null ? "neutral" : KINDS[role];
+  const kind = systemAdmin ? "strong" : role === null ? "neutral" : KINDS[role];
   return <Badge kind={kind}>{children ?? (systemAdmin ? "System admin" : roleWords(role))}</Badge>;
 }
