@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 use crate::api::Clock;
 use crate::config;
 use crate::database::{Pool, Turn};
+use crate::stop::Stop;
 
 /// How long the running dispatcher waits before it looks at the queue again.
 const TICK: Duration = Duration::from_secs(1);
@@ -106,9 +107,15 @@ impl Dispatcher {
     /// Sends the queue until the task is dropped. An endpoint whose delivery is under way
     /// waits for it, and no endpoint waits for another.
     pub async fn run(self: Arc<Self>) {
+        self.run_until(Stop::never()).await;
+    }
+
+    /// As [`Self::run`], until `stop` is told: then it starts no delivery, and returns once
+    /// those under way are recorded, so none is sent again.
+    pub(crate) async fn run_until(self: Arc<Self>, stop: Stop) {
         let mut sending = JoinSet::new();
         let mut busy = HashMap::new();
-        loop {
+        while !stop.is_told() {
             let under_way: HashSet<i64> = busy.values().copied().collect();
             for due in self.pool.timed(self.due(&under_way)).await {
                 let dispatcher = self.clone();
@@ -129,6 +136,12 @@ impl Dispatcher {
                     busy.remove(&task);
                 }
                 () = tokio::time::sleep(TICK) => {}
+                () = stop.told() => {}
+            }
+        }
+        while let Some(done) = sending.join_next().await {
+            if let Err(error) = done {
+                eprintln!("iof-server: a webhook delivery stopped: {error}");
             }
         }
     }

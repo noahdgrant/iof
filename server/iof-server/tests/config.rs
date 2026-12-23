@@ -51,6 +51,8 @@ fn a_certificate_and_key_serve_https() {
             max_body_bytes: 65536,
             request_timeout: Duration::from_secs(30),
             database_wait: Duration::from_millis(10_000),
+            stop_notice: Duration::ZERO,
+            stop_timeout: Duration::from_secs(30),
             rate_limit: RateLimit {
                 requests: 600,
                 window: Duration::from_secs(60),
@@ -786,7 +788,8 @@ fn load_postgres(url: &str, mode: u32) -> Result<Config, String> {
     std::fs::write(&path, url).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
     load(&format!(
-        "{}insecure_http = true\n[postgres]\nurl_file = \"{}\"\nconnections = 2\n",
+        "{}insecure_http = true\n[postgres]\nurl_file = \"{}\"\nconnections = 2\n\
+         stop_notice_seconds = 15\n",
         BASE.replace("database = \"iof.db\"\n", ""),
         path.display()
     ))
@@ -818,10 +821,49 @@ fn refuses_a_postgresql_url_file_that_others_can_read_or_that_holds_no_url() {
     assert!(!other.contains("hunter2"), "{other}");
 }
 
+/// A copy that closed before its load balancer had asked would lose requests, so how long
+/// it says so first is the operator's to say. On SQLite there is no other copy.
+#[test]
+fn a_copy_on_postgresql_is_told_how_long_to_go_on_once_stopped() {
+    let sqlite = load(&format!("{BASE}insecure_http = true\n")).unwrap();
+    let postgres = load_postgres("postgres://db.example/iof", 0o600).unwrap();
+    let silent = load(&format!(
+        "{}insecure_http = true\n[postgres]\nurl_file = \"url\"\nconnections = 2\n",
+        BASE.replace("database = \"iof.db\"\n", "")
+    ))
+    .unwrap_err();
+
+    assert_eq!(sqlite.stop_notice, Duration::ZERO);
+    assert_eq!(postgres.stop_notice, Duration::from_secs(15));
+    assert!(
+        silent.contains("missing field `stop_notice_seconds`"),
+        "{silent}"
+    );
+}
+
+/// Left out, no request under way is cut off, as none outlasts the request timeout.
+#[test]
+fn the_time_to_finish_is_the_request_timeout_unless_the_file_sets_it() {
+    let left_out = load(&format!("{BASE}insecure_http = true\n")).unwrap();
+    let set = load(&format!(
+        "{BASE}insecure_http = true\nstop_timeout_seconds = 7\n"
+    ))
+    .unwrap();
+    let zero = load(&format!(
+        "{BASE}insecure_http = true\nstop_timeout_seconds = 0\n"
+    ))
+    .unwrap_err();
+
+    assert_eq!(left_out.stop_timeout, left_out.request_timeout);
+    assert_eq!(set.stop_timeout, Duration::from_secs(7));
+    assert!(zero.contains("expected a nonzero u64"), "{zero}");
+}
+
 #[test]
 fn a_database_is_chosen_once() {
     let both = load(&format!(
-        "{BASE}insecure_http = true\n[postgres]\nurl_file = \"url\"\nconnections = 2\n"
+        "{BASE}insecure_http = true\n[postgres]\nurl_file = \"url\"\nconnections = 2\n\
+         stop_notice_seconds = 15\n"
     ))
     .unwrap_err();
     let neither = load(&format!(

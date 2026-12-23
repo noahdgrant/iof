@@ -33,6 +33,7 @@ pub mod sets;
 mod shared;
 pub mod signer;
 pub mod standing;
+mod stop;
 pub mod teams;
 pub mod ui;
 pub mod webhooks;

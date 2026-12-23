@@ -30,8 +30,13 @@ pub enum Database {
     /// A SQLite file.
     Sqlite(PathBuf),
     /// PostgreSQL, whose URL is in this file, with how many connections a copy holds for
-    /// requests: at least 2, which the operator sets.
-    Postgres { url_file: PathBuf, connections: u32 },
+    /// requests, at least 2, and how long one told to stop still accepts them. The operator
+    /// sets both.
+    Postgres {
+        url_file: PathBuf,
+        connections: u32,
+        stop_notice_seconds: u64,
+    },
 }
 
 /// Every value the configuration of a new install needs. None has a default: each depends
@@ -153,9 +158,11 @@ fn absolute(settings: &Settings) -> Result<Settings, String> {
         Database::Postgres {
             url_file,
             connections,
+            stop_notice_seconds,
         } => Database::Postgres {
             url_file: made(url_file)?,
             connections: *connections,
+            stop_notice_seconds: *stop_notice_seconds,
         },
     };
     if let Transport::Https { cert, key } = &settings.transport {
@@ -206,10 +213,12 @@ fn render(settings: &Settings) -> Result<String, String> {
     if let Database::Postgres {
         url_file,
         connections,
+        stop_notice_seconds,
     } = &settings.database
     {
         text.push_str(&format!(
-            "\n[postgres]\nurl_file = {}\nconnections = {connections}\n",
+            "\n[postgres]\nurl_file = {}\nconnections = {connections}\n\
+             stop_notice_seconds = {stop_notice_seconds}\n",
             quoted(url_file)?
         ));
     }

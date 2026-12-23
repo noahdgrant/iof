@@ -32,6 +32,9 @@ enum Command {
     /// iof-server holds the lock next to the database. Once listening it prints
     /// "iof-server: serving <scheme>://<address>" on stderr.
     ///
+    /// SIGTERM or SIGINT stops it once the requests under way are answered, within
+    /// stop_timeout_seconds. A second one stops it at once.
+    ///
     /// Example: iof-server serve /etc/iof/iof.toml
     Serve {
         /// The configuration file, in TOML.
@@ -117,7 +120,7 @@ enum Command {
         /// The configuration file to write, in TOML.
         config: PathBuf,
         #[command(flatten)]
-        flags: ConfigureFlags,
+        flags: Box<ConfigureFlags>,
     },
     /// Create the database if needed and the first admin key, and print the key.
     ///
@@ -146,12 +149,17 @@ struct ConfigureFlags {
     database: Option<PathBuf>,
     /// A file only its owner can read, holding the postgres:// URL, to use PostgreSQL in
     /// place of SQLite ([postgres] url_file).
-    #[arg(long, requires = "postgres_connections")]
+    #[arg(long, requires_all = ["postgres_connections", "stop_notice_seconds"])]
     postgres_url_file: Option<PathBuf>,
     /// How many connections each copy holds for requests on PostgreSQL, at least 2, and as
     /// many again for authentication and for plugins' turns ([postgres] connections).
     #[arg(long, requires = "postgres_url_file")]
     postgres_connections: Option<std::num::NonZeroU32>,
+    /// How long a copy on PostgreSQL that is told to stop goes on accepting requests after
+    /// it says it cannot serve, for the load balancer to notice; 0 with none ([postgres]
+    /// stop_notice_seconds).
+    #[arg(long, requires = "postgres_url_file")]
+    stop_notice_seconds: Option<u64>,
     /// The TLS certificate chain, in PEM (tls_cert).
     #[arg(long, requires = "tls_key", conflicts_with = "insecure_http")]
     tls_cert: Option<PathBuf>,
@@ -203,6 +211,7 @@ impl ConfigureFlags {
                 connections: self
                     .postgres_connections
                     .map_or(0, std::num::NonZeroU32::get),
+                stop_notice_seconds: self.stop_notice_seconds.unwrap_or_default(),
             }),
             (None, None) => None,
         };
@@ -283,7 +292,7 @@ fn main() -> ExitCode {
         Command::Move { config, path } => move_install(&config, &path),
         Command::ApplyPluginSettings { config, dry_run } => apply_plugin_settings(&config, dry_run),
         Command::Migrate { config } => migrate(&config),
-        Command::Configure { config, flags } => configure(&config, flags),
+        Command::Configure { config, flags } => configure(&config, *flags),
         Command::Init { config, name } => init(&config, &name),
     };
     match result {
@@ -308,7 +317,8 @@ fn serve(config: &Path) -> Result<(), String> {
     let config = Config::load(config)?;
     open_files::raise();
     let _lock = lock(&config.database)?;
-    runtime()?.block_on(async {
+    let runtime = runtime()?;
+    let served = runtime.block_on(async {
         // On PostgreSQL the server migrates as it joins the install.
         if matches!(config.database, Location::Sqlite(_)) {
             database::migrate(&config.database).await?;
@@ -323,7 +333,10 @@ fn serve(config: &Path) -> Result<(), String> {
             }
         })
         .await
-    })
+    });
+    // A stop does not wait for a count of the fleet still running for a caller that is gone.
+    runtime.shutdown_background();
+    served
 }
 
 fn migrate(config: &Path) -> Result<(), String> {

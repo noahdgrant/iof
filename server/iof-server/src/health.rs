@@ -1,5 +1,5 @@
 //! The health check a load balancer reads (IOF-414, IOF-415): whether the process is alive,
-//! and whether it can serve. See "Health" in the server design.
+//! and whether it can serve and has not been told to stop. See "Health" in the server design.
 //!
 //! Both answer from memory, so a copy with more requests than it can serve still answers
 //! them. What says whether a copy can serve is what it learns beside the requests: on
@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::Router;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
@@ -26,12 +27,14 @@ const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Clone)]
 pub(crate) struct Health {
     has_database: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
 }
 
 impl Health {
     pub(crate) fn new() -> Self {
         Self {
             has_database: Arc::new(AtomicBool::new(true)),
+            stopping: Arc::default(),
         }
     }
 
@@ -40,8 +43,27 @@ impl Health {
         self.has_database.store(has, Ordering::Relaxed);
     }
 
+    /// The copy was told to stop: it says it cannot serve from here on.
+    pub(crate) fn stopping(&self) {
+        self.stopping.store(true, Ordering::Relaxed);
+    }
+
     fn can_serve(&self) -> bool {
-        self.has_database.load(Ordering::Relaxed)
+        self.has_database.load(Ordering::Relaxed) && !self.stopping.load(Ordering::Relaxed)
+    }
+
+    /// `routes`, whose answers each end their connection once the copy was told to stop. So
+    /// a load balancer or connector that keeps connections open sends its next request on
+    /// a new one, and few are left idle for the copy to close under a request on its way.
+    pub(crate) fn leaving(&self, routes: Router) -> Router {
+        let health = self.clone();
+        routes.layer(middleware::map_response(move |mut response: Response| {
+            if health.stopping.load(Ordering::Relaxed) {
+                let close = HeaderValue::from_static("close");
+                response.headers_mut().insert(header::CONNECTION, close);
+            }
+            std::future::ready(response)
+        }))
     }
 
     /// The two routes. They take no key and pass no edge: a load balancer asks from the
@@ -66,11 +88,12 @@ impl Health {
             let read = tokio::time::timeout(PATIENCE, database.read())
                 .await
                 .unwrap_or_else(|_| Err("it did not answer".to_owned()));
+            let could = self.has_database.load(Ordering::Relaxed);
             match &read {
-                Ok(()) if !self.can_serve() => {
+                Ok(()) if !could => {
                     eprintln!("iof-server: the database can be read again");
                 }
-                Err(why) if self.can_serve() => {
+                Err(why) if could => {
                     eprintln!("iof-server: cannot read the database: {why}");
                 }
                 _ => {}

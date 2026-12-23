@@ -18,6 +18,7 @@ request_timeout_seconds
 require_plugin_signatures
 restore_on_enable
 signer
+stop_timeout_seconds
 tls_cert
 tls_key
 ui

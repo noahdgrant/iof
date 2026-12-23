@@ -90,7 +90,8 @@ impl Install {
         let path = self.path(name);
         let body = format!(
             "listen = \"127.0.0.1:0\"\ninsecure_http = true\n\
-             postgres.url_file = \"{}\"\npostgres.connections = 2\nmax_body_bytes = 65536\n\
+             postgres.url_file = \"{}\"\npostgres.connections = 2\n\
+             postgres.stop_notice_seconds = 0\nmax_body_bytes = 65536\n\
              request_timeout_seconds = 30\ndatabase_wait_ms = 10000\nrate_limit_requests = 100000\n\
              rate_limit_window_seconds = 60\n{rest}",
             self.path("postgres-url").display()
@@ -198,6 +199,27 @@ impl Server {
         self.owner
     }
 
+    /// Tells it to stop, as a supervisor does.
+    fn tell_to_stop(&self) {
+        let told = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status();
+        assert!(told.unwrap().success());
+    }
+
+    /// Waits until it has stopped by itself, having failed at nothing.
+    async fn stopped(mut self) {
+        let status = until("the copy to stop", async || self.child.try_wait().unwrap()).await;
+        let said: Vec<String> = self.lines.iter().collect();
+        assert_eq!(status.code(), Some(0), "{said:?}");
+        let last = said.last().map(String::as_str);
+        assert_eq!(last, Some("iof-server: stopped"), "{said:?}");
+        assert!(
+            !said.iter().any(|line| line.contains("cut off")),
+            "{said:?}"
+        );
+    }
+
     /// Stops it as a crash would.
     fn stop(mut self) {
         self.child.kill().unwrap();
@@ -219,8 +241,13 @@ async fn call(
     path: &str,
     body: Option<Value>,
 ) -> Value {
+    call_at(&server.url, key, method, path, body).await
+}
+
+/// As [`call`], to whatever answers at `url`.
+async fn call_at(url: &str, key: &str, method: Method, path: &str, body: Option<Value>) -> Value {
     let mut request = reqwest::Client::new()
-        .request(method.clone(), format!("{}{path}", server.url))
+        .request(method.clone(), format!("{url}{path}"))
         .bearer_auth(key)
         .timeout(PATIENCE);
     if let Some(body) = body {
@@ -997,6 +1024,218 @@ async fn a_load_balancer_skips_a_copy_whose_database_is_out_of_reach() {
     assert!(live.unwrap().status().is_success());
 }
 
+/// IOF-416, IOF-417: three copies behind a load balancer are each told to stop and started
+/// again under steady check-ins and an operator's changes. Every request is answered, and
+/// each change's webhook delivery is sent once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rolling_restart_fails_no_request_and_sends_no_delivery_twice() {
+    if !postgres() {
+        return;
+    }
+    let receiver = MockServer::start().await;
+    // Slow enough that one is often under way as its copy is told to stop.
+    let slow = ResponseTemplate::new(200).set_delay(Duration::from_millis(300));
+    Mock::given(matchers::method("POST"))
+        .respond_with(slow)
+        .mount(&receiver)
+        .await;
+    let install = Install::new();
+    let config = install.config(
+        "iof.toml",
+        &format!(
+            "{}[webhooks]\ntimeout_seconds = 10\nattempts = 20\nfirst_retry_seconds = 1\n\
+             keep_seconds = 3600\nallow_http = true\n",
+            install.signer("signing.pem", 1)
+        ),
+    );
+    // Many times as long as the load balancer waits between its questions.
+    let body = std::fs::read_to_string(&config).unwrap();
+    let noticed = body.replace("stop_notice_seconds = 0", "stop_notice_seconds = 4");
+    assert_ne!(noticed, body);
+    std::fs::write(&config, noticed).unwrap();
+    let admin = init(&config);
+    let mut copies = Vec::new();
+    let balancer = Balancer::start().await;
+    for _ in 0..3 {
+        let server = Server::start(&config);
+        balancer.add(&server.url);
+        copies.push(server);
+    }
+    let sent_to = async |url: &str| {
+        until("the copy to be sent to", async || {
+            balancer.sends_to(url).then_some(())
+        })
+        .await;
+    };
+    for server in &copies {
+        sent_to(&server.url).await;
+    }
+    let connector = json!({"name": "gateway", "kind": "connector"});
+    let connector = call_at(
+        &balancer.url,
+        &admin,
+        Method::POST,
+        "/v1/keys",
+        Some(connector),
+    )
+    .await;
+    let connector = connector["key"].as_str().unwrap();
+    let hook = json!({"url": receiver.uri(), "events": ["flag.created"]});
+    call_at(
+        &balancer.url,
+        &admin,
+        Method::POST,
+        "/v1/webhooks",
+        Some(hook),
+    )
+    .await;
+
+    // Each check-in and each change is asserted to be answered well.
+    let serving: Serving = Arc::new(Mutex::new(vec![balancer.url.clone()]));
+    let load = Load::start(&serving, connector);
+    let done = Arc::new(AtomicBool::new(false));
+    let operator = tokio::spawn({
+        let (url, admin, done) = (balancer.url.clone(), admin.clone(), done.clone());
+        async move {
+            let mut made = 0;
+            while !done.load(Ordering::SeqCst) {
+                let flag = json!({"name": format!("flag-{made}")});
+                call_at(&url, &admin, Method::POST, "/v1/flags", Some(flag)).await;
+                made += 1;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            made
+        }
+    });
+    for _ in 0..3 {
+        load.busy().await;
+        let stopping = copies.remove(0);
+        stopping.tell_to_stop();
+        stopping.stopped().await;
+        let server = Server::start(&config);
+        balancer.add(&server.url);
+        sent_to(&server.url).await;
+        copies.push(server);
+    }
+    load.busy().await;
+    load.finish().await;
+    done.store(true, Ordering::SeqCst);
+    let made: usize = operator.await.unwrap();
+
+    let mut database = database::open(&install.database).await.unwrap();
+    recorded(&mut database, i64::try_from(made).unwrap()).await;
+    let received = receiver.received_requests().await.unwrap();
+    let mut ids: Vec<_> = received
+        .iter()
+        .map(|request| request.headers["webhook-id"].to_str().unwrap().to_owned())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!((received.len(), ids.len()), (made, made));
+}
+
+/// How many sessions wait for one of IoF's advisory locks.
+async fn waiting(connection: &mut AnyConnection) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_locks
+         WHERE locktype = 'advisory' AND classid = $1 AND NOT granted
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .bind(i64::from(LOCKS))
+    .fetch_one(connection)
+    .await
+    .unwrap()
+}
+
+/// IOF-417: the timed work is another copy's before the copy that was told to stop has
+/// finished its requests, and its place is given up once it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_told_to_stop_hands_on_the_timed_work_while_it_finishes() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    if !postgres() {
+        return;
+    }
+    let install = Install::new();
+    let config = install.plain_config();
+    let admin = init(&config);
+    let mut first = Server::start(&config);
+    first.wait_to_own();
+    let mut second = Server::start(&config);
+    let mut connection = database::open(&install.database).await.unwrap();
+    let flag = "{\"name\": \"f\"}";
+    let address = first.url.strip_prefix("http://").unwrap();
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let head = format!(
+        "POST /v1/flags HTTP/1.1\r\nHost: iof\r\nAuthorization: Bearer {admin}\r\n\
+         Content-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
+        flag.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    // The server says so once the route reads the body: the request is under way.
+    let mut going = [0; 25];
+    stream.read_exact(&mut going).await.unwrap();
+    assert_eq!(&going, b"HTTP/1.1 100 Continue\r\n\r\n");
+
+    first.tell_to_stop();
+    second.wait_to_own();
+    assert!(
+        first.child.try_wait().unwrap().is_none(),
+        "it stopped early"
+    );
+    assert_eq!(holders(&mut connection, 3).await, 2);
+    stream.write_all(flag.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+
+    assert!(answer.starts_with("HTTP/1.1 201 "), "{answer}");
+    first.stopped().await;
+    until("the place to be given up", async || {
+        (holders(&mut connection, 3).await == 1).then_some(())
+    })
+    .await;
+}
+
+/// A copy told to stop while it waits to join stops, with nothing to finish.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_told_to_stop_before_it_serves_stops_at_once() {
+    if !postgres() {
+        return;
+    }
+    let install = Install::new();
+    let config = install.plain_config();
+    init(&config);
+    let mut joining = database::open(&install.database).await.unwrap();
+    // The lock copies join under.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT CAST(pg_advisory_lock({LOCKS}, 4) AS text)"
+    )))
+    .execute(&mut joining)
+    .await
+    .unwrap();
+    let child = Command::new(BINARY)
+        .args(["serve", text(&config)])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut connection = database::open(&install.database).await.unwrap();
+    until("the copy to wait to join", async || {
+        (waiting(&mut connection).await == 1).then_some(())
+    })
+    .await;
+
+    let told = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    assert!(told.unwrap().success());
+    let output = child.wait_with_output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        stderr(&output),
+        "iof-server: told to stop before it served\n"
+    );
+}
+
 /// A copy that cannot take its place again, for a reason that does not pass, stops.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_that_can_never_rejoin_stops() {
@@ -1454,12 +1693,15 @@ async fn contents(path: &Path) -> Vec<String> {
     .unwrap();
     let mut rows = Vec::new();
     for table in tables {
-        let columns: Vec<String> =
-            sqlx::query_scalar("SELECT name FROM pragma_table_info($1) ORDER BY cid")
-                .bind(&table)
-                .fetch_all(&mut connection)
-                .await
-                .unwrap();
+        let columns: Vec<String> = sqlx::query_scalar(
+            // Each write of a project's rows gives it a new one, a copy of them included.
+            "SELECT name FROM pragma_table_info($1) WHERE name <> 'settings_version'
+                 ORDER BY cid",
+        )
+        .bind(&table)
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
         let quoted: Vec<String> = columns.iter().map(|c| format!("quote({c})")).collect();
         let read = format!("SELECT {} FROM {table}", quoted.join(" || ',' || "));
         let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(read))
@@ -1565,7 +1807,8 @@ async fn move_refuses_a_served_database_a_file_that_is_not_iof_s_and_a_sqlite_co
         &to_sqlite,
         std::fs::read_to_string(&config).unwrap().replace(
             &format!(
-                "postgres.url_file = \"{}\"\npostgres.connections = 2",
+                "postgres.url_file = \"{}\"\npostgres.connections = 2\n\
+                 postgres.stop_notice_seconds = 0",
                 install.path("postgres-url").display()
             ),
             &format!("database = \"{}\"", install.path("other.db").display()),
