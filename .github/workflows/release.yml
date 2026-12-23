@@ -394,7 +394,7 @@ jobs:
             "$RUNNER_TEMP/sqlite.json" "$RUNNER_TEMP/postgres.json" >"$RUNNER_TEMP/load.md"
           { echo 'section<<END_OF_SECTION'; cat "$RUNNER_TEMP/load.md"; echo END_OF_SECTION; } >>"$GITHUB_OUTPUT"
       # The capacity gate (IOF-408): the capacity scenario offers more than the copies serve,
-      # on one copy and on three, each on an empty database and held to half a CPU in a scope
+      # on one copy and on three, each on an empty database and held to 15% of a CPU in a scope
       # of its own, which needs sudo here. Three must answer 1.5 times one, and the copies'
       # throttling says whether the run measured them or the runner.
       - name: Measure the copies' capacity
@@ -403,7 +403,7 @@ jobs:
         run: |
           for copies in 1 3; do
             docker exec "$POSTGRES" createdb -U postgres "iof_capacity_$copies"
-            scripts/load.sh --cpu-quota 50% --uid "$(id -un)" \
+            scripts/load.sh --cpu-quota 15% --uid "$(id -un)" \
               --plugin server/plugins/target/wasm32-wasip2/release/iof_plugin_example.wasm \
               server/target/release \
               server/iof-load/scenarios/capacity.toml "$RUNNER_TEMP/capacity-$copies.json" \
