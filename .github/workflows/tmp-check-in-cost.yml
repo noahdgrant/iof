@@ -1,0 +1,67 @@
+# Temporary: what a check-in costs PostgreSQL, before this branch and on it. Removed before
+# the merge.
+name: Check-in cost trial
+on:
+  push:
+    branches: [perf/remember-project-settings]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  measure:
+    name: Measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # Both with the server's fix for more than 1,000 connections and the load script's for sudo.
+      - name: Make both trees
+        run: |
+          git config user.name trial
+          git config user.email trial@example.com
+          git fetch origin main fix/release-load-sudo
+          fixes="42b6eb2f 63f6f5d8"
+          head=$(git rev-parse HEAD)
+          base=$(git merge-base origin/main HEAD)
+          for tree in base head; do
+            git worktree add --detach "../$tree" "${!tree}"
+            for fix in $fixes; do
+              git merge-base --is-ancestor "$fix" "${!tree}" || git -C "../$tree" cherry-pick "$fix"
+            done
+            git -C "../$tree" log --oneline -4
+          done
+      - name: Build both
+        run: |
+          for tree in base head; do
+            (cd "../$tree/server" && cargo build --locked --release -p iof-server -p iof-load \
+              --target-dir "$RUNNER_TEMP/$tree")
+          done
+          cd ../base/server/plugins
+          cargo build --locked --release --target wasm32-wasip2 -p iof-plugin-example
+      - name: Measure
+        run: |
+          cat >"$RUNNER_TEMP/steady.toml" <<'T'
+          name = "steady"
+          devices = 8000
+          flags = 2
+          interval_seconds = 20
+          changing_share = 0.0
+          reconnecting_share = 0.0
+          gap_seconds = 0
+          disable_after_seconds = 30
+          duration_seconds = 100
+          overload = false
+          receivers = true
+          T
+          docker run -d --name pg -e POSTGRES_PASSWORD=iof -p 5432:5432 \
+            postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0 \
+            -c shared_preload_libraries=pg_stat_statements -c max_connections=200 >/dev/null
+          until docker exec pg pg_isready -h 127.0.0.1; do sleep 1; done
+          group=/sys/fs/cgroup$(cut -d: -f3 "/proc/$(docker inspect -f '{{.State.Pid}}' pg)/cgroup")
+          python3 scripts/tmp-check-in-cost.py "$group" "$RUNNER_TEMP"
