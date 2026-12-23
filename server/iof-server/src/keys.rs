@@ -180,7 +180,8 @@ fn database(error: sqlx::Error) -> Error {
     Error::Database(error.to_string())
 }
 
-fn fingerprint(token: &str) -> Vec<u8> {
+/// What is stored of a key's `token`, and what a request's is looked up by.
+pub(crate) fn fingerprint(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
@@ -426,7 +427,24 @@ const USE_GRAIN: i64 = 60_000;
 #[derive(Clone, Default)]
 pub struct Uses(Arc<Mutex<HashMap<i64, i64>>>);
 
+/// Whether a note of the key with this ID in `noted` stands at `now`.
+fn stands(noted: &HashMap<i64, i64>, id: i64, now: i64) -> bool {
+    noted
+        .get(&id)
+        .is_some_and(|at| (now - at).abs() < USE_GRAIN)
+}
+
 impl Uses {
+    /// Whether the use of the key with this ID at `now` needs no note, as one stands from
+    /// the minute before.
+    pub(crate) fn noted(&self, id: i64, now: i64) -> bool {
+        stands(
+            &self.0.lock().unwrap_or_else(PoisonError::into_inner),
+            id,
+            now,
+        )
+    }
+
     /// Notes that the key with this ID made a call at `now`, unless its use was noted in the
     /// last minute. The time is taken before the write, so that calls at once write it once
     /// between them, and a write that fails is tried again only after the minute: a call is
@@ -440,10 +458,7 @@ impl Uses {
     pub async fn note(&self, pool: &Pool, id: i64, now: i64) {
         {
             let mut noted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            if noted
-                .get(&id)
-                .is_some_and(|at| (now - at).abs() < USE_GRAIN)
-            {
+            if stands(&noted, id, now) {
                 return;
             }
             noted.insert(id, now);

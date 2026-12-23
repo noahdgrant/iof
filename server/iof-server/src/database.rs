@@ -25,6 +25,7 @@ use sqlx::pool::{MaybePoolConnection, PoolConnection};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, Transaction, ValueRef};
 
+use crate::project_settings::Remembered;
 pub use budget::Budget;
 pub(crate) use budget::{Uncommitted, bounded, commit, ran_out};
 pub use copy::move_to_postgres;
@@ -284,6 +285,7 @@ pub(crate) async fn serving_pool(
         postgres,
         timed_wait: None,
         deadlocks: Arc::default(),
+        remembered: Arc::default(),
     })
 }
 
@@ -343,9 +345,16 @@ pub struct Pool {
     /// How many check-ins PostgreSQL rolled back for a deadlock, which the order of row
     /// locks should leave at none.
     deadlocks: Arc<AtomicU64>,
+    /// What this copy remembers of each project for its check-ins.
+    remembered: Arc<Remembered>,
 }
 
 impl Pool {
+    /// What this copy remembers of each project for its check-ins.
+    pub(crate) fn remembered(&self) -> &Remembered {
+        &self.remembered
+    }
+
     /// Begins a transaction that writes, taking `turn`. Within a request, the wait for a
     /// connection and for the turn draws on its [`Budget`].
     pub(crate) async fn begin(
