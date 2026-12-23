@@ -25,6 +25,7 @@ use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::database::{self, Pool};
 use iof_server::keys::{self, Kind};
+use iof_server::metrics::Metrics;
 use iof_server::roles::Role;
 use iof_server::server::{App, refusing, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};
@@ -336,6 +337,38 @@ async fn a_check_in_that_could_not_finish_in_time_is_refused_before_it_starts() 
 
     assert_refused(&answer, sent, FIRST_WAIT);
     assert_eq!(server.device().await, None);
+}
+
+/// IOF-411: the metrics of a copy whose every serving connection is taken, the one kept for
+/// operators' changes among them, are read at once and show it, and name no device.
+#[tokio::test]
+async fn metrics_are_read_while_the_database_is_out_of_reach_and_count_the_refusal() {
+    let server = server(None).await;
+    let metrics = Metrics::new(TIMEOUT).unwrap();
+    let edge = metrics.counting(server.routes.clone());
+    let served = send(edge.clone(), server.check_in(false)).await;
+    assert_eq!(served.status, StatusCode::OK, "{served:?}");
+    let _held = hold(&server.pool).await;
+    let refused = send(edge, check_in_of(&server, "device-of-metrics")).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{refused:?}"
+    );
+
+    let page = metrics.page(&server.pool, 0);
+
+    let held = server.pool.raw().options().get_max_connections();
+    for line in [
+        "iof_requests_total{request=\"check_in\",status=\"200\"} 1".to_owned(),
+        "iof_requests_total{request=\"check_in\",status=\"503\"} 1".to_owned(),
+        "iof_check_in_duration_seconds_count 1".to_owned(),
+        format!("iof_database_connections_in_use{{pool=\"requests\"}} {held}"),
+        format!("iof_database_connections{{pool=\"requests\"}} {held}"),
+    ] {
+        assert!(page.lines().any(|at| at == line), "no {line} in {page}");
+    }
+    assert!(!page.contains("device-of-metrics"), "{page}");
 }
 
 /// Every kind of request waiting for the database is refused the same way, never with 500

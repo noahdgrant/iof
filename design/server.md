@@ -321,6 +321,7 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | Key | Meaning |
 |---|---|
 | `listen` | Address and port |
+| `metrics_listen` | Optional. Address and port of the copy's [metrics](#metrics), over plain HTTP with no key. Without it they are not served |
 | `tls_cert`, `tls_key` | Serve HTTPS with the operator's PEM certificate chain and private key |
 | `insecure_http` | `true` serves plain HTTP. Without `tls_cert` and `tls_key`, it must be set; with them, it must not |
 | `database` | Path of the SQLite file |
@@ -355,6 +356,19 @@ Every request passes these before any route, outermost first (IOF-56):
 4. **Body limit:** a body over `max_body_bytes` gets 413.
 
 Each connection is an open file, and systemd and Docker start a program with a soft limit of 1,024 of them under a far higher hard one. Past the limit nothing is accepted, so no order of requests helps an operator whose disable cannot connect (IOF-409). So `serve` raises its soft limit to the hard one before it starts. Raising it is safe, as nothing in the server uses `select`, which the low limit protects. A server that reaches the hard limit says so in its log, at most once a minute, and accepts again as connections close.
+
+### Metrics
+
+With `metrics_listen` set, a copy answers `GET /metrics` there in Prometheus's text format (IOF-411). The [install guide](../docs/install.md#metrics) lists the metrics and which to alert on.
+
+- **An address of its own.** The counts describe the install, so they are not beside the APIs, whose address devices' connectors reach. The address is off until the operator sets it, serves nothing else, and has no key and no TLS: a monitoring system has no key of IoF's, and checking one would need the database the metrics have to be read without. Who reaches the address is the operator's network to say.
+- **No label without a bound.** Labels are the kind of request (`check_in` or `other`), the HTTP status, the connection pool and the queue. None names a device, flag, project, key, peer or path.
+- **Counted at the edge, outside its other layers**, so the edge's own 429 and 408 count. A request whose client left before the answer is not counted. An MCP tool call the database could not serve in time is refused as the tool's error in a 200, so it counts as one.
+- **Histograms** double their bounds from a millisecond up to `request_timeout_seconds`, which the operator sets, so there is no fixed longest time. A wait for the database is timed whether it ended in a connection or ran out. For a transaction it includes the wait for its turn. Timed work's waits count too.
+- **Nothing read from the database for the page.** The two queues are counted every 10 seconds on the connections that serve plugins' short reads, which no check-in or operator's change waits for, and the page shows the last count. A count that fails or takes that long takes the value off the page, so an old one never looks current. Every copy counts the same install, so they show the same queues.
+- **At the limit on open files.** The endpoint holds one file open only to give it up: it closes that file to accept a reader's connection, and takes it again as that connection closes. Each connection answers one request, so none stays open.
+
+The `prometheus` crate keeps the counts and writes the format.
 
 ### State and data
 
@@ -466,6 +480,8 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 ## Security
 
 **New entry points:** the operator API and the connector check-in call, both authenticated by bearer keys. Keys are stored as fingerprints, shown once, revocable (IOF-73), and a connector key reaches only the check-in call (IOF-120). A stolen operator key controls every flag. A stolen connector key reads sets and fakes device status, as the protocol design says.
+
+**The metrics' address**, when set, answers anyone who reaches it with counts of the install, and with no name or value of it.
 
 **Signing:** a key file is read only by IoF and refused if others can read it. A service signer sees every payload and is called over HTTPS with a credential read from a file, which is refused if others can read it. Someone who controls the server host controls a key file.
 

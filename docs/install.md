@@ -307,6 +307,41 @@ Copies may start at once: they join and apply their files one at a time. A copy 
 
 Set `tcp_keepalives_idle` and `tcp_keepalives_interval` on PostgreSQL, so that it notices a copy cut off from it soon: by default it can take very long. Check-ins of one project share its turn, so a check-in on one copy no longer waits for check-ins on the others: only for one of the same device, for a change of its project, and for the requests ahead of it on its own copy. A change in a project waits for the check-ins of that project under way, and they wait for it; a change to the install, such as to a plugin or a project's name, waits for everything under way.
 
+## Metrics
+
+Each copy can give its metrics to Prometheus, or to anything else that reads its text format. They are off until you give them an address in `/etc/iof/iof.toml`, above its first `[table]`, and restart the server:
+
+<!-- guide-test: skip, the server's tests read its metrics -->
+```toml
+metrics_listen = "127.0.0.1:9464"
+```
+
+They are then at `http://127.0.0.1:9464/metrics`, over plain HTTP with no key. They count and name no device or flag, but they describe your install, so use an address only your monitoring system reaches. Read each copy at its own address, not through the load balancer. In a container, listen on `0.0.0.0:9464` and publish the port only to that system.
+
+| Metric | What it is |
+|---|---|
+| `iof_requests_total` | Requests answered, by `status` and by `request`: `check_in` or `other` |
+| `iof_check_in_duration_seconds` | A histogram of how long each check-in answered 200 took |
+| `iof_database_wait_seconds` | A histogram of each wait for the database, by `pool` |
+| `iof_database_connections_in_use`, `iof_database_connections` | The database connections in use, and all the copy holds, by `pool` |
+| `iof_open_connections`, `iof_open_files_limit` | Connections open to the server, and how many files it may have open. Each connection is one |
+| `iof_queue_waiting` | What waits in each `queue`: `webhook_deliveries`, those to be tried again included, and `plugin_events`. Every copy shows the same count, so take the highest and do not add them up |
+
+The pools are `requests`, `authentication` and, on PostgreSQL, `changes`, the connection kept for operators' changes, and `plugin_turns`.
+
+Alert on these:
+
+| Alert on | Which means |
+|---|---|
+| `up == 0`, which Prometheus sets | The copy does not answer. It still answers its metrics while it refuses requests, so it is stopped or cut off |
+| `rate(iof_requests_total{status="503"}[5m]) > 0` for some minutes | The copy is offered more than its database serves in time. Devices keep their flags and connectors try again, but changes reach devices later. Add a copy, or give the database more |
+| `rate(iof_requests_total{status="408"}[5m]) > 0` | Requests take longer than `request_timeout_seconds`. Look at what they call: a signing service, a decision hook or a plugin |
+| `rate(iof_requests_total{status="429"}[5m]) > 0` | A peer is over `rate_limit_requests`. If it is your connector or load balancer, raise the limit; the log names the peer |
+| `iof_open_connections / iof_open_files_limit > 0.8` | The copy will soon accept no more connections, an operator's included. Raise its limit on open files, or add a copy |
+| `max(iof_queue_waiting) by (queue)` rising for longer than a receiver is usually down | A webhook receiver or a plugin does not keep up, or the server has no `[webhooks]` table to send with |
+
+To see one coming, graph the check-in rate, `rate(iof_check_in_duration_seconds_count[5m])`, with the time most check-ins take, `histogram_quantile(0.95, rate(iof_check_in_duration_seconds_bucket[5m]))`, and the same of `iof_database_wait_seconds_bucket` for the pool `requests`. The server refuses a request other than an operator's change with 503 once half of `database_wait_ms` has passed before its first connection, so alert when that wait nears half.
+
 ## Back up and upgrade
 
 Back up while the server runs, then copy the backup off the machine with a copy of the signing key. `iof-server backup` refuses a file that already holds data, so each backup goes to a new file, named for the day with a random end:

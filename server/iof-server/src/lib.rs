@@ -15,6 +15,7 @@ pub mod keys;
 mod lined;
 pub mod made_groups;
 mod mcp;
+pub mod metrics;
 mod must_know;
 pub mod oidc;
 pub mod open_files;

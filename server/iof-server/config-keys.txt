@@ -4,6 +4,7 @@ decision_hooks
 insecure_http
 listen
 max_body_bytes
+metrics_listen
 not_for_production
 oidc
 plugin_maximum
