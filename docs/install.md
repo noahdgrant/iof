@@ -158,6 +158,8 @@ sudo -u iof iof-server serve /etc/iof/iof.toml
 
 The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same SQLite file refuses to start.
 
+Each connection to the server is an open file. The server raises its own limit on them to the most the machine allows it, so the unit needs no `LimitNOFILE`. If the log says `cannot accept connections: it holds all of the ... files it may have open`, raise that hard limit: `LimitNOFILE` in the unit, or `--ulimit nofile` for a container.
+
 ## 7. Check it with `iof`
 
 `iof` reads the server's URL and your operator key from the environment:

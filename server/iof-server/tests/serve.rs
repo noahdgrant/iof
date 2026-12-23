@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -111,6 +112,11 @@ fn start_trusting(config: &Path, scheme: &str, roots: Option<&Path>) -> Server {
     if let Some(roots) = roots {
         command.env("SSL_CERT_FILE", roots);
     }
+    start_as(command, config, scheme)
+}
+
+/// Starts the server with `command`, which runs the binary with the arguments it is given.
+fn start_as(mut command: Command, config: &Path, scheme: &str) -> Server {
     let mut child = command
         .arg("serve")
         .arg(config)
@@ -1185,4 +1191,60 @@ fn serve_warns_of_a_hook_plugin_whose_timeout_is_not_under_the_request_timeout()
          request_timeout_seconds: a change one of them is silent about fails, whatever its rule \
          says\n"
     );
+}
+
+/// Starts the server under `ulimit <limits>`, as a service manager starts it.
+fn start_limited(config: &Path, limits: &str) -> Server {
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("ulimit {limits} && exec \"$0\" \"$@\""))
+        .arg(BINARY);
+    start_as(command, config, "http")
+}
+
+/// Holds `count` connections open, sending nothing.
+fn connections(server: &Server, count: usize) -> Vec<TcpStream> {
+    (0..count)
+        .map(|_| TcpStream::connect(server.address).unwrap())
+        .collect()
+}
+
+/// What the server answers a new connection within `wait`, or `""`.
+fn answered_within(server: &Server, wait: Duration) -> String {
+    let stream = TcpStream::connect(server.address).unwrap();
+    stream.set_read_timeout(Some(wait)).unwrap();
+    status_line(&exchange(stream, GET)).to_owned()
+}
+
+/// IOF-409: systemd and Docker start the server with a soft limit on open files far below
+/// its hard one. Past the soft limit it still accepts connections, an operator's among them.
+#[test]
+fn a_server_serves_more_connections_than_its_soft_limit_on_open_files() {
+    let workspace = Workspace::new();
+    let server = start_limited(&workspace.config("insecure_http = true\n"), "-Sn 100");
+    let _held = connections(&server, 200);
+
+    let answer = answered_within(&server, Duration::from_secs(20));
+
+    assert_eq!(answer, "HTTP/1.1 404 Not Found");
+}
+
+/// A server at its hard limit cannot accept, so it says so, once and not at each try, and
+/// serves again once connections close.
+#[test]
+fn a_server_out_of_open_files_says_so_and_serves_again_once_some_close() {
+    let workspace = Workspace::new();
+    let mut server = start_limited(&workspace.config("insecure_http = true\n"), "-n 100");
+    let held = connections(&server, 200);
+
+    let refused = answered_within(&server, Duration::from_secs(1));
+    drop(held);
+    let served = answered_within(&server, Duration::from_secs(20));
+
+    assert_eq!(refused, "");
+    assert_eq!(served, "HTTP/1.1 404 Not Found");
+    let log = server.stop();
+    let said = "cannot accept connections: it holds all of the 100 files it may have open";
+    assert_eq!(log.matches(said).count(), 1, "{log}");
 }

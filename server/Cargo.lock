@@ -1753,6 +1753,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rmcp",
+ "rustix",
  "rustls",
  "semver",
  "serde",

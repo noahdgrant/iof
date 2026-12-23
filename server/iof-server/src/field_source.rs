@@ -89,19 +89,18 @@ pub(crate) struct Answer {
     pub since: i64,
 }
 
-/// The field source of `project` and the fields a plugin sets there, or `None` when there
-/// is no such field, or no field source that is on, and so nothing to ask. A project with
-/// no such field reads no plugin.
+/// The field source of `project`, where a plugin sets `fields`, or `None` when there is no
+/// such field, or no field source that is on, and so nothing to ask. A project with no such
+/// field reads no plugin.
 pub(crate) async fn of_project(
     connection: &mut AnyConnection,
     project: &str,
-) -> Result<Option<(FieldSource, Vec<String>)>, sqlx::Error> {
-    let fields = connector_fields::defined(connection, project, Source::Plugin).await?;
+    fields: &[String],
+) -> Result<Option<FieldSource>, sqlx::Error> {
     if fields.is_empty() {
         return Ok(None);
     }
-    let source = plugins::field_source(connection, project).await?;
-    Ok(source.map(|source| (source, fields)))
+    plugins::field_source(connection, project).await
 }
 
 /// The question a field source is asked about `device_id`, whose record the check-in has
@@ -165,13 +164,14 @@ pub(crate) async fn ask(
 /// which must not undo it. SQLite has one server, which knows its calls. On PostgreSQL
 /// another copy may have such a call, so there it is always written.
 ///
-/// `values` replaces the values of every field a plugin sets: a name that is not such a
+/// `values` replaces the values of every field a plugin sets, `defined`: a name that is not such a
 /// field is left out, and a value that is not text a field holds, or a name given twice,
 /// takes none of them, with the reason on stderr.
 pub(crate) async fn store(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
+    defined: &[String],
     answer: &Answer,
     now: i64,
 ) -> Result<(), sqlx::Error> {
@@ -218,7 +218,6 @@ pub(crate) async fn store(
              device {device_id:?}: {why}"
         );
     };
-    let defined = connector_fields::defined(connection, project, Source::Plugin).await?;
     let mut named = HashSet::new();
     let mut taken = Vec::new();
     for (name, value) in values {
