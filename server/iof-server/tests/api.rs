@@ -1554,6 +1554,7 @@ fn documented() -> Vec<(Method, String)> {
             .replace("{kind}", "key")
             .replace("{on}", "device")
             .replace("{action}", "start")
+            .replace("{version}", "0.5.0")
             .replace("{plugin}", "new-radio")
             .replace("{attachment}", "start");
         for method in item.as_object().unwrap().keys() {
@@ -1672,6 +1673,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/publishers",
             "DELETE /v1/publishers/new-radio",
             "GET /v1/release-notes",
+            "GET /v1/release-notes/0.5.0",
             "GET /v1/stale-flags",
             "GET /v1/standing-exclusions",
             "DELETE /v1/standing-exclusions/lab",
@@ -1714,7 +1716,8 @@ async fn every_documented_route_refuses_a_connector_key_and_no_key() {
             "{operation} with a connector key"
         );
         // IoF's own guides and release notes are read with no key: tests/guides.rs.
-        if operation.starts_with("GET /v1/guides") || operation == "GET /v1/release-notes" {
+        if operation.starts_with("GET /v1/guides") || operation.starts_with("GET /v1/release-notes")
+        {
             continue;
         }
         assert_eq!(none, StatusCode::UNAUTHORIZED, "{operation} with no key");
@@ -2086,6 +2089,13 @@ fn role_table() -> Vec<(
             Method::GET,
             "/v1/release-notes",
             "/v1/release-notes",
+            None,
+            "VMTPS",
+        ),
+        (
+            Method::GET,
+            "/v1/release-notes/{version}",
+            concat!("/v1/release-notes/", env!("CARGO_PKG_VERSION")),
             None,
             "VMTPS",
         ),
@@ -4894,7 +4904,11 @@ async fn a_key_with_no_role_reaches_no_route_a_viewer_may_call() {
             .await;
         let open = matches!(
             route,
-            "/v1/projects" | "/v1/guides" | "/v1/guides/{name}" | "/v1/release-notes"
+            "/v1/projects"
+                | "/v1/guides"
+                | "/v1/guides/{name}"
+                | "/v1/release-notes"
+                | "/v1/release-notes/{version}"
         );
         let fits = if open {
             status.is_success()

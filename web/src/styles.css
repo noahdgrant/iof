@@ -512,4 +512,16 @@
     margin-top: 14px;
     font-size: 12px;
   }
+  /* The releases beside one's notes, which scroll by themselves as they grow (docs/ReleaseNotesPage.tsx). */
+  .toc.releases {
+    max-height: calc(100vh - var(--above) - 36px);
+    overflow-y: auto;
+  }
+  .toc.releases a {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    padding-block: 6px;
+  }
 }

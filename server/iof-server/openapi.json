@@ -8663,9 +8663,9 @@
     },
     "/v1/release-notes": {
       "get": {
-        "operationId": "readReleaseNotes",
-        "summary": "Read IoF's release notes",
-        "description": "The release notes of the version the server runs, newest release first. Needs no key.",
+        "operationId": "listReleaseNotes",
+        "summary": "List IoF's releases",
+        "description": "Every release up to the version the server runs, newest first, and whether each has a breaking change. Read one's notes by its version. Needs no key.",
         "security": [
           {},
           {
@@ -8674,11 +8674,57 @@
         ],
         "responses": {
           "200": {
-            "description": "The release notes",
+            "description": "The releases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Releases"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/release-notes/{version}": {
+      "get": {
+        "operationId": "readReleaseNotes",
+        "summary": "Read what one of IoF's releases changed",
+        "description": "Needs no key.",
+        "security": [
+          {},
+          {
+            "operatorKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "description": "The release's version, such as 0.5.0",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release's notes",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReleaseNotes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server knows no release of that version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -13582,25 +13628,94 @@
           }
         }
       },
+      "Releases": {
+        "type": "object",
+        "required": [
+          "version",
+          "releases"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version the server runs, whose release is the first"
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            }
+          }
+        }
+      },
+      "Release": {
+        "type": "object",
+        "required": [
+          "version",
+          "date",
+          "breaking",
+          "changes"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The release's version"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day it was made"
+          },
+          "breaking": {
+            "type": "boolean",
+            "description": "Whether it has a breaking change, which its notes list first"
+          },
+          "changes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its changes on GitHub, if the notes link to them"
+          }
+        }
+      },
       "ReleaseNotes": {
         "type": "object",
         "required": [
           "version",
+          "date",
+          "breaking",
+          "changes",
           "markdown",
           "content"
         ],
         "properties": {
           "version": {
             "type": "string",
-            "description": "The version the server runs, whose release is the first in the notes"
+            "description": "The release's version"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day it was made"
+          },
+          "breaking": {
+            "type": "boolean",
+            "description": "Whether it has a breaking change, which its notes list first"
+          },
+          "changes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its changes on GitHub, if the notes link to them"
           },
           "markdown": {
             "type": "string",
-            "description": "The release notes in Markdown: the repository's CHANGELOG.md as of the server's version"
+            "description": "What changed, in Markdown, without the release's own heading"
           },
           "content": {
             "type": "array",
-            "description": "The release notes as a tree for a page to show, as a guide's content is",
+            "description": "The same as a tree for a page to show, as a guide's content is",
             "items": {
               "$ref": "#/components/schemas/GuidePart"
             }

@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-use iof_guides::Group;
+use iof_guides::{Group, Release};
 
 use super::*;
 
@@ -26,6 +26,9 @@ static GUIDES: LazyLock<Vec<Ours>> = LazyLock::new(|| {
         .collect()
 });
 
+/// IoF's releases, newest first, the version that runs, split from the notes once.
+static RELEASES: LazyLock<Vec<Release>> = LazyLock::new(iof_guides::releases);
+
 /// One of IoF's guides as the API gives it.
 struct Ours {
     name: &'static str,
@@ -45,12 +48,16 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/guides", get(list_guides))
         .route("/v1/guides/{name}", get(read_guide))
         .route("/v1/plugin-guides/{plugin}", get(read_plugin_guide))
-        .route("/v1/release-notes", get(read_release_notes))
+        .route("/v1/release-notes", get(list_releases))
+        .route("/v1/release-notes/{version}", get(read_release))
 }
 
 /// Whether the operator API answers `path` with no key: IoF's own guides and release notes.
 pub(super) fn open(path: &str) -> bool {
-    path == "/v1/guides" || path.starts_with("/v1/guides/") || path == "/v1/release-notes"
+    ["/v1/guides", "/v1/release-notes"].iter().any(|open| {
+        path.strip_prefix(open)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
 }
 
 /// One guide as a list shows it.
@@ -210,14 +217,41 @@ async fn read_plugin_guide(
     Ok(Json(read(&plugin, Whose::Plugin(&plugin), markdown)).into_response())
 }
 
-/// `GET /v1/release-notes`: IoF's release notes, as of the version that runs, newest release
-/// first.
-async fn read_release_notes() -> Answer {
-    let markdown = iof_guides::RELEASE_NOTES;
+/// One release as the list shows it.
+fn listed_release(release: &Release) -> Value {
+    json!({
+        "version": release.version,
+        "date": release.date,
+        "breaking": release.breaking,
+        "changes": release.changes,
+    })
+}
+
+/// `GET /v1/release-notes`: IoF's releases up to the version that runs, newest first.
+async fn list_releases() -> Answer {
+    let releases: Vec<Value> = RELEASES.iter().map(listed_release).collect();
     Ok(Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "markdown": markdown,
-        "content": content(markdown),
+        "releases": releases,
     }))
     .into_response())
+}
+
+/// `GET /v1/release-notes/{version}`: what one release changed.
+async fn read_release(version: Result<Path<String>, PathRejection>) -> Answer {
+    let Path(version) = version?;
+    let release = RELEASES
+        .iter()
+        .find(|release| release.version == version)
+        .ok_or_else(|| {
+            Error::NotFound(format!(
+                "this server, {}, knows no release \"{version}\"",
+                env!("CARGO_PKG_VERSION")
+            ))
+        })?;
+    let markdown = release.markdown();
+    let mut notes = listed_release(release);
+    notes["content"] = content(&markdown);
+    notes["markdown"] = json!(markdown);
+    Ok(Json(notes).into_response())
 }

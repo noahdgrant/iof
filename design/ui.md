@@ -147,7 +147,7 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 | `/plugins`, `/plugins/{name}` | For system admins: each plugin, whether it runs and who signed it, and the [publishers](plugin-sources.md) trusted; one plugin's state, why it failed, its status, grant, limits and settings, and where it came from | Install one from its file, a URL or a release; upgrade one from a release; turn it on or off; set its settings, grant and limits; delete it; trust a publisher, once its key's fingerprint is shown, and stop trusting one | No task yet: installing a plugin has no test |
 | `/projects` | For system admins: the projects, and the install's change log. A project is renamed in its settings | Create a project | No task yet: setting up a project has no test |
 | `/docs`, `/docs/{name}`, `/docs/plugins/{plugin}` | For anyone, signed in or not: IoF's [guides](#guides), each with its title and a line on what it is about, then the guides of the plugins the project is granted, each marked as its plugin's; a search over them that shows where each matched; one guide. In the rail under Help | | No task yet: the guides are read, not a task |
-| `/release-notes` | For anyone, signed in or not: IoF's [release notes](#release-notes), the release of the version the server runs first. In the rail under Help, after Docs | | No task yet: the release notes are read, not a task |
+| `/release-notes`, `/release-notes/<version>` | For anyone, signed in or not: IoF's [release notes](#release-notes), one release at a time, the one the server runs first. In the rail under Help, after Docs | | No task yet: the release notes are read, not a task |
 
 Every page but `/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one. The choice is in the URL, so choosing a project in one tab can't move a change made in another. A page asked for with no project, by a person with no role in the default one, goes to their first. Times are shown in UTC.
 
@@ -355,7 +355,11 @@ The project's plugins' guides
 
 ### Release notes
 
-Release notes, under Help after Docs, shows IoF's release notes as of the version the server runs: the repository's `CHANGELOG.md`, which the release writes, built into the server by the `iof-guides` crate beside the guides and read from the [release notes route](server.md#guides) with no session, so its page is in the Docs pages' frame and anyone may read it ([decision](ui/decisions/2026-12-19-release-notes-and-a-wider-docs-page.md), IOF-396). It is shown from its `content` as a guide is, under the page's own heading in place of the file's title, with a line naming the version that runs, whose release comes first. Each release links to its changes on GitHub, as the file does; nothing on the page asks another host.
+Release notes, under Help after Docs, shows what each release of IoF changed, one release at a time, up to the version the server runs. The `iof-guides` crate builds the repository's `CHANGELOG.md`, which the release writes, into the server beside the guides and splits it into its releases, and the page reads them from the [release notes routes](server.md#guides) with no session, so it is in the Docs pages' frame and anyone may read it ([decision](ui/decisions/2026-12-19-release-notes-and-a-wider-docs-page.md), IOF-396).
+
+It opens on the release the server runs, and `/release-notes/<version>` is each release's own address. Beside the notes, every release is listed, newest first, with its day, a mark on the one the server runs, and Breaking on each that has a breaking change, so a person upgrading over several releases sees which to read. The list scrolls by itself. On a window with no room beside the notes a box to choose from takes its place. Only the release shown is loaded, since the whole changelog grows with every release.
+
+A release's notes are its `content`, shown as a guide's is, with its breaking changes first and a link to every change on GitHub. An entry leaves out its commit, the issue it closed and its requirement IDs, which say nothing to a person who runs IoF, and keeps the link to its change request. Nothing on the page asks another host.
 
 ### Safety of the pages
 
