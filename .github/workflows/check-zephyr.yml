@@ -22,8 +22,8 @@ defaults:
 
 jobs:
   zephyr:
-    # Without the image, which GitHub adds to a matrix job's name.
-    name: Zephyr
+    # An expression, or GitHub adds the matrix's image to the name.
+    name: ${{ matrix.image && 'Zephyr' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Zephyr's CI image v0.28.6, the one Zephyr 4.3 tests on: the Zephyr SDK, twister's
