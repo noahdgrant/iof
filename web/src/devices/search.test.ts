@@ -7,12 +7,12 @@ it("keeps what the list takes", () => {
     project: "p",
     q: "pump",
     health: "reverted",
-    firmware: "1.4.0",
-    hardware: "rev-b",
+    firmware: ["1.4.0", "1.5.0"],
+    hardware: ["rev-b"],
+    where: ["site!=oslo", "firmware.version<2.1"],
     silent_for: "7d",
     seen_within: "30d",
     group: "lab",
-    field: "site=oslo=north",
     flag: "dark-mode",
     state: "reverted",
     sort: "-last_check_in",
@@ -22,9 +22,9 @@ it("keeps what the list takes", () => {
 });
 
 it("drops what the API would refuse", () => {
-  const search = devicesSearch({ health: "well", field: "site", sort: "size", firmware: "", other: "1" });
+  const search = devicesSearch({ health: "well", field: "site=oslo", sort: "size", firmware: "", other: "1" });
   expect(Object.values(search).filter((value) => value !== undefined)).toEqual([]);
-  expect(devicesSearch({ field: "site=" }).field).toBeUndefined();
+  expect(devicesSearch({ firmware: [], hardware: ["", 1], where: "" })).toMatchObject({ firmware: undefined, hardware: undefined, where: undefined });
   expect(devicesSearch({ flag: "dark-mode", state: "sick" })).toMatchObject({ flag: "dark-mode", state: undefined });
   for (const duration of ["7", "0d", "-1d", "1.5h", "7w", "d"]) {
     expect(devicesSearch({ silent_for: duration, seen_within: duration })).toMatchObject({ silent_for: undefined, seen_within: undefined });
@@ -46,13 +46,9 @@ it("asks for the devices silent or seen since a time counted from now", () => {
   expect(devicesQuery({ silent_for: `${"9".repeat(40)}d` }, now)).toMatchObject({ checked_in_before: 0 });
 });
 
-it("asks the API for a version as a list of one, and for a field's value as a condition", () => {
-  expect(devicesQuery({ firmware: "1.4.0", hardware: "rev-b", field: "site=oslo" })).toMatchObject({
-    firmware: ["1.4.0"],
-    hardware: ["rev-b"],
-    where: ["site=oslo"],
-  });
-  expect(devicesQuery({})).toMatchObject({ firmware: undefined, where: undefined });
+it("reads a value given alone as a list of one, and one given twice once", () => {
+  expect(devicesSearch({ firmware: "1.4.0", where: ["site=oslo", "site=oslo"] })).toMatchObject({ firmware: ["1.4.0"], where: ["site=oslo"] });
+  expect(filtered({ where: ["site=oslo"] })).toBe(true);
 });
 
 it("always asks for one page", () => {
@@ -63,7 +59,7 @@ it("always asks for one page", () => {
 
 it("knows a list that is cut down from the whole", () => {
   expect(filtered({ project: "p", sort: "-id", cursor: "abc" })).toBe(false);
-  expect(filtered({ hardware: "rev-b" })).toBe(true);
+  expect(filtered({ hardware: ["rev-b"] })).toBe(true);
   expect(filtered({ silent_for: "7d" })).toBe(true);
   expect(filtered({ seen_within: "1h" })).toBe(true);
   expect(filtered({ flag: "dark-mode", state: "reverted" })).toBe(true);

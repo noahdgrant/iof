@@ -95,7 +95,7 @@ def test_a_version_leads_to_its_devices(app, fleet):
 
     app.rule().get_by_role("link", name="2.0.0", exact=True).click()
     app.heading("Devices")
-    expect(app.page.get_by_label("Firmware", exact=True)).to_have_value("2.0.0")
+    expect(app.button("Clear the filter Firmware 2.0.0")).to_be_visible()
     expect(app.names()).to_have_text([f"pump-{number:03}" for number in range(41, 51)])
     expect(app.page.get_by_role("search")).to_contain_text("Reverted: fast-boot")
 

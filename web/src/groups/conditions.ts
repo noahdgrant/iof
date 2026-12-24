@@ -54,6 +54,36 @@ export function conditionWords({ field, op, value, values, min, max }: Condition
   return `${name} ${OPS[op]} ${value}`;
 }
 
+/** What stands between a condition's field and what it is against, on one line. */
+const SIGNS: Record<Op, string> = {
+  equals: "=",
+  not_equals: "!=",
+  in: " in ",
+  not_in: " not in ",
+  starts_with: "^=",
+  at_least: ">=",
+  below: "<",
+  range: " range ",
+};
+
+/** The one line that says the condition, as the list of devices is asked by it. */
+export function lineOf({ field, op, value, values, min, max }: Condition): string {
+  const against = listed(op) ? values?.join(",") : op === "range" ? `${min}..${max}` : value;
+  return `${field}${SIGNS[op]}${against}`;
+}
+
+/** The condition a line says, or nothing where it says none. The server has the last word. */
+export function conditionIn(line: string): Condition | undefined {
+  const field = /^[A-Za-z0-9_.-]+/.exec(line)?.[0];
+  const rest = line.slice(field?.length);
+  const op = (Object.keys(SIGNS) as Op[]).find((each) => rest.startsWith(SIGNS[each]));
+  if (field === undefined || op === undefined) return undefined;
+  const against = rest.slice(SIGNS[op].length);
+  if (op !== "range") return conditionOf({ field, op, value: against, max: "" });
+  const [min = "", max = ""] = against.split("..");
+  return conditionOf({ field, op, value: min, max });
+}
+
 /** A condition as its form holds it: `value` is a list's values, with commas between. */
 export interface Draft {
   field: string;

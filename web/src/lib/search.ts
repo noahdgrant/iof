@@ -13,6 +13,13 @@ export interface ListSearch {
 
 export const text = (given: unknown) => (typeof given === "string" && given !== "" ? given : undefined);
 
+/** The values of a filter that takes several, each once, or nothing where there is none. The
+ * URL gives one alone as text. */
+export function texts(given: unknown): string[] | undefined {
+  const values = (Array.isArray(given) ? given : [given]).map(text).filter((value) => value !== undefined);
+  return values.length > 0 ? [...new Set(values)] : undefined;
+}
+
 /** `given` where it is one of `values`, so that the URL asks for nothing the API refuses. */
 export const one = <T extends string>(values: readonly T[], given: unknown): T | undefined => values.find((value) => value === given);
 

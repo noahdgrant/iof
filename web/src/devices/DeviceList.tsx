@@ -2,14 +2,18 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import type { components } from "../api/schema";
 import { Ago } from "../components/ago.tsx";
 import { inline } from "../components/form.tsx";
-import { FilterBox, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
+import { FilterBox, FilterChip, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
+import { choicesOn } from "../fields/fields.ts";
+import { BLANK, ConditionRow } from "../groups/condition-row.tsx";
+import { conditionIn, conditionOf, conditionWords, lineOf } from "../groups/conditions.ts";
 import { cn } from "../lib/cn.ts";
 import { useSession } from "../lib/person.ts";
 import { useFields, useGroupSearch } from "../lib/reads.ts";
@@ -86,11 +90,11 @@ const columns = (project: string | undefined, ask: (changes: Partial<DevicesSear
     }),
     column.accessor("firmware_version", {
       header: "Firmware",
-      cell: ({ row: { original } }) => <Version value={original.firmware_version} words="firmware" onPick={(firmware) => ask({ firmware })} />,
+      cell: ({ row: { original } }) => <Version value={original.firmware_version} words="firmware" onPick={(firmware) => ask({ firmware: [firmware] })} />,
     }),
     column.accessor("hardware_revision", {
       header: "Hardware",
-      cell: ({ row: { original } }) => <Version value={original.hardware_revision} words="hardware" onPick={(hardware) => ask({ hardware })} />,
+      cell: ({ row: { original } }) => <Version value={original.hardware_revision} words="hardware" onPick={(hardware) => ask({ hardware: [hardware] })} />,
     }),
     column.accessor("last_check_in", {
       header: "Last check-in",
@@ -102,49 +106,6 @@ const WIDTHS = { health: "30%", firmware_version: "14%", hardware_revision: "14%
 const SORTS = { id: "id", last_check_in: "last_check_in" };
 
 const distinct = (values: (string | null)[]) => [...new Set(values.filter((value) => value !== null))].sort();
-
-/** The filter by a custom field: the field, and then the value it is to have. */
-function FieldFilter(props: { names: string[]; value: string | undefined; onPick: (value: string | undefined) => void }) {
-  const { names, value, onPick } = props;
-  const asked = value?.slice(0, value.indexOf("="));
-  // A field picked and not given a value yet asks for nothing.
-  const [picked, setPicked] = useState<string>();
-  const [shown, setShown] = useState(asked);
-  if (shown !== asked) {
-    setShown(asked);
-    // Only a URL that names a field has the last word: picking another field clears the one
-    // it named, and that must not undo the pick.
-    if (asked !== undefined) setPicked(undefined);
-  }
-  const name = picked ?? asked ?? "";
-  return (
-    <span className="flex">
-      <select
-        aria-label="Field"
-        className={`${inline} max-w-40 ${name && "rounded-r-none"}`}
-        value={name}
-        onChange={(event) => {
-          setPicked(event.target.value);
-          if (value !== undefined) onPick(undefined);
-        }}
-      >
-        <option value="">Any field</option>
-        {[...new Set([...names, ...(name ? [name] : [])])].map((each) => (
-          <option key={each}>{each}</option>
-        ))}
-      </select>
-      {name && (
-        <FilterBox
-          label={`Value of ${name}`}
-          placeholder="Value"
-          className="-ml-px w-28 rounded-l-none"
-          value={asked === name ? value!.slice(name.length + 1) : undefined}
-          onPick={(wanted) => onPick(wanted && `${name}=${wanted}`)}
-        />
-      )}
-    </span>
-  );
-}
 
 const SINCE = { silent_for: "Silent for", seen_within: "Seen within" } as const;
 type Since = keyof typeof SINCE;
@@ -217,28 +178,81 @@ function CheckInFilter({ search, onPick }: { search: DevicesSearch; onPick: (cha
 }
 
 /** The filter by a flag's reported state, which the flag's page sets and the list has no box
- * for: a chip that names it, and a press that clears it. */
+ * for. */
 function FlagChip({ flag, state, onClear }: { flag: string; state: DevicesSearch["state"]; onClear: () => void }) {
-  const words = state ? `${REPORTED[state]} ${flag}` : `Reported ${flag}`;
   return (
-    <span className="inline-flex min-h-8 max-w-72 items-center gap-1 rounded-full border border-outline bg-surface-muted pr-1 pl-3 text-xs">
-      <span className="truncate" title={words}>
-        {state ? `${REPORTED[state]}:` : "Reported:"} <span className="font-mono">{flag}</span>
-      </span>
-      <button
-        type="button"
-        aria-label={`Clear the filter ${words}`}
-        title="Clear the filter"
-        onClick={(event) => {
-          // The chip goes, so the focus goes to the search box beside it.
-          event.currentTarget.closest("form")?.querySelector("input")?.focus();
-          onClear();
-        }}
-        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-surface hover:text-ink"
-      >
-        <span aria-hidden="true">×</span>
-      </button>
-    </span>
+    <FilterChip words={state ? `${REPORTED[state]} ${flag}` : `Reported ${flag}`} onClear={onClear}>
+      {state ? `${REPORTED[state]}:` : "Reported:"} <span className="font-mono">{flag}</span>
+    </FilterChip>
+  );
+}
+
+/** The filter by a version, of which a device has any: a box that adds one, and a chip for
+ * each. */
+function VersionsFilter(props: { label: string; values: string[] | undefined; seen: string[]; onPick: (values: string[] | undefined) => void }) {
+  const { label, values = [], seen, onPick } = props;
+  return (
+    <>
+      <FilterBox
+        label={label}
+        placeholder={values.length > 0 ? `Another ${label.toLowerCase()}` : `Any ${label.toLowerCase()}`}
+        value={undefined}
+        adds
+        suggestions={seen.filter((value) => !values.includes(value))}
+        onPick={(value) => value !== undefined && !values.includes(value) && onPick([...values, value])}
+      />
+      {values.map((value) => (
+        <FilterChip key={value} words={`${label} ${value}`} onClear={() => onPick(values.filter((each) => each !== value))}>
+          {label}: <span className="font-mono">{value}</span>
+        </FilterChip>
+      ))}
+    </>
+  );
+}
+
+/** The versions the pages shown so far have had, as a filter by one leaves no other to suggest. */
+function useSeen(values: (string | null)[]): string[] {
+  const [seen, setSeen] = useState<string[]>([]);
+  const all = distinct([...seen, ...values]);
+  if (all.length > seen.length) setSeen(all);
+  return all;
+}
+
+/** The form that adds a condition to the list, under the filters while it is asked for. */
+function AddCondition({
+  fields,
+  onAdd,
+  onClose,
+}: {
+  fields: components["schemas"]["FieldDefinitions"] | undefined;
+  onAdd: (line: string) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(BLANK);
+  const condition = conditionOf(draft);
+  return (
+    <form
+      aria-label="Add condition"
+      className="flex max-w-3xl flex-wrap items-start gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (condition) onAdd(lineOf(condition));
+      }}
+      onKeyDown={(event) => event.key === "Escape" && onClose()}
+    >
+      <ConditionRow
+        autoFocus
+        draft={draft}
+        fields={fields?.device ?? []}
+        versions={fields?.versions ?? []}
+        choices={choicesOn(fields, "device")}
+        onChange={setDraft}
+        onRemove={onClose}
+      />
+      <Button type="submit" disabled={!condition}>
+        Apply
+      </Button>
+    </form>
   );
 }
 
@@ -258,6 +272,17 @@ export function DeviceList() {
   const groups = useGroupSearch(project, typedGroup);
   const rows = page.data?.rows ?? [];
   const cut = filtered(search);
+  const firmware = useSeen(rows.map((device) => device.firmware_version));
+  const hardware = useSeen(rows.map((device) => device.hardware_revision));
+  const { where = [] } = search;
+  const [adding, setAdding] = useState(false);
+  const adds = useRef<HTMLButtonElement>(null);
+  /** Puts the condition's form away, and the focus back on what opened it. */
+  const closed = (changes?: Partial<DevicesSearch>) => {
+    setAdding(false);
+    adds.current?.focus();
+    if (changes) ask(changes);
+  };
 
   return (
     <>
@@ -276,20 +301,8 @@ export function DeviceList() {
             </option>
           ))}
         </select>
-        <FilterBox
-          label="Firmware"
-          placeholder="Any firmware"
-          value={search.firmware}
-          suggestions={distinct(rows.map((device) => device.firmware_version))}
-          onPick={(firmware) => ask({ firmware })}
-        />
-        <FilterBox
-          label="Hardware"
-          placeholder="Any hardware"
-          value={search.hardware}
-          suggestions={distinct(rows.map((device) => device.hardware_revision))}
-          onPick={(hardware) => ask({ hardware })}
-        />
+        <VersionsFilter label="Firmware" values={search.firmware} seen={firmware} onPick={(firmware) => ask({ firmware })} />
+        <VersionsFilter label="Hardware" values={search.hardware} seen={hardware} onPick={(hardware) => ask({ hardware })} />
         <CheckInFilter search={search} onPick={ask} />
         <FilterBox
           label="Group"
@@ -299,10 +312,26 @@ export function DeviceList() {
           onType={setTypedGroup}
           onPick={(group) => ask({ group })}
         />
-        {((fields.data?.device.length ?? 0) > 0 || search.field) && (
-          <FieldFilter names={fields.data?.device ?? []} value={search.field} onPick={(field) => ask({ field })} />
-        )}
+        {where.map((line) => {
+          const condition = conditionIn(line);
+          const words = condition ? conditionWords(condition) : line;
+          return (
+            <FilterChip key={line} words={words} onClear={() => ask({ where: where.filter((each) => each !== line) })}>
+              {words}
+            </FilterChip>
+          );
+        })}
+        <button
+          type="button"
+          ref={adds}
+          aria-expanded={adding}
+          className={cn(inline, "cursor-pointer hover:bg-surface-hover")}
+          onClick={() => setAdding(!adding)}
+        >
+          Add condition
+        </button>
       </ListFilters>
+      {adding && <AddCondition fields={fields.data} onAdd={(line) => closed({ where: [...where, line] })} onClose={() => closed()} />}
 
       {page.isError && <p role="alert">{page.error.message}</p>}
       {page.isPending && <p>Loading…</p>}
@@ -332,7 +361,7 @@ export function DeviceList() {
                       silent_for: undefined,
                       seen_within: undefined,
                       group: undefined,
-                      field: undefined,
+                      where: undefined,
                       flag: undefined,
                       state: undefined,
                     })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { conditionOf, conditionsOf, conditionWords, draftOf, opsOf, type Condition } from "./conditions.ts";
+import { conditionIn, conditionOf, conditionsOf, conditionWords, draftOf, lineOf, opsOf, type Condition } from "./conditions.ts";
 
 const EACH: [Condition, string][] = [
   [{ field: "site", op: "equals", value: "oslo" }, "site is oslo"],
@@ -16,6 +16,7 @@ const EACH: [Condition, string][] = [
 
 describe.each(EACH)("a condition", (condition, words) => {
   it(`reads as "${words}"`, () => expect(conditionWords(condition)).toBe(words));
+  it(`comes back from its line: ${words}`, () => expect(conditionIn(lineOf(condition))).toEqual(condition));
   it(`comes out of its form as it went in: ${words}`, () => expect(conditionOf(draftOf(condition))).toEqual(condition));
 });
 
@@ -25,6 +26,26 @@ it("is no condition while a part is missing", () => {
   expect(conditionOf({ field: "site", op: "in", value: " , ", max: "" })).toBeUndefined();
   expect(conditionOf({ field: "vin", op: "starts_with", value: ",", max: "" })).toBeUndefined();
   expect(conditionOf({ field: "modem", op: "range", value: "1.0.0", max: "" })).toBeUndefined();
+});
+
+it("is written on one line as the server reads it", () => {
+  expect(EACH.map(([condition]) => lineOf(condition))).toEqual([
+    "site=oslo",
+    "site!=oslo",
+    "site in oslo,bergen",
+    "site not in oslo,bergen",
+    "vin^=1FT",
+    "database^=ups_,ups%",
+    "modem>=2.0.0",
+    "firmware.version<2.0.0",
+    "modem range 1.0.0..2.0.0",
+  ]);
+  // Only the first sign parts the field from the value.
+  expect(conditionIn("site=a!=b")).toEqual({ field: "site", op: "equals", value: "a!=b" });
+});
+
+it("reads no condition from a line that says none", () => {
+  for (const line of ["", "site", "=oslo", "site=", "site ~ oslo", "modem range 1.0.0"]) expect(conditionIn(line)).toBeUndefined();
 });
 
 it("compares only versions, and firmware no other way", () => {

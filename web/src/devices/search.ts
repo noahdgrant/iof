@@ -1,5 +1,5 @@
 /** What a device list's URL asks for, and the API query for it (IOF-318). */
-import { one, PAGE_SIZE, text, type ListSearch } from "../lib/search.ts";
+import { one, PAGE_SIZE, text, texts, type ListSearch } from "../lib/search.ts";
 
 /** The server's health of a device, and its words. */
 export const HEALTH = { ok: "Healthy", reverted: "Reverted a flag", refused: "Refused its flag set" } as const;
@@ -35,16 +35,17 @@ function before(duration: string | undefined, now: number): number | undefined {
 
 export interface DevicesSearch extends ListSearch {
   health?: Health;
-  firmware?: string;
-  hardware?: string;
+  /** Devices on any of these versions. */
+  firmware?: string[];
+  hardware?: string[];
+  /** Conditions a device meets all of, each on one line, `site!=oslo`. */
+  where?: string[];
   /** Devices that have not checked in for this long, `7d`. The URL holds the duration and not
    * a time, so a link opened later still means it. */
   silent_for?: string;
   /** Devices that have checked in within this long. */
   seen_within?: string;
   group?: string;
-  /** A custom field and its value, `site=oslo`. */
-  field?: string;
   /** Devices whose last report has this flag, in `state` when it is given. */
   flag?: string;
   state?: Reported;
@@ -53,18 +54,17 @@ export interface DevicesSearch extends ListSearch {
 
 /** The URL's query, less what the API would refuse. */
 export function devicesSearch(given: Record<string, unknown>): DevicesSearch {
-  const field = text(given.field);
   const flag = text(given.flag);
   return {
     project: text(given.project),
     q: text(given.q),
     health: one(["ok", "reverted", "refused"], given.health),
-    firmware: text(given.firmware),
-    hardware: text(given.hardware),
+    firmware: texts(given.firmware),
+    hardware: texts(given.hardware),
+    where: texts(given.where),
     silent_for: parts(text(given.silent_for)) && text(given.silent_for),
     seen_within: parts(text(given.seen_within)) && text(given.seen_within),
     group: text(given.group),
-    field: field !== undefined && /^[^=]+=./.test(field) ? field : undefined,
     flag,
     // The server takes a state only with a flag.
     state: flag === undefined ? undefined : one(["off", "on_trial", "confirmed", "reverted"], given.state),
@@ -75,15 +75,15 @@ export function devicesSearch(given: Record<string, unknown>): DevicesSearch {
 
 /** The query of `GET /v1/devices` for the page the URL asks for, at the time `now`. */
 export const devicesQuery = (
-  { q, health, firmware, hardware, silent_for, seen_within, group, field, flag, state, sort, cursor }: DevicesSearch,
+  { q, health, firmware, hardware, where, silent_for, seen_within, group, flag, state, sort, cursor }: DevicesSearch,
   now = Date.now(),
 ) => ({
   limit: PAGE_SIZE,
   q,
   health,
-  firmware: firmware === undefined ? undefined : [firmware],
-  hardware: hardware === undefined ? undefined : [hardware],
-  where: field === undefined ? undefined : [field],
+  firmware,
+  hardware,
+  where,
   checked_in_before: before(silent_for, now),
   checked_in_after: before(seen_within, now),
   group,
@@ -94,5 +94,5 @@ export const devicesQuery = (
 });
 
 /** Whether the URL asks for fewer than every device. */
-export const filtered = ({ q, health, firmware, hardware, silent_for, seen_within, group, field, flag }: DevicesSearch) =>
-  Boolean(q || health || firmware || hardware || silent_for || seen_within || group || field || flag);
+export const filtered = ({ q, health, firmware, hardware, where, silent_for, seen_within, group, flag }: DevicesSearch) =>
+  Boolean(q || health || firmware || hardware || where || silent_for || seen_within || group || flag);

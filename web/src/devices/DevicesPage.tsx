@@ -35,7 +35,8 @@ export function DevicesPage() {
           </ChangeButton>
         )}
       </PageHeader>
-      {reads ? <DeviceList /> : <p>You can't see devices.</p>}
+      {/* Another project's list starts anew: its versions are not this one's. */}
+      {reads ? <DeviceList key={project} /> : <p>You can't see devices.</p>}
       {asked === "remove" && <RemoveDevice {...context} />}
       {asked === "report" && <RequestReport {...context} />}
       {asked === "fields" && <SetDeviceFields {...context} />}
