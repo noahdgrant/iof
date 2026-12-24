@@ -1294,8 +1294,12 @@ async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_m
     let text = file(&[&format!(
         "\"flags\": [{asked}, {{\"name\": \"c\", \"settings\": {{\"devices\": {{\"d\": \"on\"}}}}}}]"
     )]);
-    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'")
-        .execute(install.pool.raw());
+    let updated = async {
+        sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'")
+            .execute(&mut *test_database::connection(&install.pool).await)
+            .await
+            .unwrap()
+    };
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;
@@ -2277,8 +2281,12 @@ async fn a_flag_that_comes_to_be_turned_on_while_the_hooks_decide_refuses_the_im
             {"name": "new", "conditions": ["firmware.version>=2.0.0"]}]"#]);
     let before = install.state().await;
 
-    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'")
-        .execute(install.pool.raw());
+    let updated = async {
+        sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'")
+            .execute(&mut *test_database::connection(&install.pool).await)
+            .await
+            .unwrap()
+    };
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;
