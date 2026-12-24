@@ -68,29 +68,31 @@ def test_the_list_is_searched_filtered_and_sorted(app, seeded):
     app.button("Clear the filters").click()
     expect(app.names()).to_have_text(everything)
 
-    # A version is typed, or picked from the list.
+    # A version is typed, or picked from the list, and a device has any of several.
     firmware = page.get_by_label("Firmware", exact=True)
     firmware.fill("2.0.0")
     firmware.press("Enter")
     expect(app.names()).to_have_text(["pump-1"])
-    firmware.fill("")
+    expect(firmware).to_have_value("")
+    # The versions seen before the filter are still suggested, and the one asked for is not.
+    firmware.click()
+    suggested = page.get_by_role("listbox", name="Suggestions").get_by_role("option")
+    expect(suggested).to_have_text(["1.4.0"])
+    suggested.click()
+    expect(app.names()).to_have_text(everything)
+    expect(page).to_have_url(re.compile(r"firmware=2\.0\.0&firmware=1\.4\.0"))
+    app.button("Clear the filter Firmware 1.4.0").click()
+    expect(app.names()).to_have_text(["pump-1"])
+    app.button("Clear the filter Firmware 2.0.0").click()
     expect(app.names()).to_have_text(everything)
     app.row("pump-1").get_by_role("button", name="rev-c").click()
     expect(app.names()).to_have_text(["pump-1"])
-    expect(page.get_by_label("Hardware", exact=True)).to_have_value("rev-c")
-    page.get_by_label("Hardware", exact=True).fill("")
+    app.button("Clear the filter Hardware rev-c").click()
+    expect(app.names()).to_have_text(everything)
 
     page.get_by_label("Group", exact=True).fill("lab")
     expect(app.names()).to_have_text(["sensor-1"])
     page.get_by_label("Group", exact=True).fill("")
-
-    page.get_by_label("Field", exact=True).select_option("site")
-    page.get_by_label("Value of site").fill("oslo")
-    page.get_by_label("Value of site").press("Enter")
-    expect(app.names()).to_have_text(["sensor-2"])
-    expect(page).to_have_url(re.compile("field=site%3Doslo"))
-    page.get_by_label("Field", exact=True).select_option("")
-    expect(app.names()).to_have_text(everything)
 
     app.button("Device").click()
     expect(app.names()).to_have_text(everything[::-1])
@@ -99,26 +101,93 @@ def test_the_list_is_searched_filtered_and_sorted(app, seeded):
     expect(page.get_by_role("columnheader", name="Last check-in")).to_have_attribute("aria-sort", "ascending")
 
 
-def test_another_field_is_picked_in_place_of_the_one_filtered_by(app, seeded):
-    for name, value in {"site": "oslo", "region": "north"}.items():
-        seeded.api("POST", "/v1/fields", {"on": "device", "name": name})
-        seeded.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {name: value}})
-    sign_in(app, path="devices?field=site%3Doslo")
-    field = app.page.get_by_label("Field", exact=True)
-    expect(field).to_have_value("site")
+def test_the_list_is_filtered_by_conditions(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier", "choices": ["standard", "vip"]})
+    for device, fields in {"sensor-1": {"site": "oslo", "tier": "vip"}, "sensor-2": {"site": "bergen", "tier": "vip"}}.items():
+        seeded.api("PUT", f"/v1/devices/{device}/fields", {"fields": fields})
+    seeded.check_in("pump-1", [], {}, firmware="2.0.0")
+    sign_in(app)
+    page = app.page
+    row = page.get_by_role("group", name="Condition")
+    everything = ["pump-1", "sensor-1", "sensor-2"]
+    expect(app.names()).to_have_text(everything)
 
-    field.select_option("region")
-
-    expect(app.page).not_to_have_url(re.compile("field="))
-    expect(field).to_have_value("region")
-    app.page.get_by_label("Value of region").fill("north")
-    app.page.get_by_label("Value of region").press("Enter")
+    app.button("Add condition").click()
+    expect(row.get_by_label("Field")).to_be_focused()
+    expect(app.button("Apply")).to_be_disabled()
+    row.get_by_label("Field").select_option("site")
+    expect(row.get_by_label("Test").locator("option")).not_to_contain_text(["is below"])
+    row.get_by_label("Test").select_option("is not")
+    row.get_by_label("Value").fill("oslo")
+    app.check("condition")
+    row.get_by_label("Value").press("Enter")
+    # A device with no site meets no condition on it.
     expect(app.names()).to_have_text(["sensor-2"])
-    expect(app.page).to_have_url(re.compile("field=region%3Dnorth"))
-    # The URL has the last word when it names a field, as when the person goes back.
-    app.page.go_back()
-    app.page.go_back()
-    expect(field).to_have_value("site")
+    expect(row).to_have_count(0)
+    expect(app.button("Add condition")).to_be_focused()
+
+    # A field with choices offers them, and each condition must hold.
+    app.button("Add condition").click()
+    row.get_by_label("Field").select_option("tier")
+    row.get_by_label("Value").select_option("standard")
+    app.button("Apply").click()
+    expect(page.get_by_role("main")).to_contain_text("No devices match.")
+    app.button("Clear the filter tier is standard").click()
+    expect(app.names()).to_have_text(["sensor-2"])
+
+    # The URL is a link to the same list.
+    app.settle()
+    page.reload()
+    expect(app.names()).to_have_text(["sensor-2"])
+    app.button("Clear the filter site is not oslo").click()
+    expect(app.names()).to_have_text(everything)
+
+    app.button("Add condition").click()
+    row.get_by_label("Field").select_option("Firmware")
+    row.get_by_label("Test").select_option("is below")
+    row.get_by_label("Value").fill("2")
+    app.button("Apply").click()
+    expect(app.names()).to_have_text(["sensor-1", "sensor-2"])
+    expect(app.button("Clear the filter firmware is below 2")).to_be_visible()
+    app.check("conditions")
+    page.set_viewport_size({"width": 390, "height": 800})
+    app.check("conditions-narrow")
+
+
+def test_a_condition_is_added_and_cleared_with_the_keyboard(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    seeded.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {"site": "oslo"}})
+    sign_in(app)
+    keys = app.page.keyboard
+    app.button("Add condition").focus()
+
+    keys.press("Enter")
+    keys.press("Escape")
+    expect(app.page.get_by_role("group", name="Condition")).to_have_count(0)
+    expect(app.button("Add condition")).to_be_focused()
+
+    keys.press("Enter")
+    keys.type("site")
+    keys.press("Tab")
+    keys.press("Tab")
+    keys.type("oslo")
+    keys.press("Enter")
+    expect(app.names()).to_have_text(["sensor-2"])
+    app.button("Clear the filter site is oslo").focus()
+    keys.press("Enter")
+    expect(app.names()).to_have_text(["sensor-1", "sensor-2"])
+    expect(app.page.get_by_label("Search")).to_be_focused()
+
+
+def test_a_condition_the_server_refuses_says_why_and_is_cleared(app, seeded):
+    sign_in(app)
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/devices?limit=50&where=gone%3Doslo", 400)
+    app.open("devices?where=gone%3Doslo")
+
+    expect(app.page.get_by_role("alert")).to_have_text('no device field is named "gone"')
+    app.button("Clear the filter gone is oslo").click()
+    expect(app.names()).to_have_text(["sensor-1", "sensor-2"])
 
 
 def test_the_list_finds_devices_by_their_last_check_in(app, seeded):

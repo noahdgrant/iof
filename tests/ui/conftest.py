@@ -143,7 +143,12 @@ def shot(page, request):
         directory.mkdir(parents=True, exist_ok=True)
         for scheme in ("light", "dark"):
             page.emulate_media(color_scheme=scheme)
-            page.screenshot(path=directory / f"{len(taken):02}-{state}-{scheme}.png", full_page=True, **options)
+            # Chromium takes either under a second or some 13 s, and up to 20 s on a busy machine,
+            # to capture a page as tall as the release notes. The page is ready by then, so the
+            # wait says nothing about it.
+            page.screenshot(
+                path=directory / f"{len(taken):02}-{state}-{scheme}.png", full_page=True, timeout=60_000, **options
+            )
         page.emulate_media(color_scheme=None)
 
     return take

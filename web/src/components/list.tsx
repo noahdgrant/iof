@@ -76,6 +76,31 @@ export function ListFilters({ list, find, children }: { list: Pick<Shown, "typed
   );
 }
 
+/** A filter in force that has no box of its own to show it: its words, and a press that
+ * clears it. */
+export function FilterChip({ words, children, onClear }: { words: string; children: ReactNode; onClear: () => void }) {
+  return (
+    <span className="inline-flex min-h-8 max-w-72 items-center gap-1 rounded-full border border-outline bg-surface-muted pr-1 pl-3 text-xs">
+      <span className="truncate" title={words}>
+        {children}
+      </span>
+      <button
+        type="button"
+        aria-label={`Clear the filter ${words}`}
+        title="Clear the filter"
+        onClick={(event) => {
+          // The chip goes, so the focus goes to the search box beside it.
+          event.currentTarget.closest("form")?.querySelector("input")?.focus();
+          onClear();
+        }}
+        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-surface hover:text-ink"
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </span>
+  );
+}
+
 /** A filter of one exact value, typed or picked from `suggestions`. It is asked for once
  * the person is done: at Enter, on leaving the box, or on picking a suggestion. */
 export function FilterBox(props: {
@@ -86,9 +111,12 @@ export function FilterBox(props: {
   /** Hears what is typed, for suggestions that depend on it. */
   onType?: (typed: string) => void;
   onPick: (value: string | undefined) => void;
+  /** Whether each value picked is one more, which the page shows elsewhere: the box is then
+   * emptied for the next, and only Enter, leaving it or a suggestion says one is whole. */
+  adds?: boolean;
   className?: string;
 }) {
-  const { label, placeholder, value = "", suggestions = [], onType, onPick, className } = props;
+  const { label, placeholder, value = "", suggestions = [], onType, onPick, adds = false, className } = props;
   const [typed, setTyped] = useState(value);
   const [shown, setShown] = useState(value);
   if (shown !== value) {
@@ -97,6 +125,7 @@ export function FilterBox(props: {
   }
   const pick = (picked: string) => {
     if (picked.trim() !== value) onPick(picked.trim() || undefined);
+    if (adds) setTyped("");
   };
   return (
     <Combobox
@@ -109,7 +138,7 @@ export function FilterBox(props: {
         setTyped(text);
         onType?.(text.trim());
         // A suggestion typed whole, or the box cleared, is all there is to type.
-        if (text === "" || suggestions.includes(text)) pick(text);
+        if (!adds && (text === "" || suggestions.includes(text))) pick(text);
       }}
       onPick={pick}
       onBlur={() => pick(typed)}
