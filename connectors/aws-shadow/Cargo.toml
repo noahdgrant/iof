@@ -1,6 +1,6 @@
 [package]
 name = "iof-aws-shadow-connector"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "An IoF connector that carries flag sets and reports through AWS IoT Device Shadow"
@@ -14,13 +14,13 @@ publish = false
 base64 = "0.22.1"
 clap = { version = "4.6.10", features = ["derive"] }
 hex = "0.4.3"
-iof-mqtt-connector = { path = "../mqtt", version = "0.4.0" }
+iof-mqtt-connector = { path = "../mqtt", version = "0.5.0" }
 # Mutual TLS to AWS IoT, with the same crypto as the HTTP client's.
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls"] }
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "io-std", "net", "signal"] }
 
 [dev-dependencies]
-iof-mqtt-connector = { path = "../mqtt", version = "0.4.0", features = ["test-support"] }
+iof-mqtt-connector = { path = "../mqtt", version = "0.5.0", features = ["test-support"] }
 rcgen = "0.14.10"
 tokio = { version = "1.54.1", features = ["test-util"] }
