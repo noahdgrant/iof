@@ -210,18 +210,18 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 `iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device delete`, `iof flag enable`, `iof flag unfreeze`, `iof field delete` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
 
 <!-- x-release-please-start-version -->
-[design/fields/decisions/2026-12-10-fields-devices-report.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/fields/decisions/2026-12-10-fields-devices-report.md
-[design/freezing.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/freezing.md
-[design/lifecycle.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/lifecycle.md
-[design/percentage.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/percentage.md
-[design/projects.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/projects.md
-[design/roles.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/roles.md
-[design/server.md#resolving-a-devices-flags]: https://github.com/noahdgrant/iof/blob/v0.4.0/design/server.md#resolving-a-devices-flags
-[docs/ci.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/ci.md
-[docs/decision-hooks.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/decision-hooks.md
-[docs/import.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/import.md
-[docs/install.md#7-check-it-with-iof]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/install.md#7-check-it-with-iof
-[docs/mcp.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/mcp.md
-[docs/plugins.md]: https://github.com/noahdgrant/iof/blob/v0.4.0/docs/plugins.md
-[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.4.0/requirements/iof.md#terms
+[design/fields/decisions/2026-12-10-fields-devices-report.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/fields/decisions/2026-12-10-fields-devices-report.md
+[design/freezing.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/freezing.md
+[design/lifecycle.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/lifecycle.md
+[design/percentage.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/percentage.md
+[design/projects.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/projects.md
+[design/roles.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/roles.md
+[design/server.md#resolving-a-devices-flags]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/server.md#resolving-a-devices-flags
+[docs/ci.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/ci.md
+[docs/decision-hooks.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/decision-hooks.md
+[docs/import.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/import.md
+[docs/install.md#7-check-it-with-iof]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/install.md#7-check-it-with-iof
+[docs/mcp.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/mcp.md
+[docs/plugins.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/plugins.md
+[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.5.0/requirements/iof.md#terms
 <!-- x-release-please-end -->

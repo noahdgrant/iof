@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.5.0](https://github.com/noahdgrant/iof/compare/v0.4.0...v0.5.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** filter the device list by several versions and by conditions (IOF-419) ([#780](https://github.com/noahdgrant/iof/issues/780))
+
+### Features
+
+* **server:** a health check a load balancer can use to skip a copy that cannot serve (IOF-414, IOF-415) ([#767](https://github.com/noahdgrant/iof/issues/767)) ([c583f61](https://github.com/noahdgrant/iof/commit/c583f615431c0b33b43744bc7651bc3e134813e7))
+* **server:** a server told to stop finishes the requests it has (IOF-416, IOF-417) ([#771](https://github.com/noahdgrant/iof/issues/771)) ([7ba96a0](https://github.com/noahdgrant/iof/commit/7ba96a072e28430f87d760bb6401b2d5aff68012))
+* **server:** each copy gives its metrics to Prometheus (IOF-411) ([8ef9785](https://github.com/noahdgrant/iof/commit/8ef97857d0a9f6e45a50d12d276cb9028257e1c5))
+* **server:** filter the device list by last check-in time (IOF-418) ([#779](https://github.com/noahdgrant/iof/issues/779)) ([d607de3](https://github.com/noahdgrant/iof/commit/d607de3c86273fb912b398ef9bad6e0c172335b7))
+* **server:** filter the device list by several versions and by conditions (IOF-419) ([#780](https://github.com/noahdgrant/iof/issues/780)) ([5bafb9f](https://github.com/noahdgrant/iof/commit/5bafb9f89fb7abbc8077d1e388d3e605b167efc4))
+* **ui:** filter the device list by several versions and by conditions (IOF-419) ([#781](https://github.com/noahdgrant/iof/issues/781)) ([921909f](https://github.com/noahdgrant/iof/commit/921909f0178de6cb2947176002978f41184343b0))
+
+
+### Bug Fixes
+
+* **release:** the capacity gate measures the copies on GitHub's runner, and fails one copy that collapses (IOF-408) ([#772](https://github.com/noahdgrant/iof/issues/772)) ([634428e](https://github.com/noahdgrant/iof/commit/634428e073b4d4c543575d74c7cf1f76897e5401))
+* **server:** past capacity a server refuses early what it could not finish, so it answers what it can (IOF-409) ([#769](https://github.com/noahdgrant/iof/issues/769)) ([a3ec50a](https://github.com/noahdgrant/iof/commit/a3ec50a1af8ae8aee4f68885c1a11c33ffae4cd2))
+* **server:** the server raises its limit on open files, so it serves an operator past 1,000 connections (IOF-409) ([#763](https://github.com/noahdgrant/iof/issues/763)) ([e6705b6](https://github.com/noahdgrant/iof/commit/e6705b6f0cbe50591c782114d567ef8935b7e4bf))
+* **server:** up to 1,024 new connections wait to be accepted, and connectors reuse theirs ([#778](https://github.com/noahdgrant/iof/issues/778)) ([3a05349](https://github.com/noahdgrant/iof/commit/3a05349b169fea78d2acdfa4a9ee549f39f8dea6))
+
+
+### Performance Improvements
+
+* **server:** a check-in with nothing changed costs one query (IOF-243) ([#773](https://github.com/noahdgrant/iof/issues/773)) ([9d7bdfc](https://github.com/noahdgrant/iof/commit/9d7bdfc57bf9d745358f90ffb95950b0536a1078))
+* **server:** a copy writes last check-in times in batches (IOF-243) ([#766](https://github.com/noahdgrant/iof/issues/766)) ([6c6bf88](https://github.com/noahdgrant/iof/commit/6c6bf88a22f1293483218a122972c6d05fea5bb2))
+* **server:** each copy remembers a project's settings and asks only whether they changed (IOF-53, IOF-73, IOF-243) ([#768](https://github.com/noahdgrant/iof/issues/768)) ([4ba0e9a](https://github.com/noahdgrant/iof/commit/4ba0e9a9f9cc3c6a69af3f33781a5a20cca8a2a4))
+
 ## [0.4.0](https://github.com/noahdgrant/iof/compare/v0.3.1...v0.4.0) (2026-12-23)
 
 
