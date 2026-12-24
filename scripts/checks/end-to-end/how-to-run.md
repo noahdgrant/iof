@@ -14,7 +14,7 @@ Run it alone: `scripts/check.sh end-to-end`. [What holds for every part](../../.
 
 Without a workspace the part passes, runs nothing and says how to make one; in CI it fails.
 
-It runs every scenario, which is slow. `IOF_E2E_SCENARIO` runs one, as a shard of CI's End to end job does:
+It runs every scenario, which is slow. `IOF_E2E_SCENARIO` runs those it names, separated by spaces, as a shard of CI's End to end job does:
 
 ```sh
 IOF_E2E_SCENARIO=serial scripts/check.sh end-to-end

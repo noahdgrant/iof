@@ -1,7 +1,8 @@
 name: Linux
 
 # The agent on Linux: its guide's build and its footprint (the linux part), and its sample run
-# end to end with iof-server and the serial connector (the linux-sample part).
+# end to end with iof-server and the serial connector (the linux-sample part). And the ESP-IDF
+# layer's tests on Linux, with no ESP-IDF (the esp-idf-host part), too short for a job.
 #
 # check.yml calls it.
 

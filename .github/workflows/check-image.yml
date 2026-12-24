@@ -1,5 +1,10 @@
 name: Image
 
+# The server image, the release archive, the guides that use it, the quickstart and the demo
+# image. The Dockerfile's Rust builds start from what the last push to main built
+# (scripts/docker-build-cache.sh), under the rules at the top of
+# .github/actions/rust-cache/restore/action.yml.
+#
 # check.yml calls it.
 
 on:
@@ -20,6 +25,28 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Restore the Rust builds
+        id: cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: build/docker-build-cache
+          key: docker-build-${{ hashFiles('Dockerfile', '.github/workflows/check-image.yml', 'scripts/docker-build-cache.sh') }}-${{ hashFiles('server/Cargo.*', 'server/plugins/Cargo.*') }}
+          restore-keys: ${{ github.event_name != 'push' && format('docker-build-{0}-', hashFiles('Dockerfile', '.github/workflows/check-image.yml', 'scripts/docker-build-cache.sh')) || '' }}
+      - name: Put them in Docker
+        run: scripts/docker-build-cache.sh restore build/docker-build-cache
       # The image first: the quickstart and the demo reuse its Rust build.
       - name: Check the images, the release archive and the guides
+        env:
+          # What is checked is what the image holds and how it starts, not how fast it runs,
+          # and optimising the server takes most of the job. The release's own build does.
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
         run: scripts/check.sh --job image
+      - name: Take the Rust builds from Docker
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        run: scripts/docker-build-cache.sh save build/docker-build-cache
+      - name: Save the Rust builds
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: build/docker-build-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}

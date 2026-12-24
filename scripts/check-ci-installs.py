@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 APT = re.compile(r'\b(apt-get|aptitude)\b|\bapt\s+(-\S+\s+)*(install|update|upgrade|full-upgrade|build-dep)\b')
-INSTALLS = re.compile(r'\b(apt-install\.sh|fetch-arm-toolchain\.sh|fetch-zephyr-sdk\.sh)\b')
+INSTALLS = re.compile(r'\b(apt-install\.sh|fetch-arm-toolchain\.sh|fetch-zephyr-sdk\.sh|install-jdk\.sh)\b')
 # The script that runs apt, and this check and the tests, which name its commands.
 EXEMPT = {'scripts/apt-install.sh', 'scripts/test-apt-install.sh',
           'scripts/check-ci-installs.py', 'scripts/test-check-ci-installs.sh'}

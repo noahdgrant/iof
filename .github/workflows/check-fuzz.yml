@@ -19,13 +19,9 @@ env:
 
 jobs:
   fuzz:
-    name: Fuzz (${{ matrix.target }})
+    name: Fuzz
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [envelope, payload]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # clang-18 comes with the ubuntu-24.04 image; libFuzzer and the sanitizer runtimes
@@ -33,16 +29,21 @@ jobs:
       - name: Install libFuzzer
         timeout-minutes: 12
         run: scripts/apt-install.sh libclang-rt-18-dev
-      - name: Fuzz
+      - name: Fuzz the signature envelope
         env:
           CC: clang-18
-          TARGET: ${{ matrix.target }}
-        run: scripts/fuzz.sh "$TARGET" "$FUZZ_SECONDS" "$RUNNER_TEMP/crashes"
+        run: scripts/fuzz.sh envelope "$FUZZ_SECONDS" "$RUNNER_TEMP/crashes/envelope"
+      # Whatever the first found.
+      - name: Fuzz the payload
+        if: always()
+        env:
+          CC: clang-18
+        run: scripts/fuzz.sh payload "$FUZZ_SECONDS" "$RUNNER_TEMP/crashes/payload"
       # Commit an input found here under tests/fuzz/regressions/<target> with its fix.
       - name: Upload the failing input
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: fuzz-${{ matrix.target }}-crash
+          name: fuzz-crashes
           path: ${{ runner.temp }}/crashes
           if-no-files-found: ignore

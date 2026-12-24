@@ -226,12 +226,6 @@ jobs:
     if: needs.scope.outputs.scope == 'full'
     uses: ./.github/workflows/check-zephyr.yml
 
-  esp-idf-host:
-    name: ESP-IDF tests on Linux
-    needs: scope
-    if: needs.scope.outputs.scope == 'full'
-    uses: ./.github/workflows/check-esp-idf-host.yml
-
   esp-idf:
     name: ESP-IDF
     needs: scope
@@ -260,7 +254,7 @@ jobs:
   # scope: a job is also skipped when Scope fails, which its own result shows.
   all-checks:
     name: ${{ github.event.pull_request.draft && 'Quick checks' || 'All checks' }}
-    needs: [scope, docs, agent-core, server, server-tests, web, ui, postgres, packages, flag-sync, image, connectors, java-connectors, earlier-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, fuzz]
+    needs: [scope, docs, agent-core, server, server-tests, web, ui, postgres, packages, flag-sync, image, connectors, java-connectors, earlier-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf, esp-idf-sample, end-to-end, fuzz]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

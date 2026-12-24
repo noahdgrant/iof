@@ -9,6 +9,9 @@
 # stops the build when it is missing or wrong. Needs a Zephyr 4.3 workspace, ZEPHYR_BASE's
 # or else the one scripts/zephyr-workspace.sh makes when given no folder, with its
 # Python packages, and the Zephyr SDK: ZEPHYR_SDK_INSTALL_DIR's, or else one installed where Zephyr looks for it (scripts/checks/lib.sh).
+#
+# The builds after the tests run side by side, as many as IOF_E2E_JOBS says, or one a core
+# (side_by_side in scripts/end-to-end-lib.sh): most of each is CMake, which uses one core.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/checks/lib.sh
@@ -25,7 +28,12 @@ fi
 app=agent/ports/zephyr/tests/platform
 # Twister renames an outdir that exists, so it gets one inside the temporary folder.
 out="$(mktemp -d)"
-trap 'rm -rf "$out"' EXIT
+fail() { echo "check-zephyr: $1" >&2; exit 1; }
+# shellcheck source=scripts/end-to-end-lib.sh
+. scripts/end-to-end-lib.sh
+# A build starts nothing that outlives it.
+stop_all() { :; }
+trap 'stop_cases; rm -rf "$out"' EXIT
 python3 "$ZEPHYR_BASE/scripts/twister" --testsuite-root agent/ports/zephyr/tests \
   --platform native_sim --platform mps2/an385 --outdir "$out/twister" --inline-logs
 
@@ -98,84 +106,58 @@ else
   fi
 fi
 
-# The end-to-end device (tests/end-to-end/device) for the board of the hardware tests
-# (scripts/test-board.sh), on both LwM2M versions, so a change that breaks it fails here.
+# The builds, by name: `build <name> <command>...` adds one, and side_by_side runs them all
+# below. Each has a folder of its own in $out.
+names=()
+declare -A commands
+build() {
+  local name=$1
+  shift
+  names+=("$name")
+  commands[$name]="$(printf '%q ' "$@")"
+}
+run_build() { eval "${commands[$1]}"; }
+
+# app_builds <name> <source> <board> [<cmake arg>...]: the application builds for the board.
+app_builds() {
+  local name=$1 source=$2 on=$3 dir="$out/$1"
+  shift 3
+  if { cmake -GNinja -S "$source" -B "$dir" -DBOARD="$on" "$@" && cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_$name"
+  else
+    cat "$dir.log"
+    echo "FAIL build_$name"
+    return 1
+  fi
+}
+build_app() { build "$1" app_builds "$@"; }
+
 # shellcheck source=scripts/board-lib.sh
 . scripts/board-lib.sh
-for version in 1.0 1.1; do
-  extra=()
-  [ "$version" = 1.0 ] || extra=(-DEXTRA_CONF_FILE=overlay-1.1.conf)
-  dir="$out/device-$board-$version"
-  if { cmake -GNinja -S tests/end-to-end/device -B "$dir" -DBOARD="$board" "${extra[@]}" &&
-    cmake --build "$dir"; } >"$dir.log" 2>&1; then
-    echo "PASS build_device_${board}_lwm2m_$version"
-  else
-    cat "$dir.log"
-    echo "FAIL build_device_${board}_lwm2m_$version"
-    failures=$((failures + 1))
-  fi
-done
-
+# The end-to-end device (tests/end-to-end/device) for the board of the hardware tests
+# (scripts/test-board.sh), on both LwM2M versions, so a change that breaks it fails here.
+build_app "device_${board}_lwm2m_1.0" tests/end-to-end/device "$board"
+build_app "device_${board}_lwm2m_1.1" tests/end-to-end/device "$board" -DEXTRA_CONF_FILE=overlay-1.1.conf
 # The serial example's end-to-end device (tests/end-to-end/serial-device) for the same
 # board, with its link on the ST-Link's serial port (docs/custom-protocol.md).
-dir="$out/serial-device-$board"
-if { cmake -GNinja -S tests/end-to-end/serial-device -B "$dir" -DBOARD="$board" &&
-  cmake --build "$dir"; } >"$dir.log" 2>&1; then
-  echo "PASS build_serial_device_$board"
-else
-  cat "$dir.log"
-  echo "FAIL build_serial_device_$board"
-  failures=$((failures + 1))
-fi
-
+build_app "serial_device_$board" tests/end-to-end/serial-device "$board"
 # The MQTT end-to-end device (tests/end-to-end/mqtt-device) for the same board
 # (scripts/test-board-mqtt.sh), on both MQTT versions.
-for version in 3.1.1 5; do
-  extra=()
-  [ "$version" = 3.1.1 ] || extra=(-DEXTRA_CONF_FILE=overlay-5.conf)
-  dir="$out/mqtt-device-$board-$version"
-  if { cmake -GNinja -S tests/end-to-end/mqtt-device -B "$dir" -DBOARD="$board" "${extra[@]}" &&
-    cmake --build "$dir"; } >"$dir.log" 2>&1; then
-    echo "PASS build_mqtt_device_${board}_mqtt_$version"
-  else
-    cat "$dir.log"
-    echo "FAIL build_mqtt_device_${board}_mqtt_$version"
-    failures=$((failures + 1))
-  fi
-done
-
+build_app "mqtt_device_${board}_mqtt_3.1.1" tests/end-to-end/mqtt-device "$board"
+build_app "mqtt_device_${board}_mqtt_5" tests/end-to-end/mqtt-device "$board" -DEXTRA_CONF_FILE=overlay-5.conf
 # The crash test application (tests/board-crash) for the same board, with read marks in
 # retained memory and in flash (scripts/test-board-crashes.sh).
-for form in retained flash; do
-  extra=()
-  [ "$form" = retained ] || extra=(-DEXTRA_CONF_FILE=overlay-flash.conf)
-  dir="$out/board-crash-$form"
-  if { cmake -GNinja -S tests/board-crash -B "$dir" -DBOARD="$board" "${extra[@]}" &&
-    cmake --build "$dir"; } >"$dir.log" 2>&1; then
-    echo "PASS build_board_crash_${board}_$form"
-  else
-    cat "$dir.log"
-    echo "FAIL build_board_crash_${board}_$form"
-    failures=$((failures + 1))
-  fi
-done
-
+build_app "board_crash_${board}_retained" tests/board-crash "$board"
+build_app "board_crash_${board}_flash" tests/board-crash "$board" -DEXTRA_CONF_FILE=overlay-flash.conf
 # The signature timing application (tests/signing-time) for the same board, with each
 # mbedTLS configuration scripts/measure-board-signing.sh measures, so a change that
 # breaks it fails here.
-for config in default p256m; do
-  extra=()
-  [ "$config" = default ] || extra=(-DEXTRA_CONF_FILE=p256m.conf)
-  dir="$out/signing-time-$board-$config"
-  if { cmake -GNinja -S tests/signing-time -B "$dir" -DBOARD="$board" "${extra[@]}" &&
-    cmake --build "$dir"; } >"$dir.log" 2>&1; then
-    echo "PASS build_signing_time_${board}_$config"
-  else
-    cat "$dir.log"
-    echo "FAIL build_signing_time_${board}_$config"
-    failures=$((failures + 1))
-  fi
-done
+build_app "signing_time_${board}_default" tests/signing-time "$board"
+build_app "signing_time_${board}_p256m" tests/signing-time "$board" -DEXTRA_CONF_FILE=p256m.conf
+# The Zephyr gateway's radio (connectors/ble-gateway/zephyr-radio), a GATT client,
+# builds on native_sim and on the nRF52840 DK, whose UART it relays frames over.
+build_app gateway_native_sim connectors/ble-gateway/zephyr-radio native_sim
+build_app gateway_nrf52840dk connectors/ble-gateway/zephyr-radio nrf52840dk/nrf52840
 
 # The sample (samples/zephyr/lwm2m), which takes IoF from its west.yml as a firmware
 # developer's application does, built on native_sim in a west workspace of its own, so
@@ -186,74 +168,57 @@ done
 # other project links to a checkout instead of being fetched: IoF to this one, so the
 # build takes the change under test and not the tag west.yml pins, and Zephyr's modules
 # to those of $ZEPHYR_BASE's workspace.
-ws="$out/west"
-mkdir -p "$ws/.west"
-cp -R samples/zephyr/lwm2m "$ws/app"
-printf '[manifest]\npath = app\nfile = west.yml\n\n[zephyr]\nbase = zephyr\n' >"$ws/.west/config"
-git clone -q --shared --no-checkout "$ZEPHYR_BASE" "$ws/zephyr"
-git -C "$ws/zephyr" checkout -q --detach "$(git -C "$ZEPHYR_BASE" rev-parse HEAD)"
-git -C "$ws/zephyr" update-ref refs/heads/manifest-rev HEAD
-projects="$(cd "$ws" && west list -f '{name} {path}')"
-while read -r name path; do
-  case $name in
-  manifest | zephyr) continue ;;
-  iof) target=$PWD ;;
-  *) target="$(dirname "$ZEPHYR_BASE")/$path" ;;
-  esac
-  if [ ! -d "$target" ]; then
-    echo "FAIL build_sample_lwm2m: west.yml needs $name, which the Zephyr workspace lacks at $target"
-    exit 1
-  fi
-  mkdir -p "$ws/$(dirname "$path")"
-  ln -s "$target" "$ws/$path"
-done <<<"$projects"
-if { ZEPHYR_BASE="$ws/zephyr" cmake -GNinja -S "$ws/app" -B "$out/sample" -DBOARD=native_sim &&
-  cmake --build "$out/sample"; } >"$out/sample.log" 2>&1; then
-  echo "PASS build_sample_lwm2m"
-else
-  cat "$out/sample.log"
-  echo "FAIL build_sample_lwm2m"
-  failures=$((failures + 1))
-fi
-
-# The Zephyr gateway's radio (connectors/ble-gateway/zephyr-radio), a GATT client,
-# builds on native_sim and on the nRF52840 DK, whose UART it relays frames over.
-for board in native_sim nrf52840dk/nrf52840; do
-  gateway="$out/gateway-${board%%/*}"
-  if { cmake -GNinja -S connectors/ble-gateway/zephyr-radio -B "$gateway" -DBOARD="$board" &&
-    cmake --build "$gateway"; } >"$gateway.log" 2>&1; then
-    echo "PASS build_gateway_${board%%/*}"
-  else
-    cat "$gateway.log"
-    echo "FAIL build_gateway_${board%%/*}"
-    failures=$((failures + 1))
-  fi
-done
+sample() {
+  local ws="$out/west" projects name path target
+  mkdir -p "$ws/.west"
+  cp -R samples/zephyr/lwm2m "$ws/app"
+  printf '[manifest]\npath = app\nfile = west.yml\n\n[zephyr]\nbase = zephyr\n' >"$ws/.west/config"
+  git clone -q --shared --no-checkout "$ZEPHYR_BASE" "$ws/zephyr"
+  git -C "$ws/zephyr" checkout -q --detach "$(git -C "$ZEPHYR_BASE" rev-parse HEAD)"
+  git -C "$ws/zephyr" update-ref refs/heads/manifest-rev HEAD
+  projects="$(cd "$ws" && west list -f '{name} {path}')"
+  while read -r name path; do
+    case $name in
+    manifest | zephyr) continue ;;
+    iof) target=$PWD ;;
+    *) target="$(dirname "$ZEPHYR_BASE")/$path" ;;
+    esac
+    if [ ! -d "$target" ]; then
+      echo "FAIL build_sample_lwm2m: west.yml needs $name, which the Zephyr workspace lacks at $target"
+      return 1
+    fi
+    mkdir -p "$ws/$(dirname "$path")"
+    ln -s "$target" "$ws/$path"
+  done <<<"$projects"
+  ZEPHYR_BASE="$ws/zephyr" app_builds sample_lwm2m "$ws/app" native_sim
+}
+build sample_lwm2m sample
 
 # The gateway has no default for its timeout and sizes: a build without one fails.
-for setting in IOF_GATEWAY_STEP_TIMEOUT_MS IOF_GATEWAY_MAX_FRAME IOF_GATEWAY_RX_BUFFER_SIZE; do
-  name="gateway_no_$setting"
-  conf="$out/$name.conf"
+gateway_without() { # gateway_without <name> <setting>
+  local name=$1 setting=$2 conf="$out/$1.conf"
   sed "/^CONFIG_$setting=/d" connectors/ble-gateway/zephyr-radio/prj.conf >"$conf"
   if cmake -GNinja -S connectors/ble-gateway/zephyr-radio -B "$out/$name" -DBOARD=native_sim -DCONF_FILE="$conf" \
     >"$out/$name.log" 2>&1; then
     echo "FAIL build_$name: built, but should fail"
-    failures=$((failures + 1))
+    return 1
   elif ! grep -qF "Set CONFIG_$setting to a whole number above 0" "$out/$name.log"; then
     cat "$out/$name.log"
     echo "FAIL build_$name: failed without the message"
-    failures=$((failures + 1))
-  else
-    echo "PASS build_$name"
+    return 1
   fi
+  echo "PASS build_$name"
+}
+for setting in IOF_GATEWAY_STEP_TIMEOUT_MS IOF_GATEWAY_MAX_FRAME IOF_GATEWAY_RX_BUFFER_SIZE; do
+  build "gateway_no_$setting" gateway_without "gateway_no_$setting" "$setting"
 done
 
-# must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
-# Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
+# fails <app> <name> <message> <setting to drop or set>... [-- <cmake args>...]
+# Builds the agent library of the test application with its prj.conf less each CONFIG_X
 # named and plus each CONFIG_X=v given, and passes when the build fails with <message>.
-must_fail() {
-  local name=$1 message=$2 dir="$out/$1" conf="$out/$1.conf"
-  shift 2
+fails() {
+  local app=$1 name=$2 message=$3 dir="$out/$2" conf="$out/$2.conf"
+  shift 3
   cp "$app/prj.conf" "$conf"
   while [ $# -gt 0 ] && [ "$1" != -- ]; do
     sed -i "/^${1%%=*}=/d" "$conf"
@@ -264,15 +229,16 @@ must_fail() {
   if { cmake -GNinja -S "$app" -B "$dir" -DBOARD=native_sim -DCONF_FILE="$conf" "$@" &&
     cmake --build "$dir" --target iof; } >"$dir.log" 2>&1; then
     echo "FAIL build_$name: built, but should fail with: $message"
-    failures=$((failures + 1))
+    return 1
   elif ! grep -qF -- "$message" "$dir.log"; then
     echo "FAIL build_$name: failed without: $message"
     cat "$dir.log"
-    failures=$((failures + 1))
-  else
-    echo "PASS build_$name"
+    return 1
   fi
+  echo "PASS build_$name"
 }
+# must_fail <name> <message>...: adds that build of the application $app.
+must_fail() { build "$1" fails "$app" "$@"; }
 
 for setting in IOF_RETAINED_SIZE IOF_RECEIVE_BUFFER_SIZE IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE \
   IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S; do
@@ -322,13 +288,20 @@ must_fail zero_IOF_MQTT_TWIN_DOCUMENT_SIZE \
   CONFIG_IOF_MQTT_TWIN=y CONFIG_IOF_MQTT_TWIN_DOCUMENT_SIZE=0
 # An application with Zephyr's MQTT library that does not turn the transport on needs none
 # of its settings.
-sed '/^CONFIG_IOF_MQTT/d' "$app/prj.conf" >"$out/mqtt_off.conf"
-if { cmake -GNinja -S "$app" -B "$out/mqtt_off" -DBOARD=native_sim -DCONF_FILE="$out/mqtt_off.conf" &&
-  cmake --build "$out/mqtt_off" --target iof; } >"$out/mqtt_off.log" 2>&1; then
-  echo "PASS build_mqtt_library_without_transport"
-else
-  echo "FAIL build_mqtt_library_without_transport"
-  cat "$out/mqtt_off.log"
-  failures=$((failures + 1))
-fi
+mqtt_off() {
+  sed '/^CONFIG_IOF_MQTT/d' agent/ports/zephyr/tests/mqtt/prj.conf >"$out/mqtt_off.conf"
+  if { cmake -GNinja -S agent/ports/zephyr/tests/mqtt -B "$out/mqtt_off" -DBOARD=native_sim -DCONF_FILE="$out/mqtt_off.conf" &&
+    cmake --build "$out/mqtt_off" --target iof; } >"$out/mqtt_off.log" 2>&1; then
+    echo "PASS build_mqtt_library_without_transport"
+  else
+    cat "$out/mqtt_off.log"
+    echo "FAIL build_mqtt_library_without_transport"
+    return 1
+  fi
+}
+build mqtt_library_without_transport mqtt_off
+
+cases="$out/builds"
+mkdir "$cases"
+side_by_side build run_build "${names[@]}"
 [ "$failures" -eq 0 ]

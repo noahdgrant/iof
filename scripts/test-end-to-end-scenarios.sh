@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests which end-to-end tests scripts/checks/end-to-end/run runs: all of them, or those of
-# one scenario with IOF_E2E_SCENARIO, as each shard of CI's End to end job does. The
-# workflow's shards must be the scenarios, and together run what the whole part runs. The
+# the scenarios IOF_E2E_SCENARIO names, as each shard of CI's End to end job does. The
+# workflow's shards must together run each scenario once. The
 # tests themselves are stubbed, so it needs no Zephyr.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -31,8 +31,8 @@ wanted:
 $3"
 }
 
-# only <scenario>: what the part says when it leaves the other scenarios out.
-only() { echo "Only the end-to-end scenario $1 is run: IOF_E2E_SCENARIO names it"; }
+# only <scenarios>: what the part says when it leaves the other scenarios out.
+only() { echo "End-to-end scenarios run, as IOF_E2E_SCENARIO names them: $1"; }
 
 expect "" 0 "test-end-to-end
 test-ble-end-to-end
@@ -56,13 +56,16 @@ expect aws-shadow 0 "$(only aws-shadow)
 test-end-to-end-aws-shadow"
 expect azure-twin 0 "$(only azure-twin)
 test-end-to-end-azure-twin"
-unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow or azure-twin"
+expect "serial lwm2m-1.0" 0 "$(only "serial lwm2m-1.0")
+test-end-to-end 1.0
+test-end-to-end-serial"
+unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO names some of lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow and azure-twin"
 expect zigbee 2 "$unknown"
 
-# CI runs each scenario in a shard of its own, and no other.
-shards="$(sed -n 's/^        scenario: \[\(.*\)\]$/\1/p' .github/workflows/check-end-to-end.yml)"
-[ "$shards" = "lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow, azure-twin" ] ||
-  fail "the shards in .github/workflows/check-end-to-end.yml are '$shards', not the scenarios"
+# CI's shards run each scenario once between them, and no other.
+shards="$(sed -n 's/^            scenarios: //p' .github/workflows/check-end-to-end.yml | tr ' ' '\n' | sort)"
+[ "$shards" = "$(printf '%s\n' lwm2m-1.0 lwm2m-1.1 ble serial mqtt aws-shadow azure-twin | sort)" ] ||
+  fail "the shards in .github/workflows/check-end-to-end.yml do not run each scenario once: $shards"
 
 # Change requests only read the caches, so that they cannot push main's out of the
 # repository's cache: each step of the shards that saves one runs on a push alone, and none
