@@ -280,7 +280,10 @@ async fn a_key_revoked_through_one_copy_is_refused_at_once_by_the_other() {
         .unwrap();
     let path = format!("/v1/keys/{}", connector["id"]);
 
+    let (before, _) = copies.check_in(&copies.served.connector).await;
     copies.change(Method::DELETE, &path, Value::Null).await;
+    // The device's set is still current, so one read would answer the check-in.
+    let (current, _) = copies.check_in(&copies.served.connector).await;
     sqlx::query("DELETE FROM device_sets")
         .execute(&mut *iof_server_test_support::database::connection(&copies.changed.pool).await)
         .await
@@ -300,6 +303,10 @@ async fn a_key_revoked_through_one_copy_is_refused_at_once_by_the_other() {
     let (next, _) = copies.check_in(made["key"].as_str().unwrap()).await;
     let (again, _) = copies.check_in(&copies.served.connector).await;
 
+    assert_eq!(
+        (before, current),
+        (StatusCode::OK, StatusCode::UNAUTHORIZED)
+    );
     assert_eq!((status, kept), (StatusCode::UNAUTHORIZED, 0));
     assert_eq!((next, again), (StatusCode::OK, StatusCode::UNAUTHORIZED));
 }
