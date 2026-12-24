@@ -472,6 +472,65 @@ async fn one_devices_sets_rise_over_many_check_ins_on_two_copies() {
     }
 }
 
+/// IOF-53, IOF-243: a check-in that changes nothing waits for no change under way and for no
+/// other check-in of its device. One that comes while a disable through another copy has not
+/// committed is answered as before it, and one that comes once it has is not. So is one that
+/// comes while the device's newer report is being applied: as before it, then as after.
+#[tokio::test]
+async fn a_check_in_that_changes_nothing_comes_wholly_before_or_after_what_runs_beside_it() {
+    let Some(mut copies) = copies().await else {
+        return;
+    };
+    flags_on(&mut copies, &["f", "g"]).await;
+    let (one, two) = (copies.one.clone(), copies.two.clone());
+    let report = full("d", &["f", "g"]);
+    let first = finished(copies.check_in(&two, "default", "d", Some(report.clone())))
+        .await
+        .unwrap();
+
+    copies
+        .run(&format!(
+            "BEGIN; SELECT pg_advisory_xact_lock({PROJECTS}, hashtext('default'));
+             INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('f', 'a', 1)"
+        ))
+        .await;
+    let during = finished(copies.check_in(&two, "default", "d", Some(report.clone()))).await;
+    copies.run("COMMIT").await;
+    let after = finished(copies.check_in(&two, "default", "d", Some(report.clone())))
+        .await
+        .unwrap();
+
+    assert_eq!(during.as_ref(), Some(&first));
+    assert!(listed_on(&first, "f").unwrap().is_some());
+    assert!(listed_on(&after, "f").unwrap().is_none());
+
+    // The newer report holds the device's turn, and waits here to mark `h` declared.
+    copies
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('h', 1);
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('h', 'all', '', 'on')",
+        )
+        .await;
+    finished(copies.check_in(&two, "default", "d", None)).await;
+    copies
+        .run("BEGIN; SELECT name FROM flags WHERE name = 'h' FOR UPDATE")
+        .await;
+    let newer = numbered(full("d", &["g", "h"]), 2);
+    let applying = copies.check_in(&one, "default", "d", Some(newer.clone()));
+    test_database::waiting_in(&mut copies.test, "flags", 1).await;
+    let beside = finished(copies.check_in(&two, "default", "d", None)).await;
+    copies.run("ROLLBACK").await;
+    let applied = finished(applying).await;
+    let late = finished(copies.check_in(&two, "default", "d", None)).await;
+
+    assert!(
+        listed_on(&beside.unwrap(), "h").unwrap().is_none(),
+        "{newer:?}"
+    );
+    assert!(listed_on(applied.as_ref().unwrap(), "h").unwrap().is_some());
+    assert_eq!(late, applied);
+}
+
 /// A backup whose last set number is `ahead` of the clock, restored over the copies'
 /// database once they are stopped: the restore's outcome, the database and the signer.
 async fn restored_ahead(

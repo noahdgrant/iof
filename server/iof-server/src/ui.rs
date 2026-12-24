@@ -248,7 +248,7 @@ impl Ui {
     async fn find_session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Unanswered> {
         let token = cookie_value(headers, SESSION).ok_or(Unanswered::SignedOut)?;
         // It only reads, with no turn, on a connection for authentication: beside the
-        // requests, so it waits for no change and no check-in.
+        // requests, so it waits for no change or check-in to be served.
         let mut tries = self.pool.authentication_tries();
         loop {
             let mut connection = self.pool.authenticating().await.map_err(failed)?;

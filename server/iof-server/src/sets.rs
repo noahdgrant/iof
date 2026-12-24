@@ -13,22 +13,23 @@
 //! `design/protocol/decisions/2026-12-09-flag-identifiers.md` and
 //! `requirements/iof/decisions/2026-12-16-dotted-versions.md`.
 
-use std::collections::HashSet;
-
 use sha2::{Digest, Sha256};
-use sqlx::{AnyConnection, Row};
+use sqlx::AnyConnection;
 
 use iof_protocol::flag_set::{self, FlagSet, Protocol};
-use iof_protocol::report::{RefusalReason, Report};
+use iof_protocol::report::Report;
+
+mod unchanged;
 
 use crate::connector_fields;
-use crate::database::{self, Bit, Budget, Pool, Turn, Uncommitted, is_deadlock, is_postgres};
+use crate::database::{self, Budget, Pool, Turn, Uncommitted, is_deadlock, is_postgres};
+use crate::device_state::{self, DeviceState, Stored};
 use crate::field_source::{self, Answer, Call};
 use crate::last_check_ins::LastCheckIns;
 use crate::made_groups::{self, Through};
 use crate::plugins::{FieldSource, Plugins};
-use crate::project_settings::{Own, ProjectSettings};
-use crate::reports::{self, ApplyError, Device};
+use crate::project_settings::ProjectSettings;
+use crate::reports::{self, ApplyError};
 use crate::resolve::{Inputs, Resolution, group_setting_for, resolve, setting_for};
 use crate::signer::Signer;
 
@@ -66,19 +67,6 @@ impl From<sqlx::Error> for CheckInError {
     }
 }
 
-/// The last set built for a device.
-struct Stored {
-    number: i64,
-    /// The hash of the set as built, numbered 0: see `content_hash`.
-    content_hash: Vec<u8>,
-    bytes: Vec<u8>,
-    key_id: i64,
-    /// Refused for a reason other than its signature. A refusal on signature names set 0,
-    /// which anyone who can write to the device link can cause, so it does not stop the
-    /// set being offered.
-    refused: bool,
-}
-
 /// The hash `device_sets` keeps of a set: SHA-256 of its payload numbered 0, in the
 /// protocol version it was built in. The request for a full report is in it, so comparing the hashes of the same content with and
 /// without the request tells both whether the content changed and whether the stored set
@@ -102,25 +90,75 @@ fn earlier(protocol: Protocol) -> &'static [Protocol] {
     }
 }
 
-impl Stored {
-    /// Whether the device reported its keys and they leave out the one this set is signed
+impl DeviceState {
+    /// Whether the device reported its keys and they leave out the one `set` is signed
     /// with, so it would refuse the set on signature (IOF-135).
-    fn signed_with_a_key_not_held(&self, device: &Device) -> bool {
-        device
-            .key_ids
+    fn lacks_the_key_of(&self, set: &Stored) -> bool {
+        self.key_ids
             .as_ref()
-            .is_some_and(|held| !held.iter().any(|&id| id as i64 == self.key_id))
+            .is_some_and(|held| !held.iter().any(|&id| id as i64 == set.key_id))
+    }
+
+    fn holds(&self, set: &Stored) -> bool {
+        self.held_set == Some(set.number as u64)
+    }
+
+    /// The set to return: the stored one, unless the device reported holding or refusing
+    /// it, or it is signed with a key the device does not hold.
+    fn offered(self) -> Option<Vec<u8>> {
+        let sendable = self
+            .set
+            .as_ref()
+            .is_some_and(|set| !self.holds(set) && !set.refused() && !self.lacks_the_key_of(set));
+        self.set.filter(|_| sendable).map(|set| set.bytes)
+    }
+
+    /// Whether the last set built for the device is still the one it needs, where a set
+    /// built now would be `wanted`, numbered 0.
+    fn is_current(&self, wanted: &FlagSet) -> bool {
+        let Some(stored) = &self.set else {
+            return false;
+        };
+        let protocol = wanted.protocol;
+        // The stored set has this content if it is it in the device's version, or in an
+        // earlier one, which the device's agent reads too: one that now reads identifiers,
+        // or range ends of any length, needs no message for that alone (IOF-19). Not so
+        // once it refused the earlier set, as the same flags by identifier, or with ends
+        // that are not padded, take fewer bytes.
+        let has_content = |full_report| {
+            stored.content_hash == content_hash(wanted, protocol, full_report)
+                || !stored.refused()
+                    && earlier(protocol).iter().any(|&earlier| {
+                        stored.content_hash == content_hash(wanted, earlier, full_report)
+                    })
+        };
+        let has_wanted = if wanted.full_report {
+            // The stored set delivers the request until the device holds it. A refused
+            // set is not built again with the same content, which would be refused
+            // again: the request waits for the next set the content needs.
+            has_content(true) && !self.holds(stored)
+        } else {
+            // Without a request, a stored set that asks for one is still current: the
+            // device's next full report answers it at no cost.
+            has_content(false) || has_content(true)
+        };
+        // An offered set signed with a key the device does not hold is signed again. A
+        // set refused for its content is not: it would be refused again whatever the key.
+        has_wanted && (stored.refused() || !self.lacks_the_key_of(stored))
     }
 }
 
-/// The set to return: the stored one, unless the device reported holding or refusing it,
-/// or it is signed with a key the device does not hold.
-fn offered(stored: Option<Stored>, device: &Device) -> Option<Vec<u8>> {
-    stored.and_then(|stored| {
-        let held = device.held_set == Some(stored.number as u64);
-        let sendable = !held && !stored.refused && !stored.signed_with_a_key_not_held(device);
-        sendable.then_some(stored.bytes)
-    })
+/// The set the device needs by `settings`, numbered 0.
+fn wanted(settings: &ProjectSettings, device: &DeviceState) -> FlagSet {
+    let (flags, disabled) = content(settings, device);
+    FlagSet {
+        protocol: device.protocol,
+        device_id: device.id.clone(),
+        number: 0,
+        flags,
+        disabled,
+        full_report: device.full_report_requested,
+    }
 }
 
 /// A set to sign: decided and numbered, with no signature yet.
@@ -248,14 +286,46 @@ async fn serve(
     plugins: Option<&Plugins>,
     signer: Option<&Signer>,
     (project, device_id): (&str, &str),
-    mut given: Given<'_>,
+    given: Given<'_>,
     now: i64,
     committed: &mut bool,
 ) -> Result<Option<Vec<u8>>, Failed> {
-    let mut supplying = match plugins {
+    // Counted before the first wait for the database, as `Calls::begin` asks.
+    let supplying = match plugins {
         Some(plugins) => Supplying::Ask(plugins.calls().begin(device_id, now)),
         None => Supplying::Done,
     };
+    match unchanged::answer(database, plugins.is_some(), project, device_id, given, now).await {
+        Ok(Some(unchanged)) => return Ok(unchanged.set),
+        Err(error) if database::ran_out(&error) => return Err(Failed::OutOfTime),
+        // Any other failure says nothing of the check-in, which is served in full.
+        Ok(None) | Err(_) => {}
+    }
+    in_full(
+        database,
+        plugins,
+        signer,
+        (project, device_id),
+        given,
+        supplying,
+        now,
+        committed,
+    )
+    .await
+}
+
+/// Serves a check-in, whatever it changes, as [`serve`] does.
+#[allow(clippy::too_many_arguments)]
+async fn in_full(
+    database: &Pool,
+    plugins: Option<&Plugins>,
+    signer: Option<&Signer>,
+    (project, device_id): (&str, &str),
+    mut given: Given<'_>,
+    mut supplying: Supplying,
+    now: i64,
+    committed: &mut bool,
+) -> Result<Option<Vec<u8>>, Failed> {
     let mut attempt = 1;
     let mut deadlocked = false;
     loop {
@@ -282,7 +352,7 @@ async fn serve(
         *committed = true;
         // The key was the project's as the check-in began to be applied.
         given.key = None;
-        let Some((stored, device, pending, signed)) = decided else {
+        let Some((device, pending, signed)) = decided else {
             // The database is let go while the field source answers.
             let asking = std::mem::replace(&mut supplying, Supplying::Done);
             if let (Supplying::Asking(source, question, call), Some(plugins)) = (asking, plugins) {
@@ -295,7 +365,7 @@ async fn serve(
             return Ok(Some(signed));
         }
         let Some(pending) = pending else {
-            return Ok(offered(stored, &device));
+            return Ok(device.offered());
         };
         let signed = match signer {
             Some(signer) => sign(signer, &pending).await,
@@ -317,9 +387,10 @@ async fn serve(
             database::commit(transaction).await?;
             return Ok(Some(signed.0));
         }
-        let stored = self::stored(&mut transaction, project, device_id).await?;
-        let overtaken = stored
+        let device = device_state::read(&mut transaction, project, device_id).await?;
+        let overtaken = device
             .as_ref()
+            .and_then(|device| device.set.as_ref())
             .is_some_and(|stored| stored.number > pending.set.number as i64);
         if !overtaken && attempt < ATTEMPTS {
             // A flag was frozen after this set was decided, so it may turn the flag on for a
@@ -328,11 +399,8 @@ async fn serve(
             continue;
         }
         // Another check-in decided later and stored its set: offer that one.
-        let device = reports::device(&mut transaction, project, device_id)
-            .await
-            .map_err(CheckInError::Database)?;
         database::commit(transaction).await?;
-        return Ok(device.and_then(|device| offered(stored, &device)));
+        return Ok(device.and_then(DeviceState::offered));
     }
 }
 
@@ -435,11 +503,11 @@ impl From<ApplyError> for Failed {
 
 /// The decision of a check-in, as `decide` gives it, and the new set when it was signed
 /// and stored in the transaction that decided it.
-type Decision = Option<(Option<Stored>, Device, Option<Pending>, Option<Vec<u8>>)>;
+type Decision = Option<(DeviceState, Option<Pending>, Option<Vec<u8>>)>;
 
 /// Applies the report and decides, in one transaction, whether the device needs a new
-/// set. Returns the stored set, the device's record, and the set to sign if one is
-/// needed, numbered. A stored set signed with a key the device does not hold is built
+/// set. Returns the device with its stored set, and the set to sign if one is needed,
+/// numbered. A stored set signed with a key the device does not hold is built
 /// again, so it is signed with one the device holds.
 ///
 /// A set a key file signs is signed and stored in the transaction that decides it: signing
@@ -558,60 +626,17 @@ async fn decide(
             .await?;
         }
     }
-    if settings.makes_groups
+    if !settings.group_fields.is_empty()
         && made_groups::make(&mut transaction, project, device_id, given.through, now).await?
         && let Some(after) = remembered.current(&mut transaction, project).await?
     {
         settings = after;
     }
-    let device = reports::device(&mut transaction, project, device_id)
-        .await
-        .map_err(CheckInError::Database)?
+    let device = device_state::read(&mut transaction, project, device_id)
+        .await?
         .expect("apply creates the device");
-    let protocol = Protocol::of_reported(device.protocol_version);
-    let own = Own::read(&mut transaction, project, device_id).await?;
-    let (flags, disabled) = content(&settings, &own, &device, protocol);
-    let requested = device.full_report_requested;
-    let mut set = FlagSet {
-        protocol,
-        device_id: device_id.to_owned(),
-        number: 0,
-        flags,
-        disabled,
-        full_report: requested,
-    };
-    let carrying = content_hash(&set, protocol, true);
-    let without = content_hash(&set, protocol, false);
-    let stored = stored(&mut transaction, project, device_id).await?;
-    let unchanged = stored.as_ref().is_some_and(|stored| {
-        // The stored set has this content if it is it in the device's version, or in an
-        // earlier one, which the device's agent reads too: one that now reads identifiers,
-        // or range ends of any length, needs no message for that alone (IOF-19). Not so
-        // once it refused the earlier set, as the same flags by identifier, or with ends
-        // that are not padded, take fewer bytes.
-        let has_content = |full_report| {
-            stored.content_hash == content_hash(&set, protocol, full_report)
-                || !stored.refused
-                    && earlier(protocol).iter().any(|&earlier| {
-                        stored.content_hash == content_hash(&set, earlier, full_report)
-                    })
-        };
-        // An offered set signed with a key the device does not hold is signed again. A
-        // set refused for its content is not: it would be refused again whatever the key.
-        let unchanged_content = if requested {
-            // The stored set delivers the request until the device holds it. A refused
-            // set is not built again with the same content, which would be refused
-            // again: the request waits for the next set the content needs.
-            let held = device.held_set == Some(stored.number as u64);
-            has_content(true) && !held
-        } else {
-            // Without a request, a stored set that asks for one is still current: the
-            // device's next full report answers it at no cost.
-            has_content(true) || has_content(false)
-        };
-        unchanged_content && (stored.refused || !stored.signed_with_a_key_not_held(&device))
-    });
-    let pending = if unchanged {
+    let mut set = wanted(&settings, &device);
+    let pending = if device.is_current(&set) {
         None
     } else {
         // Taken while the device's turn and the project's are held, so a later
@@ -619,10 +644,11 @@ async fn decide(
         // project's turn alone, falls between the numbers of the sets decided before and
         // after it.
         let number = next_number(&mut transaction, now).await?;
+        let hash = content_hash(&set, set.protocol, set.full_report);
         set.number = number as u64;
         Some(Pending {
             set,
-            hash: if requested { carrying } else { without },
+            hash,
             key_ids: device.key_ids.clone(),
         })
     };
@@ -637,7 +663,7 @@ async fn decide(
     if !answer_stored {
         *supplying = Supplying::Done;
     }
-    Ok(Some((stored, device, pending, signed_here)))
+    Ok(Some((device, pending, signed_here)))
 }
 
 /// The next set number. On PostgreSQL it comes from the sequence `set_numbers`, which
@@ -714,58 +740,26 @@ async fn store(
     Ok(done.rows_affected() == 1)
 }
 
-async fn stored(
-    connection: &mut AnyConnection,
-    project: &str,
-    device_id: &str,
-) -> Result<Option<Stored>, CheckInError> {
-    let row = sqlx::query(
-        "SELECT number, content_hash, bytes, key_id,
-             refusal_reason IS NOT NULL AND refusal_reason <> $1 AS refused
-         FROM device_sets WHERE project = $2 AND device_id = $3",
-    )
-    .bind(reports::refusal_text(RefusalReason::Signature))
-    .bind(project)
-    .bind(device_id)
-    .fetch_optional(connection)
-    .await?;
-    Ok(row.map(|row| Stored {
-        number: row.get("number"),
-        content_hash: row.get("content_hash"),
-        bytes: row.get("bytes"),
-        key_id: row.get("key_id"),
-        refused: row.get::<Bit, _>("refused").0,
-    }))
-}
-
 /// The desired content of the device's set: the flags listed on, ordered by name, and
 /// the names of disabled flags. Only flags the device declared and IoF has are resolved.
 /// A flag whose firmware limits an agent of `protocol` can't be told is left out, which
 /// keeps it off there (IOF-98).
 ///
-/// It reads nothing: `settings` is the project's part, `own` and `device` the device's.
-fn content(
-    settings: &ProjectSettings,
-    own: &Own,
-    device: &Device,
-    protocol: Protocol,
-) -> (Vec<flag_set::Flag>, Vec<String>) {
-    let declared: HashSet<&str> = device
-        .declared
-        .iter()
-        .flatten()
-        .map(|flag| flag.name.as_str())
-        .collect();
+/// It reads nothing: `settings` is the project's part and `device` the device's.
+fn content(settings: &ProjectSettings, device: &DeviceState) -> (Vec<flag_set::Flag>, Vec<String>) {
+    let own = &device.own;
+    let protocol = device.protocol;
     let holding = settings.holding(own, device.firmware_version.as_deref());
     let standing = settings.excluded(&holding);
     let mut on = Vec::new();
     let mut disabled = Vec::new();
     for flag in &settings.flags {
         let name = &flag.name;
-        if !declared.contains(name.as_str()) {
+        if !device.declared.contains(name) {
             continue;
         }
-        let reported = device.flags.iter().find(|reported| reported.name == *name);
+        // The retry of its revert, if there is one.
+        let reverted = own.reverted.get(name).copied();
         let set_to = |value: &String| setting_for(value, name, &device.id);
         let inputs = Inputs {
             declared: true,
@@ -773,10 +767,10 @@ fn content(
             closed: flag.closed,
             disabled: flag.disabled,
             missing_field: settings.missing_field(flag, own),
-            frozen: own.frozen(flag),
+            frozen: ProjectSettings::kept(flag, own),
             hardware_limits: flag.hardware.clone(),
             hardware_revision: device.hardware_revision.clone(),
-            reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
+            reverted_without_retry: reverted == Some(None),
             device_setting: own.settings.get(name).map(set_to),
             group_settings: flag
                 .groups
@@ -795,7 +789,7 @@ fn content(
         } else if resolution.listed_on() && protocol.carries(&flag.firmware) {
             on.push(flag_set::Flag {
                 limits: flag.firmware.clone(),
-                retry: reported.and_then(|flag| flag.retry),
+                retry: reverted.flatten(),
                 name: name.clone(),
             });
         }

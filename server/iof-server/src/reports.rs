@@ -209,10 +209,7 @@ pub(crate) async fn apply_in(
             Outcome::NoReport
         }
         Some(report) => {
-            // Decoded reports differ in this text exactly when they differ, and one is
-            // only compared with the last, so a change of format after an upgrade costs
-            // one report applied again.
-            let digest = Sha256::digest(format!("{report:?}")).to_vec();
+            let digest = digest(report);
             if last_digest.as_ref() == Some(&digest) {
                 transaction.commit().await?;
                 return Ok(applied(Outcome::Ignored));
@@ -292,6 +289,13 @@ pub(crate) async fn apply_in(
     };
     transaction.commit().await?;
     Ok(applied(outcome))
+}
+
+/// What a device's record keeps of `report` to tell whether the next repeats it. Decoded
+/// reports differ in this text exactly when they differ, and one is only compared with the
+/// last, so a change of format after an upgrade costs one report applied again.
+pub(crate) fn digest(report: &Report) -> Vec<u8> {
+    Sha256::digest(format!("{report:?}")).to_vec()
 }
 
 /// What a device's record says of its last report: its sequence number, the set it held, its
