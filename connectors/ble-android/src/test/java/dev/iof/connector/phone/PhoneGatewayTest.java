@@ -497,6 +497,18 @@ class PhoneGatewayTest {
     }
 
     @Test
+    void callsOneAfterAnotherUseOneConnection() throws Exception {
+        iof.keepingConnections().answer(503, "{\"error\":\"busy\"}").answer(400, "{\"error\":\"malformed\"}").set(7);
+        PhoneGateway gateway = new PhoneGateway(settings(iof.url()).attempts(2).build(), store, clock);
+
+        gateway.contact(new EmulatedDevice("dev-1").connect());
+        gateway.contact(new EmulatedDevice("dev-2").connect());
+
+        assertEquals(3, iof.calls().size());
+        assertEquals(1, iof.calls().stream().map(call -> call.port).distinct().count());
+    }
+
+    @Test
     // Without the read timeout the call never returns, and no interrupt ends a socket read.
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void aCallThatGetsNoAnswerIsTriedAgain() throws Exception {

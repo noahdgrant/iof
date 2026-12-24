@@ -27,10 +27,13 @@ final class StubIof implements AutoCloseable {
         final String path;
         final String authorization;
         final String body;
+        /** The connection it came on, by the client's port. */
+        final int port;
         /** When the call arrived, by {@link System#nanoTime}. */
         final long at = System.nanoTime();
 
-        Call(String path, String authorization, String body) {
+        Call(String path, String authorization, String body, int port) {
+            this.port = port;
             this.path = path;
             this.authorization = authorization;
             this.body = body;
@@ -46,6 +49,7 @@ final class StubIof implements AutoCloseable {
     /** A thread per call, so a stalled one does not hold up the next. */
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private final CountDownLatch closed = new CountDownLatch(1);
+    private volatile boolean keepsConnections;
     private URI location;
     private final Deque<Object[]> answers = new ArrayDeque<>();
     private final List<Call> calls = new ArrayList<>();
@@ -59,7 +63,8 @@ final class StubIof implements AutoCloseable {
                 calls.add(new Call(
                         exchange.getRequestURI().getRawPath(),
                         exchange.getRequestHeaders().getFirst("Authorization"),
-                        body));
+                        body,
+                        exchange.getRemoteAddress().getPort()));
                 answer = answers.size() > 1 ? answers.poll() : answers.peek();
                 if (location != null) {
                     exchange.getResponseHeaders().set("Location", location + exchange.getRequestURI().getRawPath());
@@ -78,7 +83,9 @@ final class StubIof implements AutoCloseable {
             }
             // A client reusing a connection can find the server has dropped it, which fails a
             // call the test queued an answer for.
-            exchange.getResponseHeaders().set("Connection", "close");
+            if (!keepsConnections) {
+                exchange.getResponseHeaders().set("Connection", "close");
+            }
             if (answer.length > 2) {
                 exchange.getResponseHeaders().set("Retry-After", (String) answer[2]);
             }
@@ -94,6 +101,12 @@ final class StubIof implements AutoCloseable {
 
     URI url() {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+    }
+
+    /** Leaves each connection open after its answer, as IoF does. */
+    StubIof keepingConnections() {
+        keepsConnections = true;
+        return this;
     }
 
     /** Queues an answer; the last one queued answers every call after it. */

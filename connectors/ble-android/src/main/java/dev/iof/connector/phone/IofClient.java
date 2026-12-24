@@ -137,6 +137,8 @@ final class IofClient {
     /** One call. An {@link IOException} is a failure worth repeating. */
     private Answer call(String url, byte[] body) throws IOException, NoAnswer {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        // An answer read to its end leaves the connection open for the next call to use.
+        boolean readToItsEnd = false;
         try {
             // The key goes to IoF's URL and nowhere else.
             connection.setInstanceFollowRedirects(false);
@@ -151,10 +153,19 @@ final class IofClient {
                 out.write(body);
             }
             int status = connection.getResponseCode();
-            if (status == 200) {
-                try (InputStream in = connection.getInputStream()) {
-                    return accepted(read(in));
+            byte[] answer;
+            try (InputStream in = status < 400 ? connection.getInputStream() : connection.getErrorStream()) {
+                answer = in == null ? new byte[0] : read(in);
+                readToItsEnd = true;
+            } catch (IOException e) {
+                // The status alone says what to do with any other answer.
+                if (status == 200) {
+                    throw e;
                 }
+                answer = new byte[0];
+            }
+            if (status == 200) {
+                return accepted(answer);
             }
             if (status == 400) {
                 LOG.warning("IoF refused the report");
@@ -174,7 +185,9 @@ final class IofClient {
             LOG.severe(halted);
             throw new NoAnswer(halted, false);
         } finally {
-            connection.disconnect();
+            if (!readToItsEnd) {
+                connection.disconnect();
+            }
         }
     }
 

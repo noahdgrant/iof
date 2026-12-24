@@ -14,10 +14,10 @@ import collections
 import http.client
 import json
 import os
+import selectors
 import socketserver
 import sys
 import threading
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -41,11 +41,115 @@ def device_fields(device_id):
     return None
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuses redirects, so the connector key goes to IoF's URL and nowhere else."""
+class _Http:
+    """Calls IoF over connections it keeps open and uses again, one for each call under way
+    at once. It follows no redirect, so the connector key goes to IoF's URL and nowhere else.
+    It goes through the proxy the environment names, such as in HTTPS_PROXY."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+    def __init__(self, url, timeout_s):
+        self._url = urllib.parse.urlsplit(url)
+        self._timeout_s = timeout_s
+        self._lock = threading.Lock()
+        # The connections no call is using, the one used last at the end.
+        self._idle = []
+        self._closed = False
+
+    def post(self, path, body, headers):
+        """Returns the answer's status, headers and body."""
+        kept = self._take()
+        if kept is not None:
+            try:
+                return self._post_on(kept, path, body, headers)
+            except ConnectionError:
+                # The server closed it as the call was made. Sending again is safe: IoF
+                # knows a report it has seen.
+                pass
+        return self._post_on(self._new(), path, body, headers)
+
+    def _post_on(self, connection, path, body, headers):
+        try:
+            connection.request("POST", self._target(path), body,
+                               {**headers, **self._proxy_headers()})
+            with connection.getresponse() as response:
+                answer = response.status, response.headers, response.read()
+        except BaseException:
+            connection.close()
+            raise
+        self._keep(connection)
+        return answer
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            idle, self._idle = self._idle, []
+        for connection in idle:
+            connection.close()
+
+    def _take(self):
+        """An idle connection the server has not closed, or None."""
+        with self._lock:
+            self._drop_closed()
+            return self._idle.pop() if self._idle else None
+
+    def _keep(self, connection):
+        with self._lock:
+            # http.client has closed it when the server said it would.
+            if connection.sock is not None and not self._closed:
+                self._drop_closed()
+                self._idle.append(connection)
+                return
+        connection.close()
+
+    def _drop_closed(self):
+        """Closes the idle connections the server has closed, so they do not add up. Nothing
+        is due on an idle connection, so one with something to read has ended."""
+        if not self._idle:
+            return
+        with selectors.DefaultSelector() as selector:
+            for connection in self._idle:
+                selector.register(connection.sock, selectors.EVENT_READ, connection)
+            ended = [key.data for key, _ in selector.select(0)]
+        for connection in ended:
+            self._idle.remove(connection)
+            connection.close()
+
+    def _proxy(self):
+        """The proxy for IoF's URL, or None."""
+        if urllib.request.proxy_bypass(self._url.netloc.rpartition("@")[2]):
+            return None
+        proxy = urllib.request.getproxies().get(self._url.scheme)
+        if not proxy:
+            return None
+        return urllib.parse.urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+
+    def _new(self):
+        kinds = {"http": http.client.HTTPConnection, "https": http.client.HTTPSConnection}
+        if self._url.scheme not in kinds or not self._url.hostname:
+            raise ValueError("IoF's URL is not an http:// or https:// URL")
+        proxy = self._proxy()
+        to = proxy or self._url
+        connection = kinds[self._url.scheme](to.hostname, to.port, timeout=self._timeout_s)
+        if proxy and self._url.scheme == "https":
+            connection.set_tunnel(self._url.hostname, self._url.port, _proxy_authorization(proxy))
+        return connection
+
+    def _target(self, path):
+        """What the request line names: a proxy of plain HTTP is given the whole URL."""
+        path = self._url.path + path
+        if self._url.scheme == "http" and self._proxy():
+            return f"http://{self._url.netloc.rpartition('@')[2]}{path}"
+        return path
+
+    def _proxy_headers(self):
+        proxy = self._proxy() if self._url.scheme == "http" else None
+        return _proxy_authorization(proxy) if proxy else {}
+
+
+def _proxy_authorization(proxy):
+    if proxy.username is None:
+        return {}
+    user = f"{urllib.parse.unquote(proxy.username)}:{urllib.parse.unquote(proxy.password or '')}"
+    return {"Proxy-Authorization": f"Basic {base64.b64encode(user.encode()).decode()}"}
 
 
 class Connector:
@@ -58,14 +162,12 @@ class Connector:
 
     def __init__(self, iof_url, connector_key, retry_s, retry_max_s, timeout_s, deliver,
                  fields=device_fields):
-        self._iof_url = iof_url.rstrip("/")
         self._key = connector_key
         self._retry_s = retry_s
         self._retry_max_s = retry_max_s
-        self._timeout_s = timeout_s
         self._deliver = deliver
         self._fields = fields
-        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._http = _Http(iof_url.rstrip("/"), timeout_s)
         self._lock = threading.Lock()
         self._queues = {}
         self._stopped = threading.Event()
@@ -93,6 +195,7 @@ class Connector:
 
     def stop(self):
         self._stopped.set()
+        self._http.close()
 
     def _run(self, device_id, items):
         """Makes one device's calls in order, and ends when its queue is empty so that a
@@ -140,33 +243,18 @@ class Connector:
         """Makes one check-in call. Returns ("set", bytes), ("nothing", None),
         ("refusal", None), ("halt", None) or ("retry", the seconds the answer's
         Retry-After gives, or None)."""
-        url = (
-            f"{self._iof_url}/connector/v1/devices/"
-            f"{urllib.parse.quote(device_id, safe='')}/check-ins"
-        )
+        path = f"/connector/v1/devices/{urllib.parse.quote(device_id, safe='')}/check-ins"
         body = {} if report is None else {"report": base64.b64encode(report).decode()}
         fields = self._fields_of(device_id)
         if fields is not None:
             body["fields"] = fields
-        request = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode(),
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {self._key}",
-                "Content-Type": "application/json",
-            },
-        )
+        headers = {
+            "Authorization": f"Bearer {self._key}",
+            "Content-Type": "application/json",
+        }
         try:
-            try:
-                with self._opener.open(request, timeout=self._timeout_s) as response:
-                    status, answer = response.status, response.read()
-                    after_s = retry_after_s(response.headers)
-            except urllib.error.HTTPError as error:
-                # The error answer's body is read here too, so a drop while reading it is a retry.
-                with error:
-                    status, answer = error.code, error.read()
-                    after_s = retry_after_s(error.headers)
+            status, answered, answer = self._http.post(path, json.dumps(body).encode(), headers)
+            after_s = retry_after_s(answered)
         except (OSError, http.client.HTTPException) as error:
             log(f"device {device_id!r}: IoF did not answer ({error})")
             return "retry", None
