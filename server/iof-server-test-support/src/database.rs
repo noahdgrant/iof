@@ -238,6 +238,7 @@ pub async fn waiting_in(holder: &mut sqlx::AnyConnection, table: &str, count: i6
             .unwrap();
             panic!("{waiting} wait for {table:?}, not {count}: {activity:#?}");
         }
+        // pause: PostgreSQL tells nobody who comes to wait.
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }

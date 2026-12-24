@@ -621,6 +621,7 @@ fn wait_until_ready_is(server: &Server, status: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while health(server, "ready") != status {
         assert!(Instant::now() < deadline, "never answered {status}");
+        // pause: the server tells nobody when its health changes.
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -716,6 +717,7 @@ fn a_server_that_is_only_busy_says_it_can_serve() {
         assert_eq!(health(&server, "ready"), YES);
         assert_eq!(health(&server, "live"), YES);
         asked += 1;
+        // pause: the pace of a health check.
         std::thread::sleep(Duration::from_millis(20));
     }
 
@@ -801,6 +803,7 @@ fn a_server_told_to_stop_finishes_the_request_under_way() {
         let deadline = Instant::now() + Duration::from_secs(20);
         while TcpStream::connect(server.address).is_ok() {
             assert!(Instant::now() < deadline, "{signal}: it takes connections");
+            // pause: the server does not say when its listener closes.
             std::thread::sleep(Duration::from_millis(10));
         }
         let measured = exchange(
@@ -856,6 +859,7 @@ fn a_server_told_to_stop_writes_the_last_check_in_times_it_holds() {
     };
     check_in();
     let first = stored_check_in(&workspace.path("iof.db"));
+    // pause: so that the clock tells the two check-ins apart.
     std::thread::sleep(Duration::from_millis(20));
 
     let second = iof_server::api::system_time();
@@ -1612,6 +1616,7 @@ fn a_known_devices_last_check_in_is_written_within_seconds() {
     for _ in 0..2 {
         let answer = exchange(TcpStream::connect(server.address).unwrap(), &check_in);
         assert_eq!(status_line(&answer), "HTTP/1.1 200 OK");
+        // pause: so that the clock tells the two check-ins apart.
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 
@@ -1622,6 +1627,7 @@ fn a_known_devices_last_check_in_is_written_within_seconds() {
             break;
         }
         assert!(started.elapsed().as_secs() < 60, "the time was not written");
+        // pause: the database tells nobody when it is written.
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }

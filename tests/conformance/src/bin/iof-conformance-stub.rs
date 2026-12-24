@@ -289,6 +289,7 @@ async fn check_in(iof: &Iof, device_id: &str, report: Option<&[u8]>) -> Option<R
         eprintln!(
             "iof-conformance-stub: check-in for {device_id} failed ({failure}); trying again"
         );
+        // pause: how late the answer is to come, as the case says.
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(Duration::from_secs(1));
     }

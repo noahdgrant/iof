@@ -44,11 +44,7 @@ def let_go(app, held):
 
 
 def waits_for(app, held, number):
-    for _ in range(500):
-        if len(held) >= number:
-            return
-        app.page.wait_for_timeout(20)
-    raise AssertionError(f"{len(held)} requests for counts, not {number}")
+    app.until(lambda: len(held) >= number, f"{number} requests for counts")
 
 
 def test_each_flag_shows_its_devices_and_last_change_from_one_read_of_the_page(app, seeded):
@@ -169,10 +165,7 @@ def test_counts_nobody_waits_for_any_more_are_given_up(app, seeded):
     app.page.get_by_label("Search").fill("new")
     waits_for(app, held, 2)
 
-    for _ in range(100):
-        if given_up:
-            break
-        app.page.wait_for_timeout(20)
+    app.until(lambda: given_up, "a request for counts given up")
     assert [request.failure for request in given_up] == ["net::ERR_ABORTED"]
     let_go(app, held)
     expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 on trial")

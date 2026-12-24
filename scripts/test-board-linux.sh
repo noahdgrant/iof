@@ -82,6 +82,7 @@ retained="/run/iof-board-linux.retained"
 
 # later <command>: has the Pi run a command in two seconds, detached, so ssh returns before
 # the command takes the board down.
+# pause: nothing tells the Pi that ssh has returned.
 later() { on_pi "sudo sh -c '(sleep 2; $1) >/dev/null 2>&1 </dev/null &'"; }
 # on_pi <command>: runs a command on the Pi.
 on_pi() { ssh "$pi" "$1"; }
@@ -90,6 +91,7 @@ boot_id() { on_pi "cat /proc/sys/kernel/random/boot_id" 2>/dev/null; }
 wait_reboot() {
   local waited=0 now
   while [ "$waited" -lt "$boot_limit" ]; do
+    # pause: a board that starts tells nobody.
     sleep 5
     waited=$((waited + 5))
     now="$(ssh -o ConnectTimeout=3 -o BatchMode=yes "$pi" "cat /proc/sys/kernel/random/boot_id" 2>/dev/null || true)"
@@ -106,10 +108,17 @@ hold() {
   local i
   for i in $(seq 30); do
     on_pi "grep -q READY '$remote/hold.log'" 2>/dev/null && return 0
+    # pause: before ssh asks again.
     sleep 1
   done
   on_pi "cat '$remote/hold.log'" >&2 || true
   return 1
+}
+# end <signal>: sends the program the signal, and gives it a moment to end.
+end() {
+  on_pi "sudo pkill -$1 -f '^$prog'"
+  # pause: a process tells no other shell when it ends.
+  sleep 1
 }
 # query <unknown>: starts the agent again and prints "on" or "off".
 query() {
@@ -134,17 +143,17 @@ run_case() {
   case $name in
   kill)
     hold crash || fail "kill: the program did not start"
-    on_pi "sudo pkill -9 -f '^$prog'"; sleep 1
+    end 9
     verdict kill off "$(query crash)" "a process that died abnormally, IOF-153"
     ;;
   clean-exit)
     hold crash || fail "clean-exit: the program did not start"
-    on_pi "sudo pkill -TERM -f '^$prog'"; sleep 1
+    end TERM
     verdict clean-exit on "$(query crash)" "a clean shutdown, IOF-154"
     ;;
   clean-reboot)
     hold crash || fail "clean-reboot: the program did not start"
-    on_pi "sudo pkill -TERM -f '^$prog'"; sleep 1
+    end TERM
     local old; old="$(boot_id)"
     later "reboot"
     wait_reboot "$old" || fail "clean-reboot: the board did not come back"

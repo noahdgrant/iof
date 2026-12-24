@@ -2,6 +2,7 @@
 //! (IOF-269 to IOF-274). See `design/freezing.md`.
 
 use iof_server_test_support::database as test_database;
+use iof_server_test_support::wait::{Asked, until};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -439,16 +440,12 @@ async fn one_of_several_freezes_at_once_takes_effect() {
 
 /// Waits until only the `rows` devices of a freeze in effect are left.
 async fn cleared(install: &Install, rows: i64) {
-    for _ in 0..500 {
-        let loose = count(install, "SELECT count(*) FROM loose_freezes").await;
-        if loose == 0 {
-            let left = count(install, "SELECT count(*) FROM frozen_devices").await;
-            assert_eq!(left, rows);
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("an ended freeze was not cleared");
+    until("an ended freeze cleared", async || {
+        count(install, "SELECT count(*) FROM loose_freezes").await == 0
+    })
+    .await;
+    let left = count(install, "SELECT count(*) FROM frozen_devices").await;
+    assert_eq!(left, rows);
 }
 
 #[tokio::test]
@@ -733,29 +730,17 @@ async fn webhooks_are_told_of_a_freeze_and_of_its_end() {
     assert_eq!(types, ["flag.frozen", "flag.unfrozen"]);
 }
 
-/// A service that signs anything, and takes `delay` about it.
-async fn slow_signer(delay: Duration) -> (MockServer, Signer) {
-    let service = MockServer::start().await;
-    let signature = json!({"signature": BASE64.encode([0xAB; 64])});
-    Mock::given(matchers::path("/keys"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys": [{"id": 1}]})))
-        .mount(&service)
-        .await;
-    Mock::given(matchers::path("/sign"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(signature)
-                .set_delay(delay),
-        )
-        .mount(&service)
-        .await;
+/// A signer whose service signs when the test answers for it.
+async fn asked_signer() -> (Asked, Signer) {
+    let service = Asked::start().await;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("credential");
     std::fs::write(&path, "secret").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let credential = Credential::read(&path).unwrap();
     let timeout = Duration::from_secs(60);
-    let signer = ServiceSigner::new(&service.uri(), credential, timeout, Duration::ZERO).unwrap();
+    let url = format!("http://{}", service.host());
+    let signer = ServiceSigner::new(&url, credential, timeout, Duration::ZERO).unwrap();
     (service, Signer::Service(signer))
 }
 
@@ -763,14 +748,10 @@ async fn slow_signer(delay: Duration) -> (MockServer, Signer) {
 async fn a_set_being_signed_as_the_flag_is_frozen_is_decided_again() {
     let install = on_for(&["has-it"]).await;
     install.set_all("radio", "on").await;
-    let (service, signer) = slow_signer(Duration::from_millis(1500)).await;
+    let (service, signer) = asked_signer().await;
     let first = report("d1", 1, "1.0.0");
     let mut offered = false;
-    let signing = async || {
-        let requests = service.received_requests().await.unwrap();
-        let signing = |request: &&wiremock::Request| request.url.path() == "/sign";
-        requests.iter().filter(signing).count()
-    };
+    let signature = json!({"signature": BASE64.encode([0xAB; 64])}).to_string();
     let checking = async {
         let pool = &install.pool;
         let now = NOW + 50;
@@ -780,18 +761,27 @@ async fn a_set_being_signed_as_the_flag_is_frozen_is_decided_again() {
             .unwrap();
         offered = listed_on(&set, "radio").unwrap().is_some();
     };
+    let to_sign = async || {
+        loop {
+            let request = service.next().await;
+            if request.path != "/keys" {
+                return request;
+            }
+            request.answer(r#"{"keys": [{"id": 1}]}"#).await;
+        }
+    };
     let freezing = async {
         // The set that has the flag on is on its way to being signed.
-        while signing().await == 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        let signing = to_sign().await;
         freeze(&install, 1).await;
+        signing.answer(&signature).await;
+        // The set decided again is signed too.
+        to_sign().await.answer(&signature).await;
     };
     tokio::join!(checking, freezing);
 
     assert!(!offered);
     assert!(!last_set_has_it(&install, "d1").await);
-    assert_eq!(signing().await, 2);
     assert!(gets(&install, "has-it", None).await);
 }
 

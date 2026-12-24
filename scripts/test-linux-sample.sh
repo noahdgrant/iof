@@ -203,6 +203,7 @@ def wait_until(what, done):
     while not done():
         if time.monotonic() > deadline or program.poll() is not None:
             sys.exit(what)
+        # pause: some of what it waits for is a file, which tells nobody.
         time.sleep(0.05)
 
 decoder, frames = sc.Decoder(512), []

@@ -552,6 +552,7 @@ async fn a_large_fleet_is_counted_whole_and_of_one_project_however_it_changes() 
             let body = json!({"conditions": [format!("firmware.version<{end}")]});
             let path = "/v1/groups/new/match";
             install.ok(Method::PUT, path, Some(body)).await;
+            // pause: so that the changes are spread over the counting.
             tokio::time::sleep(std::time::Duration::from_millis(15)).await;
         }
     };

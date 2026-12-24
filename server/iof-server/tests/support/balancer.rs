@@ -79,6 +79,7 @@ impl Balancer {
                         copy.ready = ready;
                     }
                 }
+                // pause: how often a load balancer checks.
                 tokio::time::sleep(EVERY).await;
             }
         });

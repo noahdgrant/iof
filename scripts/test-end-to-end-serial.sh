@@ -119,7 +119,7 @@ run_case() {
     until_by "$deadline" device_passed "$dir" on ||
       failed "$dir" "$what: the flag change did not reach the device within ${case_limit}s"
     carried="$(grep -c '^relay: #' "$dir/relay.log")"
-    # Still so a moment later: nothing that was on its way changed it.
+    # pause: still so a moment later, as nothing that was on its way changed it.
     sleep 2
     device_passed "$dir" on || carried=""
   done
@@ -157,7 +157,7 @@ lost_contact_case() {
   "$iof" flag set e2e-flag on >/dev/null
   until_by "$deadline" device_says "$dir" 'flag=on report=none' ||
     failed "$dir" "lost contact: the flag change did not reach the device within ${case_limit}s"
-  # Check-ins keep the count down, so the limit does not pass while the link works.
+  # pause: check-ins keep the count down, so the limit does not pass while the link works.
   sleep $((contact_limit + 2))
   device_says "$dir" 'flag=on' || failed "$dir" "lost contact: the flag went off while the link worked"
   kill "${pids[-1]}"

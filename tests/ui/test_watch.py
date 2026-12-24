@@ -2,7 +2,7 @@
 have is noted, and a page with none leaves it empty."""
 import pytest
 
-from watch import Watch
+from watch import Watch, until
 
 ORIGIN = "http://ui.test"
 
@@ -98,8 +98,7 @@ def test_a_font_dropped_for_the_sign_in_page_is_trouble_unless_it_loads_later(co
         page.route(url, lambda route: route.fulfill(content_type="text/html", body=bodies[route.request.url]))
     page.route(FONT, font)
     page.goto(ORIGIN, wait_until="commit")
-    while not asked:
-        page.wait_for_timeout(20)
+    until(page, lambda: asked, "the page asks for the font")
 
     for url in bodies:
         page.goto(url, wait_until="networkidle")
@@ -112,17 +111,20 @@ def test_only_a_count_the_flag_list_gave_up_is_no_trouble(context):
     page = context.new_page()
     serve(page, "<p>fine</p>")
     page.goto(ORIGIN)
-    page.route("**/flags**", lambda route: None)
-    give_up = """async url => {
-        const gone = new AbortController();
-        const answer = fetch(url, { signal: gone.signal }).catch(() => {});
-        setTimeout(() => gone.abort(), 100);
-        await answer;
-    }"""
+    asked, dropped = [], []
+    page.route("**/flags**", lambda route: asked.append(route))
+    page.on("requestfailed", lambda request: dropped.append(request))
 
-    page.evaluate(give_up, "/flags?limit=50&counts=true")
-    page.evaluate(give_up, "/flags/v1/import/preview/counts")
-    page.evaluate(give_up, "/flags?limit=50")
-    page.wait_for_timeout(100)
+    for url in ["/flags?limit=50&counts=true", "/flags/v1/import/preview/counts", "/flags?limit=50"]:
+        page.evaluate(
+            """url => {
+                window.gone = new AbortController();
+                fetch(url, { signal: gone.signal }).catch(() => {});
+            }""",
+            url,
+        )
+        until(page, lambda: len(asked) > len(dropped), f"a request for {url}")
+        page.evaluate("gone.abort()")
+        until(page, lambda: len(asked) == len(dropped), f"{url} given up")
 
     assert watch.problems == [f"failed request: GET {ORIGIN}/flags?limit=50: net::ERR_ABORTED"]

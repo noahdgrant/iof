@@ -467,8 +467,7 @@ def test_a_change_that_was_made_is_not_then_called_refused(app, seeded):
 
     expect(app.dialog()).to_be_visible()
     expect(app.dialog().get_by_role("alert")).to_have_count(0)
-    while not held:
-        app.page.wait_for_timeout(20)
+    app.until(lambda: held, "the counts asked for")
     for route in held:
         route.continue_()
     expect(app.dialog()).to_have_count(0)
@@ -539,8 +538,7 @@ def test_people_are_never_offered_as_keys(app, seeded):
     keys = app.dialog().get_by_role("radiogroup", name="Key")
     expect(keys).to_be_visible()
     expect(keys.get_by_role("radio")).to_have_count(0)
-    while not held:
-        app.page.wait_for_timeout(20)
+    app.until(lambda: held, "the keys asked for")
     for route in held:
         route.continue_()
     expect(keys).to_contain_text("ci-script")
@@ -950,8 +948,7 @@ def test_a_rollout_just_raised_is_not_rolled_out_by_the_counts_before_it(quick):
     expect(health).to_contain_text("Not yet reported0")
     expect(main).not_to_contain_text("Rolled out")
 
-    while not held:
-        app.page.wait_for_timeout(20)
+    app.until(lambda: held, "the counts asked for")
     for route in held:
         route.continue_()
     app.page.unroute_all()
@@ -1022,8 +1019,7 @@ def test_what_is_slow_to_count_is_read_once(quick):
     expect(app.region("Closed: kept")).to_contain_text("1 device still declares it")
     expect(app.rule("Device groups")).to_contain_text("0 devices in the group")
     app.page.on("request", lambda request: asked.append(request.url))
-    while count("/api/v1/flags/new-ui/status") < 3:
-        app.page.wait_for_timeout(50)
+    app.until(lambda: count("/api/v1/flags/new-ui/status") >= 3, "the status read three times")
     assert count("/api/v1/stale-flags") == 0
     assert count("/api/v1/groups") == 0
 
@@ -1053,8 +1049,7 @@ def test_a_page_stays_as_it_is_while_the_server_cannot_be_reached(quick):
         route.fulfill(status=500, json={"error": "the database is gone"})
 
     app.page.route(session, fail)
-    while len(failed) < 2:
-        app.page.wait_for_timeout(50)
+    app.until(lambda: len(failed) >= 2, "two readings that fail")
 
     expect(app.dialog().get_by_label("Device ID")).to_have_value("sensor-9")
 

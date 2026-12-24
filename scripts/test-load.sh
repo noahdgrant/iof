@@ -52,6 +52,7 @@ port="$(docker port "$container" 5432/tcp | head -n 1 | sed 's/.*://')"
 # The image's first start runs a server on its socket only, then the one that stays.
 for _ in $(seq 60); do
   docker exec "$container" pg_isready -q -h 127.0.0.1 && break
+  # pause: PostgreSQL in its container tells nobody when it is ready.
   sleep 1
 done
 docker exec "$container" pg_isready -q -h 127.0.0.1

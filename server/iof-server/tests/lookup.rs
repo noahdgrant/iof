@@ -19,6 +19,7 @@ use iof_server::config::SignerConfig;
 use iof_server::database::locks::{DEVICES, device_key};
 use iof_server::signer::Signer;
 use iof_server_test_support::database as test_database;
+use iof_server_test_support::wait::until;
 
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
@@ -581,6 +582,7 @@ async fn a_busy_database_while_it_notes_no_answer_does_not_stop_the_plugin() {
     let holder = tokio::spawn(async move {
         came.notified().await;
         let connection = pool.raw().acquire().await.unwrap();
+        // pause: how long the database is busy, which the limit is held to.
         tokio::time::sleep(Duration::from_secs(6)).await;
         drop(connection);
     });
@@ -664,12 +666,10 @@ async fn an_answer_the_server_dropped_is_asked_for_again() {
     check_in(&install, "d1").await;
     assert_eq!(values(&install, "d1").await, json!({"channel": "beta"}));
     // The dropped call ends, and the plugin notes what it answered.
-    let mut waited = 0;
-    while kept(&install, "d1").await["asked"]["at"] != json!(NOW + REFRESH_SECONDS * 1000) {
-        waited += 1;
-        assert!(waited < 100, "the second call does not end");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    until("the second call's end", async || {
+        kept(&install, "d1").await["asked"]["at"] == json!(NOW + REFRESH_SECONDS * 1000)
+    })
+    .await;
 
     check_in(&install, "d1").await;
 
@@ -849,12 +849,10 @@ async fn sample_answers(secret: &str) {
             .expect("python3 runs"),
     );
     let address = format!("127.0.0.1:{port}");
-    let mut tries = 0;
-    while tokio::net::TcpStream::connect(&address).await.is_err() {
-        tries += 1;
-        assert!(tries < 200, "the sample service does not listen");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    until("the sample service listens", async || {
+        tokio::net::TcpStream::connect(&address).await.is_ok()
+    })
+    .await;
     let install = fleet().await;
     // The sample refuses a request whose time is far from its own.
     let real = std::time::SystemTime::now()

@@ -83,8 +83,8 @@ def test_a_person_sent_to_sign_in_sees_no_failure_on_the_way(app, server):
     app.page.route("**/sign-in?*", lambda route: held.append(route))
 
     app.page.goto(f"{server.url}/flags")
-    while not held:
-        app.page.wait_for_timeout(20)
+    app.until(lambda: held, "the way to sign in")
+    # pause: a page being left cannot be asked whether it is at rest.
     app.page.wait_for_timeout(200)
     held[0].continue_()
 

@@ -3,6 +3,7 @@
 //! listen on a local port.
 
 use iof_server_test_support::database as test_database;
+use iof_server_test_support::wait::until;
 
 #[path = "support/schema.rs"]
 mod schema;
@@ -243,6 +244,8 @@ struct Busy {
     now: AtomicUsize,
     most: AtomicUsize,
     asked: AtomicUsize,
+    /// Whether it answers no question until `import_while` has made its change.
+    holds: tokio::sync::watch::Sender<bool>,
 }
 
 impl Busy {
@@ -254,7 +257,10 @@ impl Busy {
             counted.asked.fetch_add(1, Ordering::SeqCst);
             let now = counted.now.fetch_add(1, Ordering::SeqCst) + 1;
             counted.most.fetch_max(now, Ordering::SeqCst);
+            // pause: how long this hook takes to decide.
             tokio::time::sleep(delay).await;
+            let mut holds = counted.holds.subscribe();
+            holds.wait_for(|holds| !holds).await.unwrap();
             counted.now.fetch_sub(1, Ordering::SeqCst);
             axum::Json(json!({"allow": allow, "reason": "release freeze"}))
         };
@@ -1206,7 +1212,7 @@ async fn hooks_are_not_asked_about_a_flag_the_file_closes_as_dropped() {
 async fn a_project_that_changes_while_the_hooks_decide_refuses_another_import() {
     let install = Install::new().await;
     install.import(&sample()).await;
-    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let busy = Busy::hook(&install, true, Duration::ZERO, "deny").await;
     let text = file(&[
         r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
         r#""flags": [{"name": "dark-mode", "settings": {"all_devices": "30%"}}]"#,
@@ -1218,15 +1224,10 @@ async fn a_project_that_changes_while_the_hooks_decide_refuses_another_import() 
     ];
     for (allowed, (method, path, body)) in [true, false].into_iter().zip(changes) {
         let before = install.export_of("default").await;
-        let meanwhile = async {
-            let asked = busy.asked.load(Ordering::SeqCst);
-            while busy.asked.load(Ordering::SeqCst) == asked {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            install.ok(method, path, body).await;
-        };
-        let import = install.post(&install.root, "/v1/import", &text);
-        let ((status, answer), ()) = tokio::join!(import, meanwhile);
+        let change = install.ok(method, path, body);
+        let (status, answer) = install
+            .import_while(&busy, "/v1/import", &text, change)
+            .await;
         if allowed {
             assert_eq!(status, StatusCode::OK, "{answer}");
             // As it was, for the next.
@@ -1241,7 +1242,7 @@ async fn a_project_that_changes_while_the_hooks_decide_refuses_another_import() 
 }
 
 impl Install {
-    /// Imports `text` while a hook decides, and makes `change` meanwhile.
+    /// Imports `text`, and makes `change` while the hook decides, which it does only then.
     async fn import_while<T>(
         &self,
         busy: &Busy,
@@ -1250,16 +1251,14 @@ impl Install {
         change: impl Future<Output = T>,
     ) -> (StatusCode, Value) {
         let asked = busy.asked.load(Ordering::SeqCst);
+        busy.holds.send_replace(true);
         let meanwhile = async {
-            let waited = async {
-                while busy.asked.load(Ordering::SeqCst) == asked {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            };
-            tokio::time::timeout(Duration::from_secs(30), waited)
-                .await
-                .expect("a hook is asked about the import");
+            until("a hook asked about the import", async || {
+                busy.asked.load(Ordering::SeqCst) > asked
+            })
+            .await;
             change.await;
+            busy.holds.send_replace(false);
         };
         tokio::join!(self.post(&self.root, path, text), meanwhile).0
     }
@@ -1278,7 +1277,7 @@ async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_m
             {"name": "c", "settings": {"groups": {"old": "on"}}}]"#,
     ]);
     install.import(&setup).await;
-    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let busy = Busy::hook(&install, true, Duration::ZERO, "deny").await;
     let asked = r#"{"name": "a", "settings": {"all_devices": "on"}}"#;
 
     let text = file(&[&format!(
@@ -1295,16 +1294,8 @@ async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_m
     let text = file(&[&format!(
         "\"flags\": [{asked}, {{\"name\": \"c\", \"settings\": {{\"devices\": {{\"d\": \"on\"}}}}}}]"
     )]);
-    // On PostgreSQL a connection of the test's own, made before, so the change is made
-    // within the hook's time; on SQLite the pool's one connection, taken only then.
-    let mut own = test_database::holder(&install.pool).await;
-    let updated = async {
-        let change = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'");
-        match own.as_mut() {
-            Some(own) => change.execute(own).await,
-            None => change.execute(install.pool.raw()).await,
-        }
-    };
+    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'")
+        .execute(install.pool.raw());
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;
@@ -1326,7 +1317,7 @@ async fn a_flag_is_not_closed_on_what_devices_declared_before() {
     install
         .import(&file(&[r#""flags": [{"name": "a"}, {"name": "b"}]"#]))
         .await;
-    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let busy = Busy::hook(&install, true, Duration::ZERO, "deny").await;
     let text = file(&[
         r#""flags": [{"name": "a", "settings": {"all_devices": "on"}},
         {"name": "b", "state": "dropped"}]"#,
@@ -2281,21 +2272,13 @@ async fn a_flag_that_comes_to_be_turned_on_while_the_hooks_decide_refuses_the_im
             r#""flags": [{"name": "k", "settings": {"groups": {"new": "on"}}}]"#,
         ]))
         .await;
-    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let busy = Busy::hook(&install, true, Duration::ZERO, "deny").await;
     let text = file(&[r#""groups": [{"name": "beta", "devices": ["d1", "d2"]},
             {"name": "new", "conditions": ["firmware.version>=2.0.0"]}]"#]);
     let before = install.state().await;
 
-    // On PostgreSQL a connection of the test's own, made before, so the change is made
-    // within the hook's time; on SQLite the pool's one connection, taken only then.
-    let mut own = test_database::holder(&install.pool).await;
-    let updated = async {
-        let change = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'");
-        match own.as_mut() {
-            Some(own) => change.execute(own).await,
-            None => change.execute(install.pool.raw()).await,
-        }
-    };
+    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd2'")
+        .execute(install.pool.raw());
     let (status, answer) = install
         .import_while(&busy, "/v1/import", &text, updated)
         .await;

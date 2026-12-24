@@ -11,4 +11,4 @@
 - Never name the owner's employer, or its products, hardware, documents or accounts.
 - A value that depends on a product is set by the firmware developer or the operator: no fixed maximum, and no default where a wrong one would be unsafe.
 - A test passes alone and in any order: it sets up all it needs and leaves nothing another test relies on.
-- A test waits for the event it needs, with a timeout that only ends a hung run. It sleeps or asserts on a duration only where time is what it tests, such as a protocol's timeout.
+- A test waits for the event it needs, with a timeout that only ends a hung run. It sleeps or asserts on a duration only where time is what it tests, such as a protocol's timeout. A `pause: <why>` comment says why (`scripts/check-test-pauses.py`).

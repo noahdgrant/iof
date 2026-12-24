@@ -2,6 +2,7 @@
 //! bearer key. Each test builds its own database and clock.
 
 use iof_server_test_support::database as test_database;
+use iof_server_test_support::wait::until;
 
 #[path = "support/schema.rs"]
 mod schema;
@@ -4761,13 +4762,10 @@ async fn the_flag_lists_counts_follow_a_change_at_once_and_a_report_soon() {
 
     let confirmed = vec![state("new-radio", FlagState::Confirmed)];
     radio_device(&api, "d1", "1.0.0", confirmed).await;
-    for _ in 0..600 {
-        if counts().await["confirmed"] == 1 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("the report is never counted");
+    until("the report counted", async || {
+        counts().await["confirmed"] == 1
+    })
+    .await;
 }
 
 #[tokio::test]

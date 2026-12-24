@@ -94,6 +94,7 @@ mod tests {
 
         async fn done(&self) -> Result<u32, Infallible> {
             self.times.set(self.times.get() + 1);
+            // pause: how long the work takes, which says how long its answer is kept.
             tokio::time::sleep(self.took).await;
             Ok(self.times.get())
         }
@@ -126,6 +127,7 @@ mod tests {
     async fn an_answer_is_dropped_after_a_while() {
         let (shared, work) = (Shared::default(), Work::taking(20));
         shared.get("a", 1, work.done()).await.unwrap();
+        // pause: longer than the answer is kept.
         tokio::time::sleep(Duration::from_secs(1)).await;
 
         assert_eq!(*shared.get("b", 1, work.done()).await.unwrap(), 2);

@@ -308,6 +308,7 @@ pub(super) mod tests {
             while !written.get() {
                 let read = snapshots.read(async |transaction| {
                     let read = flags(transaction).await;
+                    // pause: how long the read takes, over several changes.
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     read
                 });
@@ -323,6 +324,7 @@ pub(super) mod tests {
                     .await
                     .unwrap();
                 largest = largest.max(std::fs::metadata(&log).unwrap().len());
+                // pause: the pace of the changes.
                 tokio::time::sleep(Duration::from_millis(30)).await;
             }
             written.set(true);

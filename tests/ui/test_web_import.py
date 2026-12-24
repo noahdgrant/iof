@@ -53,12 +53,8 @@ def hold(app, pattern):
 
 def arrived(app, held):
     """Waits until the held request has reached the browser's route. The dialog says it is
-    counting before it asks, and Python hears of the request only while Playwright works."""
-    for _ in range(500):
-        if held:
-            return
-        app.page.wait_for_timeout(20)
-    raise AssertionError("the request was never made")
+    counting before it asks."""
+    app.until(lambda: held, "the held request")
 
 
 def state(server, project=None):

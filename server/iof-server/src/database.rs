@@ -1337,6 +1337,7 @@ mod tests {
                     if waiters == count {
                         return;
                     }
+                    // pause: PostgreSQL tells nobody when its locks change.
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 panic!("the calls did not wait for the turn");
@@ -1350,6 +1351,7 @@ mod tests {
             calls.push(tokio::spawn(async move {
                 let turn = copy.plugin_turn(plugin).await.unwrap().unwrap();
                 order.send(call).unwrap();
+                // pause: how long the turn is held, in which another would show.
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 turn.end().await;
             }));
@@ -1498,6 +1500,7 @@ mod tests {
             if holding(&location, plugin).await == 0 {
                 return;
             }
+            // pause: PostgreSQL tells nobody when its locks change.
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("a connection of the pool still holds the plugin's turn");
