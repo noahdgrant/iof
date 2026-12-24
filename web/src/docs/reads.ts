@@ -32,10 +32,19 @@ export const usePluginGuide = (project: string | undefined, plugin: string) =>
     refetchInterval: false,
   });
 
-/** IoF's release notes, as of the server's version. */
-export const useReleaseNotes = (project: string | undefined) =>
+/** IoF's releases up to the version the server runs, newest first. */
+export const useReleases = (project: string | undefined) =>
   useQuery({
-    queryKey: ["release-notes", project],
+    queryKey: ["releases", project],
     queryFn: () => answered(operator(project).GET("/v1/release-notes")),
+    refetchInterval: false,
+  });
+
+/** What one release changed, once its version is known. */
+export const useReleaseNotes = (project: string | undefined, version: string | undefined) =>
+  useQuery({
+    queryKey: ["release-notes", project, version],
+    enabled: version !== undefined,
+    queryFn: () => answered(operator(project).GET("/v1/release-notes/{version}", { params: { path: { version: version! } } })),
     refetchInterval: false,
   });

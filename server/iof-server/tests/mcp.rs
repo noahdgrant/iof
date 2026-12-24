@@ -968,7 +968,12 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     assert_eq!(found["guides"][0]["plugin"], "q", "{found}");
     run("readGuide", json!({"name": "zephyr"})).await;
     run("readPluginGuide", json!({"plugin": "q"})).await;
-    run("readReleaseNotes", json!({})).await;
+    run("listReleaseNotes", json!({})).await;
+    run(
+        "readReleaseNotes",
+        json!({"version": env!("CARGO_PKG_VERSION")}),
+    )
+    .await;
     let listed = run("listPluginActions", json!({})).await;
     assert_eq!(listed["actions"][2]["name"], "tune", "{listed}");
     let declared = run("listPluginAttachments", json!({})).await;

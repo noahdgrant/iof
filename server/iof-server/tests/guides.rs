@@ -61,24 +61,33 @@ async fn every_guide_that_ships_is_listed_and_read_with_no_key_as_this_version_h
 }
 
 #[tokio::test]
-async fn the_release_notes_are_read_with_no_key_as_this_version_has_them() {
+async fn the_releases_are_listed_with_no_key_and_each_ones_notes_read_by_its_version() {
     let install = Install::new().await;
-    let (status, notes) = open(&install, "/v1/release-notes").await;
-    assert_eq!(status, StatusCode::OK, "{notes}");
-    assert_eq!(notes["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(notes["markdown"], iof_guides::RELEASE_NOTES);
-    // The first release under the title is the version that runs.
-    let first = notes["content"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|part| part["tag"] == "h2")
-        .expect("the notes name a release");
-    assert_eq!(first["children"][0]["tag"], "a", "{first}");
-    assert_eq!(
-        first["children"][0]["children"][0],
-        env!("CARGO_PKG_VERSION")
-    );
+    let (status, listed) = open(&install, "/v1/release-notes").await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["version"], env!("CARGO_PKG_VERSION"));
+    let releases = listed["releases"].as_array().unwrap();
+    assert_eq!(releases[0]["version"], env!("CARGO_PKG_VERSION"));
+    assert!(releases.len() > 1, "{listed}");
+    for release in releases {
+        let version = release["version"].as_str().unwrap();
+        let (status, notes) = open(&install, &format!("/v1/release-notes/{version}")).await;
+        assert_eq!(status, StatusCode::OK, "{notes}");
+        for field in ["version", "date", "breaking", "changes"] {
+            assert_eq!(notes[field], release[field], "{version}");
+        }
+        // Its notes alone: each section under it, and no other release's heading.
+        let headings: Vec<&Value> = notes["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|part| part["tag"] == "h2" || part["tag"] == "h3")
+            .collect();
+        assert!(!headings.is_empty(), "{version}");
+        assert!(headings.iter().all(|part| part["tag"] == "h3"), "{version}");
+    }
+    let (status, _) = open(&install, "/v1/release-notes/999.0.0").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

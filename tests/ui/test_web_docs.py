@@ -191,34 +191,56 @@ def test_a_settings_table_keeps_each_name_on_one_line_on_a_laptop(app, server):
     app.check("settings-table")
 
 
-def first_release(app):
-    """The version the release notes say runs, after checking that its release comes first."""
+def shown_release(app, version):
+    """The notes of `version` alone are shown, and the list beside them marks it."""
     article = app.page.get_by_role("article")
-    expect(article.get_by_role("heading", level=1)).to_have_count(1)
-    line = article.locator("h1 + p")
-    expect(line).to_contain_text("the version this server runs")
-    version = re.search(r"from (\S+), the version", line.inner_text()).group(1)
-    expect(article.locator("h2").first).to_have_text(re.compile(rf"^{re.escape(version)}\b"))
-    return version
+    expect(article.get_by_role("heading", level=1)).to_have_text("Release notes")
+    expect(article.get_by_role("heading", level=2)).to_have_text([version])
+    expect(article.get_by_role("heading", level=3).first).to_be_visible()
+    current = app.page.get_by_role("navigation", name="Releases").locator("a[aria-current]")
+    expect(current).to_have_count(1)
+    expect(current).to_contain_text(version)
 
 
-def test_the_release_notes_open_from_help_with_the_running_versions_release_first(app, server):
+def test_the_release_notes_open_on_the_running_version_and_show_one_release_at_a_time(app, server):
+    listed = server.api("GET", "/v1/release-notes")
+    running, older = listed["version"], next(r for r in listed["releases"][1:] if r["breaking"])["version"]
+    app.page.set_viewport_size({"width": 1366, "height": 768})
+
     # Anyone may read them, signed in or not.
     app.open("release-notes")
     app.heading("Release notes")
     expect(app.page.get_by_role("link", name="Sign in")).to_be_visible()
-    first_release(app)
+    shown_release(app, running)
     app.settle()
 
     app.sign_in()
     app.page.get_by_role("navigation", name="Pages").get_by_role("link", name="Release notes", exact=True).click()
     app.heading("Release notes")
     expect(app.page).to_have_url(re.compile(r"/release-notes(\?|$)"))
-    first_release(app)
-    # Its text, not only the frame, is centred: it has no contents beside it to fill the frame.
-    assert centred(app, app.page.get_by_role("article"))
+    shown_release(app, running)
+    releases = app.page.get_by_role("navigation", name="Releases").get_by_role("link")
+    expect(releases).to_have_count(len(listed["releases"]))
+    expect(releases.first).to_contain_text("this server")
     app.settle()
     app.check("release-notes")
+
+    # Another release is picked from the list, at an address of its own.
+    releases.filter(has_text=older).click()
+    expect(app.page).to_have_url(re.compile(rf"/release-notes/{re.escape(older)}(\?|$)"))
+    shown_release(app, older)
+    expect(app.page.get_by_role("article").get_by_role("heading", level=3).first).to_have_text(re.compile("Breaking changes"))
+    app.settle()
+    app.check("older-release")
+
+    # A narrow window has a box to choose from in the list's place.
+    app.page.set_viewport_size({"width": 390, "height": 844})
+    expect(app.page.get_by_role("navigation", name="Releases")).to_be_hidden()
+    app.page.get_by_label("Release", exact=True).select_option(running)
+    expect(app.page).to_have_url(re.compile(rf"/release-notes/{re.escape(running)}(\?|$)"))
+    expect(app.page.get_by_role("article").get_by_role("heading", level=2)).to_have_text([running])
+    app.settle()
+    app.check("release-notes-narrow")
 
 
 def test_the_guides_are_shown_by_group_and_a_search_still_reaches_every_one(app, server):

@@ -5,7 +5,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **server:** filter the device list by several versions and by conditions (IOF-419) ([#780](https://github.com/noahdgrant/iof/issues/780))
+* **api:** `GET /v1/devices` takes field conditions as `where` in place of `field` ([#780](https://github.com/noahdgrant/iof/issues/780))
 
 ### Features
 

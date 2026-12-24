@@ -14,5 +14,6 @@ const guide = createRoute({ getParentRoute: () => frame, path: "docs/$name", com
 const pluginGuide = createRoute({ getParentRoute: () => frame, path: "docs/plugins/$plugin", component: PluginGuidePage });
 
 const releaseNotes = createRoute({ getParentRoute: () => frame, path: "release-notes", component: ReleaseNotesPage });
+const release = createRoute({ getParentRoute: () => frame, path: "release-notes/$version", component: ReleaseNotesPage });
 
-export const docsPages = frame.addChildren([docs, guide, pluginGuide, releaseNotes]);
+export const docsPages = frame.addChildren([docs, guide, pluginGuide, releaseNotes, release]);
