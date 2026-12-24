@@ -46,6 +46,15 @@ it("asks for the devices silent or seen since a time counted from now", () => {
   expect(devicesQuery({ silent_for: `${"9".repeat(40)}d` }, now)).toMatchObject({ checked_in_before: 0 });
 });
 
+it("asks the API for a version as a list of one, and for a field's value as a condition", () => {
+  expect(devicesQuery({ firmware: "1.4.0", hardware: "rev-b", field: "site=oslo" })).toMatchObject({
+    firmware: ["1.4.0"],
+    hardware: ["rev-b"],
+    where: ["site=oslo"],
+  });
+  expect(devicesQuery({})).toMatchObject({ firmware: undefined, where: undefined });
+});
+
 it("always asks for one page", () => {
   expect(devicesQuery({})).toMatchObject({ limit: 50 });
   expect(devicesQuery({ project: "p", group: "lab" })).toMatchObject({ limit: 50, group: "lab" });

@@ -16,12 +16,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
+use super::listing::{Key, Listing};
 use super::{
     Answer, Api, Body, Changing, Error, Reading, allowed, group_exists, may_own, needs, no_content,
     read_device, unique,
 };
-use crate::conditions::{self, Condition, FIRMWARE_VERSION};
-use crate::database::Bit;
+use crate::conditions::{self, COLLATION, Condition, FIRMWARE_VERSION, Test};
+use crate::database::{Bit, is_postgres};
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 
@@ -742,7 +743,7 @@ async fn outside(
 
 /// Refuses a name with no definition for `target`.
 pub(super) async fn defined(
-    transaction: &mut Transaction<'static, Any>,
+    connection: &mut AnyConnection,
     project: &str,
     target: Target,
     name: &str,
@@ -753,7 +754,7 @@ pub(super) async fn defined(
     .bind(project)
     .bind(target.as_str())
     .bind(name)
-    .fetch_optional(&mut **transaction)
+    .fetch_optional(connection)
     .await?;
     found
         .map(|_| ())
@@ -1059,7 +1060,7 @@ impl NewMatch {
 /// Refuses a condition on a field no one defined, and a comparison of versions of a field
 /// not marked as one.
 async fn asks_a_field(
-    transaction: &mut Transaction<'static, Any>,
+    connection: &mut AnyConnection,
     project: &str,
     condition: &Condition,
 ) -> Result<(), Error> {
@@ -1067,7 +1068,7 @@ async fn asks_a_field(
     if field == FIRMWARE_VERSION {
         return Ok(());
     }
-    defined(transaction, project, Target::Device, field).await?;
+    defined(connection, project, Target::Device, field).await?;
     if condition.compares_versions() {
         let Bit(version) = sqlx::query_scalar(
             "SELECT version FROM field_definitions \
@@ -1075,7 +1076,7 @@ async fn asks_a_field(
         )
         .bind(project)
         .bind(field)
-        .fetch_one(&mut **transaction)
+        .fetch_one(connection)
         .await?;
         if !version {
             return Err(Error::BadRequest(format!(
@@ -1084,6 +1085,86 @@ async fn asks_a_field(
         }
     }
     Ok(())
+}
+
+/// Holds the list, of devices, to those that meet the condition `line` says: the devices a
+/// group defined by it holds, by the view `group_members` (IOF-419).
+pub(super) async fn only_meeting(
+    list: &mut Listing,
+    connection: &mut AnyConnection,
+    project: &str,
+    line: &str,
+) -> Result<(), Error> {
+    let condition = Condition::parse(line).map_err(Error::BadRequest)?;
+    asks_a_field(connection, project, &condition)
+        .await
+        .map_err(|error| match error {
+            // What is not found is the field, not the list.
+            Error::NotFound(sentence) => Error::BadRequest(sentence),
+            error => error,
+        })?;
+    let postgres = is_postgres(connection);
+    let test = match &condition.test {
+        Test::Equals(value) => format!("f.value = {}", list.bind(value.as_str())),
+        Test::NotEquals(value) => format!("f.value <> {}", list.bind(value.as_str())),
+        Test::In(values) => format!("f.value IN {}", list.bind_all(values)),
+        Test::NotIn(values) => format!("f.value NOT IN {}", list.bind_all(values)),
+        Test::StartsWith(prefixes) => {
+            let prefixes = list.bind(Key::Text(json!(prefixes).to_string()));
+            format!(
+                "EXISTS (SELECT 1 FROM json_each({prefixes}) p \
+                 WHERE substr(f.value, 1, length(p.value)) = p.value)"
+            )
+        }
+        Test::AtLeast(least) => compared(list, postgres, ">=", least),
+        // What is no version sorts below every one in SQLite, and '0-0' is the lowest.
+        Test::Below(end) => format!(
+            "{} AND {}",
+            compared(list, postgres, ">=", "0-0"),
+            compared(list, postgres, "<", end)
+        ),
+        Test::Range(min, max) => format!(
+            "{} AND {}",
+            compared(list, postgres, ">=", min),
+            compared(list, postgres, "<=", max)
+        ),
+    };
+    // Many devices share a version, and comparing one costs far more than reading it, so each
+    // is compared once. MATERIALIZED keeps PostgreSQL from comparing before DISTINCT.
+    let versions = |column: &str, rows: &str| {
+        format!(
+            "(WITH held AS MATERIALIZED (SELECT DISTINCT {column} AS value FROM {rows}) \
+             SELECT f.value FROM held f WHERE {test})"
+        )
+    };
+    let project = list.bind(project);
+    if condition.field == FIRMWARE_VERSION {
+        let rows = format!("devices WHERE project = {project} AND firmware_version IS NOT NULL");
+        let held = versions("firmware_version", &rows);
+        list.only(format!("t.firmware_version IN {held}"));
+        return Ok(());
+    }
+    let name = list.bind(condition.field.as_str());
+    let rows = format!("device_fields f WHERE f.project = {project} AND f.name = {name}");
+    let test = if condition.compares_versions() {
+        format!("f.value IN {}", versions("f.value", &rows))
+    } else {
+        test
+    };
+    list.only(format!(
+        "t.id IN (SELECT f.device_id FROM {rows} AND {test})"
+    ));
+    Ok(())
+}
+
+/// SQL that compares `f.value` with `version` in the order of versions.
+fn compared(list: &mut Listing, postgres: bool, operator: &str, version: &str) -> String {
+    let version = list.bind(version);
+    if postgres {
+        format!("iof_version_key(f.value) COLLATE \"C\" {operator} iof_version_key({version})")
+    } else {
+        format!("f.value COLLATE {COLLATION} {operator} {version}")
+    }
 }
 
 /// Stores the conditions that define the group, already checked, in place of those it has.

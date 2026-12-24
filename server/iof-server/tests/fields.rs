@@ -886,8 +886,10 @@ async fn fields_of_one_project_are_unseen_in_another() {
 }
 
 impl Fleet {
-    /// Makes `group` and defines it by `conditions`, all of which must hold unless `any`.
+    /// Makes `group` and defines it by `conditions`, all of which must hold unless `any`. The
+    /// list of devices narrowed by the same conditions holds the same devices (IOF-419).
     async fn meeting(&self, group: &str, conditions: Value, any: bool) {
+        let conditions = &conditions;
         self.done(Method::POST, "/v1/groups", json!({"name": group}))
             .await;
         self.done(
@@ -896,6 +898,25 @@ impl Fleet {
             json!({"conditions": conditions, "any": any}),
         )
         .await;
+        let conditions = conditions.as_array().unwrap();
+        // The list takes no `any`, which makes no difference to one condition.
+        if any && conditions.len() > 1 {
+            return;
+        }
+        let asked: String = conditions
+            .iter()
+            .flat_map(|condition| format!("&where={}", line(condition)).into_bytes())
+            .map(|byte| match byte {
+                b'&' | b'=' | b'a'..=b'z' => char::from(byte).to_string(),
+                byte => format!("%{byte:02X}"),
+            })
+            .collect();
+        // `=` parts a name from its value only once: another is part of the value.
+        let listed = self.read(&format!("/v1/devices?limit=1000{asked}")).await;
+        let devices = listed["devices"].as_array().unwrap();
+        let found: Vec<&Value> = devices.iter().map(|device| &device["id"]).collect();
+        assert_eq!(json!(found), self.members(group).await, "{conditions:?}");
+        assert_eq!(listed["total"], found.len(), "{conditions:?}");
     }
 
     /// Checks `device` in with the firmware version `version`.
@@ -907,6 +928,30 @@ impl Fleet {
             .await
             .unwrap();
     }
+}
+
+/// The line that says `condition`, which is one already or an object of a field's texts.
+fn line(condition: &Value) -> String {
+    if let Some(line) = condition.as_str() {
+        return line.to_owned();
+    }
+    let sign = match condition["op"].as_str().unwrap() {
+        "equals" => "=",
+        "not_equals" => "!=",
+        "in" => " in ",
+        "not_in" => " not in ",
+        "starts_with" => "^=",
+        op => panic!("no line is made here for {op}"),
+    };
+    let values = match &condition["values"] {
+        Value::Array(values) => values.iter().map(|value| value.as_str().unwrap()).collect(),
+        _ => vec![condition["value"].as_str().unwrap()],
+    };
+    format!(
+        "{}{sign}{}",
+        condition["field"].as_str().unwrap(),
+        values.join(",")
+    )
 }
 
 /// A fleet with "d1" at `site` = oslo, "d2" at `site` = bergen and "d3" with no site.

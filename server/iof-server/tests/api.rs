@@ -5959,8 +5959,28 @@ async fn devices_are_searched_and_filtered() {
         ("firmware=1.0.0", &["d1", "d3"]),
         ("hardware=A", &["d1", "d4"]),
         ("group=lab", &["d1", "d2"]),
-        ("field=site%3Dnorth%3D1", &["d2"]),
-        ("field=site%3Dsouth", &[]),
+        ("where=site%3Dnorth%3D1", &["d2"]),
+        ("where=site%3Dsouth", &[]),
+        ("firmware=1.0.0&firmware=3.0.0", &["d1", "d3", "e5"]),
+        ("firmware=1.0.0&firmware=", &["d1", "d3"]),
+        ("hardware=C&hardware=A&hardware=Z", &["d1", "d4", "e5"]),
+        // Each condition must hold, and so must every other filter.
+        (
+            "where=firmware.version%3E%3D2&where=firmware.version%3C3",
+            &["d2", "d4"],
+        ),
+        (
+            "where=firmware.version%3E%3D2&where=site%3Dnorth%3D1",
+            &["d2"],
+        ),
+        (
+            "where=firmware.version%3E%3D2&hardware=A&hardware=C",
+            &["d4", "e5"],
+        ),
+        ("where=", &["d1", "d2", "d3", "d4", "e5"]),
+        // A field's value is searched as the versions are.
+        ("q=NORTH", &["d2"]),
+        ("q=north%25", &[]),
         ("firmware=1.0.0&hardware=B", &["d3"]),
         // An empty parameter, as a form sends one, asks nothing.
         ("q=&health=&group=lab", &["d1", "d2"]),
@@ -5974,6 +5994,21 @@ async fn devices_are_searched_and_filtered() {
             .collect();
         assert_eq!(found, expected, "{query}");
     }
+}
+
+/// IOF-419: a filter that takes several values leaves the pages of a list whole.
+#[tokio::test]
+async fn devices_on_several_versions_are_read_a_page_at_a_time() {
+    let api = listed_fleet().await;
+    let path = "/v1/devices?limit=2&sort=-id&firmware=1.0.0&firmware=2.0.0\
+                &where=firmware.version%3C2.5&where=firmware.version%3E%3D1";
+    assert_eq!(
+        api.pages(path, "devices", "id", 4).await,
+        [
+            vec![json!("d4"), json!("d3")],
+            vec![json!("d2"), json!("d1")]
+        ]
+    );
 }
 
 /// IOF-418: the devices silent since a time, and those seen since one.
@@ -6213,7 +6248,31 @@ async fn a_list_query_that_cannot_be_read_is_refused() {
             "health=sick".to_owned(),
             "health is ok, reverted or refused",
         ),
-        ("field=site".to_owned(), "field is NAME=VALUE"),
+        (
+            "where=site".to_owned(),
+            "\"site\" is not a condition: give name=value, name!=value, name in a,b, name not \
+             in a,b, name^=a,b, name>=version, name<version or name range MIN..MAX",
+        ),
+        (
+            "where=region%3Deu".to_owned(),
+            "no device field is named \"region\"",
+        ),
+        (
+            "where=site%3E%3D1.0".to_owned(),
+            "the field \"site\" is not marked as a version",
+        ),
+        (
+            "where=firmware.version%3D1.0.0".to_owned(),
+            "firmware.version is only compared: with >=, < or a range",
+        ),
+        (
+            "field=site%3Dnorth".to_owned(),
+            "this list takes no parameter \"field\"",
+        ),
+        (
+            "group=a&group=b".to_owned(),
+            "the parameter \"group\" is given twice",
+        ),
         (
             "checked_in_before=7d".to_owned(),
             "checked_in_before is a time in Unix milliseconds",

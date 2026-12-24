@@ -4064,7 +4064,9 @@ fn device_list_searches_filters_sorts_and_pages() {
             &["--group", "lab", "--sort", "-id"],
             &["sensor-2", "sensor-1"],
         ),
-        (&["--field", "site=north"], &["sensor-2"]),
+        (&["--where", "site=north"], &["sensor-2"]),
+        (&["--where", "site=north", "--where", "site!=north"], &[]),
+        (&["--search", "NORTH"], &["sensor-2"]),
         (&["--health", "ok", "--limit", "2"], &["pump-1", "sensor-1"]),
     ];
     for (options, expected) in cases {
@@ -4208,7 +4210,8 @@ fn each_device_filter_narrows_the_list() {
         ("--firmware", "2.0.0", "d-ok"),
         ("--hardware", "B", "d-reverted"),
         ("--group", "lab", "d-reverted"),
-        ("--field", "site=north", "d-refused"),
+        ("--where", "site=north", "d-refused"),
+        ("--where", "firmware.version>=2", "d-ok"),
         ("--keeps", "radio", "d-ok"),
     ] {
         let answer = server.ok(&["device", "list", option, value]);
@@ -4218,6 +4221,9 @@ fn each_device_filter_narrows_the_list() {
             "{option} {value}"
         );
     }
+    let several = ["--firmware", "9.9.9", "--firmware", "2.0.0"];
+    let answer = server.ok(&[&["device", "list"], &several[..]].concat());
+    assert_eq!(printed_column(&answer, "devices", "id"), [json!("d-ok")]);
     let answer = server.ok(&[
         "device",
         "list",

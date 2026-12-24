@@ -3666,7 +3666,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Those whose ID, firmware version or hardware revision holds this text. ASCII letters match in either case.",
+            "description": "Those whose ID, firmware version, hardware revision or a field's value holds this text. ASCII letters match in either case.",
             "schema": {
               "type": "string"
             }
@@ -3706,18 +3706,36 @@
             "name": "firmware",
             "in": "query",
             "required": false,
-            "description": "Devices on this firmware version.",
+            "description": "Devices on this firmware version. Given more than once, on any of them.",
             "schema": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
             "name": "hardware",
             "in": "query",
             "required": false,
-            "description": "Devices of this hardware revision.",
+            "description": "Devices of this hardware revision. Given more than once, of any of them.",
             "schema": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "where",
+            "in": "query",
+            "required": false,
+            "description": "Devices that meet this condition, as a group defined by it would hold them: `name=value`, `name!=value`, `name in a,b`, `name not in a,b`, `name^=a,b` for a value that starts with one of them, and, on `firmware.version` or a field marked as a version, `name>=version`, `name<version` or `name range MIN..MAX`. Given more than once, devices that meet every one. A device with no value for the field meets none.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
@@ -3778,15 +3796,6 @@
                 "confirmed",
                 "reverted"
               ]
-            }
-          },
-          {
-            "name": "field",
-            "in": "query",
-            "required": false,
-            "description": "Devices whose custom field has this value, as NAME=VALUE.",
-            "schema": {
-              "type": "string"
             }
           }
         ]

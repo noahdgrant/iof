@@ -23,6 +23,8 @@ enum Place {
 struct Parameter {
     name: String,
     place: Place,
+    /// Whether it takes a list, each value of which is sent as a parameter of its own.
+    list: bool,
 }
 
 /// One operation of the API, and its tool.
@@ -104,10 +106,12 @@ fn operation(
             schema.insert("description".to_owned(), description.clone());
         }
         let needed = place == Place::Path || parameter["required"] == true;
+        let list = place == Place::Query && schema["type"] == "array";
         add(argument, schema, needed)?;
         parameters.push(Parameter {
             name: argument.to_owned(),
             place,
+            list,
         });
     }
     let body = &described["requestBody"];
@@ -193,6 +197,15 @@ fn definitions(document: &Value, schema: &mut Value) -> Result<Map<String, Value
     Ok(definitions)
 }
 
+/// The text a path or a query carries for a string or an integer.
+fn text(value: Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text),
+        Value::Number(number) if !number.is_f64() => Some(number.to_string()),
+        _ => None,
+    }
+}
+
 impl Operation {
     /// The call a tool call's arguments make. An argument the tool does not take is
     /// refused, so a misspelt `project` can't change the key's own project instead.
@@ -221,11 +234,20 @@ impl Operation {
                 continue;
             };
             let name = &parameter.name;
-            let text = match value {
-                Value::String(text) => text,
-                Value::Number(number) if !number.is_f64() => number.to_string(),
-                _ => return Err(format!("\"{name}\" must be a string or an integer")),
+            let value = match value {
+                Value::Array(values) if parameter.list => {
+                    for value in values {
+                        let value = text(value).ok_or_else(|| {
+                            format!("\"{name}\" must be a list of strings or integers")
+                        })?;
+                        call.query.push((name.clone(), value));
+                    }
+                    continue;
+                }
+                value => value,
             };
+            let text =
+                text(value).ok_or_else(|| format!("\"{name}\" must be a string or an integer"))?;
             match parameter.place {
                 Place::Path if text.is_empty() => {
                     return Err(format!("\"{name}\" must not be empty"));
