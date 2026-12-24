@@ -220,6 +220,14 @@ fn times(round: &str, results: &[(u16, String, Duration)]) -> String {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // cargo-nextest, which runs the tests in CI, asks which tests there are, and again for
+    // those that are ignored.
+    if std::env::args().any(|argument| argument == "--list") {
+        if !std::env::args().any(|argument| argument == "--ignored") {
+            println!("a_change_reaches_every_device: test");
+        }
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let config = config(dir.path());
     let operator = init(&config);
