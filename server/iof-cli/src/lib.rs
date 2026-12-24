@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use iof_client::{
@@ -1217,6 +1218,32 @@ fn owner(text: &str) -> Result<Party, String> {
         })
 }
 
+/// A duration such as `7d`, in milliseconds.
+fn milliseconds(text: &str) -> Result<i64, String> {
+    let units = [("m", 60_000), ("h", 3_600_000), ("d", 86_400_000)];
+    units
+        .iter()
+        .find_map(|(unit, length)| {
+            let number = text.strip_suffix(unit)?;
+            let digits = number.bytes().all(|byte| byte.is_ascii_digit());
+            let number: i64 = number.parse().ok().filter(|number| digits && *number > 0)?;
+            number.checked_mul(*length)
+        })
+        .ok_or_else(|| {
+            "a duration is a whole number above 0 and m, h or d, such as 30m, 12h or 7d".to_owned()
+        })
+}
+
+/// The time `ago` milliseconds before now, in Unix milliseconds.
+fn before_now(ago: i64) -> i64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        });
+    now.saturating_sub(ago)
+}
+
 #[derive(Args)]
 pub struct DeviceList {
     #[command(flatten)]
@@ -1230,6 +1257,12 @@ pub struct DeviceList {
     /// Only devices of this hardware revision
     #[arg(long, value_name = "REVISION")]
     hardware: Option<String>,
+    /// Only devices that have not checked in for this long, such as 30m, 12h or 7d
+    #[arg(long, value_name = "DURATION", value_parser = milliseconds)]
+    silent_for: Option<i64>,
+    /// Only devices that have checked in within this long, such as 30m, 12h or 7d
+    #[arg(long, value_name = "DURATION", value_parser = milliseconds)]
+    seen_within: Option<i64>,
     /// Only devices in this group
     #[arg(long)]
     group: Option<String>,
@@ -2921,6 +2954,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     health: list.health.map(Health::from),
                     firmware: list.firmware.clone(),
                     hardware: list.hardware.clone(),
+                    checked_in_before: list.silent_for.map(before_now),
+                    checked_in_after: list.seen_within.map(before_now),
                     group: list.group.clone(),
                     field: list.field.clone(),
                     keeps: list.keeps.clone(),

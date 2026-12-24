@@ -5976,6 +5976,55 @@ async fn devices_are_searched_and_filtered() {
     }
 }
 
+/// IOF-418: the devices silent since a time, and those seen since one.
+#[tokio::test]
+async fn devices_are_filtered_by_their_last_check_in() {
+    let api = listed_fleet().await;
+    for (id, at) in [
+        ("d1", 1000),
+        ("d2", 2000),
+        ("d3", 3000),
+        ("d4", 3000),
+        ("e5", 4000),
+    ] {
+        sqlx::query("UPDATE devices SET last_check_in = $1 WHERE id = $2")
+            .bind(at)
+            .bind(id)
+            .execute(&mut *test_database::connection(&api.pool).await)
+            .await
+            .unwrap();
+    }
+
+    let cases: &[(&str, &[&str])] = &[
+        ("checked_in_before=3000", &["d1", "d2"]),
+        ("checked_in_before=3001", &["d1", "d2", "d3", "d4"]),
+        ("checked_in_before=1000", &[]),
+        ("checked_in_after=3000", &["d3", "d4", "e5"]),
+        ("checked_in_after=3001", &["e5"]),
+        (
+            "checked_in_after=2000&checked_in_before=4000",
+            &["d2", "d3", "d4"],
+        ),
+        ("checked_in_after=2000&group=lab", &["d2"]),
+        (
+            "checked_in_before=&checked_in_after=",
+            &["d1", "d2", "d3", "d4", "e5"],
+        ),
+    ];
+    for (query, expected) in cases {
+        let answer = api.get(&format!("/v1/devices?{query}")).await;
+        assert_eq!(column(&answer, "devices", "id"), *expected, "{query}");
+    }
+    let path = "/v1/devices?limit=3&sort=-last_check_in&checked_in_before=4000";
+    assert_eq!(
+        api.pages(path, "devices", "id", 4).await,
+        [
+            vec![json!("d4"), json!("d3"), json!("d2")],
+            vec![json!("d1")]
+        ]
+    );
+}
+
 /// Devices that revert two flags (IOF-318): r1, r2 and r4 reverted `a`, r3 and r4 `b`, and
 /// c5 confirmed `a`. r1 and r3 are in "lab".
 async fn reverted_fleet() -> Api {
@@ -6165,6 +6214,14 @@ async fn a_list_query_that_cannot_be_read_is_refused() {
             "health is ok, reverted or refused",
         ),
         ("field=site".to_owned(), "field is NAME=VALUE"),
+        (
+            "checked_in_before=7d".to_owned(),
+            "checked_in_before is a time in Unix milliseconds",
+        ),
+        (
+            "checked_in_after=2026-12-01".to_owned(),
+            "checked_in_after is a time in Unix milliseconds",
+        ),
     ];
     for (query, sentence) in cases {
         let answer = api

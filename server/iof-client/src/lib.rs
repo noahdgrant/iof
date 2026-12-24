@@ -323,6 +323,10 @@ pub struct DeviceQuery {
     pub firmware: Option<String>,
     /// Devices of this hardware revision.
     pub hardware: Option<String>,
+    /// Devices whose last check-in is before this time, in Unix milliseconds.
+    pub checked_in_before: Option<i64>,
+    /// Devices whose last check-in is at this time, in Unix milliseconds, or later.
+    pub checked_in_after: Option<i64>,
     pub group: Option<String>,
     /// Devices whose custom field of this name has this value.
     pub field: Option<(String, String)>,
@@ -2907,6 +2911,12 @@ impl Client {
         add(&mut parameters, "health", query.health.map(Health::as_str));
         add(&mut parameters, "firmware", query.firmware.as_deref());
         add(&mut parameters, "hardware", query.hardware.as_deref());
+        for (name, time) in [
+            ("checked_in_before", query.checked_in_before),
+            ("checked_in_after", query.checked_in_after),
+        ] {
+            add(&mut parameters, name, time.map(|time| time.to_string()));
+        }
         add(&mut parameters, "group", query.group.as_deref());
         let field = query.field.as_ref();
         let field = field.map(|(name, value)| format!("{name}={value}"));

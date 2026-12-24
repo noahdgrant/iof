@@ -3721,6 +3721,24 @@
             }
           },
           {
+            "name": "checked_in_before",
+            "in": "query",
+            "required": false,
+            "description": "Devices whose last check-in is before this time, in Unix milliseconds. A last check-in may be recorded a few seconds late.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "checked_in_after",
+            "in": "query",
+            "required": false,
+            "description": "Devices whose last check-in is at this time, in Unix milliseconds, or later. A last check-in may be recorded a few seconds late.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
             "name": "group",
             "in": "query",
             "required": false,

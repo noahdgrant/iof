@@ -2262,7 +2262,8 @@ const DEVICES: List = List {
 };
 
 /// The devices of the project that the request's `health`, `firmware`, `hardware`,
-/// `group`, `keeps`, `flag`, `state` and `field` leave.
+/// `checked_in_before`, `checked_in_after`, `group`, `keeps`, `flag`, `state` and `field`
+/// leave.
 fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(DEVICES, given);
     let project = list.bind(caller.project.as_str());
@@ -2290,6 +2291,15 @@ fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listin
         if let Some(value) = list.take(parameter)? {
             let value = list.bind(value.as_str());
             list.only(format!("{column} = {value}"));
+        }
+    }
+    for (parameter, compared) in [("checked_in_before", "<"), ("checked_in_after", ">=")] {
+        if let Some(time) = list.take(parameter)? {
+            let time = time.parse().map_err(|_| {
+                Error::BadRequest(format!("{parameter} is a time in Unix milliseconds"))
+            })?;
+            let time = list.bind(Key::Number(time));
+            list.only(format!("t.last_check_in {compared} {time}"));
         }
     }
     if let Some(group) = list.take("group")? {

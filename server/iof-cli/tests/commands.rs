@@ -7,6 +7,7 @@ use iof_server_test_support::database as test_database;
 use std::io::{BufRead, Read, Write};
 use std::process::{Command, Output};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::http::{StatusCode, Uri};
@@ -4248,6 +4249,67 @@ fn each_device_filter_narrows_the_list() {
             "hardware": [{"value": "B", "devices": 1}],
         })
     );
+}
+
+/// IOF-418.
+#[test]
+fn device_list_finds_the_silent_and_the_seen() {
+    let server = Server::start();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = i64::try_from(now.as_millis()).unwrap();
+    // Each is half a unit past the durations asked for.
+    for (id, ago) in [
+        ("minutes", 90_000),
+        ("hours", 5_400_000),
+        ("days", 129_600_000),
+    ] {
+        server.device(id);
+        server.runtime.block_on(async {
+            sqlx::query("UPDATE devices SET last_check_in = $1 WHERE id = $2")
+                .bind(now - ago)
+                .bind(id)
+                .execute(&mut *test_database::connection(&server.pool).await)
+                .await
+                .unwrap();
+        });
+    }
+
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["--silent-for", "1m"], &["days", "hours", "minutes"]),
+        (&["--silent-for", "1h"], &["days", "hours"]),
+        (&["--silent-for", "1d"], &["days"]),
+        (&["--silent-for", "2d"], &[]),
+        (&["--seen-within", "1m"], &[]),
+        (&["--seen-within", "1h"], &["minutes"]),
+        (&["--seen-within", "1d"], &["hours", "minutes"]),
+        (&["--seen-within", "1d", "--silent-for", "1h"], &["hours"]),
+        (
+            &["--seen-within", "99999999d"],
+            &["days", "hours", "minutes"],
+        ),
+    ];
+    for (options, expected) in cases {
+        let answer = server.ok(&[&["device", "list"], *options].concat());
+        let found = printed_column(&answer, "devices", "id");
+        assert_eq!(found, *expected, "{options:?}");
+    }
+
+    for duration in [
+        "7",
+        "0d",
+        "+7d",
+        "1.5h",
+        "7w",
+        "d",
+        "99999999999999999d",
+        "7 d",
+        "7é",
+    ] {
+        let output = server.iof(&["device", "list", "--silent-for", duration]);
+        assert_eq!(output.status.code(), Some(2), "{duration}");
+        let sentence = "a duration is a whole number above 0 and m, h or d";
+        assert!(stderr(&output).contains(sentence), "{}", stderr(&output));
+    }
 }
 
 #[test]

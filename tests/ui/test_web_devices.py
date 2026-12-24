@@ -121,6 +121,44 @@ def test_another_field_is_picked_in_place_of_the_one_filtered_by(app, seeded):
     expect(field).to_have_value("site")
 
 
+def test_the_list_finds_devices_by_their_last_check_in(app, seeded):
+    sign_in(app)
+    page = app.page
+    everything = ["sensor-1", "sensor-2"]
+    since = page.get_by_label("Last check-in", exact=True)
+    expect(app.names()).to_have_text(everything)
+
+    since.select_option("Silent for")
+    # A side with no duration asks nothing yet.
+    expect(app.names()).to_have_text(everything)
+    page.get_by_label("Silent for, how many").fill("7")
+    page.get_by_label("Silent for, how many").press("Enter")
+    expect(page).to_have_url(re.compile("silent_for=7d"))
+    expect(page.get_by_role("main")).to_contain_text("No devices match.")
+    app.check("silent")
+
+    since.select_option("Seen within")
+    expect(page).to_have_url(re.compile("seen_within=7d"))
+    expect(page).not_to_have_url(re.compile("silent_for"))
+    expect(app.names()).to_have_text(everything)
+    page.get_by_label("Seen within, unit").select_option("hours")
+    expect(page).to_have_url(re.compile("seen_within=7h"))
+
+    # The URL is a link to the same list, and going back to the one before.
+    app.settle()
+    page.reload()
+    expect(page.get_by_label("Seen within, how many")).to_have_value("7")
+    expect(page.get_by_label("Seen within, unit")).to_have_value("h")
+    page.go_back()
+    expect(page.get_by_label("Seen within, unit")).to_have_value("d")
+    page.go_back()
+    expect(since).to_have_value("silent_for")
+    app.button("Clear the filters").click()
+    expect(app.names()).to_have_text(everything)
+    expect(since).to_have_value("")
+    expect(page).not_to_have_url(re.compile("silent_for"))
+
+
 def test_only_the_page_shown_is_loaded(app, server):
     for number in range(60):
         server.check_in(f"sensor-{number:02}", [], {})
