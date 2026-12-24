@@ -22,4 +22,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # The image first: the quickstart and the demo reuse its Rust build.
       - name: Check the images, the release archive and the guides
+        env:
+          # What is checked is what the image holds and how it starts, not how fast it runs,
+          # and optimising the server takes most of the job. The release's own build does.
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
         run: scripts/check.sh --job image

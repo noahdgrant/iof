@@ -29,7 +29,7 @@ grep -qF 'docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 ghcr.io/
   fail "docs/demo.md does not run the image on loopback ports alone"
 
 # Its bases and crates are downloaded, so it is tried again as scripts/retry.sh says.
-scripts/retry.sh docker build -q --target demo -t "$image" . >/dev/null
+scripts/retry.sh docker build -q --build-arg CARGO_PROFILE_RELEASE_OPT_LEVEL --target demo -t "$image" . >/dev/null
 
 # The browser and the server reach Dex at the same address, so each port is published as
 # itself.

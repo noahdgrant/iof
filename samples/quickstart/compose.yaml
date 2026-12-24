@@ -6,6 +6,9 @@ services:
     build:
       context: ../..
       target: quickstart
+      args:
+        # From the environment, for the check of the quickstart alone (Dockerfile).
+        - CARGO_PROFILE_RELEASE_OPT_LEVEL
     # Passes the stop signal on to start.sh, and so to the programs it runs.
     init: true
     # `up --wait` returns once the devices have checked in. Before that the server takes up

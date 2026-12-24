@@ -1,5 +1,12 @@
 name: Zephyr
 
+# The Zephyr package on native_sim and an emulated board, the firmware of the boards the
+# hardware tests use, and the agent's costs (the zephyr part).
+#
+# It restores the Zephyr workspace the end-to-end jobs save (check-end-to-end.yml). Most of
+# what it compiles is Zephyr's own code, so its builds share what they compile through ccache,
+# as the top of check-esp-idf.yml says.
+#
 # check.yml calls it.
 
 on:
@@ -15,26 +22,61 @@ defaults:
 
 jobs:
   zephyr:
+    # Without the image, which GitHub adds to a matrix job's name.
     name: Zephyr
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Zephyr's CI image v0.28.6, the one Zephyr 4.3 tests on: the Zephyr SDK, twister's
     # Python packages and native_sim's 32-bit compiler.
+    strategy:
+      matrix:
+        # One image, the end-to-end jobs', here so that the caches' keys can name it.
+        image: ['ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335']
     container:
-      image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
+      image: ${{ matrix.image }}
       options: --entrypoint /bin/bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # The checkout belongs to the runner's user, not the image's.
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The end-to-end jobs save it, at the same path.
+      - name: Restore the Zephyr workspace
+        id: workspace-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/zephyr-ws
+          key: zephyr-ws-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh') }}
       # The image has west and Zephyr's Python packages, so the workspace needs no environment.
       - name: Zephyr workspace
-        run: scripts/zephyr-workspace.sh --no-venv "$RUNNER_TEMP/zephyr-ws"
+        if: steps.workspace-cache.outputs.cache-hit != 'true'
+        run: scripts/zephyr-workspace.sh --no-venv "$HOME/zephyr-ws"
+      - name: Say where and how to cache what is compiled
+        run: |
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_BASEDIR=/tmp"
+            echo "CCACHE_NOHASHDIR=1"
+          } >>"$GITHUB_ENV"
+      - name: Restore what was compiled
+        id: ccache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-zephyr-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', 'scripts/check-zephyr.sh', 'scripts/footprint.sh', 'agent/ports/zephyr/**/*.conf', 'tests/**/*.conf', 'samples/zephyr/**/*.conf', 'connectors/ble-gateway/zephyr-radio/*.conf') }}
+          restore-keys: ${{ github.event_name != 'push' && format('ccache-zephyr-{0}-{1}-', runner.os, matrix.image) || '' }}
       # The image registers the SDK under /root, but Actions sets HOME to /github/home,
       # so CMake is told where the SDK that Zephyr names in SDK_VERSION is.
       - name: Check the Zephyr package
         run: |
-          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          export ZEPHYR_BASE="$HOME/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/check.sh --job zephyr
+      - name: Say how much was compiled before
+        run: ccache --show-stats
+      - name: Save what was compiled
+        if: github.event_name == 'push' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}

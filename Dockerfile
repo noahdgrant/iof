@@ -62,6 +62,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # The programs without the web application, for the quickstart, which signs no one in.
 FROM sources AS without-web
+# How far to optimise, for a build that is only checked and need not be fast: given, cargo
+# reads it in place of the release profile's. No release sets it.
+ARG CARGO_PROFILE_RELEASE_OPT_LEVEL
 # Touched and locked as above.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target,sharing=locked \
@@ -72,6 +75,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # The programs as they are released: with the web application, without which the build fails.
 FROM sources AS build
+# As above.
+ARG CARGO_PROFILE_RELEASE_OPT_LEVEL
 COPY --from=web /src/server/iof-server/web-dist/app ./iof-server/web-dist/app
 # Touched and locked as above.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

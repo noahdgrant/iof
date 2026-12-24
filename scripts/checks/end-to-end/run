@@ -20,32 +20,34 @@
 #                         the server, on MQTT 3.1.1 and 5 (IOF-140), when mosquitto is on
 #                         PATH or Docker is running
 #
-# IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
+# IOF_E2E_SCENARIO names those to run, separated by spaces; unset or empty, all run. The tests that drop messages
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
 # They need a Zephyr workspace as the Zephyr package does: ZEPHYR_BASE's, or else the one
-# scripts/zephyr-workspace.sh makes when given no folder. CI runs each scenario in a shard
-# of its own, in .github/workflows/check-end-to-end.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
+# scripts/zephyr-workspace.sh makes when given no folder. CI runs them in a few shards, since
+# each takes minutes to start its container, in .github/workflows/check-end-to-end.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
 set -euo pipefail
-scenario=${IOF_E2E_SCENARIO:-}
+read -ra scenarios <<<"${IOF_E2E_SCENARIO:-}"
 versions=()
-case $scenario in
-  '' | ble | serial | mqtt | aws-shadow | azure-twin) ;;
-  lwm2m-1.0 | lwm2m-1.1) versions=("${scenario#lwm2m-}") ;;
-  *)
-    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow or azure-twin" >&2
-    exit 2
-    ;;
-esac
+for scenario in "${scenarios[@]}"; do
+  case $scenario in
+    ble | serial | mqtt | aws-shadow | azure-twin) ;;
+    lwm2m-1.0 | lwm2m-1.1) versions+=("${scenario#lwm2m-}") ;;
+    *)
+      echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO names some of lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt, aws-shadow and azure-twin" >&2
+      exit 2
+      ;;
+  esac
+done
 # runs <scenario>: whether to run it.
-runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
+runs() { [ ${#scenarios[@]} -eq 0 ] || [[ " ${scenarios[*]} " == *" $1 "* ]]; }
 
 # shellcheck source=scripts/checks/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 use_zephyr_workspace || true
-[ -z "$scenario" ] || echo "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
+[ ${#scenarios[@]} -eq 0 ] || echo "End-to-end scenarios run, as IOF_E2E_SCENARIO names them: ${scenarios[*]}"
 
 if [ -n "${ZEPHYR_BASE:-}" ]; then
-  if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
+  if [ ${#scenarios[@]} -eq 0 ] || [ ${#versions[@]} -gt 0 ]; then
     scripts/test-end-to-end.sh "${versions[@]}"
   fi
   if runs ble; then

@@ -17,7 +17,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # Its base image and crates are downloaded, so it is tried again as scripts/retry.sh says.
-scripts/retry.sh docker build -q --target binaries --output "type=local,dest=$work/$name" . >/dev/null
+scripts/retry.sh docker build -q --build-arg CARGO_PROFILE_RELEASE_OPT_LEVEL --target binaries --output "type=local,dest=$work/$name" . >/dev/null
 cp LICENSE NOTICE "$work/$name/"
 mkdir -p dist
 tar -C "$work" -czf "dist/$name.tar.gz" "$name"

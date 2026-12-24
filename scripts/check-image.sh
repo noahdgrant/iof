@@ -4,6 +4,9 @@
 # image's user is not root and its binary is static, writes the configuration and signing
 # key with `iof-server configure`, creates the first operator key with `iof-server init`, serves, answers an operator API call with that key and serves the web
 # application.
+#
+# CARGO_PROFILE_RELEASE_OPT_LEVEL, when set, builds the programs at that level, sooner: the
+# Dockerfile's build argument, which every script that builds from it passes on.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 image=iof-server:check
@@ -19,14 +22,14 @@ trap cleanup EXIT
 fail() { echo "check-image: $1" >&2; exit 1; }
 
 # Its base images and crates are downloaded, so it is tried again as scripts/retry.sh says.
-scripts/retry.sh docker build -q -t "$image" . >/dev/null
+scripts/retry.sh docker build -q --build-arg CARGO_PROFILE_RELEASE_OPT_LEVEL -t "$image" . >/dev/null
 
 user="$(docker image inspect -f '{{.Config.User}}' "$image")"
 [ "$user" = "65532:65532" ] || fail "the image runs as \"$user\", not 65532:65532"
 
 # A static binary runs in an empty image, with no C library to load.
 mkdir "$work/binaries"
-scripts/retry.sh docker build -q --target binaries --output "type=local,dest=$work/binaries" . >/dev/null
+scripts/retry.sh docker build -q --build-arg CARGO_PROFILE_RELEASE_OPT_LEVEL --target binaries --output "type=local,dest=$work/binaries" . >/dev/null
 file "$work/binaries/iof-server" | grep -Eq "static(ally|-pie) linked" ||
   fail "iof-server is not statically linked: $(file "$work/binaries/iof-server")"
 
