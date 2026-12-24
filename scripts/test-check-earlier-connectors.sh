@@ -100,13 +100,13 @@ expected="$(printf '%s\n' 'pass v0.1.0' 'fail v0.2.0' 'fail v0.3.0' 'fail v0.10.
 $(verdicts)"
 grep -qx "Releases whose connector tests fail against the current server: v0.2.0 v0.3.0 v0.10.0" "$work/err" ||
   fail "the failure did not name v0.2.0, v0.3.0 and v0.10.0: $(cat "$work/err")"
-grep -qx "1/connectors/mqtt-example test --locked --test conformance -- --ignored" "$work/log" ||
+grep -qx "v0.1.0/connectors/mqtt-example test --locked --test conformance -- --ignored" "$work/log" ||
   fail "v0.1.0's MQTT connector did not run from where that release has it: $(cat "$work/log")"
-grep -qx "5/connectors/mqtt test --locked --test conformance -- --ignored" "$work/log" ||
+grep -qx "v0.11.0/connectors/mqtt test --locked --test conformance -- --ignored" "$work/log" ||
   fail "v0.11.0's MQTT connector did not run from connectors/mqtt: $(cat "$work/log")"
-grep -qx "1/connectors/conformance test --locked" "$work/log" ||
+grep -qx "v0.1.0/connectors/conformance test --locked" "$work/log" ||
   fail "v0.1.0's suite did not run from where that release has it: $(cat "$work/log")"
-grep -qx "5/tests/conformance test --locked" "$work/log" ||
+grep -qx "v0.11.0/tests/conformance test --locked" "$work/log" ||
   fail "v0.11.0's suite did not run from tests/conformance: $(cat "$work/log")"
 grep -qx "connectors/later not run: v0.11.0 came before it" "$work/out" ||
   fail "it did not say the workspace added since v0.11.0 was not run for it: $(cat "$work/out")"

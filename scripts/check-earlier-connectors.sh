@@ -6,7 +6,9 @@
 # suite against the release's stub connector and its test connectors. A workspace whose
 # run needs Docker runs when Docker is running; without it, CI fails and elsewhere it is
 # skipped. Prints `pass <tag>` or `fail <tag>` for each, and exits 1 naming every
-# release that fails. With no release yet there is nothing to run, and it passes. It
+# release that fails. What it builds stays in build/earlier-connectors: a release's sources
+# never change, so a later run, and in CI one with main's cache, builds none of it again.
+# With no release yet there is nothing to run, and it passes. It
 # needs the tags, so a CI checkout must fetch them.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -70,8 +72,11 @@ fi
 exec "$built" "\$@"
 EOF
 chmod +x "$server"
-# One target directory for every release, so dependencies they share build once.
-export CARGO_TARGET_DIR="$work/target"
+# One target directory for every release, so dependencies they share build once. cargo builds
+# a release again when its folder has another path or its files other times: git archive
+# gives each the time of the release's commit.
+kept="$PWD/build/earlier-connectors"
+export CARGO_TARGET_DIR="$kept/target"
 
 # release <tag> <tree>: unpacks the tag into the tree and runs its workspaces' tests
 # against the current server, each from the first of its directories the tree has. A
@@ -121,12 +126,12 @@ release() {
 }
 
 broken=()
-n=0
 while IFS= read -r tag; do
-  n=$((n + 1))
-  mkdir "$work/release-$n"
+  tree="$kept/release-$tag"
+  rm -rf "$tree"
+  mkdir -p "$tree"
   echo "Release $tag: its connector tests against the current server"
-  if release "$tag" "$work/release-$n"; then
+  if release "$tag" "$tree"; then
     echo "pass $tag"
   else
     echo "fail $tag"

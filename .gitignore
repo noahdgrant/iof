@@ -1,5 +1,7 @@
 # The end-to-end tests' logs, and what CI builds them in and caches.
 /build/end-to-end*/
+# The earlier releases scripts/check-earlier-connectors.sh unpacks, and their builds.
+/build/earlier-connectors/
 # What scripts/release-build.sh packs.
 /dist/
 # What Python writes when the connectors under connectors/ run.
