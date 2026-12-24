@@ -375,11 +375,10 @@ def test_a_change_is_made_once_while_the_page_is_read_again(app, seeded):
     request = app.dialog().get_by_role("button", name="Request")
 
     request.click()
-    while not held:
-        app.page.wait_for_timeout(20)
-    app.page.wait_for_timeout(200)
+    app.until(lambda: held, "the device read again")
+    app.at_rest()
     request.evaluate("button => button.click()")
-    app.page.wait_for_timeout(200)
+    app.at_rest()
 
     expect(request).to_be_disabled()
     assert len(made) == 1

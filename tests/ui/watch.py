@@ -1,7 +1,26 @@
 """What goes wrong in a browser while a test drives it. A page can look right and still
 have failed to load its stylesheet or broken its own security policy, so every browser test
 fails on any of these, and on a request to a host that is not the test's own."""
+import time
 import urllib.parse
+
+
+def until(page, happened, what):
+    """Waits until `happened()`, of something the test notes as the browser tells of it, such
+    as a request it holds back. `what` is said when it never does."""
+    hung = time.monotonic() + 60
+    while not happened():
+        assert time.monotonic() < hung, f"never: {what}"
+        # pause: Playwright runs the test's handlers only while it is waited on, and has no
+        # wait for what they note.
+        page.wait_for_timeout(10)
+
+
+def at_rest(page):
+    """Waits until the page has drawn, and has done all the work it had: what it does of an
+    event or an answer it has is done by then, so a test can say that something did not
+    happen."""
+    page.evaluate("new Promise(done => requestAnimationFrame(() => requestIdleCallback(() => done())))")
 
 
 class Watch:
@@ -46,9 +65,11 @@ class Watch:
     def settle(self, page):
         """Waits until no request has been out for a moment: the web application asks for
         more once it has its first answers, and leaving a page drops those still out,
-        which counts as trouble."""
+        which counts as trouble. The moment is longer than the 250 ms the application waits
+        for a person to stop typing before it asks."""
         quiet = 0
         for _ in range(500):
+            # pause: only time tells that no request follows.
             page.wait_for_timeout(20)
             quiet = 0 if self._out else quiet + 1
             if quiet == 15:

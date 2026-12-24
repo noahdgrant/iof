@@ -47,10 +47,13 @@ def hooked(tmp_path, component):
     script = tmp_path / "hook.py"
     script.write_text(example())
     hook = subprocess.Popen([sys.executable, "-I", str(script)], env={"HOOK_SECRET": secret, "PORT": str(port)})
-    for _ in range(100):
+    hung = time.monotonic() + 60
+    while True:
         with socket.socket() as attempt:
             if attempt.connect_ex(("127.0.0.1", port)) == 0:
                 break
+        assert hook.poll() is None and time.monotonic() < hung, "the example does not listen"
+        # pause: the example says nothing once it listens.
         time.sleep(0.05)
     yield server, url
     hook.terminate()

@@ -236,12 +236,14 @@ async fn a_disable_sent_during_overload_succeeds_within_its_budget() {
         })
         .collect();
     // Every check-in is queued for a connection before the disable is sent.
+    // pause: nothing says how many requests wait for a connection.
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let disabling = tokio::spawn(send(
         server.routes.clone(),
         server.operator("PUT", "/v1/flags/a/disable", ""),
     ));
+    // pause: nothing says that the disable waits too.
     tokio::time::sleep(Duration::from_millis(20)).await;
     let sent = Instant::now();
     drop(held);
@@ -296,11 +298,14 @@ async fn a_check_in_whose_client_has_gone_takes_no_connection() {
     );
     let mut client = TcpStream::connect(address).await.unwrap();
     client.write_all(request.as_bytes()).await.unwrap();
+    // pause: within its budget the check-in comes to wait, and then its client's end is seen.
     tokio::time::sleep(WAIT / 6).await;
 
     drop(client);
+    // pause: as above.
     tokio::time::sleep(WAIT / 6).await;
     drop(held);
+    // pause: the check-in's whole budget, in which it would have reached the database.
     tokio::time::sleep(WAIT).await;
 
     assert_eq!(server.device().await, None);
@@ -332,6 +337,7 @@ async fn a_check_in_that_could_not_finish_in_time_is_refused_before_it_starts() 
 
     let sent = Instant::now();
     let waiting = tokio::spawn(send(server.routes.clone(), server.check_in(true)));
+    // pause: the part of the budget after which it is too late.
     tokio::time::sleep(WAIT * 4 / 5).await;
     drop(held);
     let answer = waiting.await.unwrap();

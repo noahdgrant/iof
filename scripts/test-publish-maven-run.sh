@@ -64,12 +64,11 @@ with open(f"{work}/port", "w") as f:
     f.write(str(httpd.server_port))
 httpd.serve_forever()
 PY
+mkfifo "$work/port"
 python3 -I "$work/portal.py" "$work" &
 server=$!
-until [ -s "$work/port" ]; do
-  kill -0 "$server" || { echo "test-publish-maven-run: the server did not start" >&2; exit 1; }
-  sleep 0.1
-done
+# The server writes its port once it listens.
+port="$(timeout 60 cat "$work/port")" || { echo "test-publish-maven-run: the server did not start" >&2; exit 1; }
 
 mkdir -m 700 "$GNUPGHOME"
 gpg --batch --quiet --pinentry-mode loopback --passphrase throwaway \
@@ -86,7 +85,7 @@ grep -q "  $jar" "$recorded" || { echo "test-publish-maven-run: $recorded has no
 # Maven skips the upload.
 publish() {
   local arguments=" ${2:-} ${MAVEN_ARGS:-} "
-  arguments="${arguments// --offline / } -DcentralBaseUrl=http://127.0.0.1:$(cat "$work/port")"
+  arguments="${arguments// --offline / } -DcentralBaseUrl=http://127.0.0.1:$port"
   : >"$work/calls"
   rm -rf "$work/bundle.zip" connectors/lwm2m-leshan/target
   code=0

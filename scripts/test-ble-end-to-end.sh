@@ -94,7 +94,7 @@ until_by "$deadline" passed "$dir" off ||
 "$iof" flag set e2e-flag on >/dev/null
 until_by "$deadline" passed "$dir" on ||
   failed "$dir" "the flag change did not reach the device within ${case_limit}s"
-# Still so a moment later: nothing that was on its way changed it.
+# pause: still so a moment later, as nothing that was on its way changed it.
 sleep 3
 passed "$dir" on || failed "$dir" "the flag did not stay on and confirmed"
 

@@ -145,6 +145,7 @@ side_by_side() {
 wait_for() {
   until grep -q "$2" "$1" 2>/dev/null; do
     kill -0 "$3" 2>/dev/null || { cat "$1" >&2; fail "$1 ended before it printed: $2"; }
+    # pause: a file tells no shell when it grows.
     sleep 0.1
   done
 }
@@ -156,6 +157,7 @@ until_by() {
   shift
   until "$@"; do
     [ "$SECONDS" -lt "$deadline" ] || return 1
+    # pause: what the command asks tells nobody when it changes.
     sleep 0.5
   done
 }

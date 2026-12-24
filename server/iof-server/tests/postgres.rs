@@ -302,6 +302,7 @@ async fn until<T>(what: &str, mut found: impl AsyncFnMut() -> Option<T>) -> T {
             return found;
         }
         assert!(Instant::now() < deadline, "never: {what}");
+        // pause: what it asks tells nobody when it changes.
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -357,6 +358,7 @@ impl Load {
                             assert!(Instant::now() < deadline, "a check-in went unanswered");
                         }
                         answered.fetch_add(1, Ordering::SeqCst);
+                        // pause: the pace of a device.
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
                 })
@@ -531,10 +533,12 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
                     return;
                 }
                 assert!(Instant::now() < deadline, "the plugin took no schedule");
+                // pause: before it asks again.
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
     });
+    // pause: only time shows that the call does not end.
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(!started.is_finished(), "the call did not wait for its turn");
     turn.close().await.unwrap();
@@ -1102,6 +1106,7 @@ async fn a_rolling_restart_fails_no_request_and_sends_no_delivery_twice() {
                 let flag = json!({"name": format!("flag-{made}")});
                 call_at(&url, &admin, Method::POST, "/v1/flags", Some(flag)).await;
                 made += 1;
+                // pause: the pace of an operator.
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
             made

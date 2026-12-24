@@ -59,13 +59,12 @@ PY
 start() {
   stop
   rm -f "$work/port" && : >"$work/log"
+  mkfifo "$work/port"
   python3 -I "$work/server.py" "$1" "$2" "$work/thing-1.tar.gz" "$work/log" "$work/port" &
   server=$!
-  until [ -s "$work/port" ]; do
-    kill -0 "$server" || { echo "test-download-cmake: the server did not start" >&2; exit 1; }
-    sleep 0.1
-  done
-  url="http://127.0.0.1:$(cat "$work/port")/thing-1.tar.gz"
+  # The server writes its port once it listens.
+  port="$(timeout 60 cat "$work/port")" || { echo "test-download-cmake: the server did not start" >&2; exit 1; }
+  url="http://127.0.0.1:$port/thing-1.tar.gz"
 }
 stop() {
   [ -z "$server" ] || { kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; }

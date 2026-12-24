@@ -58,14 +58,13 @@ XML
 # one; sets out, code and requests.
 run() {
   rm -rf "$work/local" "$work/log" "$work/port" && : >"$work/log"
+  mkfifo "$work/port"
   python3 -I "$work/repository.py" "$1" "$2" "$work/log" "$work/port" &
   server=$!
-  until [ -s "$work/port" ]; do
-    kill -0 "$server" || { echo "test-maven-retry: the repository did not start" >&2; exit 1; }
-    sleep 0.1
-  done
+  # The server writes its port once it listens.
+  port="$(timeout 60 cat "$work/port")" || { echo "test-maven-retry: the repository did not start" >&2; exit 1; }
   printf '<settings><mirrors><mirror><id>test</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s</url></mirror></mirrors></settings>\n' \
-    "$(cat "$work/port")" >"$work/settings.xml"
+    "$port" >"$work/settings.xml"
   code=0
   # Without MAVEN_ARGS, which CI sets to keep the checks' builds offline.
   out="$(env -u MAVEN_ARGS connectors/lwm2m-leshan/mvnw --batch-mode -f "$work/project/pom.xml" \

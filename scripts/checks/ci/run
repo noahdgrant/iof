@@ -11,3 +11,6 @@ scripts/test-fetch-zephyr-sdk.sh
 scripts/test-retry.sh
 # What fails a change request whose base branch changed until its checks run again.
 scripts/test-check-new-base.sh
+# What fails a test that waits for time and not for what happens.
+scripts/check-test-pauses.py
+scripts/test-check-test-pauses.sh

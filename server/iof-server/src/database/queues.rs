@@ -148,8 +148,6 @@ impl Drop for Pass {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     /// Waits until `queues` holds `count` waiters, as each joins from a task of its own.
@@ -165,7 +163,7 @@ mod tests {
             {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            tokio::task::yield_now().await;
         }
         panic!("the waiters did not queue");
     }

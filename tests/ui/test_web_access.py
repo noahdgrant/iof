@@ -379,11 +379,13 @@ def test_a_new_key_is_shown_though_the_session_cannot_be_read_again(app, staffed
     # Reading the keys again never ends, and the new one is shown all the same.
     held = []
     app.page.route("**/api/v1/keys?*", lambda route: held.append(route))
-    app.dialog().get_by_role("button", name="Create").click()
+    with app.page.expect_response(session):
+        app.dialog().get_by_role("button", name="Create").click()
 
     made = app.page.get_by_role("dialog", name="Key bridge")
     expect(made.get_by_label("Value")).not_to_have_value("")
-    app.page.wait_for_timeout(500)
+    app.until(lambda: held, "the keys read again")
+    app.at_rest()
     expect(made.get_by_label("Value")).not_to_have_value("")
     app.heading("Access")
     app.page.unroute("**/api/v1/keys?*")

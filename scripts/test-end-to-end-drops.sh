@@ -162,6 +162,7 @@ side 2 'one() { sleep 60 & pids+=($!); echo $! >"$cases/sleep-$1"; wait; }
 # It is stopped once both sleeps are running: a signal that reaches a process the shell has
 # just forked, before its program starts, is lost.
 running() { [ -s "$cases/sleep-$1" ] && [ "$(cat "/proc/$(cat "$cases/sleep-$1")/comm")" = sleep ]; }
+# pause: a process tells no other shell when it starts.
 (until running a && running b; do sleep 0.05; done; kill -TERM $$) &
 side_by_side t one a b'
 [ "$status" = 143 ] || fail "a stopped test: status $status, wanted 143; output: $output"

@@ -36,6 +36,7 @@ use iof_server::signer::{Credential, ServiceSigner, Signer};
 use iof_server_test_support::database as test_database;
 
 use iof_server_test_support::database::{run, waiting, waiting_in};
+use iof_server_test_support::wait::until;
 
 // The support is shared with the tests of plugins, which use all of it.
 #[allow(dead_code)]
@@ -555,22 +556,16 @@ async fn import_counts_are_counted_again_after_their_projects_change_whatever_it
     )
     .await;
     let counting = install.ok(Method::POST, counts, Some(file));
-    let meanwhile =
-        async {
-            let started = std::time::Instant::now();
-            while number(
-            &mut holder,
-            "SELECT count(*) FROM pg_locks WHERE relation = to_regclass('groups') AND NOT granted",
-        )
-        .await
-            == 0
-        {
-            assert!(started.elapsed() < PATIENCE, "the counts do not read the groups");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-            run(&mut holder, "COMMIT").await;
-            run(&mut groups, "ROLLBACK").await;
-        };
+    let meanwhile = async {
+        let reading =
+            "SELECT count(*) FROM pg_locks WHERE relation = to_regclass('groups') AND NOT granted";
+        until("the counts read the groups", async || {
+            number(&mut holder, reading).await > 0
+        })
+        .await;
+        run(&mut holder, "COMMIT").await;
+        run(&mut groups, "ROLLBACK").await;
+    };
     let (after, ()) = tokio::join!(counting, meanwhile);
 
     assert_eq!(turns_on(&after), 0, "{after}");
@@ -882,11 +877,10 @@ async fn a_sign_in_while_a_linked_team_is_removed_waits_for_the_removal() {
                 "SELECT count(*) FROM pg_locks WHERE pid = {step} AND locktype = 'advisory'
                  AND NOT granted AND classid = {PROJECTS} AND objid = hashtext('default')::oid"
             );
-            let started = std::time::Instant::now();
-            while number(&mut holder, &turn).await == 0 {
-                assert!(started.elapsed() < PATIENCE, "the step does not wait");
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+            until("the step waits", async || {
+                number(&mut holder, &turn).await > 0
+            })
+            .await;
             assert_eq!(number(&mut holder, members).await, 1);
             run(&mut holder, "ROLLBACK").await;
         };
@@ -930,15 +924,11 @@ async fn a_plugins_storage_call_waits_for_no_check_in_that_queued_it_an_event() 
     let acting = install.send(Method::POST, path, Some(json!({})));
     let meanwhile = async {
         waiting_in(&mut holder, "flags", 1).await;
-        let started = std::time::Instant::now();
         let kept = "SELECT count(*) FROM plugin_storage WHERE key = 'kept'";
-        while number(&mut holder, kept).await == 0 {
-            assert!(
-                started.elapsed() < PATIENCE,
-                "the storage call waits for the check-in"
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        until("the storage call ends before the check-in", async || {
+            number(&mut holder, kept).await > 0
+        })
+        .await;
         run(&mut holder, "ROLLBACK").await;
     };
     let ((), (status, answer), ()) = tokio::join!(checking, acting, meanwhile);
@@ -978,15 +968,11 @@ async fn an_event_queued_as_its_plugin_fails_is_dropped_when_it_starts_again() {
         let path = "/v1/plugins/watch/actions/look";
         let failing = install.send(Method::POST, path, Some(json!({})));
         let failed = async {
-            let started = std::time::Instant::now();
             let sql = "SELECT count(*) FROM plugins WHERE name = 'watch' AND failure IS NOT NULL";
-            while number(&mut holder, sql).await == 0 {
-                assert!(
-                    started.elapsed() < PATIENCE,
-                    "the plugin is not marked failed"
-                );
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+            until("the plugin marked failed", async || {
+                number(&mut holder, sql).await > 0
+            })
+            .await;
             run(&mut holder, "ROLLBACK").await;
         };
         tokio::join!(failing, failed);

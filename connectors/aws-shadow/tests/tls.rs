@@ -163,6 +163,7 @@ impl TlsBroker {
                 Ok(Event::Incoming(packet)) => return Ok(packet),
                 Ok(Event::Outgoing(_)) => continue,
                 Err(_) if until_up && tokio::time::Instant::now() < deadline => {
+                    // pause: Docker does not say when the broker listens.
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
                 Err(error) => return Err(error.to_string()),

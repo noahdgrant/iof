@@ -346,12 +346,7 @@ def test_another_flag_in_the_create_form_drops_the_schedule_template_the_first_p
     dialog.get_by_label("Must confirm").fill("90")
     expect(dialog).to_contain_text("Sets 50% for all devices now.")
     expect(dialog.get_by_role("button", name="Create")).to_be_disabled()
-    for _ in range(100):
-        if held:
-            break
-        app.page.wait_for_timeout(50)
-    assert len(held) == 1
-    held[0].continue_()
+    wait_held(app, held).continue_()
     expect(dialog).to_contain_text("The flag's rollout names no schedule template.")
     expect(starts_from(dialog, "")).to_be_checked()
     expect(dialog.get_by_role("button", name="Create")).to_be_enabled()
@@ -386,11 +381,8 @@ def held_route(app, url):
 
 
 def wait_held(app, held):
-    for _ in range(100):
-        if held:
-            return held[0]
-        app.page.wait_for_timeout(50)
-    raise AssertionError("the request was never made")
+    app.until(lambda: held, "the held request")
+    return held[0]
 
 
 def test_the_schedule_template_is_chosen_only_once_the_rollout_has_picked(app, schedules_on):
@@ -412,7 +404,7 @@ def test_the_schedule_template_is_chosen_only_once_the_rollout_has_picked(app, s
     expect(starts_from(dialog, "standard")).to_be_enabled()
     expect(dialog).not_to_contain_text("Reading the flag's schedule template")
     choose_schedule_template(dialog, "standard")
-    app.page.wait_for_timeout(300)
+    app.at_rest()
     expect(starts_from(dialog, "standard")).to_be_checked()
     app.confirm("Create")
     expect(app.row("new-ui")).to_contain_text("from the schedule template standard")
@@ -696,10 +688,7 @@ def test_a_create_waits_for_what_it_reaches(app, schedules_on):
     app.page.route(preview, lambda route: held.append(route))
     dialog, create = open_create(app, "new-ui", 100)
     expect(dialog).to_contain_text("It has no setting for all devices now.")
-    for _ in range(50):
-        if held:
-            break
-        app.page.wait_for_timeout(100)
+    app.until(lambda: held, "a preview")
     expect(create).to_be_disabled()
     held.pop().continue_()
     expect(create).to_be_enabled()

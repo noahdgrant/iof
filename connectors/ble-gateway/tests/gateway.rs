@@ -15,6 +15,7 @@ use iof_ble_gateway::frame::Control;
 use iof_ble_gateway::gateway;
 use iof_ble_gateway::iof::{Answer, ConnectorKey, Iof, IofUrl, Settings};
 use iof_ble_gateway::sim::{Received, SimNetwork};
+use tokio::sync::Notify;
 
 /// What the stub answers to each call in turn, the last one for every call after.
 type Answers = Arc<Mutex<Vec<(u16, String)>>>;
@@ -24,10 +25,30 @@ type Calls = Arc<Mutex<Vec<(String, String, String)>>>;
 struct Stub {
     url: String,
     calls: Calls,
+    called: Arc<Notify>,
+}
+
+impl Stub {
+    /// Waits until `count` calls have come.
+    async fn called(&self, count: usize) {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                let called = self.called.notified();
+                if self.calls.lock().unwrap().len() >= count {
+                    return;
+                }
+                called.await;
+            }
+        })
+        .await
+        .expect("the gateway never called IoF");
+    }
 }
 
 async fn stub(answers: Vec<(u16, String)>) -> Stub {
     let calls: Calls = Arc::default();
+    let called = Arc::new(Notify::new());
+    let told = called.clone();
     let answers: Answers = Arc::new(Mutex::new(answers));
     let app = Router::new()
         .route(
@@ -43,6 +64,7 @@ async fn stub(answers: Vec<(u16, String)>) -> Stub {
                         .unwrap_or_default()
                         .to_owned();
                     calls.lock().unwrap().push((id, body, auth));
+                    told.notify_waiters();
                     let mut answers = answers.lock().unwrap();
                     let (status, body) = if answers.len() > 1 {
                         answers.remove(0)
@@ -57,7 +79,7 @@ async fn stub(answers: Vec<(u16, String)>) -> Stub {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Stub { url, calls }
+    Stub { url, calls, called }
 }
 
 fn answer(set: Option<&[u8]>) -> (u16, String) {
@@ -234,7 +256,7 @@ async fn a_report_sent_later_on_the_open_connection_is_a_second_check_in() {
     let stub = stub(vec![answer(None), answer(Some(&[7]))]).await;
     let network = gateway(iof(&stub, "k", 1));
     let device = network.connect("dev-1", None);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    stub.called(1).await;
     device.notify(&[1, 2, 3, 4, 5]);
     assert_eq!(
         network.receive("dev-1", WAIT).await,
@@ -371,6 +393,7 @@ async fn a_second_connection_with_the_same_id_is_dropped_while_the_first_is_in_c
     let _ = network.receive("dev-1", WAIT).await;
     let _second = network.connect("dev-1", None);
     // The first has answered and lingers; the second asked while it ran, so no second call.
+    // pause: only time shows that no call comes.
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(stub.calls.lock().unwrap().len(), 1);
 }
@@ -433,13 +456,7 @@ async fn a_413_or_414_drops_that_call_and_the_gateway_goes_on_for_other_devices(
     let network = gateway(iof(&stub, "k", 3));
     network.connect("dev-1", Some(&[1]));
     // The stub answers calls in the order they come, so dev-1's must come first.
-    tokio::time::timeout(WAIT, async {
-        while stub.calls.lock().unwrap().is_empty() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("dev-1 never called IoF");
+    stub.called(1).await;
     network.connect("dev-2", None);
     assert_eq!(
         network.receive("dev-2", WAIT).await,

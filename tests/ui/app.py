@@ -6,6 +6,7 @@ import re
 from playwright.sync_api import expect
 
 from people import ADMIN
+from watch import at_rest, until
 
 # The rules of WCAG 2.2 level A and AA.
 WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
@@ -48,6 +49,12 @@ class App:
 
     def settle(self):
         self.watch.settle(self.page)
+
+    def until(self, happened, what):
+        until(self.page, happened, what)
+
+    def at_rest(self):
+        at_rest(self.page)
 
     def heading(self, name):
         """The page's heading, which its title says too (WCAG 2.4.2)."""

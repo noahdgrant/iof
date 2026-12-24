@@ -18,6 +18,7 @@ use iof_server::database;
 use iof_server::made_groups::Through;
 use iof_server::sets::check_in_with_fields;
 use iof_server_test_support::database as test_database;
+use iof_server_test_support::wait::{Asked, until};
 
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
@@ -288,8 +289,8 @@ async fn a_value_that_is_not_text_a_field_holds_takes_none_of_them() {
 #[tokio::test]
 async fn no_answer_in_time_keeps_the_values_and_does_not_stop_the_plugin() {
     let install = fleet().await;
-    let service = slow(Duration::from_millis(1500)).await;
-    let host = service.address().to_string();
+    let service = Asked::start().await;
+    let host = service.host();
     source_plugin(
         &install,
         "source",
@@ -298,23 +299,30 @@ async fn no_answer_in_time_keeps_the_values_and_does_not_stop_the_plugin() {
     )
     .await;
     check_in(&install, "d1").await;
-    let commands = format!("fetch GET {}/slow\nvalues channel=late", service.uri());
+    let commands = format!(
+        "fetch GET http://{}/slow\nvalues channel=late",
+        service.host()
+    );
     install
         .settings("source", json!({"on_supply": commands}))
         .await;
     install.grant("source", source(200, 1, &[host])).await;
 
-    let started = std::time::Instant::now();
-    let answer = check_in(&install, "d1").await;
+    // It is answered only after the check-in.
+    let (answer, late) = tokio::join!(check_in(&install, "d1"), service.next());
 
-    assert!(started.elapsed() < Duration::from_millis(1500));
     assert!(
         lists_on(&answer) || answer.get("flag_set").is_none(),
         "{answer}"
     );
     assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
-    // The call goes on, and its answer is not taken.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // The call goes on to its end, and its answer is not taken.
+    late.answer("").await;
+    until("the call's end", async || {
+        let supplied = kept(&install, "supplied").await;
+        supplied.is_some_and(|supplied| supplied.starts_with("ok "))
+    })
+    .await;
     assert_eq!(install.show("source").await["state"], "running");
     assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
 }
@@ -385,9 +393,9 @@ async fn calls_for_different_devices_run_side_by_side_up_to_max_concurrent() {
 #[tokio::test]
 async fn of_two_answers_for_a_device_the_one_whose_call_began_later_is_kept() {
     let install = fleet().await;
-    let service = MockServer::start().await;
-    let host = service.address().to_string();
-    let commands = format!("values from fetch GET {}/answer", service.uri());
+    let service = Asked::start().await;
+    let host = service.host();
+    let commands = format!("values from fetch GET http://{host}/answer");
     source_plugin(
         &install,
         "source",
@@ -395,34 +403,17 @@ async fn of_two_answers_for_a_device_the_one_whose_call_began_later_is_kept() {
         &commands,
     )
     .await;
-    // A first call, so the plugin is ready before the two that are timed.
-    check_in(&install, "d0").await;
-    // The call that begins first answers last.
-    Mock::given(matchers::path("/answer"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_string("channel=beta")
-                .set_delay(Duration::from_millis(2000)),
-        )
-        .up_to_n_times(1)
-        .with_priority(1)
-        .mount(&service)
-        .await;
-    Mock::given(matchers::path("/answer"))
-        .respond_with(ResponseTemplate::new(200).set_body_string("channel=alpha"))
-        .with_priority(2)
-        .mount(&service)
-        .await;
 
+    // The call that begins first answers last.
     let later = async {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        check_in(&install, "d1").await
+        let first = service.next().await;
+        let second = async { service.next().await.answer("channel=alpha").await };
+        tokio::join!(check_in(&install, "d1"), second);
+        first.answer("channel=beta").await;
     };
     tokio::join!(check_in(&install, "d1"), later);
 
     assert_eq!(values(&install, "d1").await.0, json!({"channel": "alpha"}));
-    let asked = service.received_requests().await.unwrap();
-    assert_eq!(asked.len(), 3, "{asked:?}");
 }
 
 #[tokio::test]
@@ -511,17 +502,18 @@ async fn a_request_with_a_timeout_gives_up_and_the_plugin_goes_on() {
 #[tokio::test]
 async fn an_answer_given_after_the_grant_changed_is_dropped() {
     let install = fleet().await;
-    let service = slow(Duration::from_millis(1500)).await;
-    let host = service.address().to_string();
-    let commands = format!("fetch GET {}/slow\nvalues channel=beta", service.uri());
+    let service = Asked::start().await;
+    let host = service.host();
+    let commands = format!("fetch GET http://{host}/slow\nvalues channel=beta");
     let grant = source(TIMEOUT - 1, 1, std::slice::from_ref(&host));
     source_plugin(&install, "source", grant, &commands).await;
 
     let regrants = async {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let call = service.next().await;
         let mut grant = source(TIMEOUT - 1, 1, std::slice::from_ref(&host));
         grant["projects"] = json!(["lab"]);
         install.grant("source", grant).await;
+        call.answer("").await;
     };
     let (answer, ()) = tokio::join!(check_in(&install, "d1"), regrants);
 
@@ -532,9 +524,9 @@ async fn an_answer_given_after_the_grant_changed_is_dropped() {
 #[tokio::test]
 async fn a_device_removed_while_its_call_is_held_open_drops_the_answer() {
     let install = fleet().await;
-    let service = slow(Duration::from_millis(1500)).await;
-    let host = service.address().to_string();
-    let commands = format!("fetch GET {}/slow\nvalues channel=beta", service.uri());
+    let service = Asked::start().await;
+    let host = service.host();
+    let commands = format!("fetch GET http://{host}/slow\nvalues channel=beta");
     source_plugin(
         &install,
         "source",
@@ -549,8 +541,9 @@ async fn a_device_removed_while_its_call_is_held_open_drops_the_answer() {
         .await;
 
     let removes = async {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let call = service.next().await;
         install.ok(Method::DELETE, "/v1/devices/d1", None).await;
+        call.answer("").await;
     };
     let (answer, ()) = tokio::join!(check_in(&install, "d1"), removes);
 
@@ -861,48 +854,6 @@ async fn a_fetch_with_no_time_left_fails_and_does_not_stop_the_plugin() {
     assert_eq!(values(&install, "d1").await.0, json!({"channel": "beta"}));
 }
 
-/// How long something that has to happen may take before the test fails.
-const PATIENCE: Duration = Duration::from_secs(50);
-
-/// A service that answers each request when the test says, and as it says.
-struct Asked(tokio::net::TcpListener);
-
-impl Asked {
-    async fn start() -> Self {
-        Self(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap())
-    }
-
-    fn host(&self) -> String {
-        self.0.local_addr().unwrap().to_string()
-    }
-
-    /// The next request, once it has come.
-    async fn next(&self) -> Waiting {
-        let (mut socket, _) = tokio::time::timeout(PATIENCE, self.0.accept())
-            .await
-            .expect("no request came")
-            .unwrap();
-        let mut read = Vec::new();
-        while !read.windows(4).any(|end| end == b"\r\n\r\n") {
-            assert_ne!(socket.read_buf(&mut read).await.unwrap(), 0);
-        }
-        Waiting(socket)
-    }
-}
-
-/// A request that waits for its answer.
-struct Waiting(tokio::net::TcpStream);
-
-impl Waiting {
-    async fn answer(mut self, body: &str) {
-        let answer = format!(
-            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        self.0.write_all(answer.as_bytes()).await.unwrap();
-    }
-}
-
 /// A fleet whose field source answers each check-in what `service` says: `unchanged`, or
 /// the values it gives.
 async fn answered_by(service: &Asked) -> Install {
@@ -1097,8 +1048,8 @@ async fn a_plugin_turned_off_while_its_call_runs_reads_nothing_more() {
         asks.answer("").await;
     });
 
-    let asked_again = tokio::time::timeout(Duration::ZERO, service.0.accept()).await;
-    assert!(asked_again.is_err());
+    let asked_again = service.is_asked().await;
+    assert!(!asked_again);
     assert_eq!(values(&install, "d1").await.0, json!({}));
 }
 

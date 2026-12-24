@@ -51,13 +51,11 @@ with open(f"{work}/port", "w") as f:
     f.write(str(httpd.server_port))
 httpd.serve_forever()
 PY
+mkfifo "$work/port"
 python3 -I "$work/server.py" "$work" &
 server=$!
-until [ -s "$work/port" ]; do
-  kill -0 "$server" || { echo "test-maven-from-sources: the server did not start" >&2; exit 1; }
-  sleep 0.1
-done
-port="$(cat "$work/port")"
+# The server writes its port once it listens.
+port="$(timeout 60 cat "$work/port")" || { echo "test-maven-from-sources: the server did not start" >&2; exit 1; }
 
 # A project with the connector's Maven settings, whose parent only the server has.
 mkdir -p "$work/project/.mvn"

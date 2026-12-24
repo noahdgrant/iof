@@ -612,11 +612,7 @@ def test_what_was_found_stays_until_the_next_answer_and_so_does_what_is_chosen(a
 
     def asked():
         """The search has left, and has no answer yet."""
-        for _ in range(250):
-            if held:
-                return
-            app.page.wait_for_timeout(20)
-        raise AssertionError("nothing was searched for")
+        app.until(lambda: held, "a search")
 
     def answer():
         asked()
@@ -692,7 +688,7 @@ def test_a_key_pressed_right_after_escape_opens_what_it_asks_for(app, seeded):
         for _ in range(3):
             app.press("Escape", key)
             # Once every event of both keys has been heard.
-            app.page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))")
+            app.at_rest()
             expect(opened).to_be_visible(timeout=2000)
         app.press("Escape")
         expect(app.dialog()).to_have_count(0)

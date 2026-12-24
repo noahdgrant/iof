@@ -125,7 +125,7 @@ run_case() {
     until_by "$deadline" passed "$dir" "$version" on "$mark" ||
       failed "$dir" "$what: the flag change did not reach the device within ${case_limit}s"
     carried="$(grep -c '^relay: #' "$dir/leshan.log")"
-    # Still so a moment later: nothing that was on its way changed it.
+    # pause: still so a moment later, as nothing that was on its way changed it.
     sleep 2
     passed "$dir" "$version" on "$mark" || carried=""
   done
