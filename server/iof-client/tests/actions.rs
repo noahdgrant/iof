@@ -3289,6 +3289,8 @@ async fn find_devices_sends_its_page_and_filters() {
         health: Some(Health::Refused),
         firmware: Some("3.0.1".to_owned()),
         hardware: Some("C".to_owned()),
+        checked_in_before: Some(i64::MAX),
+        checked_in_after: Some(0),
         group: Some("lab".to_owned()),
         field: Some(("site".to_owned(), "north".to_owned())),
         keeps: None,

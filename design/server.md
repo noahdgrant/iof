@@ -259,11 +259,13 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
 | Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` and `frozen` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
-| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device; `flag`, a flag the device's last report has, in the state `state` names (`off`, `on_trial`, `confirmed` or `reverted`), which needs `flag` |
+| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `checked_in_before` and `checked_in_after`, a time in Unix milliseconds that the last check-in is before, or at or after (IOF-418); `group`; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device; `flag`, a flag the device's last report has, in the state `state` names (`off`, `on_trial`, `confirmed` or `reverted`), which needs `flag` |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
 | Keys | name | `id`, `name`, `created_at` | `revoked` (`true` or `false`) |
 | Change log | who, action, detail | `id` (oldest first), `at` | `flag`; `by`; `action` |
+
+The API takes the time of a last check-in and not how long ago it was, so that each page of a list can ask by the same time. `iof device list --silent-for 7d` and `--seen-within 1h`, and the web UI, count the time from the clock of the machine they run on. A last check-in may be stored [a few seconds late](#last-check-in-times), and a device that has never checked in is on no such list.
 
 ### A flag's state across devices
 

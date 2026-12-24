@@ -9,6 +9,8 @@ it("keeps what the list takes", () => {
     health: "reverted",
     firmware: "1.4.0",
     hardware: "rev-b",
+    silent_for: "7d",
+    seen_within: "30d",
     group: "lab",
     field: "site=oslo=north",
     flag: "dark-mode",
@@ -24,12 +26,24 @@ it("drops what the API would refuse", () => {
   expect(Object.values(search).filter((value) => value !== undefined)).toEqual([]);
   expect(devicesSearch({ field: "site=" }).field).toBeUndefined();
   expect(devicesSearch({ flag: "dark-mode", state: "sick" })).toMatchObject({ flag: "dark-mode", state: undefined });
+  for (const duration of ["7", "0d", "-1d", "1.5h", "7w", "d"]) {
+    expect(devicesSearch({ silent_for: duration, seen_within: duration })).toMatchObject({ silent_for: undefined, seen_within: undefined });
+  }
   // A state with no flag is one the server would refuse.
   expect(devicesSearch({ state: "reverted" }).state).toBeUndefined();
 });
 
 it("asks for one flag's devices in one state", () => {
   expect(devicesQuery({ flag: "dark-mode", state: "reverted" })).toMatchObject({ flag: "dark-mode", state: "reverted" });
+});
+
+it("asks for the devices silent or seen since a time counted from now", () => {
+  const now = 1_000_000_000_000;
+  expect(devicesQuery({ silent_for: "7d" }, now)).toMatchObject({ checked_in_before: now - 7 * 86_400_000, checked_in_after: undefined });
+  expect(devicesQuery({ seen_within: "2h" }, now)).toMatchObject({ checked_in_before: undefined, checked_in_after: now - 7_200_000 });
+  expect(devicesQuery({ seen_within: "30m" }, now)).toMatchObject({ checked_in_after: now - 1_800_000 });
+  // The API reads no number as long as this one would be.
+  expect(devicesQuery({ silent_for: `${"9".repeat(40)}d` }, now)).toMatchObject({ checked_in_before: 0 });
 });
 
 it("always asks for one page", () => {
@@ -41,5 +55,7 @@ it("always asks for one page", () => {
 it("knows a list that is cut down from the whole", () => {
   expect(filtered({ project: "p", sort: "-id", cursor: "abc" })).toBe(false);
   expect(filtered({ hardware: "rev-b" })).toBe(true);
+  expect(filtered({ silent_for: "7d" })).toBe(true);
+  expect(filtered({ seen_within: "1h" })).toBe(true);
   expect(filtered({ flag: "dark-mode", state: "reverted" })).toBe(true);
 });

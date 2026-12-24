@@ -1,5 +1,4 @@
-/** The devices, a page at a time: every device, or those of one group. The URL holds its
- * search, filters and page (IOF-318). */
+/** The devices, a page at a time. The URL holds the list's search, filters and page (IOF-318). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
@@ -11,10 +10,11 @@ import { inline } from "../components/form.tsx";
 import { FilterBox, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
+import { cn } from "../lib/cn.ts";
 import { useSession } from "../lib/person.ts";
 import { useFields, useGroupSearch } from "../lib/reads.ts";
 import { health, healthDetail, type Device } from "./describe.ts";
-import { devicesQuery, devicesSearch, filtered, HEALTH, REPORTED, type DevicesSearch } from "./search.ts";
+import { devicesQuery, devicesSearch, filtered, HEALTH, parts, REPORTED, UNITS, type DevicesSearch, type Unit } from "./search.ts";
 
 async function readPage(search: DevicesSearch) {
   const read = await answered(operator(search.project).GET("/v1/devices", { params: { query: devicesQuery(search) } }));
@@ -146,6 +146,76 @@ function FieldFilter(props: { names: string[]; value: string | undefined; onPick
   );
 }
 
+const SINCE = { silent_for: "Silent for", seen_within: "Seen within" } as const;
+type Since = keyof typeof SINCE;
+
+/** The filter by the last check-in: which side of a duration ago, and then the duration, which
+ * is asked for once it is whole. No duration is offered: how long is too long depends on how
+ * often the product checks in. */
+function CheckInFilter({ search, onPick }: { search: DevicesSearch; onPick: (changes: Pick<DevicesSearch, Since>) => void }) {
+  const asked: Since | undefined = search.silent_for ? "silent_for" : search.seen_within ? "seen_within" : undefined;
+  const held = asked && search[asked];
+  const given = { since: asked, amount: "", unit: "d" as Unit, ...parts(held) };
+  const [draft, setDraft] = useState(given);
+  const [shown, setShown] = useState({ asked, held });
+  if (shown.asked !== asked || shown.held !== held) {
+    setShown({ asked, held });
+    setDraft(given);
+  }
+  const pick = (picked: typeof given) => {
+    setDraft(picked);
+    const duration = `${picked.amount}${picked.unit}`;
+    const whole = picked.since !== undefined && parts(duration) !== undefined;
+    if (whole ? picked.since !== asked || duration !== held : asked !== undefined) {
+      onPick({ silent_for: undefined, seen_within: undefined, ...(whole && { [picked.since!]: duration }) });
+    }
+  };
+  return (
+    <span className="flex">
+      <select
+        aria-label="Last check-in"
+        className={cn(inline, draft.since && "rounded-r-none")}
+        value={draft.since ?? ""}
+        onChange={(event) => pick({ ...draft, since: (event.target.value || undefined) as Since | undefined })}
+      >
+        <option value="">Any last check-in</option>
+        {Object.entries(SINCE).map(([value, words]) => (
+          <option key={value} value={value}>
+            {words}
+          </option>
+        ))}
+      </select>
+      {draft.since && (
+        <>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            aria-label={`${SINCE[draft.since]}, how many`}
+            className={cn(inline, "-ml-px w-20 rounded-none")}
+            value={draft.amount}
+            onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
+            onBlur={() => pick(draft)}
+            onKeyDown={(event) => event.key === "Enter" && pick(draft)}
+          />
+          <select
+            aria-label={`${SINCE[draft.since]}, unit`}
+            className={cn(inline, "-ml-px rounded-l-none")}
+            value={draft.unit}
+            onChange={(event) => pick({ ...draft, unit: event.target.value as Unit })}
+          >
+            {Object.entries(UNITS).map(([value, { words }]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** The filter by a flag's reported state, which the flag's page sets and the list has no box
  * for: a chip that names it, and a press that clears it. */
 function FlagChip({ flag, state, onClear }: { flag: string; state: DevicesSearch["state"]; onClear: () => void }) {
@@ -172,11 +242,9 @@ function FlagChip({ flag, state, onClear }: { flag: string; state: DevicesSearch
   );
 }
 
-/** `group` holds the list to one group's devices, and leaves out the filter by group. */
-export function DeviceList({ group }: { group?: string }) {
+export function DeviceList() {
   const list = useList(devicesSearch);
-  const { ask } = list;
-  const search = group === undefined ? list.search : { ...list.search, group };
+  const { ask, search } = list;
   const { project } = search;
   const page = useQuery({
     queryKey: ["devices", search],
@@ -187,10 +255,9 @@ export function DeviceList({ group }: { group?: string }) {
   // The server refuses the definitions to a person with no role.
   const fields = useFields(project, { enabled: session !== undefined && session.role !== null });
   const [typedGroup, setTypedGroup] = useState("");
-  const groups = useGroupSearch(project, typedGroup, { enabled: group === undefined });
+  const groups = useGroupSearch(project, typedGroup);
   const rows = page.data?.rows ?? [];
-  // The list is of one group, so what else is asked for is what the URL says.
-  const cut = filtered(list.search);
+  const cut = filtered(search);
 
   return (
     <>
@@ -223,16 +290,15 @@ export function DeviceList({ group }: { group?: string }) {
           suggestions={distinct(rows.map((device) => device.hardware_revision))}
           onPick={(hardware) => ask({ hardware })}
         />
-        {group === undefined && (
-          <FilterBox
-            label="Group"
-            placeholder="Any group"
-            value={search.group}
-            suggestions={groups.data?.groups.map((each) => each.name)}
-            onType={setTypedGroup}
-            onPick={(group) => ask({ group })}
-          />
-        )}
+        <CheckInFilter search={search} onPick={ask} />
+        <FilterBox
+          label="Group"
+          placeholder="Any group"
+          value={search.group}
+          suggestions={groups.data?.groups.map((each) => each.name)}
+          onType={setTypedGroup}
+          onPick={(group) => ask({ group })}
+        />
         {((fields.data?.device.length ?? 0) > 0 || search.field) && (
           <FieldFilter names={fields.data?.device ?? []} value={search.field} onPick={(field) => ask({ field })} />
         )}
@@ -263,6 +329,8 @@ export function DeviceList({ group }: { group?: string }) {
                       health: undefined,
                       firmware: undefined,
                       hardware: undefined,
+                      silent_for: undefined,
+                      seen_within: undefined,
                       group: undefined,
                       field: undefined,
                       flag: undefined,
@@ -273,10 +341,8 @@ export function DeviceList({ group }: { group?: string }) {
                   Clear the filters
                 </Button>
               </>
-            ) : group === undefined ? (
-              "No device has checked in yet."
             ) : (
-              "None of its devices has checked in."
+              "No device has checked in yet."
             )
           }
           noun={(total) => (total === 1 ? "device" : "devices")}
