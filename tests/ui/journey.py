@@ -131,12 +131,14 @@ class Journey:
         """Chooses `option` from those the field of `label` offers, a list or a box with
         suggestions, without typing it."""
         box = self.field(label)
-        kind = _kind(box)
-        if kind == "a list":
+        # A box takes free text until the page has read what it suggests.
+        choosable = self.page.locator("select, [role=combobox], [list], [aria-autocomplete]")
+        expect(box.and_(choosable), f"{label} offers nothing to choose from").to_be_visible()
+        if _kind(box) == "a list":
             offered = [text.strip() for text in box.locator("option").all_inner_texts()]
             assert option in offered, f"{label} offers no {option}, only: {', '.join(offered)}"
             box.select_option(label=option)
-        elif kind == "a box with suggestions":
+        else:
             box.click()
             suggested = self.page.get_by_role("listbox", name="Suggestions").get_by_role("option")
             expect(suggested.first, f"{label} suggests nothing").to_be_visible()
@@ -144,8 +146,6 @@ class Journey:
             assert option in offered, f"{label} offers no {option}, only: {', '.join(offered)}"
             suggested.filter(has_text=option).get_by_text(option, exact=True).click()
             expect(box).to_have_value(option)
-        else:
-            raise AssertionError(f"{label} offers nothing to choose from: it is {kind}")
 
 
 def _typed(*_, **__):

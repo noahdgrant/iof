@@ -3126,14 +3126,21 @@ async fn each_route_allows_only_the_roles_the_design_names() {
         {
             continue;
         }
+        // A read and a refused call change nothing, so the next caller of the row gets the same
+        // copy. Any other call gets one of its own, so a change can't spoil the next call.
+        let mut unchanged = None;
         for (letter, caller) in CALLERS {
-            // Each call gets its own copy, so an allowed change can't spoil the next call.
-            let api = fixture.copy().await;
-            if let Some(done) = undoes(&method, path, &body) {
-                let (status, answer) = api.call(Method::PUT, &done, None).await;
-                assert!(status.is_success(), "{answer}");
-            }
-            api.hook_to_change(path).await;
+            let api = if let Some(api) = unchanged.take() {
+                api
+            } else {
+                let api = fixture.copy().await;
+                if let Some(done) = undoes(&method, path, &body) {
+                    let (status, answer) = api.call(Method::PUT, &done, None).await;
+                    assert!(status.is_success(), "{answer}");
+                }
+                api.hook_to_change(path).await;
+                api
+            };
             let path = path.replace("{target}", &target.to_string());
             let (status, answer) = api
                 .call_as(Some(&tokens[&letter]), method.clone(), &path, body.clone())
@@ -3154,6 +3161,9 @@ async fn each_route_allows_only_the_roles_the_design_names() {
                 answer,
                 fits,
             ));
+            if method == Method::GET || status == StatusCode::FORBIDDEN {
+                unchanged = Some(api);
+            }
         }
     }
 

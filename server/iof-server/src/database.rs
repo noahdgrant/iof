@@ -1275,10 +1275,10 @@ mod tests {
             return;
         };
         let server = server.trim_end_matches('/');
+        drivers();
         let mut admin = AnyConnection::connect(&format!("{server}/postgres"))
             .await
             .unwrap();
-        drivers();
         let role = format!("iof_limited_{}", std::process::id());
         let creating = format!(
             "DROP ROLE IF EXISTS {role}; \
