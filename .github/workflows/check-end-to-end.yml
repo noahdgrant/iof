@@ -124,11 +124,10 @@ jobs:
       - name: Give unchanged files the times of the cached builds
         run: scripts/cache-mtimes.py restore build/end-to-end-cache/mtimes.json build/end-to-end-server-cache/mtimes.json
       # The LwM2M tests build the Leshan connector with Maven on this JDK.
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+      - name: Install the JDK
         if: contains(matrix.scenarios, 'lwm2m-')
-        with:
-          distribution: temurin
-          java-version-file: connectors/lwm2m-leshan/.java-version
+        timeout-minutes: 12
+        run: scripts/install-jdk.sh
       # Maven's cache, as the top of check.yml says. In this container Java's user.home is
       # not $HOME (/github/home), so Maven is told to keep its repository under $HOME, where
       # the cache looks.

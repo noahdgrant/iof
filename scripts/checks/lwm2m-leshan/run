@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Leshan connector, with the Maven its wrapper pins, on the JDK release
-# connectors/lwm2m-leshan/.java-version names. CI installs that Temurin build; elsewhere a JDK of
+# connectors/lwm2m-leshan/.java-version names. CI installs it with scripts/install-jdk.sh; elsewhere a JDK of
 # the same release, from any vendor, in JAVA_HOME, on PATH or where JDKs are usually installed
 # (use_jdk in scripts/checks/lib.sh).
 # The wrapper's Maven comes from a second place when the first limits or drops the download
