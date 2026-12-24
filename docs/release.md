@@ -54,7 +54,7 @@ It needs the `IDF_COMPONENT_API_TOKEN` secret. To get it, sign in to the [ESP Co
 
 ## What the changelog lists
 
-Features, fixes, performance changes, reverts, refactors and documentation, each under a heading of its own. Changes of type `test`, `ci`, `build`, `style` and `chore` are left out. `release-please-config.json` sets the list.
+Features, fixes, performance changes and reverts, each under a heading of its own: release-please's own list. Every other type, such as `docs` and `refactor`, is left out, unless the change is breaking. Mark a breaking change of any type with `!` in its title, a refactor that renames something people use too, or the notes do not say it.
 
 ## Where the version is written
 

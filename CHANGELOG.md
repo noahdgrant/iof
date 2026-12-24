@@ -34,6 +34,15 @@
 ## [0.4.0](https://github.com/noahdgrant/iof/compare/v0.3.1...v0.4.0) (2026-12-23)
 
 
+### ⚠ BREAKING CHANGES
+
+* **roles:** the roles are now viewer, editor, project admin and system admin. Custom roles, and the limits of a key or person to device groups or to their own flags, are gone. The server converts existing access as it starts: an admin with no limits becomes a project admin; an operator, or an admin limited to their own flags, becomes an editor, who changes only flags they or their team own; a custom role, or any role limited to groups, becomes a viewer. Check who has what after you upgrade ([#672](https://github.com/noahdgrant/iof/issues/672), [#727](https://github.com/noahdgrant/iof/issues/727))
+* **config:** an `[[oidc.map]]` entry's `role` is `viewer`, `editor` or `project_admin`, and `groups` and `own_flags` are gone. The server does not start with the old values ([#672](https://github.com/noahdgrant/iof/issues/672), [#727](https://github.com/noahdgrant/iof/issues/727))
+* **api:** `install_admin` is now `system_admin`, `/v1/roles` is gone, a plugin is upgraded at `POST /v1/plugins/{name}/upgrade`, and a field is edited, with the groups it makes, at `PATCH /v1/fields/{on}/{name}`. Some of the change log's actions have new names, such as `delete_device` for `remove_device` ([#669](https://github.com/noahdgrant/iof/issues/669), [#672](https://github.com/noahdgrant/iof/issues/672), [#708](https://github.com/noahdgrant/iof/issues/708))
+* **cli:** `iof` commands that made a thing with `new` use `create`, and many that used `set` or `remove` use `edit` or `delete`. `iof plugin update` is `iof plugin upgrade`, `iof schedule start` is `iof schedule create`, `iof install-admin` is `iof system-admin`, `iof field edit` replaces `iof field make-groups`, and `iof role` is gone ([#660](https://github.com/noahdgrant/iof/issues/660), [#669](https://github.com/noahdgrant/iof/issues/669), [#672](https://github.com/noahdgrant/iof/issues/672), [#708](https://github.com/noahdgrant/iof/issues/708))
+* **plugins:** the plugin interface is 0.7.0. A plugin built for an older one does not run until you install a version built for it, the rollout schedules plugin included ([#727](https://github.com/noahdgrant/iof/issues/727))
+* **demo:** the `iof-try` image is now `iof-demo`, and its settings start with `IOF_DEMO_` ([#682](https://github.com/noahdgrant/iof/issues/682))
+
 ### Features
 
 * **ci:** the GitLab flag sync example updates one merge request note instead of adding one each run ([#619](https://github.com/noahdgrant/iof/issues/619)) ([bb721a0](https://github.com/noahdgrant/iof/commit/bb721a05138fc3526650ea12e5130060c7044684)), closes [#549](https://github.com/noahdgrant/iof/issues/549)
@@ -72,7 +81,6 @@
 * **server:** a group condition that a value starts with one of a list of prefixes ([#590](https://github.com/noahdgrant/iof/issues/590)) ([630175d](https://github.com/noahdgrant/iof/commit/630175dc99b557938be65936aae3d9e067899ac2)), closes [#574](https://github.com/noahdgrant/iof/issues/574)
 * **server:** a move's preview says what keeps each device it turns on off now ([#609](https://github.com/noahdgrant/iof/issues/609)) ([6b8bf8f](https://github.com/noahdgrant/iof/commit/6b8bf8f7a3e2e225d28494d56229c33d9390aadf)), closes [#600](https://github.com/noahdgrant/iof/issues/600)
 * **server:** choices for a field's values (IOF-400, IOF-401) ([#655](https://github.com/noahdgrant/iof/issues/655)) ([b0cc820](https://github.com/noahdgrant/iof/commit/b0cc820fc9fcbddee1401ab61e3e9256376a69de))
-* **server:** choices for a field's values (IOF-401, IOF-402) ([b0cc820](https://github.com/noahdgrant/iof/commit/b0cc820fc9fcbddee1401ab61e3e9256376a69de))
 * **server:** compare versions of any number of dotted numbers in group conditions ([#587](https://github.com/noahdgrant/iof/issues/587)) ([40bbdac](https://github.com/noahdgrant/iof/commit/40bbdacc2384b1c56e71c90d4dcdd5fce3459049))
 * **server:** let a plugin supply a device's field values during its check-in ([#630](https://github.com/noahdgrant/iof/issues/630)) ([c9a8776](https://github.com/noahdgrant/iof/commit/c9a877637aeb11ed832a42589751636162e9a10a))
 * **server:** rename a project ([#608](https://github.com/noahdgrant/iof/issues/608)) ([4a204a3](https://github.com/noahdgrant/iof/commit/4a204a35b9a8a9704ca53a853ff29d8a3f6d1aa8)), closes [#601](https://github.com/noahdgrant/iof/issues/601)
@@ -92,7 +100,6 @@
 
 * **ci:** main's Connectors and Web UI parts pass again ([#748](https://github.com/noahdgrant/iof/issues/748)) ([4c3343f](https://github.com/noahdgrant/iof/commit/4c3343fbfabfdf59d4d12b986795634c4687ec60))
 * **ci:** the docs check holds a decision's links to what they were when it was written ([#686](https://github.com/noahdgrant/iof/issues/686)) ([9ad5451](https://github.com/noahdgrant/iof/commit/9ad545150d2872e4c0ca1556d77fec94f84ba44c))
-* **ci:** ui-reach counts an action only where a call gives it as a string, and fails on actions it cannot read ([ff28195](https://github.com/noahdgrant/iof/commit/ff28195cd14071845865797d9a47be1394dd93a0))
 * **ci:** ui-reach counts an action only where a call gives it, and fails on actions it cannot read ([#625](https://github.com/noahdgrant/iof/issues/625)) ([ff28195](https://github.com/noahdgrant/iof/commit/ff28195cd14071845865797d9a47be1394dd93a0))
 * **cli:** give balena's converter the devices field, so main compiles ([#589](https://github.com/noahdgrant/iof/issues/589)) ([f82c593](https://github.com/noahdgrant/iof/commit/f82c5931d818e03931a3a519a56cbc1ba43aff8f)), closes [#588](https://github.com/noahdgrant/iof/issues/588)
 * **fields:** a stale edit is refused, the API says when must_be_known is asked, and an import makes one group per value (IOF-407, IOF-366) ([#711](https://github.com/noahdgrant/iof/issues/711)) ([e92c51a](https://github.com/noahdgrant/iof/commit/e92c51af71db66a2b1cb8d7c5d1bb25f2ee0e894))
@@ -102,7 +109,6 @@
 * **server:** check-ins of a project share its turn on PostgreSQL, take row locks in one order and number sets from a sequence (IOF-243, IOF-408) ([#726](https://github.com/noahdgrant/iof/issues/726)) ([9533706](https://github.com/noahdgrant/iof/commit/9533706ea0da7510a7eeb797acdffedc95978525))
 * **server:** copies open their connections at start, serve operator changes first and the release checks that three copies serve more than one ([#745](https://github.com/noahdgrant/iof/issues/745)) ([ea8951b](https://github.com/noahdgrant/iof/commit/ea8951ba1310c06cfd9f84dc2edf338d0432cc56))
 * **server:** keep a connection for changes, bound timed work and finish the capacity run (IOF-408, IOF-409) ([#746](https://github.com/noahdgrant/iof/issues/746)) ([893e2a7](https://github.com/noahdgrant/iof/commit/893e2a78f6e49a9e9201f19cd79cc8a5da5205c3))
-* **server:** keep a connection for changes, read sessions beside requests, bound timed work and unlock plugin turns before they go back (IOF-408, IOF-409) ([893e2a7](https://github.com/noahdgrant/iof/commit/893e2a78f6e49a9e9201f19cd79cc8a5da5205c3)), closes [#553](https://github.com/noahdgrant/iof/issues/553)
 * **server:** main builds again, and its migrations each have a number of their own ([#733](https://github.com/noahdgrant/iof/issues/733)) ([c5af319](https://github.com/noahdgrant/iof/commit/c5af319b26a9e937ce04f6962ac7f8ab6e5bff3e))
 * **server:** renaming a project a plugin is granted needs nothing from the plugin, and loses nothing ([#621](https://github.com/noahdgrant/iof/issues/621)) ([ba49fd3](https://github.com/noahdgrant/iof/commit/ba49fd3edf7c42a588b85a26c80426a4894c5284)), closes [#618](https://github.com/noahdgrant/iof/issues/618)
 * **ui:** a flag's limits read as its supported devices, and the rail's foot is one account button (IOF-76, IOF-77, IOF-78) ([#754](https://github.com/noahdgrant/iof/issues/754)) ([0cebfef](https://github.com/noahdgrant/iof/commit/0cebfefb8eda8995c9550fda62abaca5ef807133))
@@ -117,38 +123,6 @@
 ### Performance Improvements
 
 * **server:** an unchanged field source answer makes no second commit, and what a plugin call reads waits for no check-in (IOF-339, IOF-341, IOF-342) ([#709](https://github.com/noahdgrant/iof/issues/709)) ([c9b0041](https://github.com/noahdgrant/iof/commit/c9b0041f4c977ddb3da83b23a95acc04c2d6d2cd))
-
-
-### Code Refactoring
-
-* **access:** call the access levels roles, rename Member to Editor, and give each role a badge ([#727](https://github.com/noahdgrant/iof/issues/727)) ([87ce3df](https://github.com/noahdgrant/iof/commit/87ce3df1183c8e0eb4e4182614d1c1a8c22776a0))
-* **plugins:** one crate owns a plugin action's description, used by the server, MCP, iof and plugins (IOF-393, IOF-403) ([#667](https://github.com/noahdgrant/iof/issues/667)) ([01cc32b](https://github.com/noahdgrant/iof/commit/01cc32bde960f651fbff7889d9853c2b90208366))
-* **plugins:** rollout schedules say schedule template, create and edit (IOF-387, IOF-388) ([#660](https://github.com/noahdgrant/iof/issues/660)) ([1b0c622](https://github.com/noahdgrant/iof/commit/1b0c622008b9352d50208ba91a22f1a7c48e4fd6))
-* **server:** a route takes its transactions from the request, which picks the turn ([#734](https://github.com/noahdgrant/iof/issues/734)) ([c074a15](https://github.com/noahdgrant/iof/commit/c074a15f25c09a92007fde53928446af30e77d5d))
-* **server:** four access levels (viewer, member, project admin, system admin) in place of custom roles and limits (IOF-233, IOF-158 to IOF-162, IOF-171 to IOF-175, IOF-239) ([#672](https://github.com/noahdgrant/iof/issues/672)) ([774c159](https://github.com/noahdgrant/iof/commit/774c15996b069dcfbaa3e8c80ec3cbd70cf2b60a))
-* **ui:** device fields under Fleet, and flag fields as a Details section (IOF-59, IOF-225, IOF-230) ([#664](https://github.com/noahdgrant/iof/issues/664)) ([57c6023](https://github.com/noahdgrant/iof/commit/57c60230902f0992280ee047642675ef98816464))
-* **ui:** hardware revisions as a row each with Add, like firmware versions ([#657](https://github.com/noahdgrant/iof/issues/657)) ([a355a92](https://github.com/noahdgrant/iof/commit/a355a92617cbd3f60eb14bbc72dde6ef7d72acd4))
-* **ui:** offer a plugin's project actions where the plugin is, and remove the Plugin actions page (IOF-230, IOF-393) ([#662](https://github.com/noahdgrant/iof/issues/662)) ([99b3e07](https://github.com/noahdgrant/iof/commit/99b3e073488d9fc0de69de78934dc168999d8289))
-* **ui:** one set of verbs for every action, held by a check (IOF-406, IOF-43, IOF-44, IOF-59, IOF-227, IOF-230) ([1761304](https://github.com/noahdgrant/iof/commit/17613043ed897cd36b7771ba5648ea33cc90c3c1))
-* **ui:** one set of verbs for every action, held by a check (IOF-406) ([#669](https://github.com/noahdgrant/iof/issues/669)) ([1761304](https://github.com/noahdgrant/iof/commit/17613043ed897cd36b7771ba5648ea33cc90c3c1))
-
-
-### Documentation
-
-* a guide for each task test, in Get started (IOF-59, IOF-230, IOF-396) ([#671](https://github.com/noahdgrant/iof/issues/671)) ([c3331b8](https://github.com/noahdgrant/iof/commit/c3331b846d6dd766edc44b7d7aa928692915c547))
-* a shorter README and AGENTS.md, a quickstart recording held to its commands, and checks in place of two rules ([#680](https://github.com/noahdgrant/iof/issues/680)) ([524f45c](https://github.com/noahdgrant/iof/commit/524f45c6d3460e2388ee1f649dcf8899cb48feba))
-* **design:** an unchanged answer is written only when an earlier call is out, and a plugin call's reads wait for no check-in (IOF-339, IOF-341, IOF-342) ([#715](https://github.com/noahdgrant/iof/issues/715)) ([33868d1](https://github.com/noahdgrant/iof/commit/33868d1fa49cc062f8c866a54441531f960d38e0))
-* **design:** check-ins share their project's turn on PostgreSQL, and overload is refused with 503 (IOF-243, IOF-250, IOF-408, IOF-409) ([#720](https://github.com/noahdgrant/iof/issues/720)) ([eeb21cb](https://github.com/noahdgrant/iof/commit/eeb21cb22b5e42b383edc22da0d88a65b3dd2bb9))
-* **design:** the AWS and Azure connector designs hold their own choices, with no ADRs ([#702](https://github.com/noahdgrant/iof/issues/702)) ([812c443](https://github.com/noahdgrant/iof/commit/812c443dfd47caa7f3f31597db5515230d2e6960)), closes [#701](https://github.com/noahdgrant/iof/issues/701)
-* **design:** the database budget counts only waits on the database, and a request that committed a step is never refused 503 (IOF-409) ([#739](https://github.com/noahdgrant/iof/issues/739)) ([ec2c549](https://github.com/noahdgrant/iof/commit/ec2c5496255086865b21b3feb5bbca6d6c0f38cb))
-* **design:** the lookup plugin's actions, how a mark is kept and what try answers (IOF-340, IOF-345, IOF-346, IOF-347) ([#700](https://github.com/noahdgrant/iof/issues/700)) ([e4f7faf](https://github.com/noahdgrant/iof/commit/e4f7fafdee950f9d5f8f3cf5bd0fa0adb6e13792))
-* **design:** the lookup plugin's decisions, what a plugin's call time counts, and the designs say what was built (IOF-339, IOF-341, IOF-342, IOF-344, IOF-352) ([#696](https://github.com/noahdgrant/iof/issues/696)) ([1cded21](https://github.com/noahdgrant/iof/commit/1cded210e2b3e48f47a99c601a947c75447bcb82))
-* **design:** the turns-by-project decision says what part 1 built (IOF-243, IOF-408) ([#731](https://github.com/noahdgrant/iof/issues/731)) ([a320c61](https://github.com/noahdgrant/iof/commit/a320c6123939f112b4ab38d21f4e25b058fc957f)), closes [#730](https://github.com/noahdgrant/iof/issues/730)
-* **lifecycle:** the GitLab flag sync file changes its earlier note ([#622](https://github.com/noahdgrant/iof/issues/622)) ([dd57a35](https://github.com/noahdgrant/iof/commit/dd57a35b2258a96e84df77e88838cf2df78f985a)), closes [#623](https://github.com/noahdgrant/iof/issues/623)
-* **load:** the capacity gate's heading has an anchor the release guide's link finds ([#749](https://github.com/noahdgrant/iof/issues/749)) ([6330708](https://github.com/noahdgrant/iof/commit/63307080fe58e3b2ccac0f2a88a6837cfe4bc20f)), closes [#747](https://github.com/noahdgrant/iof/issues/747)
-* prefix conditions, dotted versions, and group percentages that leave a device to its other groups ([#578](https://github.com/noahdgrant/iof/issues/578)) ([71f2704](https://github.com/noahdgrant/iof/commit/71f2704853f9da8cea574223e02e845f5883b201)), closes [#573](https://github.com/noahdgrant/iof/issues/573)
-* **quickstart:** go on to a revert, a retry and a rollout schedule ([#661](https://github.com/noahdgrant/iof/issues/661)) ([19e4830](https://github.com/noahdgrant/iof/commit/19e48302025613d742d5480643cf5f001eea9ae2))
-* **requirements:** converters from other flag tools, in the iof tool ([#569](https://github.com/noahdgrant/iof/issues/569)) ([e457be8](https://github.com/noahdgrant/iof/commit/e457be8251ff5fd290510403d23f28205b4631e3))
 
 ## [0.3.1](https://github.com/noahdgrant/iof/compare/v0.3.0...v0.3.1) (2026-12-16)
 
