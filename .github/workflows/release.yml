@@ -127,9 +127,29 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.tag }}
 
+  # Nothing goes out from a commit whose checks did not all pass on main. The tag is made
+  # first, as release-please makes it, but the release stays a draft with nothing attached.
+  checks:
+    name: Every check passed
+    needs: release-please
+    if: needs.release-please.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Wait for the checks of the tag's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: scripts/wait-for-checks.sh "$REPO" "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
+
   release:
     name: Release
-    needs: [release-please, earlier-connectors]
+    needs: [release-please, earlier-connectors, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

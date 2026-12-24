@@ -1,9 +1,0 @@
-# The operator API's document, the web application's sources, the plugins' sources whose
-# describe() names their actions, and the check, its test and the job that runs it. Its list
-# of exceptions is a file of its own.
-!^web/src/.*\.test\.tsx?$
-^\.github/workflows/check-docs\.yml$
-^scripts/(test-)?check-ui-reach\.(py|sh)$
-^server/iof-server/openapi\.json$
-^server/plugins/[^/]+/src/
-^web/src/

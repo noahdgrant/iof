@@ -8,8 +8,6 @@
 # included; a workspace a release's own list does not name is not run for it; and in CI
 # without Docker it fails.
 set -euo pipefail
-# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
-unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

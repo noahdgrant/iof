@@ -1,2 +1,0 @@
-# scripts/test-rust-agent-package.sh takes the version from it. In CI the docs part checks it.
-^\.release-please-manifest\.json$

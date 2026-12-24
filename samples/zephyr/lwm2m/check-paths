@@ -1,3 +1,0 @@
-# The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(Kconfig|boards/native_sim\.overlay|prj\.conf|src/main\.c|west\.yml)$
-zephyr .

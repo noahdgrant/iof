@@ -9,4 +9,4 @@ Run it alone: `scripts/fuzz.sh <envelope|payload> <seconds>`. [What holds for ev
 - `git` and `python3`.
 - The network on the first build, for zcbor.
 
-It has no `run` script, so `scripts/check.sh` neither lists nor runs it, and `IOF_CHECK_SKIP` refuses its name. The Fuzz workflow runs it.
+It has no `run` script, so `scripts/check.sh` neither lists nor runs it, and `IOF_CHECK_SKIP` refuses its name. `.github/workflows/check-fuzz.yml` runs it.

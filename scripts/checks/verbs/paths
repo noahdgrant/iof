@@ -1,6 +1,0 @@
-# The web application's sources, whose labels it reads, and the check, its test and the job
-# that runs it. The docs part checks the documents' verbs (scripts/checks/docs/run).
-!^web/src/.*\.test\.tsx?$
-^\.github/workflows/check-docs\.yml$
-^scripts/(check|test-check)-verbs\.(py|sh)$
-^web/src/

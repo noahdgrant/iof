@@ -1,11 +1,9 @@
 name: Earlier connectors
 
 # Every release's connector tests against this server (IOF-110), with
-# scripts/check-earlier-connectors.sh. check.yml calls it on a push, and on a change request
-# that changes what can break an earlier connector
-# (scripts/checks/earlier-connectors/paths); release.yml calls it before it releases. It
-# runs every step whenever it is called, and so needs no script of this commit's from the
-# tag it checks out, which may be older. Docker runs the MQTT connector's broker.
+# scripts/check-earlier-connectors.sh. check.yml calls it, and release.yml before it releases.
+# It needs no script of this commit's from the tag it checks out, which may be older. Docker
+# runs the MQTT connector's broker.
 
 on:
   workflow_call:

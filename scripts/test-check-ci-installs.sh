@@ -80,22 +80,6 @@ check save-on-miss 1 "step 'S' saves a cache on more than a push" .github/workfl
   "$(save "        if: steps.a.outputs.cache-hit != 'true'"$'\n')"
 check save-on-push-or-else 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
   "$(save "        if: github.event_name == 'push' && a || b"$'\n')"
-# The records of the checks' passes are the one cache a change request saves, by key and path.
-passes() { workflow '    timeout-minutes: 20' "      - name: S
-        uses: actions/cache/save@c
-        with:
-          path: $1
-          key: $2"; }
-check save-passes 0 'every' .github/workflows/w.yml \
-  "$(passes build/check-passes/kept/passes.tsv 'check-passes-${{ github.run_id }}')"
-check save-passes-of-more 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
-  "$(passes build/check-passes 'check-passes-1')"
-check save-passes-paths 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
-  "$(passes '|
-            build/check-passes/kept/passes.tsv
-            target' 'check-passes-1')"
-check save-as-passes 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
-  "$(passes build/check-passes/kept/passes.tsv 'target-1')"
 # An action's steps save too. The real one fails once its guards are gone.
 action=.github/actions/rust-cache/save/action.yml
 check action-on-push 0 'every' "$action" "$(cat "$action")"

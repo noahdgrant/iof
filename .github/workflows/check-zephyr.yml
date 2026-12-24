@@ -1,14 +1,9 @@
 name: Zephyr
 
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -42,7 +37,4 @@ jobs:
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
-          scripts/check.sh zephyr
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+          scripts/check.sh --job zephyr

@@ -16,5 +16,5 @@ elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not check the Zephyr package (see scripts/checks/zephyr/run)" >&2
   exit 1
 else
-  pass_not_kept "Zephyr package not checked: $(zephyr_workspace_hint)"
+  echo "Zephyr package not checked: $(zephyr_workspace_hint)"
 fi

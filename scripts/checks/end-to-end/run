@@ -42,9 +42,8 @@ runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
 # shellcheck source=scripts/checks/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 use_zephyr_workspace || true
+[ -z "$scenario" ] || echo "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
 
-# The shards of CI's job run every scenario between them (scripts/ci-passes.py).
-[ -z "$scenario" ] || [ -n "${IOF_CHECK_SHARD:-}" ] || pass_not_kept "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
     scripts/test-end-to-end.sh "${versions[@]}"
@@ -65,12 +64,12 @@ if [ -n "${ZEPHYR_BASE:-}" ]; then
       echo "Neither mosquitto nor Docker is there, so CI would not run the $mqtt end-to-end test (see scripts/checks/end-to-end/run)" >&2
       exit 1
     else
-      pass_not_kept "The $mqtt end-to-end test not run: neither mosquitto nor Docker is there"
+      echo "The $mqtt end-to-end test not run: neither mosquitto nor Docker is there"
     fi
   done
 elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2
   exit 1
 else
-  pass_not_kept "End-to-end test not run: $(zephyr_workspace_hint)"
+  echo "End-to-end test not run: $(zephyr_workspace_hint)"
 fi

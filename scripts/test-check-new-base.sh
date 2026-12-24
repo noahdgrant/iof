@@ -47,22 +47,22 @@ check "a title edited after a change of base" 1 edited "" "$change" "$before"
 check "a title edited once the checks ran again" 0 edited "" "$change" "$after $before"
 check "a title edited with no run of the checks" 1 edited "" "$change" ""
 check "a title edited when GitHub does not answer" 1 edited "" fails "$before"
-for action in opened synchronize reopened; do
+for action in opened synchronize reopened ready_for_review; do
   check "$action, which starts the checks" 0 "$action" "" "$change" "$before"
 done
 
 # The job runs it on a change of base and on every event that starts the checks, under the
 # name branch protection requires, and check.yml runs on the events it takes to start them.
 workflow=.github/workflows/closes-unit.yml
-for line in '    types: [opened, synchronize, reopened, edited]' '    name: Closes a unit' \
+for line in '    types: [opened, synchronize, reopened, ready_for_review, edited]' '    name: Closes a unit' \
   '          ACTION: ${{ github.event.action }}' '          NEW_BASE: ${{ github.event.changes.base.ref.from }}' \
   '          HEAD: ${{ github.event.pull_request.head.sha }}' '        run: scripts/check-new-base.sh "$PR"'; do
   grep -qxF -- "$line" "$workflow" || { echo "FAIL $workflow has no line: $line"; failures=$((failures + 1)); }
 done
-# With no types, those are opened, synchronize and reopened. An edit must not be one of them: GitHub takes a
-# required check from a workflow's newest run, where a job with nothing to do is skipped.
-if [ "$(sed -n '/^  pull_request:/ { N; p; }' .github/workflows/check.yml)" != $'  pull_request:\n  push:' ]; then
-  echo "FAIL check.yml does not run on a pull request's default events alone"
+# An edit must not be one of them: GitHub takes a required check from a workflow's newest run,
+# where a job with nothing to do is skipped.
+if [ "$(sed -n '/^  pull_request:/ { N; p; }' .github/workflows/check.yml)" != $'  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]' ]; then
+  echo "FAIL check.yml does not run on the events of a pull request that start the checks, alone"
   failures=$((failures + 1))
 fi
 

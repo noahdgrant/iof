@@ -4,8 +4,6 @@
 # ESP-IDF (IDF_PATH) with its tools installed. CI checks it in the ESP-IDF samples
 # job in .github/workflows/check-esp-idf-sample.yml. Anywhere else in CI, a missing ESP-IDF fails.
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-check-esp-idf.sh
 if [ -n "${IDF_PATH:-}" ]; then
   scripts/test-esp-idf-sample.sh
@@ -13,5 +11,5 @@ elif [ -n "${CI:-}" ]; then
   echo "IDF_PATH is not set, so CI would not check the ESP-IDF sample (see scripts/checks/esp-idf-sample/run)" >&2
   exit 1
 else
-  pass_not_kept "ESP-IDF samples not built: IDF_PATH is not set"
+  echo "ESP-IDF samples not built: IDF_PATH is not set"
 fi

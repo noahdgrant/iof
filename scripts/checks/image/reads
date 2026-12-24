@@ -1,4 +1,0 @@
-# The server these build holds IoF's guides, docs/*.md, and release notes, CHANGELOG.md. CI leaves them to the server part,
-# which checks them.
-^CHANGELOG\.md$
-^docs/[^/]+\.md$

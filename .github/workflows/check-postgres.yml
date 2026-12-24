@@ -1,17 +1,13 @@
 name: PostgreSQL
 
 # The server's suite against PostgreSQL, and several copies of the server on one database
-# (scripts/checks/postgres). The Server job runs the suite against SQLite.
+# (scripts/checks/postgres), dealt over several runners. The Server tests jobs run the suite
+# against SQLite.
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -23,23 +19,31 @@ defaults:
 
 jobs:
   postgres:
-    name: PostgreSQL
+    name: PostgreSQL (${{ matrix.shard }} of 3)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      # A shard that fails leaves the others to say what they find.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # What the Server job builds for the same cargo test, so this job saves nothing. The
-      # paths are that job's, as the cache action asks for.
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # The Server tests jobs save this cache, with the same paths, so this one saves nothing.
       - uses: ./.github/actions/rust-cache/restore
         with:
-          name: server
+          name: server-tests
           paths: |
             server/target
             server/plugins/target
-            tests/poor-link/device/target
+      - name: Get cargo-nextest
+        run: |
+          scripts/fetch-nextest.sh "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >>"$GITHUB_PATH"
       - name: Test the server against PostgreSQL
-        timeout-minutes: 38
-        run: scripts/check.sh postgres
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        env:
+          IOF_CHECK_SHARD: ${{ matrix.shard }}/3
+        run: scripts/check.sh --job postgres

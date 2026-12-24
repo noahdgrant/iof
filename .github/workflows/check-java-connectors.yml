@@ -4,15 +4,10 @@ name: Connectors (Java)
 # the Android BLE gateway, which passes the conformance suite against iof-server (the
 # lwm2m-leshan and ble-android parts).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -34,21 +29,19 @@ jobs:
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The Android BLE gateway's conformance test builds iof-server and the suite.
       - uses: ./.github/actions/rust-cache/restore
-        if: contains(format(' {0} ', inputs.parts), ' ble-android ')
         with:
           name: java-connectors
           paths: |
             server/target
             tests/conformance/target
       - name: Cache cddl
-        if: contains(format(' {0} ', inputs.parts), ' ble-android ')
         id: cddl-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cddl
           key: cddl-0.10.7-${{ runner.os }}
       - name: Install cddl
-        if: contains(format(' {0} ', inputs.parts), ' ble-android ') && steps.cddl-cache.outputs.cache-hit != 'true'
+        if: steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
       # The JDK both parts build on.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
@@ -82,13 +75,6 @@ jobs:
           python-version: '3.12'
       - name: Check the Java connectors
         env:
-          PARTS: ${{ inputs.parts }}
           MAVEN_ARGS: --offline
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job java-connectors "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job java-connectors
       - uses: ./.github/actions/rust-cache/save
-        if: contains(format(' {0} ', inputs.parts), ' ble-android ')

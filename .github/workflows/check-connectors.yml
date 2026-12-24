@@ -5,15 +5,10 @@ name: Connectors (Rust and Python)
 # Earlier connectors job runs each release's connector tests, which
 # need the tags; this one runs that part's own tests.
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -35,7 +30,8 @@ jobs:
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The connectors' tests build iof-server, and the conformance suite, into those
       # workspaces' own target folders.
-      # The FreeRTOS job restores this job's cache too, with the same paths.
+      # The Rust agent, Bare metal, FreeRTOS and ThreadX jobs restore this cache too, with the
+      # same paths: another list is another cache.
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: connectors
@@ -58,7 +54,6 @@ jobs:
         run: cargo install cddl --version 0.10.7 --locked
       # The BLE gateway's BlueZ radio, a feature its part builds, links libdbus.
       - name: Install libdbus
-        if: contains(format(' {0} ', inputs.parts), ' ble-gateway ')
         timeout-minutes: 12
         run: scripts/apt-install.sh libdbus-1-dev pkg-config
       - name: Cache cargo-deny
@@ -76,11 +71,5 @@ jobs:
       - name: Check the connectors
         env:
           IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE: the Earlier connectors job
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job connectors "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job connectors
       - uses: ./.github/actions/rust-cache/save

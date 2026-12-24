@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The tests of the server workspace against SQLite: the server, the protocol crate, the client
+# crate, the `iof` tool and the skills that use it. IOF_CHECK_SHARD runs a share of them
+# (scripts/test-server.sh).
+set -euo pipefail
+scripts/test-server.sh

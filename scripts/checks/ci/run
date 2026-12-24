@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # How CI installs, so that a stalled mirror fails a step quickly instead of holding a job
-# until it is cancelled. The check itself is scripts/check-ci-installs.py, which
-# scripts/check.sh runs whatever the parts; here are its test and the installers'.
+# until it is cancelled: the check, its test and the installers' tests.
 set -euo pipefail
+scripts/check-ci-installs.py
 scripts/test-apt-install.sh
 scripts/test-check-ci-installs.sh
 scripts/test-fetch-arm-toolchain.sh
@@ -11,5 +11,3 @@ scripts/test-fetch-zephyr-sdk.sh
 scripts/test-retry.sh
 # What fails a change request whose base branch changed until its checks run again.
 scripts/test-check-new-base.sh
-# What keeps a part that passed from running again on the same content.
-scripts/test-ci-passes.sh

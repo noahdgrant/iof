@@ -11,7 +11,7 @@ name: PR closes a unit
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 # No run is ever cancelled: GitHub counts each cancelled run of a required check as
 # a failure, so this file has no cancel setting. The check is stateless and takes seconds.

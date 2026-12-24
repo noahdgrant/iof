@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/publish-dry-run.sh <workspace directory>
-# Runs `cargo publish --workspace --dry-run` there, as scripts/check.sh's server part does.
+# Runs `cargo publish --workspace --dry-run` there, as scripts/check.sh's packages part does.
 # Cargo unpacks each packaged crate into $CARGO_HOME/registry/src/ and does not unpack it
 # again while that directory exists. The workspace crates keep one version between
 # releases, so a machine that has run the dry run before would build against an old copy

@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# The releases whose tests it runs.
-git for-each-ref --format='%(refname) %(objectname)' 'refs/tags/v*'

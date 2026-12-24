@@ -5,8 +5,6 @@
 # Docker, so it runs when Docker is running and always in CI, where the Connectors (Rust and
 # Python) job has Docker. They never touch an Azure account (IOF-141).
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 (
   cd connectors/azure-twin
   cargo fmt --check
@@ -25,6 +23,6 @@ set -euo pipefail
     echo "Docker is not running, so CI would not run the Azure IoT Hub device twin connector's Docker test (see scripts/checks/azure-twin/run)" >&2
     exit 1
   else
-    pass_not_kept "Azure IoT Hub device twin connector's Docker test not run: Docker is not running"
+    echo "Azure IoT Hub device twin connector's Docker test not run: Docker is not running"
   fi
 )

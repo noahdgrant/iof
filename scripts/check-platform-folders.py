@@ -5,8 +5,8 @@ Usage: check-platform-folders.py [repository]
 
 A platform's folders are agent/ports/<platform>/ and samples/<platform>/. What more than one
 platform builds is in a folder of agent/ports/ that belongs to none, whose tests the core part
-runs: a folder of agent/ports/ is such a shared one when a pattern of the core part matches it
-(scripts/checks/core/paths), so no list of platforms is kept. The core and the shared folders
+runs: a folder of agent/ports/ is such a shared one when scripts/checks/core/run names it, so no
+list of platforms is kept. The core and the shared folders
 build on no platform's folder either.
 
 It reads the build files and each #include of these folders, and fails naming each line that
@@ -28,15 +28,10 @@ NAMED = re.compile(r'(?<![A-Za-z0-9_-])(?=(\.\.|ports|samples)/([A-Za-z0-9_-]+)(
 
 
 def shared_ports(root, names):
-    """Those of the folders of agent/ports/ the core part reads."""
-    paths = {f'agent/ports/{name}/CMakeLists.txt': name for name in names}
-    found = subprocess.run([os.path.join(root, 'scripts/changed-parts.sh'), '--readers'], cwd=root,
-                           input=b''.join(os.fsencode(p) + b'\0' for p in paths), capture_output=True)
-    if found.returncode != 0:
-        sys.stderr.write(os.fsdecode(found.stderr))
-        raise SystemExit(2)
-    entries = [e.split('\t', 1) for e in os.fsdecode(found.stdout).split('\0')[:-1]]
-    return {paths[path] for owner, path in entries if owner == 'core'}
+    """Those of the folders of agent/ports/ whose tests the core part runs."""
+    with open(os.path.join(root, 'scripts/checks/core/run')) as run:
+        code = [line for line in run if not line.lstrip().startswith('#')]
+    return names & set(re.findall(r'(?<![\w/-])ports/([\w-]+)', ''.join(code)))
 
 
 def main(root):
@@ -51,7 +46,7 @@ def main(root):
             folders[os.path.basename(own.group(1))].add(own.group(2))
     shared = shared_ports(root, folders['ports'])
     if not shared:
-        print('check-platform-folders: the core part reads no folder of agent/ports/', file=sys.stderr)
+        print('check-platform-folders: the core part tests no folder of agent/ports/', file=sys.stderr)
         return 2
     messages = []
     for file in files:
@@ -79,7 +74,7 @@ def main(root):
                     messages.append(
                         f"{file}:{number}: {'builds on' if platform else 'no platform owns it, and it builds on'} "
                         f'{folder}, the folder of another platform; move what they share to a folder of its own '
-                        f'under agent/ports/, whose tests the core part runs (scripts/checks/core/paths)')
+                        f'under agent/ports/, whose tests the core part runs (scripts/checks/core/run)')
     if messages:
         print('\n'.join(dict.fromkeys(messages)), file=sys.stderr)
         return 1

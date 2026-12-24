@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# The commit scripts/check-docs.py compares the Accepted decisions with.
-git merge-base HEAD origin/main || echo none

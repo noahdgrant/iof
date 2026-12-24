@@ -6,15 +6,10 @@ name: Flag sync
 # nothing, and on the default branch, where it creates the new flags. It runs before the part
 # does, so a failure of the Action keeps the part from passing.
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -34,14 +29,13 @@ jobs:
       # cargo and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
-      # The server job's build, which holds what this one builds, with its paths.
+      # The Server tests jobs' build, which holds what this one builds, with its paths.
       - uses: ./.github/actions/rust-cache/restore
         with:
-          name: server
+          name: server-tests
           paths: |
             server/target
             server/plugins/target
-            tests/poor-link/device/target
       - name: Build the server and iof
         run: cd server && cargo build --locked -p iof-server -p iof-cli
       - name: Start the test server
@@ -81,11 +75,4 @@ jobs:
           scripts/test-flag-sync.sh synced "$RUNNER_TEMP/flag-sync" "$REPORT"
           scripts/test-flag-sync.sh stop "$RUNNER_TEMP/flag-sync"
       - name: Check the flag sync
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job flag-sync "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job flag-sync

@@ -3,12 +3,6 @@
 # the release tag and version.
 set -euo pipefail
 python3 scripts/check-docs.py
-# Every file has a pattern that chooses the parts a change to it runs. A file with none runs
-# this part alone (scripts/changed-parts.sh), so it fails here instead of running them all.
-scripts/changed-parts.sh --unlisted
-# The patterns cover what the code shows each part reads, as far as the code can tell.
-python3 scripts/check-path-edges.py
-scripts/test-check-path-edges.sh
 # No platform builds a file out of another platform's folder.
 scripts/check-platform-folders.py
 scripts/test-check-platform-folders.sh
@@ -16,13 +10,16 @@ scripts/test-check-platform-folders.sh
 scripts/test-check-skip.sh
 # A part is added by its directory under scripts/checks/ alone.
 scripts/test-check-parts.sh
-# When check.sh runs a part again that has passed.
-scripts/test-check-unchanged.sh
+# Which jobs CI runs for a draft, a pull request that is ready and a push.
+scripts/test-ci-scope.sh
+# What a release waits for: the full checks of its commit.
+scripts/test-wait-for-checks.sh
 # How the parts find the pinned JDK, the Zephyr workspace and the Zephyr SDK with no variable
 # set (scripts/checks/lib.sh).
 scripts/test-check-tools.sh
 scripts/test-check-docs.sh
-# The check of a name that was changed, which scripts/check.sh runs whatever the parts.
+# No file brings back the name disabling a flag had.
+scripts/check-old-words.sh
 scripts/test-check-old-words.sh
 # The documents name buttons and iof's commands with the verbs of design/ui.md, "One set of
 # verbs" (IOF-406); the verbs part checks the web UI's labels and tests the script.
@@ -30,14 +27,13 @@ python3 scripts/check-verbs.py --documents
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
-scripts/check-sorted-lists.sh --paths scripts/checks/*/{paths,reads} samples/*/*/check-paths
 # The agent skills are in the Agent Skills format, and the firmware developer's names
 # only the agent's real calls and settings (IOF-167). The skills and conformance parts
 # run the other skills' evals.
 python3 scripts/check-skills.py
 scripts/test-check-skills.sh
-# Tests stay in their package and no library compiles in its path; scripts/check.sh runs
-# the check itself on every run.
+# Tests stay in their package and no library compiles in its path.
+scripts/check-package-boundaries.py
 scripts/test-check-package-boundaries.sh
 # The README's recording can still be made from the quickstart's commands.
 scripts/test-quickstart-tape.sh

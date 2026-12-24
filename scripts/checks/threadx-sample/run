@@ -5,8 +5,6 @@
 # sample needs mosquitto on PATH or Docker running; in CI, where the ThreadX job has
 # Docker, neither fails.
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-threadx-serial.sh
 if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
   scripts/test-mqtt-sample.sh threadx
@@ -14,5 +12,5 @@ elif [ -n "${CI:-}" ]; then
   echo "Neither mosquitto nor Docker is there, so CI would not run the ThreadX MQTT sample (see scripts/checks/threadx-sample/run)" >&2
   exit 1
 else
-  pass_not_kept "ThreadX MQTT sample not run: neither mosquitto nor Docker is there"
+  echo "ThreadX MQTT sample not run: neither mosquitto nor Docker is there"
 fi

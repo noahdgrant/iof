@@ -4,8 +4,6 @@
 # radio is a feature that needs libdbus, so that is built and linted when pkg-config finds
 # it, and always in CI, where the Connectors (Rust and Python) job installs it.
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 (
   cd connectors/ble-gateway
   cargo fmt --check
@@ -19,6 +17,6 @@ set -euo pipefail
     echo "libdbus is not installed, so CI would not build the BLE gateway's BlueZ radio (see scripts/checks/ble-gateway/run)" >&2
     exit 1
   else
-    pass_not_kept "BLE gateway's BlueZ radio not built: libdbus is not installed"
+    echo "BLE gateway's BlueZ radio not built: libdbus is not installed"
   fi
 )

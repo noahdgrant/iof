@@ -4,25 +4,9 @@
 #   scripts/check.sh [part...]    run the parts named, or every part when none is named
 #   scripts/check.sh --list       print every part and its description, one per line,
 #                                 separated by a tab, in the order they run
-#   scripts/check.sh --changed    run the parts the work in progress affects: those
-#                                 scripts/changed-parts.sh prints for the working tree
-#                                 against the merge base with origin/main, or every part
-#                                 when that does not resolve (what ns runs)
-#   scripts/check.sh --job <job> [part...]
-#                                 run those of the parts named that the CI job <job> runs
-#                                 (scripts/checks/<part>/job), and none when it runs none
-#                                 of them: what that job runs with the changed parts
-#   scripts/check.sh --fresh ...  any of the above, but run each part even when nothing it
-#                                 reads has changed since it passed
-#
-# On a developer's machine a part that passed is not run again while nothing that decides its
-# result has changed: the run says `unchanged since it passed`. What decides it is what
-# scripts/part-fingerprint.sh prints, taken before the part runs and again after it. A pass is
-# recorded, and counts for a week, in iof/check-passes in the user's cache directory
-# (XDG_CACHE_HOME, or ~/.cache), so every checkout on the machine shares it. A part that left
-# work out (pass_not_kept in scripts/checks/lib.sh), or whose files changed while it ran, is
-# not recorded. With CI set, no pass is read or recorded there: a pull request's runs keep
-# theirs with scripts/ci-passes.py, and leave out a part that passed before its job starts.
+#   scripts/check.sh --quick      run the parts of the quick jobs, which a draft pull request
+#                                 runs on each push (what ns runs)
+#   scripts/check.sh --job <job>  run the parts of the CI job <job> (scripts/checks/<part>/job)
 #
 # A run writes all it prints to .check.log at the repository's root too, and says so first. A
 # line starting `check: ` says when each part starts and how it ends, and the last one how
@@ -34,11 +18,14 @@
 # Each part declares itself in a directory under scripts/checks/ (scripts/checks/lib.sh says
 # how), so a part is added there and nowhere here.
 # IOF_CHECK_SKIP, a space-separated list of parts, leaves those parts to CI: a machine that
-# runs several units at once can set it to skip its slowest parts, since each change
-# request's checks run them all. CI never skips one: with CI set, the variable is an error.
+# runs several units at once can set it to skip its slowest parts, since CI runs them all
+# before a merge. CI never skips one: with CI set, the variable is an error.
 # Exits 0 when every part named passes, 2 on an unknown or badly declared part, 3 when a
 # check is already running, and otherwise as the first check that fails.
 set -euo pipefail
+# The jobs that every pull request runs on each push, a draft too, in five minutes. They are
+# the ones .github/workflows/check.yml starts without waiting for its scope job.
+quick_jobs=(docs agent-core server server-tests web)
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
@@ -50,11 +37,6 @@ while IFS='=' read -r name value; do
 done <scripts/network-retries.env
 # shellcheck source=scripts/checks/lib.sh
 . scripts/checks/lib.sh
-fresh=false arguments=()
-for argument; do
-  if [ "$argument" = --fresh ]; then fresh=true; else arguments+=("$argument"); fi
-done
-set -- "${arguments[@]}"
 declared="$(parts_in scripts/checks)"
 parts=()
 for part in $declared; do
@@ -66,37 +48,24 @@ if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   done
   exit 0
 fi
-if [ "${1:-}" = --changed ] && [ $# -eq 1 ]; then
-  # A part with no run script is another workflow's. No parts left, as when only a fuzz
-  # target changed, runs every part.
-  base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
-  changed="$(scripts/changed-parts.sh --worktree "$base")"
-  set --
-  for part in $changed; do
-    [ ! -f "scripts/checks/$part/run" ] || set -- "$@" "$part"
+# parts_of <job>...: the parts of these jobs, in the order they run.
+parts_of() {
+  local part
+  for part in "${parts[@]}"; do
+    [[ " $* " != *" $(cat "scripts/checks/$part/job") "* ]] || echo "$part"
   done
-fi
-if [ "${1:-}" = --job ] && [ $# -ge 2 ]; then
-  job=$2
-  shift 2
-  if ! grep -qxF -- "$job" scripts/checks/*/job; then
-    echo "scripts/check.sh: no part names the job '$job' in its job file (scripts/checks/lib.sh)" >&2
+}
+if [ "${1:-}" = --quick ] && [ $# -eq 1 ]; then
+  mapfile -t chosen < <(parts_of "${quick_jobs[@]}")
+  set -- "${chosen[@]}"
+elif [ "${1:-}" = --job ] && [ $# -eq 2 ]; then
+  mapfile -t chosen < <(parts_of "$2")
+  # Not every part, as no part named would run.
+  if [ ${#chosen[@]} -eq 0 ]; then
+    echo "scripts/check.sh: no part names the job '$2' in its job file (scripts/checks/lib.sh)" >&2
     exit 2
   fi
-  named=("$@")
-  set --
-  for part in "${named[@]}"; do
-    if ! grep -qxF -- "$part" <<<"$declared"; then
-      echo "scripts/check.sh: no part '$part'; scripts/check.sh --list prints the parts" >&2
-      exit 2
-    fi
-    [ "$(cat "scripts/checks/$part/job" 2>/dev/null)" != "$job" ] || set -- "$@" "$part"
-  done
-  # Not every part, as no part named would run.
-  if [ $# -eq 0 ]; then
-    echo "check: no part of the $job job to run"
-    exit 0
-  fi
+  set -- "${chosen[@]}"
 fi
 skip=(${IOF_CHECK_SKIP:-})
 if [ ${#skip[@]} -gt 0 ] && [ -n "${CI:-}" ]; then
@@ -112,88 +81,22 @@ for part in "$@" "${skip[@]}"; do
   fi
 done
 
-# Where passes are recorded, one empty file each, and for how many days one counts. The limit
-# bounds the folder, and how long a pass can hide a change that no fingerprint shows.
-passes="${XDG_CACHE_HOME:-${HOME:-}/.cache}/iof/check-passes"
-pass_days=7
-
-# fingerprint <part>: a hash of what decides the part's result; nothing, so that the part runs
-# and is not recorded, in CI and when it cannot tell.
-fingerprint() {
-  local decides
-  [ -z "${CI:-}" ] || return 0
-  decides="$(scripts/part-fingerprint.sh "$1" 2>/dev/null)" || return 0
-  sha256sum <<<"$decides" | cut -d' ' -f1
-}
-
-# passed <part> <fingerprint>: whether the part passed with it, and recently enough to count.
-passed() {
-  [ -n "$2" ] && [ -n "$(find "$passes/$1-$2" -mmin "-$((pass_days * 1440))" 2>/dev/null)" ]
-}
-
-# record <part> <fingerprint>: records the pass, and removes those too old to count. Creating
-# an empty file is atomic, and so is removing one, so runs in other checkouts do no harm.
-record() {
-  { mkdir -p "$passes" && touch "$passes/$1-$2" &&
-    find "$passes" -type f -mmin "+$((pass_days * 1440))" -delete; } 2>/dev/null ||
-    echo "check: $1: its pass could not be recorded in $passes"
-}
-
 run_checks() {
-  # Every check is a part of this script, so .nightshift/check must run only this script.
-  if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
-    echo ".nightshift/check: must hold only scripts/check.sh --changed; add checks as parts under scripts/checks/" >&2
-    exit 1
-  fi
-  # Which parts CI runs for a change request (scripts/changed-parts.sh).
-  scripts/test-changed-parts.sh
-  # On every run, as an apt command can come in with any part's files.
-  scripts/check-ci-installs.py
-  # As an old name of disabling a flag can.
-  scripts/check-old-words.sh
-  # As any part's Rust or build files can share a package's tests or compile in a path.
-  scripts/check-package-boundaries.py
-
+  local part status
   if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
   for part in "$@"; do
     if [[ " ${skip[*]} " == *" $part "* ]]; then
       echo "check: $part: left to CI (IOF_CHECK_SKIP)"
       continue
     fi
-    before="$(fingerprint "$part")"
-    if ! "$fresh" && passed "$part" "$before"; then
-      echo "check: $part: unchanged since it passed"
-      continue
-    fi
     echo "check: $part: started"
-    # Its record is of a part that passed only once it has (scripts/ci-passes.py).
-    [ -z "${GITHUB_RUN_ID:-}" ] || scripts/ci-passes.py keep "$part" started || true
     status=0
-    not_kept="$(mktemp)"
-    IOF_CHECK_NOT_KEPT="$not_kept" bash "scripts/checks/$part/run" || status=$?
-    why="$(cat "$not_kept")"
-    rm -f "$not_kept"
+    bash "scripts/checks/$part/run" || status=$?
     if [ "$status" != 0 ]; then
       echo "check: $part: failed (exit $status)"
       exit "$status"
     fi
     echo "check: $part: passed"
-    if [ -z "$before" ]; then
-      if [ -n "${GITHUB_RUN_ID:-}" ]; then
-        if [ -n "$why" ]; then
-          echo "check: $part: no record of its pass is kept: ${why%%$'\n'*}"
-        else
-          scripts/ci-passes.py keep "$part" passed || echo "check: $part: no record of its pass is kept"
-        fi
-      fi
-      [ -n "${CI:-}" ] || echo "check: $part: runs again next time: scripts/part-fingerprint.sh cannot tell what decides it"
-    elif [ -n "$why" ]; then
-      echo "check: $part: runs again next time: ${why%%$'\n'*}"
-    elif [ "$(fingerprint "$part")" != "$before" ]; then
-      echo "check: $part: runs again next time: what it reads changed while it ran"
-    else
-      record "$part" "$before"
-    fi
   done
 }
 

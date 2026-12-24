@@ -1,18 +1,13 @@
 name: Web UI
 
 # The web application, and the web UI's pages driven in Chromium against an iof-server
-# built here with it (the web and ui parts of scripts/check.sh). The screenshots the tests take are kept as an artifact, whether they
+# built here with it (the ui part of scripts/check.sh). The screenshots the tests take are kept as an artifact, whether they
 # pass or fail, and the job's summary links to it.
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -43,14 +38,7 @@ jobs:
           cache: pip
           cache-dependency-path: tests/ui/requirements.txt
       - name: Check the web UI
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job ui "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job ui
       - name: Keep the screenshots
         if: always()
         id: screenshots

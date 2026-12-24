@@ -3,15 +3,10 @@ name: Docs and CI scripts
 # The documents, how CI installs, whether the web UI reaches every operator action, and the
 # verbs of its labels (the docs, ci, ui-reach and verbs parts).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -32,11 +27,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the documents and how CI installs
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job docs "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job docs

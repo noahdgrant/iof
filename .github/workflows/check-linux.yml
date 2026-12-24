@@ -3,15 +3,10 @@ name: Linux
 # The agent on Linux: its guide's build and its footprint (the linux part), and its sample run
 # end to end with iof-server and the serial connector (the linux-sample part).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -32,8 +27,7 @@ jobs:
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The Web UI, ThreadX and NuttX jobs restore this job's cache too, with the same path.
-      - if: contains(format(' {0} ', inputs.parts), ' linux-sample ')
-        uses: ./.github/actions/rust-cache/restore
+      - uses: ./.github/actions/rust-cache/restore
         with:
           name: linux-sample
           paths: server/target
@@ -41,13 +35,5 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the agent on Linux
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job linux "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
-      - if: contains(format(' {0} ', inputs.parts), ' linux-sample ')
-        uses: ./.github/actions/rust-cache/save
+        run: scripts/check.sh --job linux
+      - uses: ./.github/actions/rust-cache/save

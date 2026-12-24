@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Fails when the base branch of a pull request changed after its checks last started: check.yml
-# chose their parts by what the pull request changed from the old base, and All checks keeps
-# that result. Closing and reopening the pull request, or a push to it, starts them again. Running
+# Fails when the base branch of a pull request changed after its checks last started: they
+# ran on its merge into the old base, and All checks keeps that result. Closing and reopening the pull request, or a push to it, starts them again. Running
 # the old run again does not, as that checks out the merge into the old base.
 #
 #   scripts/check-new-base.sh <pull request's number>

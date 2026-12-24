@@ -1,2 +1,0 @@
-# scripts/test-web-required.sh compiles the server's build script with the toolchain it pins.
-^server/rust-toolchain\.toml$

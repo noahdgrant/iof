@@ -10,13 +10,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 mkdir -p "$work/scripts/checks/core"
-cp scripts/changed-parts.sh scripts/retry.sh "$work/scripts/"
-cp scripts/checks/lib.sh "$work/scripts/checks/"
-: >"$work/scripts/checks/shared-paths.txt"
-echo 'The core' >"$work/scripts/checks/core/description"
-echo 1 >"$work/scripts/checks/core/order"
-echo 'Run it.' >"$work/scripts/checks/core/how-to-run.md"
-echo '^agent/ports/both/' >"$work/scripts/checks/core/paths"
+echo 'scripts/test-agent.sh core ports/both ports/both/examples' >"$work/scripts/checks/core/run"
 git -C "$work" init -q
 
 # file <path> <content>
@@ -52,8 +46,8 @@ refuses "a sample of a sample" samples/two/app/CMakeLists.txt 'include(${root}/s
 refuses "the shared folder" agent/ports/both/x.cmake 'include(${CMAKE_CURRENT_LIST_DIR}/../one/pin.cmake)' agent/ports/one/
 refuses "the core" agent/core/CMakeLists.txt 'include_directories(../ports/one/include)' agent/ports/one/
 check "nothing left" 0 ""
-echo '^nothing/' >"$work/scripts/checks/core/paths"
-check "no shared folder" 2 "the core part reads no folder"
+echo 'scripts/test-agent.sh core' >"$work/scripts/checks/core/run"
+check "no shared folder" 2 "the core part tests no folder"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-check-platform-folders: $failures case(s) failed" >&2

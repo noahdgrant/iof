@@ -4,7 +4,7 @@
 # .sha256 verifies, and with a secret key it signs each, checked with the public key as the
 # server checks it. No build
 # sees the secret key or its password. Needs Rust with the wasm32-wasip2 target, as the
-# server part does.
+# packages part does.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 fail() { echo "test-release-plugins: $1" >&2; exit 1; }
