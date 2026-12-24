@@ -254,18 +254,26 @@ The lists of flags, devices, groups, people, keys and the project's change log t
 | `q` | Items that hold this text in a searched column. ASCII letters match in either case |
 | `sort` | A column of the list, with a leading `-` for the other way round. The ID orders items the column leaves level |
 
-An empty parameter asks nothing. An unknown one, one given twice or a cursor of another sort is refused.
+An empty parameter asks nothing. An unknown one, a cursor of another sort, or one given twice is refused, but for the filters that say they take several.
 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
 | Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` and `frozen` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
-| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `checked_in_before` and `checked_in_after`, a time in Unix milliseconds that the last check-in is before, or at or after (IOF-418); `group`; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device; `flag`, a flag the device's last report has, in the state `state` names (`off`, `on_trial`, `confirmed` or `reverted`), which needs `flag` |
+| Devices | ID, firmware version, hardware revision, field values | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware` and `hardware`, each of which takes several and leaves the devices with any of them; `where`, a [condition](#conditions-on-the-list-of-devices), which takes several and leaves the devices that meet them all; `checked_in_before` and `checked_in_after`, a time in Unix milliseconds that the last check-in is before, or at or after (IOF-418); `group`; `keeps`, a flag whose [freeze](freezing.md) keeps the device; `flag`, a flag the device's last report has, in the state `state` names (`off`, `on_trial`, `confirmed` or `reverted`), which needs `flag` |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
 | Keys | name | `id`, `name`, `created_at` | `revoked` (`true` or `false`) |
 | Change log | who, action, detail | `id` (oldest first), `at` | `flag`; `by`; `action` |
 
 The API takes the time of a last check-in and not how long ago it was, so that each page of a list can ask by the same time. `iof device list --silent-for 7d` and `--seen-within 1h`, and the web UI, count the time from the clock of the machine they run on. A last check-in may be stored [a few seconds late](#last-check-in-times), and a device that has never checked in is on no such list.
+
+#### Conditions on the list of devices
+
+`where` takes a condition as [a group defined by fields](fields.md#groups-defined-by-fields) does, on one line, such as `site!=oslo` or `firmware.version<2.1`, and leaves the devices that such a group would hold (IOF-419), so a device with no value for the field meets none. The same tests hold the two to each other. A condition on a field that is not defined, or a comparison of one not marked as a version, is refused as it is for a group, with 400.
+
+- **All must hold.** A list by any one of several conditions on different fields is a group with `any`, which `group` filters by. A second way to write "any" would need brackets, or a rule for how the two mix.
+- **It is one grammar.** `where=site=oslo` took the place of a filter `field=site=oslo` that could only ask for equality.
+- **The query is its own**, and does not read the view `group_members`, whose conditions are rows. A version is compared once for each different version the devices have and not once for each device, since a comparison costs far more than reading a row.
 
 ### A flag's state across devices
 

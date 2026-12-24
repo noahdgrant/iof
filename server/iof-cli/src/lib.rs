@@ -1251,12 +1251,16 @@ pub struct DeviceList {
     /// Only devices that reverted a flag, that refused their latest flag set, or neither
     #[arg(long, value_enum)]
     health: Option<ListedHealth>,
-    /// Only devices on this firmware version
+    /// Only devices on this firmware version, or on any of them when given more than once
     #[arg(long, value_name = "VERSION")]
-    firmware: Option<String>,
-    /// Only devices of this hardware revision
+    firmware: Vec<String>,
+    /// Only devices of this hardware revision, or of any of them when given more than once
     #[arg(long, value_name = "REVISION")]
-    hardware: Option<String>,
+    hardware: Vec<String>,
+    /// Only devices that meet this condition, written as `iof group match` takes it, such as
+    /// 'site!=oslo' or 'firmware.version<2.1'. Given more than once, all must hold
+    #[arg(long = "where", value_name = "CONDITION")]
+    conditions: Vec<String>,
     /// Only devices that have not checked in for this long, such as 30m, 12h or 7d
     #[arg(long, value_name = "DURATION", value_parser = milliseconds)]
     silent_for: Option<i64>,
@@ -1266,9 +1270,6 @@ pub struct DeviceList {
     /// Only devices in this group
     #[arg(long)]
     group: Option<String>,
-    /// Only devices whose custom field NAME has this value
-    #[arg(long, value_name = "NAME=VALUE", value_parser = pair)]
-    field: Option<(String, String)>,
     /// Only devices that keep this flag while it is frozen
     #[arg(long, value_name = "FLAG")]
     keeps: Option<String>,
@@ -2954,10 +2955,10 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     health: list.health.map(Health::from),
                     firmware: list.firmware.clone(),
                     hardware: list.hardware.clone(),
+                    conditions: list.conditions.clone(),
                     checked_in_before: list.silent_for.map(before_now),
                     checked_in_after: list.seen_within.map(before_now),
                     group: list.group.clone(),
-                    field: list.field.clone(),
                     keeps: list.keeps.clone(),
                     flag: list.flag.clone(),
                     state: list.state.map(Reported::from),

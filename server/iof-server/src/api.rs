@@ -715,6 +715,7 @@ const FLAGS: List = List {
         ("state", text("t.state")),
     ],
     searched: &["t.name", "t.description"],
+    searched_rows: &[],
 };
 
 /// The flags of the project that the request's `state`, `disabled`, `frozen`, `owner` and
@@ -1868,6 +1869,7 @@ const GROUPS: List = List {
         ("created_at", number("t.created_at")),
     ],
     searched: &["t.name"],
+    searched_rows: &[],
 };
 
 /// Every group, ordered by name, with its devices.
@@ -2100,6 +2102,7 @@ const MEMBERS: List = List {
     id: text("t.device_id"),
     sorts: &[("id", text("t.device_id"))],
     searched: &["t.device_id"],
+    searched_rows: &[],
 };
 
 /// The group's devices, those that have not checked in yet among them, each with what it
@@ -2259,12 +2262,20 @@ const DEVICES: List = List {
         ("last_check_in", number("t.last_check_in")),
     ],
     searched: &["t.id", "t.firmware_version", "t.hardware_revision"],
+    searched_rows: &[(
+        "f.value",
+        "device_fields f WHERE f.project = t.project AND f.device_id = t.id",
+    )],
 };
 
 /// The devices of the project that the request's `health`, `firmware`, `hardware`,
-/// `checked_in_before`, `checked_in_after`, `group`, `keeps`, `flag`, `state` and `field`
+/// `where`, `checked_in_before`, `checked_in_after`, `group`, `keeps`, `flag` and `state`
 /// leave.
-fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
+async fn devices_asked(
+    connection: &mut sqlx::AnyConnection,
+    caller: &Caller,
+    given: Vec<(String, String)>,
+) -> Result<Listing, Error> {
     let mut list = Listing::new(DEVICES, given);
     let project = list.bind(caller.project.as_str());
     list.only(format!("t.project = {project}"));
@@ -2288,10 +2299,14 @@ fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listin
         ("firmware", "t.firmware_version"),
         ("hardware", "t.hardware_revision"),
     ] {
-        if let Some(value) = list.take(parameter)? {
-            let value = list.bind(value.as_str());
-            list.only(format!("{column} = {value}"));
+        let values = list.take_all(parameter);
+        if !values.is_empty() {
+            let values = list.bind_all(&values);
+            list.only(format!("{column} IN {values}"));
         }
+    }
+    for line in list.take_all("where") {
+        fields::only_meeting(&mut list, connection, &caller.project, &line).await?;
     }
     for (parameter, compared) in [("checked_in_before", "<"), ("checked_in_after", ">=")] {
         if let Some(time) = list.take(parameter)? {
@@ -2337,17 +2352,6 @@ fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listin
     } else if state.is_some() {
         return Err(Error::BadRequest("state needs a flag".to_owned()));
     }
-    if let Some(field) = list.take("field")? {
-        let (name, value) = field
-            .split_once('=')
-            .ok_or_else(|| Error::BadRequest("field is NAME=VALUE".to_owned()))?;
-        let name = list.bind(name);
-        let value = list.bind(value);
-        list.only(format!(
-            "t.id IN (SELECT device_id FROM device_values \
-             WHERE project = {project} AND name = {name} AND value = {value})"
-        ));
-    }
     Ok(list)
 }
 
@@ -2360,7 +2364,7 @@ async fn list_devices(
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let given = parameters(given)?;
     let mut connection = api.read().await?;
-    let asked = devices_asked(&caller, given)?;
+    let asked = devices_asked(&mut connection, &caller, given).await?;
     let page = asked.page(&mut connection).await?;
     let mut devices = Vec::with_capacity(page.ids.len());
     for id in &page.ids {
@@ -2565,6 +2569,7 @@ const KEYS: List = List {
         ("created_at", number("t.created_at")),
     ],
     searched: &["t.name"],
+    searched_rows: &[],
 };
 
 /// Lists every key of the project. A system admin also sees the system admin keys.
@@ -2683,6 +2688,7 @@ const PEOPLE: List = List {
         ("last_sign_in", number("t.last_sign_in")),
     ],
     searched: &["t.name", "t.subject"],
+    searched_rows: &[],
 };
 
 /// Narrows a list of people or keys to the one with the request's `id`, which a page of
@@ -2754,6 +2760,7 @@ const CHANGES: List = List {
     id: number("t.id"),
     sorts: &[("id", number("t.id")), ("at", number("t.at"))],
     searched: &["t.key_name", "t.action", "t.detail"],
+    searched_rows: &[],
 };
 
 /// The flag an entry of the change log, `t`, is about. Only the entry of a flag's creation

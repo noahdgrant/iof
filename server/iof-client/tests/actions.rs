@@ -3287,12 +3287,12 @@ async fn find_devices_sends_its_page_and_filters() {
     let query = DeviceQuery {
         page: first("pump", "-last_check_in"),
         health: Some(Health::Refused),
-        firmware: Some("3.0.1".to_owned()),
-        hardware: Some("C".to_owned()),
+        firmware: vec!["3.0.1".to_owned(), "9.9.9".to_owned()],
+        hardware: vec!["B".to_owned(), "C".to_owned()],
+        conditions: vec!["site=north".to_owned(), "site!=south & east".to_owned()],
         checked_in_before: Some(i64::MAX),
         checked_in_after: Some(0),
         group: Some("lab".to_owned()),
-        field: Some(("site".to_owned(), "north".to_owned())),
         keeps: None,
         flag: None,
         state: None,
@@ -3483,14 +3483,14 @@ async fn each_device_filter_narrows_the_list() {
         (health(Health::Reverted), "d-reverted"),
         (
             DeviceQuery {
-                firmware: Some("2.0.0".to_owned()),
+                firmware: vec!["2.0.0".to_owned()],
                 ..DeviceQuery::default()
             },
             "d-ok",
         ),
         (
             DeviceQuery {
-                hardware: Some("B".to_owned()),
+                hardware: vec!["B".to_owned()],
                 ..DeviceQuery::default()
             },
             "d-reverted",
@@ -3504,7 +3504,7 @@ async fn each_device_filter_narrows_the_list() {
         ),
         (
             DeviceQuery {
-                field: Some(("site".to_owned(), "north".to_owned())),
+                conditions: vec!["site=north".to_owned()],
                 ..DeviceQuery::default()
             },
             "d-refused",

@@ -319,17 +319,17 @@ impl Health {
 pub struct DeviceQuery {
     pub page: Page,
     pub health: Option<Health>,
-    /// Devices on this firmware version.
-    pub firmware: Option<String>,
-    /// Devices of this hardware revision.
-    pub hardware: Option<String>,
+    /// Devices on any of these firmware versions; on any version where it is empty.
+    pub firmware: Vec<String>,
+    /// Devices of any of these hardware revisions; of any revision where it is empty.
+    pub hardware: Vec<String>,
+    /// Devices that meet every one of these conditions, each as [`Condition::Line`] has it.
+    pub conditions: Vec<String>,
     /// Devices whose last check-in is before this time, in Unix milliseconds.
     pub checked_in_before: Option<i64>,
     /// Devices whose last check-in is at this time, in Unix milliseconds, or later.
     pub checked_in_after: Option<i64>,
     pub group: Option<String>,
-    /// Devices whose custom field of this name has this value.
-    pub field: Option<(String, String)>,
     /// Devices that keep this flag while it is frozen.
     pub keeps: Option<String>,
     /// Devices whose last report has this flag, in `state` when it is given.
@@ -2909,8 +2909,13 @@ impl Client {
     pub async fn find_devices(&self, query: &DeviceQuery) -> Result<Paged<Devices>, Error> {
         let mut parameters = query.page.query();
         add(&mut parameters, "health", query.health.map(Health::as_str));
-        add(&mut parameters, "firmware", query.firmware.as_deref());
-        add(&mut parameters, "hardware", query.hardware.as_deref());
+        for (name, values) in [
+            ("firmware", &query.firmware),
+            ("hardware", &query.hardware),
+            ("where", &query.conditions),
+        ] {
+            parameters.extend(values.iter().map(|value| (name, value.clone())));
+        }
         for (name, time) in [
             ("checked_in_before", query.checked_in_before),
             ("checked_in_after", query.checked_in_after),
@@ -2918,9 +2923,6 @@ impl Client {
             add(&mut parameters, name, time.map(|time| time.to_string()));
         }
         add(&mut parameters, "group", query.group.as_deref());
-        let field = query.field.as_ref();
-        let field = field.map(|(name, value)| format!("{name}={value}"));
-        add(&mut parameters, "field", field);
         add(&mut parameters, "keeps", query.keeps.as_deref());
         add(&mut parameters, "flag", query.flag.as_deref());
         add(&mut parameters, "state", query.state.map(Reported::as_str));

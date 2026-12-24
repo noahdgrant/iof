@@ -19,7 +19,7 @@ A device sends a full report on its first start, after a firmware update and whe
 
 ## The device list
 
-**Devices**, under Fleet, lists each device that has checked in: its ID and fields, its health, its firmware, its hardware and its last check-in, which may show a few seconds late. Its health is Healthy, Reverted when it has reverted a flag, with the flags it reverted, or Refused when it refused its latest flag set, with why. Type in **Search** to find a device by its ID, and filter by health, firmware, hardware, last check-in, group or a field's value. A flag's page links here with a filter for the devices that reverted it, shown as a chip that clears it.
+**Devices**, under Fleet, lists each device that has checked in: its ID and fields, its health, its firmware, its hardware and its last check-in, which may show a few seconds late. Its health is Healthy, Reverted when it has reverted a flag, with the flags it reverted, or Refused when it refused its latest flag set, with why. Type in **Search** to find a device by its ID, a version or a field's value, and filter by health, firmware, hardware, last check-in, group or a field's value. A flag's page links here with a filter for the devices that reverted it, shown as a chip that clears it.
 
 To find devices that have gone quiet, set **Last check-in** to **Silent for** and give a time, such as 7 days. **Seen within** lists the others. On the command line:
 
@@ -29,6 +29,15 @@ iof device list --seen-within 1h --group beta
 ```
 
 Choose a time longer than your devices' check-in interval. A device that has never checked in is not in the list, so it is not among the silent ones: a [group's page](groups.md) shows which of its devices have not checked in.
+
+On the command line, `--firmware` and `--hardware` can be given more than once, for devices on any of them, and `--where` takes a condition written as [a group's](groups.md) is. Given more than once, a device must meet them all:
+
+```sh
+iof device list --firmware 2.1.0 --firmware 2.1.1
+iof device list --where 'firmware.version<2.1' --where 'site!=oslo'
+```
+
+A device with no value for a field meets no condition on it, `site!=oslo` included. For devices that meet any one of several conditions, make a group with `--any` and give `--group`.
 
 **Delete** removes a device by its ID, which is also how you remove one that has never checked in.
 

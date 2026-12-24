@@ -53,6 +53,8 @@ fn document() -> Value {
                         {"name": "kind", "in": "path", "required": true,
                          "description": "What the owner is", "schema": {"type": "string"}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "where", "in": "query",
+                         "schema": {"type": "array", "items": {"type": "string"}}},
                         {"name": "session", "in": "cookie", "schema": {"type": "string"}}
                     ]
                 }
@@ -157,7 +159,8 @@ async fn each_operation_is_a_tool_with_its_summary_and_schema() {
             "properties": {
                 "id": {"type": "integer"},
                 "kind": {"type": "string", "description": "What the owner is"},
-                "limit": {"type": "integer"}
+                "limit": {"type": "integer"},
+                "where": {"type": "array", "items": {"type": "string"}}
             },
             "required": ["id", "kind"],
             "additionalProperties": false
@@ -218,6 +221,11 @@ async fn the_arguments_become_the_path_query_project_and_body() {
     assert_eq!(result.structured_content, Some(json!({"flags": []})));
     call(&client, "listFlags", json!({"project": "sensor"})).await;
     call(&client, "createFlag", json!({"body": {"name": "a"}})).await;
+    // Each value of a list is a parameter of its own, and one value needs no list.
+    for given in [json!(["a=1", "b=2"]), json!("a=1"), json!([])] {
+        let arguments = json!({"id": 3, "kind": "team", "where": given});
+        call(&client, "removeOwner", arguments).await;
+    }
 
     let calls = fake.calls.lock().unwrap();
     assert_eq!(calls[0].method, "DELETE");
@@ -225,6 +233,10 @@ async fn the_arguments_become_the_path_query_project_and_body() {
     assert_eq!(calls[0].query, [("limit".to_owned(), "5".to_owned())]);
     assert_eq!(calls[1].project.as_deref(), Some("sensor"));
     assert_eq!(calls[2].body, Some(json!({"name": "a"})));
+    let asked = |line: &str| ("where".to_owned(), line.to_owned());
+    assert_eq!(calls[3].query, [asked("a=1"), asked("b=2")]);
+    assert_eq!(calls[4].query, [asked("a=1")]);
+    assert_eq!(calls[5].query, []);
 }
 
 #[tokio::test]
@@ -302,6 +314,11 @@ async fn wrong_arguments_are_refused_before_any_call() {
             "removeOwner",
             json!({"id": 3, "kind": ["a"]}),
             "\"kind\" must be a string or an integer",
+        ),
+        (
+            "removeOwner",
+            json!({"id": 3, "kind": "team", "where": [["a=1"]]}),
+            "\"where\" must be a list of strings or integers",
         ),
         (
             "createFlag",

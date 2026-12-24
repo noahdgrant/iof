@@ -55,6 +55,9 @@ pub(super) struct List {
     pub(super) sorts: &'static [(&'static str, Column)],
     /// The text columns `q` searches.
     pub(super) searched: &'static [&'static str],
+    /// The text columns `q` searches in the rows of other tables that belong to the item:
+    /// each a column, and the SQL after FROM that finds them.
+    pub(super) searched_rows: &'static [(&'static str, &'static str)],
 }
 
 /// The request's query, from which a route takes its filters before it asks for the page.
@@ -137,19 +140,29 @@ impl Listing {
 
     /// Takes the parameter `name`, or `None` when it is not given or empty.
     pub(super) fn take(&mut self, name: &str) -> Result<Option<String>, Error> {
-        let mut found = None;
-        let mut kept = Vec::with_capacity(self.parameters.len());
-        for (given, value) in self.parameters.drain(..) {
-            if given != name {
-                kept.push((given, value));
-            } else if found.replace(value).is_some() {
-                return Err(Error::BadRequest(format!(
-                    "the parameter \"{name}\" is given twice"
-                )));
-            }
+        let mut found = self.taken(name);
+        if found.len() > 1 {
+            return Err(Error::BadRequest(format!(
+                "the parameter \"{name}\" is given twice"
+            )));
         }
+        Ok(found.pop().filter(|value| !value.is_empty()))
+    }
+
+    /// Takes the parameter `name`, which may be given any number of times. An empty one asks
+    /// nothing.
+    pub(super) fn take_all(&mut self, name: &str) -> Vec<String> {
+        let mut found = self.taken(name);
+        found.retain(|value| !value.is_empty());
+        found
+    }
+
+    fn taken(&mut self, name: &str) -> Vec<String> {
+        let (found, kept) = std::mem::take(&mut self.parameters)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(given, _)| given == name);
         self.parameters = kept;
-        Ok(found.filter(|value| !value.is_empty()))
+        found.into_iter().map(|(_, value)| value).collect()
     }
 
     /// Takes the parameter `name`, which is `true` or `false` when it is given.
@@ -219,12 +232,13 @@ impl Listing {
                 .replace('%', "\\%")
                 .replace('_', "\\_");
             let pattern = self.bind(Key::Text(format!("%{pattern}%")));
-            let any: Vec<String> = self
-                .list
-                .searched
-                .iter()
-                .map(|column| format!("lower(coalesce({column}, '')) LIKE {pattern} ESCAPE '\\'"))
-                .collect();
+            let holds =
+                |column| format!("lower(coalesce({column}, '')) LIKE {pattern} ESCAPE '\\'");
+            let columns = self.list.searched.iter().map(&holds);
+            let rows = self.list.searched_rows.iter().map(|(column, rows)| {
+                format!("EXISTS (SELECT 1 FROM {rows} AND {})", holds(column))
+            });
+            let any: Vec<String> = columns.chain(rows).collect();
             self.only(any.join(" OR "));
         }
         let (sort, column, descending) = self.sort()?;
