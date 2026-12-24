@@ -171,10 +171,10 @@ function CheckInFilter({ search, onPick }: { search: DevicesSearch; onPick: (cha
     }
   };
   return (
-    <span className="flex">
+    <span className="flex max-w-full">
       <select
         aria-label="Last check-in"
-        className={cn(inline, draft.since && "rounded-r-none")}
+        className={cn(inline, "min-w-0", draft.since && "rounded-r-none")}
         value={draft.since ?? ""}
         onChange={(event) => pick({ ...draft, since: (event.target.value || undefined) as Since | undefined })}
       >
@@ -192,7 +192,7 @@ function CheckInFilter({ search, onPick }: { search: DevicesSearch; onPick: (cha
             min={1}
             step={1}
             aria-label={`${SINCE[draft.since]}, how many`}
-            className={cn(inline, "-ml-px w-20 rounded-none")}
+            className={cn(inline, "-ml-px w-16 min-w-0 rounded-none")}
             value={draft.amount}
             onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
             onBlur={() => pick(draft)}
@@ -200,7 +200,7 @@ function CheckInFilter({ search, onPick }: { search: DevicesSearch; onPick: (cha
           />
           <select
             aria-label={`${SINCE[draft.since]}, unit`}
-            className={cn(inline, "-ml-px rounded-l-none")}
+            className={cn(inline, "-ml-px min-w-0 rounded-l-none")}
             value={draft.unit}
             onChange={(event) => pick({ ...draft, unit: event.target.value as Unit })}
           >
