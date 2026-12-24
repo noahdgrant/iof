@@ -4,15 +4,10 @@ name: NuttX
 # (the nuttx part), and its serial transport run end to end with iof-server and the serial
 # connector (the nuttx-sample part).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -34,18 +29,15 @@ jobs:
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The firmware's compiler. Ninja, CMake and make come with the runner's image.
       - name: Cache the Arm GNU Toolchain
-        if: contains(format(' {0} ', inputs.parts), ' nuttx ')
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cache/iof-arm
           key: arm-gnu-toolchain-${{ runner.os }}-${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}
       - name: Install the Arm GNU Toolchain
-        if: contains(format(' {0} ', inputs.parts), ' nuttx ')
         timeout-minutes: 8
         run: scripts/fetch-arm-toolchain.sh ~/.cache/iof-arm "$RUNNER_TEMP/arm-gnu-toolchain" >>"$GITHUB_PATH"
       # The Linux job saves this cache, with the same path.
-      - if: contains(format(' {0} ', inputs.parts), ' nuttx-sample ')
-        uses: ./.github/actions/rust-cache/restore
+      - uses: ./.github/actions/rust-cache/restore
         with:
           name: linux-sample
           paths: server/target
@@ -53,11 +45,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the agent on NuttX
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job nuttx "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job nuttx

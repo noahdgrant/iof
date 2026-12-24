@@ -4,7 +4,7 @@
 - **Words**: the Terms in `requirements/iof.md`.
 - **Code**: `.nightshift/coding-standards.md`.
 - **Checks**: `scripts/check.sh [<part>...]`, in the background. [How to run](docs/agents/how-to-run.md) says the rest.
-- **Commits and PRs**: Conventional Commits titles. Every PR needs an issue first, which the PR closes.
+- **Commits and PRs**: Conventional Commits titles. Every PR needs an issue first, which the PR closes. Open it as a draft, which runs the quick checks; marking it ready runs them all.
 
 ## Rules
 

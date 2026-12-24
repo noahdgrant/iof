@@ -1,1 +1,1 @@
-scripts/check.sh --changed
+scripts/check.sh --quick

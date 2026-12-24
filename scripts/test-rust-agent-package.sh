@@ -8,8 +8,6 @@
 # symlinks, where the crate's link to the core is a plain file.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-# shellcheck source=scripts/checks/lib.sh
-. scripts/checks/lib.sh
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -84,7 +82,7 @@ if command -v arm-none-eabi-gcc >/dev/null; then
   rustup target add thumbv7em-none-eabihf
   cargo build --quiet -p iof-agent --target thumbv7em-none-eabihf
 else
-  pass_not_kept "Rust agent package not built for a bare-metal target: arm-none-eabi-gcc is not installed"
+  echo "Rust agent package not built for a bare-metal target: arm-none-eabi-gcc is not installed"
 fi
 # docs.rs sets DOCS_RS and none of a firmware's variables.
 mv .cargo/config.toml config.toml.aside

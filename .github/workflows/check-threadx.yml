@@ -4,15 +4,10 @@ name: ThreadX
 # serial transport and its MQTT sample run end to end with iof-server, the serial and MQTT
 # connectors and Mosquitto, in Docker (the threadx-sample part).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -34,30 +29,23 @@ jobs:
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The compiler and the QEMU the published footprint is measured with.
       - name: Install the Zephyr SDK's Arm compiler
-        if: contains(format(' {0} ', inputs.parts), ' threadx ')
         timeout-minutes: 8
         run: |
           scripts/fetch-zephyr-sdk.sh "$RUNNER_TEMP/zephyr-sdk"
           echo "ZEPHYR_SDK_INSTALL_DIR=$RUNNER_TEMP/zephyr-sdk" >>"$GITHUB_ENV"
       # The Connectors (Rust and Python) job saves this cache, with the same paths.
-      - if: contains(format(' {0} ', inputs.parts), ' threadx-sample ')
-        uses: ./.github/actions/rust-cache/restore
+      - uses: ./.github/actions/rust-cache/restore
         with:
           name: connectors
           paths: |
             server/target
             tests/conformance/target
             connectors/mqtt/target
+            connectors/aws-shadow/target
+            connectors/azure-twin/target
             connectors/ble-gateway/target
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Check the agent on ThreadX
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job threadx "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job threadx

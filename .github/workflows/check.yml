@@ -8,29 +8,23 @@ name: Check
 # each job that builds Rust starts from what a push to main built
 # (.github/actions/rust-cache/restore says how).
 #
-# Each job is a workflow of its own, check-<job>.yml, which each part it runs lists in its
-# paths, so that a change to one job runs that job's parts and no others. This file only
-# chooses the parts and calls the jobs, and scripts/test-changed-parts.sh, which every run of
-# scripts/check.sh runs, holds it to that: a change here runs no part (CI's ci part aside).
+# Each job is a workflow of its own, check-<job>.yml. Nothing predicts which of them a change
+# can break. Instead there are two sets:
 #
-# The first job, Changed parts, works out which parts of the checks the change request's
-# files concern (changed-parts.yml). Each other job needs it, and one with none of its parts
-# to run is skipped before it takes a runner or pulls its image. A change to how the parts
-# are chosen or run (scripts/checks/shared-paths.txt) runs every part, and so does a push to
-# main; a change to one job's workflow, or to one part's or sample's list of files, does not.
-# On a change request a part that has passed on the same content does not run again, so a rebase
-# or a change of a comment runs only the parts that read what changed. Each job keeps the passes
-# of its parts, All checks saves them, and Changed parts looks them up (scripts/ci-passes.py).
-# All checks names the parts it takes from an earlier run; `Re-run all jobs` runs them all.
-# A skipped job counts as passing, and a
-# job is skipped too when one it needs fails, so the last job, All checks, is the one that
-# branch protection requires: it always runs, and fails unless every other job passed or
-# was skipped, the first one included.
+# - The quick jobs run on every push to a pull request, a draft too, in five minutes: the
+#   documents, the protocol and the agent core, the server on SQLite and the web application.
+#   They wait for nothing. scripts/check.sh --quick runs the same on a machine.
+# - The others wait for the Scope job (scripts/ci-scope.sh) and run on a pull request that is
+#   ready and on a push to main, all of them. One that changes documents alone leaves out the
+#   device tests, those whose if asks for the full scope. The whole takes 15 minutes.
 #
-# Release-please's release change request (branch release-please--branches--*) runs
-# only docs: it changes only versions and the changelog, and the push to main that made
-# it ran every part, but docs checks that the release moved every pinned version, which
-# would otherwise fail first on main once it merged (scripts/changed-parts.sh).
+# The last job reports for the rest. Branch protection requires it by the name All checks. On
+# a draft it is named Quick checks, since GitHub takes a check that passed on a commit for
+# good: a draft marked ready could otherwise be merged before the full run had started.
+#
+# Release-please's change request (branch release-please--branches--*) changes only versions
+# and the changelog, so it runs the quick jobs, and the push to main that merges it runs
+# everything, which the release waits for (scripts/wait-for-checks.sh).
 #
 # Maven Central throttles downloads (429 Too Many Requests), so the jobs that run Maven,
 # Connectors (Java) and End to end's LwM2M shards, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
@@ -75,18 +69,19 @@ name: Check
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-# A push stops the runs of the commits before it, on a change request and on main, so that
-# runners go to the newest. The newest run on main runs every part, so only the commits in
-# between go unchecked on their own.
+# A push to a pull request stops the runs of the commits before it, and so does marking it
+# ready. On main a run is never stopped: the commits merged meanwhile wait for it, and the
+# newest of them runs next for all. A release's commit has a run of its own.
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
+  group: "check-${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(main): release') && github.sha || github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
 defaults:
@@ -94,211 +89,192 @@ defaults:
     shell: bash
 
 jobs:
-  changed:
-    name: Changed parts
-    uses: ./.github/workflows/changed-parts.yml
-
+  # The quick jobs.
   docs:
     name: Docs and CI scripts
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' docs ')
     uses: ./.github/workflows/check-docs.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
   agent-core:
     name: Protocol and agent core
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' agent-core ')
     uses: ./.github/workflows/check-agent-core.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
   server:
     name: Server
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' server ')
     uses: ./.github/workflows/check-server.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
-  flag-sync:
-    name: Flag sync
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' flag-sync ')
-    uses: ./.github/workflows/check-flag-sync.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
+  server-tests:
+    name: Server tests
+    uses: ./.github/workflows/check-server-tests.yml
 
-  connectors:
-    name: Connectors (Rust and Python)
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' connectors ')
-    uses: ./.github/workflows/check-connectors.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
+  web:
+    name: Web application
+    uses: ./.github/workflows/check-web.yml
 
-  java-connectors:
-    name: Connectors (Java)
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' java-connectors ')
-    uses: ./.github/workflows/check-java-connectors.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
+  scope:
+    name: Scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # GitHub's merge of the pull request, and its parents.
+          fetch-depth: 2
+      - name: Say how much to run
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          scope="$(scripts/ci-scope.sh)"
+          echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
 
-  rust-agent:
-    name: Rust agent
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' rust-agent ')
-    uses: ./.github/workflows/check-rust-agent.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  linux:
-    name: Linux
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' linux ')
-    uses: ./.github/workflows/check-linux.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  baremetal:
-    name: Bare metal
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' baremetal ')
-    uses: ./.github/workflows/check-baremetal.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  freertos:
-    name: FreeRTOS
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' freertos ')
-    uses: ./.github/workflows/check-freertos.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  threadx:
-    name: ThreadX
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' threadx ')
-    uses: ./.github/workflows/check-threadx.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  nuttx:
-    name: NuttX
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' nuttx ')
-    uses: ./.github/workflows/check-nuttx.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  zephyr:
-    name: Zephyr
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' zephyr ')
-    uses: ./.github/workflows/check-zephyr.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  esp-idf-host:
-    name: ESP-IDF tests on Linux
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf-host ')
-    uses: ./.github/workflows/check-esp-idf-host.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  esp-idf:
-    name: ESP-IDF
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf ')
-    uses: ./.github/workflows/check-esp-idf.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  esp-idf-sample:
-    name: ESP-IDF samples
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf-sample ')
-    uses: ./.github/workflows/check-esp-idf-sample.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
-  end-to-end:
-    name: End to end
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')
-    uses: ./.github/workflows/check-end-to-end.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
+  # Every pull request that is ready.
   ui:
     name: Web UI
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' ui ')
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
     uses: ./.github/workflows/check-ui.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
   postgres:
     name: PostgreSQL
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' postgres ')
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
     uses: ./.github/workflows/check-postgres.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
-  # Every release's connector tests against this server (IOF-110), on every change
-  # request that changes what can break an earlier connector: the server, the protocol
-  # or the connector tests (scripts/checks/earlier-connectors/paths).
-  earlier-connectors:
-    name: Earlier connectors
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')
-    uses: ./.github/workflows/earlier-connectors.yml
+  packages:
+    name: Packages and load
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
+    uses: ./.github/workflows/check-packages.yml
+
+  flag-sync:
+    name: Flag sync
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
+    uses: ./.github/workflows/check-flag-sync.yml
 
   image:
     name: Image
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' image ')
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
     uses: ./.github/workflows/check-image.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
 
-  # Every other job's result under one name, which branch protection requires in place of
-  # each of them. It runs whatever became of them, and fails unless each passed or was
-  # skipped with nothing of its own to check: a job is also skipped when one it needs
-  # fails, which Changed parts' result shows. It checks how CI installs on every change,
-  # as an apt command can come in with any part's files.
+  # Its guide, docs/linux.md, is what it builds.
+  linux:
+    name: Linux
+    needs: scope
+    if: needs.scope.outputs.scope != 'quick'
+    uses: ./.github/workflows/check-linux.yml
+
+  # The agent on every other platform, and what carries its messages: every one but of documents alone.
+  connectors:
+    name: Connectors (Rust and Python)
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-connectors.yml
+
+  java-connectors:
+    name: Connectors (Java)
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-java-connectors.yml
+
+  # Every release's connector tests against this server (IOF-110).
+  earlier-connectors:
+    name: Earlier connectors
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/earlier-connectors.yml
+
+  rust-agent:
+    name: Rust agent
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-rust-agent.yml
+
+  baremetal:
+    name: Bare metal
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-baremetal.yml
+
+  freertos:
+    name: FreeRTOS
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-freertos.yml
+
+  threadx:
+    name: ThreadX
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-threadx.yml
+
+  nuttx:
+    name: NuttX
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-nuttx.yml
+
+  zephyr:
+    name: Zephyr
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-zephyr.yml
+
+  esp-idf-host:
+    name: ESP-IDF tests on Linux
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-esp-idf-host.yml
+
+  esp-idf:
+    name: ESP-IDF
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-esp-idf.yml
+
+  esp-idf-sample:
+    name: ESP-IDF samples
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-esp-idf-sample.yml
+
+  end-to-end:
+    name: End to end
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-end-to-end.yml
+
+  fuzz:
+    name: Fuzz
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    uses: ./.github/workflows/check-fuzz.yml
+
+  # It runs whatever became of the others, and fails unless each passed or was left out by the
+  # scope: a job is also skipped when Scope fails, which its own result shows.
   all-checks:
-    name: All checks
-    needs: [changed, docs, agent-core, server, flag-sync, connectors, java-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
+    name: ${{ github.event.pull_request.draft && 'Quick checks' || 'All checks' }}
+    needs: [scope, docs, agent-core, server, server-tests, web, ui, postgres, packages, flag-sync, image, connectors, java-connectors, earlier-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, fuzz]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job passed or had nothing to check
+      - name: Every job passed or was left out
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           python3 - <<'EOF'
           import json, os, sys
-          failed = sorted((job, need['result']) for job, need in json.loads(os.environ['NEEDS']).items()
+          needs = json.loads(os.environ['NEEDS'])
+          failed = sorted((job, need['result']) for job, need in needs.items()
                           if need['result'] not in ('success', 'skipped'))
           for job, result in failed:
               print(f'::error::The {job} job ended with: {result}')
           sys.exit(1 if failed else 0)
           EOF
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Check how CI installs
-        run: scripts/check-ci-installs.py
-      - name: Name the parts that passed in an earlier run
-        if: always() && needs.changed.outputs.reused != ''
-        env:
-          REUSED: ${{ needs.changed.outputs.reused }}
-        run: echo "$REUSED" | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: always() && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: ./.github/actions/check-passes/save

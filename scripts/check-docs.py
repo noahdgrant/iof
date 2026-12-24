@@ -254,13 +254,7 @@ def without_status(text):
 if base is None and os.environ.get('CI') and os.environ.get('IOF_DOCS_BASE') != '':
     problems.append('no base commit to compare the decisions with; CI checks every part rather than skip one')
 elif base is None:
-    unchecked = 'docs: no base commit, so edits to Accepted decisions and the links of decisions are not checked'
-    print(unchecked)
-    # So that the docs part's pass does not count for its next run (pass_not_kept in
-    # scripts/checks/lib.sh).
-    if os.environ.get('IOF_CHECK_NOT_KEPT'):
-        with open(os.environ['IOF_CHECK_NOT_KEPT'], 'a') as not_kept:
-            not_kept.write(unchecked + '\n')
+    print('docs: no base commit, so edits to Accepted decisions and the links of decisions are not checked')
 else:
     listed = git('ls-tree', '-r', '-z', '--name-only', base, '--', 'design', 'requirements')
     if listed is None:

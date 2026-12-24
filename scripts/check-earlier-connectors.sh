@@ -13,12 +13,10 @@ cd "$(git rev-parse --show-toplevel)"
 # cargo installs to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 . scripts/conformance-workspaces.sh
-# shellcheck source=scripts/checks/lib.sh
-. scripts/checks/lib.sh
 
 tags="$(git tag --list 'v*' --sort=version:refname)"
 if [ -z "$tags" ]; then
-  pass_not_kept "No release yet, so there are no earlier connector tests to run"
+  echo "No release yet, so there are no earlier connector tests to run"
   exit 0
 fi
 
@@ -101,7 +99,7 @@ release() {
       fi
     done
     if [ "$needs" = docker ] && [ -z "$docker" ]; then
-      pass_not_kept "$dir not run: Docker is not running"
+      echo "$dir not run: Docker is not running"
       continue
     fi
     # The images its tests run, by digest, pulled first, where a registry's bad moment is

@@ -4,7 +4,7 @@
 Usage: check-package-boundaries.py [repository]
 
 - Tests are private to their package. Nothing outside a directory reads a file under its
-  tests/, by an edge scripts/check-path-edges.py finds in the code: a Cargo path dependency,
+  tests/, by an edge the code shows for certain: a Cargo path dependency,
   add_subdirectory or include() in CMake, or include_str!, include_bytes! or #[path] in Rust.
   The top-level tests/ holds packages of its own, so there the package is tests/<name>. Test
   code another package uses goes through a feature, as iof-protocol's test-support does, or
@@ -16,21 +16,248 @@ Usage: check-package-boundaries.py [repository]
   iof_protocol::vectors::path does. Tests, examples and build scripts are built in their own
   checkout and may name it.
 
-scripts/check.sh runs it on every run, whatever the parts, as any part's files can break it;
-the docs part runs its test.
+The docs part runs it, and its test.
 
 Exits 0 when both hold, 1 naming each place that breaks one.
 """
-import importlib.util
 import os
 import pathlib
 import re
+import subprocess
 import sys
+import tomllib
 
-HERE = pathlib.Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location('path_edges', HERE / 'check-path-edges.py')
-edges = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(edges)
+
+class Edge:
+    """A reader that reads a target: each a path from the repository's root, and for a
+    directory whether it is read as a whole. `source` says where the code says so."""
+
+    def __init__(self, reader, reader_dir, target, target_dir, source, why):
+        self.reader, self.reader_dir = reader, reader_dir
+        self.target, self.target_dir = target, target_dir
+        self.source, self.why = source, why
+
+
+class Tree:
+    """The files of the working tree git does not ignore, and the directories that hold them."""
+
+    def __init__(self, root):
+        self.root = root
+        listed = subprocess.run(
+            ['git', '-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+            check=True, capture_output=True).stdout
+        self.files = sorted(f for f in os.fsdecode(listed).split('\0')
+                            if f and os.path.lexists(os.path.join(root, f)))
+        self.file_set = set(self.files)
+        self.dirs = set()
+        for f in self.files:
+            parent = os.path.dirname(f)
+            while parent and parent not in self.dirs:
+                self.dirs.add(parent)
+                parent = os.path.dirname(parent)
+
+    def read(self, path):
+        return (pathlib.Path(self.root) / path).read_text(errors='replace')
+
+    def resolve(self, base, rel, follow=False):
+        """The path from the root of rel taken from the directory base, and whether it is a
+        directory; None when it leaves the tree or is not in it. With follow, links are
+        followed, as the compiler follows them."""
+        joined = os.path.join(self.root, base, rel)
+        joined = os.path.realpath(joined) if follow else os.path.normpath(joined)
+        path = os.path.relpath(joined, os.path.realpath(self.root) if follow else self.root)
+        if path.startswith('..') or path == '.':
+            return None
+        if path in self.file_set:
+            return path, False
+        if path in self.dirs:
+            return path, True
+        return None
+
+
+def line_of(text, offset):
+    return text.count('\n', 0, offset) + 1
+
+
+# --- Cargo ---------------------------------------------------------------------------------
+
+DEPENDENCIES = ('dependencies', 'dev-dependencies', 'build-dependencies')
+
+
+def cargo_edges(tree):
+    for manifest in (f for f in tree.files if os.path.basename(f) == 'Cargo.toml'):
+        package = os.path.dirname(manifest)
+        text = tree.read(manifest)
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            continue
+        found = []  # (path, reader directory, what)
+        tables = [data] + list(data.get('target', {}).values())
+        for table in tables:
+            for kind in DEPENDENCIES:
+                for spec in table.get(kind, {}).values():
+                    if isinstance(spec, dict) and 'path' in spec:
+                        reader = f'{package}/tests' if kind == 'dev-dependencies' else package
+                        found.append((spec['path'], reader, f'a Cargo path {kind[:-3]}y'))
+        workspace = data.get('workspace', {})
+        for spec in workspace.get('dependencies', {}).values():
+            if isinstance(spec, dict) and 'path' in spec:
+                found.append((spec['path'], package, 'a Cargo workspace dependency'))
+        for member in workspace.get('members', []):
+            if not any(c in member for c in '*?['):
+                found.append((member, package, 'a Cargo workspace member'))
+        for registry in data.get('patch', {}).values():
+            for spec in registry.values():
+                if isinstance(spec, dict) and 'path' in spec:
+                    found.append((spec['path'], package, 'a Cargo patch'))
+        for rel, reader, what in found:
+            target = tree.resolve(package, rel)
+            if not target:
+                continue
+            at = text.find(f'"{rel}"')
+            line = line_of(text, at) if at >= 0 else 1
+            yield Edge(reader or '.', True, target[0], target[1], f'{manifest}:{line}', what)
+
+
+# --- CMake ---------------------------------------------------------------------------------
+
+OPENS = {'if', 'foreach', 'while', 'function', 'macro', 'block'}
+CLOSES = {'endif', 'endforeach', 'endwhile', 'endfunction', 'endmacro', 'endblock'}
+COMMAND = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(')
+ARGUMENT = re.compile(r'"((?:[^"\\]|\\.)*)"|([^\s()"]+)')
+
+
+def cmake_commands(text):
+    """Each command of a CMake file: (name, arguments, offset). Comments are dropped."""
+    text = re.sub(r'#\[(=*)\[.*?\]\1\]', lambda m: ' ' * len(m.group(0)), text, flags=re.S)
+    text = re.sub(r'#[^\n]*', lambda m: ' ' * len(m.group(0)), text)
+    at = 0
+    while True:
+        found = COMMAND.search(text, at)
+        if not found:
+            return
+        depth, end = 1, found.end()
+        while end < len(text) and depth:
+            if text[end] == '(':
+                depth += 1
+            elif text[end] == ')':
+                depth -= 1
+            elif text[end] == '"':
+                end = text.find('"', end + 1)
+                if end < 0:
+                    return
+            end += 1
+        body = text[found.end():end - 1]
+        arguments = [a.group(1) if a.group(1) is not None else a.group(2)
+                     for a in ARGUMENT.finditer(body)]
+        yield found.group(1).lower(), arguments, found.start()
+        at = end
+
+
+def cmake_edges(tree):
+    """A CMakeLists.txt, which only a build that configures it reads, reads what it adds
+    and includes wherever it is configured. A .cmake file is left out, as some parts read
+    one as text, and so are include directories, as a part that reads a directory may build
+    its sources without configuring its CMakeLists.txt."""
+    for path in (f for f in tree.files if os.path.basename(f) == 'CMakeLists.txt'):
+        here = os.path.dirname(path)
+        text = tree.read(path)
+        known = {'CMAKE_CURRENT_LIST_DIR': here, 'CMAKE_CURRENT_SOURCE_DIR': here}
+
+        def place(argument):
+            """The path from the root the argument names, '' for the root; None when it
+            cannot tell."""
+            for variable, value in known.items():
+                argument = argument.replace('${%s}' % variable, '/' + value)
+            if '$' in argument:
+                return None
+            if not argument.startswith('/'):
+                argument = f'/{here}/{argument}'
+            path = os.path.normpath(argument.lstrip('/') or '.')
+            return None if path.startswith('..') else '' if path == '.' else path
+
+        depth = 0
+        for command, arguments, offset in cmake_commands(text):
+            if command in OPENS:
+                depth += 1
+            elif command in CLOSES:
+                depth -= 1
+            elif command == 'return':
+                # What follows runs only where the file did not return.
+                break
+            if depth or command in OPENS | CLOSES or not arguments:
+                continue
+            source = f'{path}:{line_of(text, offset)}'
+            target = place(arguments[0])
+            if command == 'set' and len(arguments) == 2:
+                value = place(arguments[1])
+                if value is not None and (value == '' or value in tree.dirs):
+                    known[arguments[0]] = value
+            elif command == 'add_subdirectory' and target:
+                added = f'{target}/CMakeLists.txt'
+                if added in tree.file_set:
+                    yield Edge(path, False, added, False, source, 'add_subdirectory')
+            elif command == 'iof_builds_on':
+                for folder in arguments:
+                    added = f'agent/ports/{folder}/CMakeLists.txt'
+                    if added in tree.file_set:
+                        yield Edge(path, False, added, False, source, command)
+            elif command == 'include' and target and target.endswith('.cmake'):
+                if target in tree.file_set:
+                    yield Edge(path, False, target, False, source, 'include')
+
+
+# --- Rust ----------------------------------------------------------------------------------
+
+INCLUDE = re.compile(r'\b(include_str|include_bytes)!\(\s*"([^"]+)"\s*\)|#\[path\s*=\s*"([^"]+)"\]')
+STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def package_of(tree, path):
+    """The directory of the Cargo package that holds path, or None."""
+    parent = os.path.dirname(path)
+    while True:
+        if os.path.join(parent, 'Cargo.toml') in tree.file_set:
+            return parent
+        if not parent:
+            return None
+        parent = os.path.dirname(parent)
+
+
+def rust_edges(tree):
+    for path in (f for f in tree.files if f.endswith('.rs')):
+        here = os.path.dirname(path)
+        text = tree.read(path)
+        for found in INCLUDE.finditer(text):
+            rel = found.group(2) or found.group(3)
+            target = tree.resolve(here, rel, follow=True)
+            if target:
+                what = f'{found.group(1)}!' if found.group(1) else '#[path]'
+                yield Edge(here, True, target[0], target[1],
+                           f'{path}:{line_of(text, found.start())}', what)
+        package = package_of(tree, path)
+        if package is None or not path.startswith(os.path.join(package, 'tests') + '/'):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith('//') or INCLUDE.search(line):
+                continue
+            for found in STRING.finditer(line):
+                rel = found.group(1)
+                if '/' not in rel or ':' in rel or ' ' in rel:
+                    continue
+                if rel.startswith('/'):
+                    if 'CARGO_MANIFEST_DIR' not in line:
+                        continue
+                    rel = rel.lstrip('/')
+                # A test given a directory may read only some of it, which a string cannot tell.
+                target = tree.resolve(package, rel)
+                if target and not target[1]:
+                    yield Edge(f'{package}/tests', True, target[0], False,
+                               f'{path}:{number}', 'a path a test opens from its package')
+
+
+# --- The rules ---------------------------------------------------------------------------
 
 # A module that only tests build: #[cfg(test)], perhaps with other attributes, then mod.
 TEST_MOD = re.compile(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*([;{])')
@@ -49,7 +276,7 @@ def tests_owner(path):
 
 
 def private_tests(tree):
-    found = [*edges.cargo_edges(tree), *edges.cmake_edges(tree), *edges.rust_edges(tree)]
+    found = [*cargo_edges(tree), *cmake_edges(tree), *rust_edges(tree)]
     for edge in found:
         owner = tests_owner(edge.target)
         if owner is None or edge.reader == owner or edge.reader.startswith(owner + '/'):
@@ -134,7 +361,7 @@ def manifest_dir_in_libraries(tree):
     for path in tree.files:
         if not path.endswith('.rs'):
             continue
-        package = edges.package_of(tree, path)
+        package = package_of(tree, path)
         if package is None or not path.startswith(os.path.join(package, 'src') + '/'):
             continue
         text = tree.read(path)
@@ -145,13 +372,13 @@ def manifest_dir_in_libraries(tree):
             at = found.start()
             if any(start <= at < end for start, end in spans):
                 continue
-            yield (f'{path}:{edges.line_of(text, at)}: names CARGO_MANIFEST_DIR outside test '
+            yield (f'{path}:{line_of(text, at)}: names CARGO_MANIFEST_DIR outside test '
                    'code. A library compiles in no path: find the file at run time, as '
                    'iof_protocol::vectors::path does')
 
 
 def main(root):
-    tree = edges.Tree(root)
+    tree = Tree(root)
     problems = [*private_tests(tree), *manifest_dir_in_libraries(tree)]
     if problems:
         print('\n'.join(problems), file=sys.stderr)

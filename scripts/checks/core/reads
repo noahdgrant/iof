@@ -1,2 +1,0 @@
-# It configures the agent with every port, as a build with no IOF_PORTS does.
-^agent/ports/.*(CMakeLists\.txt|\.cmake)$

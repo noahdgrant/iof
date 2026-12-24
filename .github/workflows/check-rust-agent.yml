@@ -5,15 +5,10 @@ name: Rust agent
 # the Rust MQTT transport run end to end with Mosquitto, in Docker, the MQTT connector and
 # iof-server (the rust-agent-sample part).
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -33,6 +28,18 @@ jobs:
       # cargo, pip and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # The Connectors (Rust and Python) job saves this cache, with the same paths.
+      - uses: ./.github/actions/rust-cache/restore
+        with:
+          name: connectors
+          paths: |
+            server/target
+            tests/conformance/target
+            connectors/mqtt/target
+            connectors/aws-shadow/target
+            connectors/azure-twin/target
+            connectors/ble-gateway/target
+      # Last, as the save at the end of the job is of what was restored last.
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: rust-agent
@@ -42,16 +49,6 @@ jobs:
             samples/embassy/mqtt/target
             samples/embassy/serial/target
             tests/board-crash-embassy/target
-      # The Connectors (Rust and Python) job saves this cache, with the same paths.
-      - if: contains(format(' {0} ', inputs.parts), ' rust-agent-sample ')
-        uses: ./.github/actions/rust-cache/restore
-        with:
-          name: connectors
-          paths: |
-            server/target
-            tests/conformance/target
-            connectors/mqtt/target
-            connectors/ble-gateway/target
       # The samples' C compiler, and libclang for the bindings test's bindgen.
       - name: Cache the Arm GNU Toolchain
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -74,12 +71,5 @@ jobs:
         if: steps.cargo-deny-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.20.2 --locked
       - name: Check the Rust agent
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job rust-agent "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job rust-agent
       - uses: ./.github/actions/rust-cache/save

@@ -1,3 +1,0 @@
-# Everything: it checks that each file has a pattern, that each link in a document leads
-# somewhere and what the code reads, and runs check.sh in a copy of the repository.
-.

@@ -4,15 +4,13 @@
 # in Docker and removes it after, unless IOF_TEST_POSTGRES names a server to use. CI runs it
 # in the PostgreSQL job in .github/workflows/check-postgres.yml. Anywhere else in CI, no Docker fails.
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   if ! docker info >/dev/null 2>&1; then
     if [ -n "${CI:-}" ]; then
       echo "Docker is not running, so CI would not check PostgreSQL (see scripts/checks/postgres/run)" >&2
       exit 1
     fi
-    pass_not_kept "PostgreSQL not checked: Docker is not running"
+    echo "PostgreSQL not checked: Docker is not running"
     exit 0
   fi
   # PostgreSQL 17.
@@ -43,11 +41,5 @@ if [ -d /dev/shm ] && [ -w /dev/shm ]; then
   export TMPDIR
   trap 'rm -rf "$TMPDIR"; [ -z "${container:-}" ] || docker rm -fv "$container" >/dev/null' EXIT
 fi
-# The same cargo test as scripts/checks/server/run's, with the same selection and flags, so
-# after that part cargo finds every test binary built and compiles nothing again: choosing
-# packages with -p or --exclude can resolve other features for shared crates and build them
-# all again. The workspace's tests that use no database run again too.
-(
-  cd server
-  cargo test --workspace --locked --no-fail-fast
-)
+# The server-tests part's tests. The workspace's tests that use no database run again too.
+scripts/test-server.sh

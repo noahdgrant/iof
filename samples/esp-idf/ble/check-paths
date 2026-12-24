@@ -1,3 +1,0 @@
-# The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(CMakeLists\.txt|flags/[^/]+|main/main\.c|sdkconfig\.defaults)$
-esp-idf .

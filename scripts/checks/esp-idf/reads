@@ -1,2 +1,0 @@
-# scripts/test-check-esp-idf.sh runs the sample's script too.
-^scripts/test-esp-idf-sample\.sh$

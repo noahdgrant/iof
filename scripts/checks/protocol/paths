@@ -1,6 +1,0 @@
-^\.github/workflows/check-agent-core\.yml$
-^protocol/
-^scripts/(test-)?check-schema\.sh$
-^scripts/python-env\.sh$
-^scripts/requirements\.txt$
-^scripts/signed-vectors\.py$

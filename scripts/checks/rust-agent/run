@@ -10,8 +10,6 @@
 # Rust agent job in .github/workflows/check-rust-agent.yml. Anywhere else in CI, no
 # arm-none-eabi-gcc fails.
 set -euo pipefail
-# shellcheck source=scripts/checks/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 (
   cd agent/rust
   cargo fmt --all --check
@@ -71,5 +69,5 @@ elif [ -n "${CI:-}" ]; then
   echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy samples (see scripts/checks/rust-agent/run)" >&2
   exit 1
 else
-  pass_not_kept "Rust agent's Embassy samples not built: arm-none-eabi-gcc is not installed"
+  echo "Rust agent's Embassy samples not built: arm-none-eabi-gcc is not installed"
 fi

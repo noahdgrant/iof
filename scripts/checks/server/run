@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # The server, the protocol crate, the client crate (package iof-client) and the `iof` tool
-# (package iof-cli).
+# (package iof-cli), read and not run: the server-tests part runs their tests.
 set -euo pipefail
 (
   cd server
   cargo fmt --all --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
-  # scripts/checks/postgres/run runs this same cargo test, so it builds nothing again.
-  cargo test --workspace --locked --no-fail-fast
   # The example plugin and the one the tests drive are a workspace of their own, built for
-  # WebAssembly. The tests above build them.
+  # WebAssembly.
   (
     cd plugins
     cargo fmt --all --check
@@ -17,14 +15,5 @@ set -euo pipefail
   )
   # Every dependency's licence is one server/deny.toml allows (IOF-55).
   cargo deny --locked check licenses
-  # Each package would publish to crates.io as scripts/publish-crates.sh publishes it,
-  # built from what it would upload. Cargo stands in a local copy for a package of the
-  # workspace crates.io does not have at this version yet.
-  # The script first removes the unpacked and built copies an earlier run left of the
-  # workspace crates, which share one version between releases.
-  ../scripts/publish-dry-run.sh .
-  # The release's plugin file, which the release workflow attaches (scripts/release-plugins.sh).
-  ../scripts/test-release-plugins.sh
 )
-scripts/test-publish-dry-run.sh
 scripts/test-check-licences.sh

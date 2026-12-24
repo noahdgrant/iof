@@ -1,6 +1,6 @@
 # The PostgreSQL part
 
-Run it alone: `scripts/check.sh postgres`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts). It runs the same `cargo test` as the server part, so after that part it compiles nothing again.
+Run it alone: `scripts/check.sh postgres`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts). It runs the tests of the [server-tests part](../server-tests/how-to-run.md), so after that part it compiles nothing again, and `IOF_CHECK_SHARD` splits them the same way.
 
 ## Needs
 

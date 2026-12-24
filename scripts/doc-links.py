@@ -9,8 +9,7 @@ installs. A link is a Markdown `](target)`; a target that is a URL,
 an address or a fragment of the same document is left out. The linked path is the target
 resolved against the document's directory, without its fragment.
 
-The docs part of the checks checks each linked path exists, and
-scripts/test-changed-parts.sh checks a change to each linked file runs the docs part.
+The docs part of the checks checks each linked path exists.
 
 Usage: doc-links.py
 """

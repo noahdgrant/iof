@@ -4,15 +4,10 @@ name: Protocol and agent core
 # platform owns, built and tested on Linux (the protocol and core parts). Each platform has a
 # job of its own.
 #
-# check.yml calls it when a part it runs has changed, with the changed parts.
+# check.yml calls it.
 
 on:
   workflow_call:
-    inputs:
-      parts:
-        description: Every part to run, separated by spaces
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -52,11 +47,4 @@ jobs:
       - name: Install Python packages
         run: python3 -m pip install -r scripts/requirements.txt
       - name: Check the protocol and the agent core
-        env:
-          PARTS: ${{ inputs.parts }}
-        run: |
-          read -ra parts <<<"$PARTS"
-          scripts/check.sh --job agent-core "${parts[@]}"
-      # What passed does not run again on the same content (scripts/ci-passes.py).
-      - if: always()
-        uses: ./.github/actions/check-passes/keep
+        run: scripts/check.sh --job agent-core

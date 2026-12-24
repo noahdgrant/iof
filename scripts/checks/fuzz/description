@@ -1,1 +1,1 @@
-Fuzzes the flag set's parsers; the Fuzz workflow runs it, not scripts/check.sh
+Fuzzes the flag set's parsers; .github/workflows/check-fuzz.yml runs it, not scripts/check.sh

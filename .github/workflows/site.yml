@@ -1,24 +1,15 @@
 name: Site
 
-# The project website (site/README.md). On a change request the Site job builds it and
-# fails on a broken internal link, with the same command as locally, and is skipped unless a
-# file it is built from changed (changed-parts.yml). On a push to main it also
-# deploys what it built to GitHub Pages, which the repository's settings must allow
-# (Pages, source: GitHub Actions).
+# The project website (site/README.md): each push to main builds it and deploys it to GitHub
+# Pages, which the repository's settings must allow (Pages, source: GitHub Actions). On a pull
+# request the Docs and CI scripts job builds it, with the same command.
 
 on:
-  pull_request:
   push:
     branches: [main]
 
 permissions:
   contents: read
-
-# A push to a change request stops the runs of the commits before it. A push to main is
-# never stopped or replaced, since each has a group of its own.
-concurrency:
-  group: site-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
 
 # Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
 defaults:
@@ -26,15 +17,8 @@ defaults:
     shell: bash
 
 jobs:
-  changed:
-    name: Changed parts
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
-    uses: ./.github/workflows/changed-parts.yml
-
   site:
     name: Site
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' site ')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -45,14 +29,12 @@ jobs:
       - name: Build and check the website
         run: scripts/check.sh site
       - name: Keep the website for the deploy
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/public
 
   deploy:
     name: Deploy site
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: site
     runs-on: ubuntu-24.04
     timeout-minutes: 10

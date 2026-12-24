@@ -12,8 +12,6 @@
 # CI it fails. Usage: scripts/test-nuttx-serial.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-# shellcheck source=scripts/checks/lib.sh
-. scripts/checks/lib.sh
 repo="$PWD"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 missing=""
@@ -25,7 +23,7 @@ if [ -n "$missing" ]; then
     echo "scripts/test-nuttx-serial.sh: missing:$missing" >&2
     exit 1
   fi
-  pass_not_kept "NuttX serial test not run: missing:$missing"
+  echo "NuttX serial test not run: missing:$missing"
   exit 0
 fi
 

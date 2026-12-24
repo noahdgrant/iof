@@ -1,7 +1,0 @@
-# What the server, its command-line tool and its client crate are built and tested from: the
-# server part's tests, with what they read (scripts/checks/server/paths says which).
-^\.github/actions/rust-cache/
-^\.github/workflows/check-postgres\.yml$
-^docs/import\.md$
-^protocol/
-^server/

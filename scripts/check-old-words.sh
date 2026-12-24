@@ -2,7 +2,7 @@
 # Checks that disabling a flag is not called by the name it had
 # (requirements/iof/decisions/2026-12-14-disable-and-enable.md): the names the API, the tools
 # and the agent used, and the ways a sentence said it. Killing a process is not among them.
-# scripts/check.sh runs it whatever the parts, as any part's files can bring the word back.
+# The docs part runs it.
 #
 #   scripts/check-old-words.sh [repository]
 #

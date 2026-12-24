@@ -4,8 +4,6 @@
 # workflow's shards must be the scenarios, and together run what the whole part runs. The
 # tests themselves are stubbed, so it needs no Zephyr.
 set -euo pipefail
-# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
-unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

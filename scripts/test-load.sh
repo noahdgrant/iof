@@ -9,8 +9,6 @@
 # Usage: scripts/test-load.sh <folder of the iof-server and iof-load programs>
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-# shellcheck source=scripts/checks/lib.sh
-. scripts/checks/lib.sh
 fail() { echo "test-load: $1" >&2; exit 1; }
 bin="${1:?usage: scripts/test-load.sh <folder of the iof-server and iof-load programs>}"
 work="$(mktemp -d)"
@@ -42,7 +40,7 @@ check "$scenarios/small-sqlite.toml" "$work/sqlite.json" sqlite 1
 
 if ! docker info >/dev/null 2>&1; then
   [ -z "${CI:-}" ] || fail "Docker is not running, so CI would not run the harness on PostgreSQL"
-  pass_not_kept "The harness was not run on PostgreSQL: Docker is not running"
+  echo "The harness was not run on PostgreSQL: Docker is not running"
   exit 0
 fi
 # PostgreSQL 17, the image of scripts/checks/postgres/run.

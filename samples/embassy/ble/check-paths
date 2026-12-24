@@ -1,3 +1,0 @@
-# The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(\.cargo/config\.toml|memory\.x|src/(main|platform)\.rs)$
-rust-agent .
