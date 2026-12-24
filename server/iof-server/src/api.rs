@@ -2263,8 +2263,9 @@ const DEVICES: List = List {
     ],
     searched: &["t.id", "t.firmware_version", "t.hardware_revision"],
     searched_rows: &[(
+        "(t.project, t.id)",
+        "SELECT f.project, f.device_id FROM device_fields f",
         "f.value",
-        "device_fields f WHERE f.project = t.project AND f.device_id = t.id",
     )],
 };
 
