@@ -1561,6 +1561,20 @@ fn a_server_out_of_open_files_says_so_and_serves_again_once_some_close() {
     assert_eq!(log.matches(said).count(), 1, "{log}");
 }
 
+/// Connections that arrive faster than the server accepts them wait, and none is ignored
+/// until its client tries again. One out of open files accepts none, so they all wait.
+#[test]
+fn hundreds_of_new_connections_wait_to_be_accepted() {
+    let workspace = Workspace::new();
+    let server = start_limited(&workspace.config("insecure_http = true\n"), "-n 100");
+
+    let mut held = Vec::new();
+    for count in 0..400 {
+        let connected = TcpStream::connect_timeout(&server.address, Duration::from_secs(20));
+        held.push(connected.unwrap_or_else(|error| panic!("after {count}: {error}")));
+    }
+}
+
 /// A serving copy writes the last check-in times it holds within seconds, by itself.
 #[test]
 fn a_known_devices_last_check_in_is_written_within_seconds() {

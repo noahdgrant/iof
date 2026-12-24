@@ -392,6 +392,8 @@ Every request but the [health check's](#health) passes these before any route, o
 
 Each connection is an open file, and systemd and Docker start a program with a soft limit of 1,024 of them under a far higher hard one. Past the limit nothing is accepted, so no order of requests helps an operator whose disable cannot connect (IOF-409). So `serve` raises its soft limit to the hard one before it starts. Raising it is safe, as nothing in the server uses `select`, which the low limit protects. A server that reaches the hard limit says so in its log, at most once a minute, and accepts again as connections close.
 
+Up to 1,024 new connections wait to be accepted, fewer where `net.core.somaxconn` is lower. The standard library's 128 is few for connectors that all reconnect at once, as after a load balancer restarts: Linux ignores the connections past it, and each client tries again a second later or more. There is no setting for it, as one that waits costs a little of the kernel's memory and no open file.
+
 ### Metrics
 
 With `metrics_listen` set, a copy answers `GET /metrics` there in Prometheus's text format (IOF-411). The [install guide](../docs/install.md#metrics) lists the metrics and which to alert on.

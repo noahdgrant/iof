@@ -25,6 +25,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Deserialize;
 use serde_json::json;
+use tokio::net::TcpSocket;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tower_http::limit::RequestBodyLimitLayer;
@@ -408,6 +409,24 @@ pub fn refusing(routes: Router, wait: Duration, request_timeout: Duration) -> Ro
     ))
 }
 
+/// How many new connections may wait for the server to accept them. The standard library's 128
+/// is few for connectors that all reconnect at once: Linux ignores the rest, and each tries
+/// again a second later or more. Linux caps it at `net.core.somaxconn`.
+const WAITING_CONNECTIONS: u32 = 1024;
+
+/// Listens on `address`, with [`WAITING_CONNECTIONS`], without blocking.
+fn listen(address: SocketAddr) -> std::io::Result<TcpListener> {
+    let socket = if address.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    // As the standard library does, so a server that restarts gets its port back at once.
+    socket.set_reuseaddr(true)?;
+    socket.bind(address)?;
+    socket.listen(WAITING_CONNECTIONS)?.into_std()
+}
+
 /// Runs `serving`, a request's answer, within `budget`, and answers 503 in place of a
 /// failure where its wait for the database ran out.
 pub(crate) async fn within(budget: Budget, serving: impl Future<Output = Response>) -> Response {
@@ -701,10 +720,7 @@ async fn serve_until(
         .decision_hooks(hooks)
         .plugins(plugins.clone());
     let app = Arc::new(app);
-    let listener = TcpListener::bind(config.listen)
-        .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    listener
-        .set_nonblocking(true)
+    let listener = listen(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
     let address = listener
         .local_addr()

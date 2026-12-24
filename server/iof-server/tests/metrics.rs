@@ -159,7 +159,7 @@ fn open_connections_are_shown_with_the_limit_on_open_files() {
 fn a_server_out_of_open_files_still_answers_its_metrics() {
     let server = start(100, 1000);
     // More than the files it may open, and few enough that those it cannot accept fit in the
-    // listener's queue of 128: past that, connecting waits until it times out.
+    // listener's queue: past that, connecting waits until it times out.
     let _held: Vec<_> = (0..120)
         .map(|_| TcpStream::connect(server.address).unwrap())
         .collect();

@@ -32,6 +32,7 @@ class FakeIoF(http.server.ThreadingHTTPServer):
         for answer in answers:
             self.answers.put(answer)
         self.requests = queue.Queue()
+        self.connections = []
         super().__init__(("127.0.0.1", 0), _FakeHandler)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -44,6 +45,13 @@ class FakeIoF(http.server.ThreadingHTTPServer):
 
 
 class _FakeHandler(http.server.BaseHTTPRequestHandler):
+    # Keeps each connection open for the next request, as IoF does.
+    protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        self.server.connections.append(self.connection)
+
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.requests.put(
@@ -230,12 +238,13 @@ class ConnectorTest(unittest.TestCase):
         self.assertIn("IoF refused the report: malformed", self.stderr.getvalue())
 
     def test_unavailable_or_no_answer_keeps_the_report_and_tries_again(self):
-        self.start([(503, b""), (429, b""), None, (500, b""), (200, b'{"flag_set": "Aw=="}')])
+        # The first None ends the kept connection, whose call goes again at once on a new one.
+        self.start([(503, b""), (429, b""), None, None, (500, b""), (200, b'{"flag_set": "Aw=="}')])
         device = self.device("d")
         device.say("REPORT 03")
         self.assertEqual(device.hear(), "SET 03")
-        bodies = [self.iof.next_request()["body"] for _ in range(5)]
-        self.assertEqual(bodies, [{"report": "Aw=="}] * 5)
+        bodies = [self.iof.next_request()["body"] for _ in range(6)]
+        self.assertEqual(bodies, [{"report": "Aw=="}] * 6)
         # Each wait doubles, up to the longest the operator set.
         waits = re.findall(r"will try again in (\d+) ms", self.stderr.getvalue())
         self.assertEqual(waits, ["1", "2", "4", "4"])
@@ -410,6 +419,54 @@ class WorkerTest(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - started, 1)
         self.assertIn("device 'd': will try again in 1000 ms", self.stderr.getvalue())
 
+    def test_calls_one_after_another_use_one_connection(self):
+        delivered = queue.Queue()
+        connector = self.start(
+            [(200, b'{"flag_set": "AQ=="}'), (503, b"{}"), (200, b'{"flag_set": "Ag=="}'),
+             (200, b'{"flag_set": "Aw=="}')],
+            lambda device_id, kind, flag_set: delivered.put(flag_set))
+        for device, flag_set in (("a", b"\x01"), ("b", b"\x02"), ("c", b"\x03")):
+            connector.check_in(device, None)
+            self.assertEqual(delivered.get(timeout=WAIT_S), flag_set)
+        self.assertEqual(len(self.iof.connections), 1)
+
+    def test_a_connection_the_server_closed_while_idle_is_replaced(self):
+        delivered = queue.Queue()
+        connector = self.start(
+            [(200, b'{"flag_set": "AQ=="}'), (200, b'{"flag_set": "Ag=="}')],
+            lambda device_id, kind, flag_set: delivered.put(flag_set))
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        self.iof.connections[0].shutdown(socket.SHUT_RDWR)
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x02")
+        self.assertEqual(len(self.iof.connections), 2)
+        self.assertEqual(self.stderr.getvalue(), "")
+
+    def test_a_kept_connection_that_ends_as_the_call_is_made_is_replaced_at_once(self):
+        delivered = queue.Queue()
+        connector = self.start(
+            [(200, b'{"flag_set": "AQ=="}'), None, (200, b'{"flag_set": "Ag=="}')],
+            lambda device_id, kind, flag_set: delivered.put(flag_set))
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x02")
+        self.assertEqual(len(self.iof.connections), 2)
+        self.assertEqual(self.stderr.getvalue(), "")
+
+    def test_calls_go_through_the_environments_proxy(self):
+        delivered = queue.Queue()
+        connector = self.start([(200, b'{"flag_set": "AQ=="}')],
+                               lambda device_id, kind, flag_set: delivered.put(flag_set))
+        host = self.iof.url.removeprefix("http://")
+        connector._http = iof_connector._Http("http://iof.example/base", WAIT_S)
+        with mock.patch.dict(os.environ, {"http_proxy": f"http://user:p%40ss@{host}", "no_proxy": ""}):
+            connector.check_in("d", None)
+            self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        self.assertEqual(self.iof.next_request()["path"],
+                         "http://iof.example/base/connector/v1/devices/d/check-ins")
+
     def test_retry_after_is_read_only_as_whole_seconds(self):
         self.assertEqual(iof_connector.retry_after_s({"Retry-After": " 3 "}), 3)
         self.assertIsNone(iof_connector.retry_after_s({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}))
@@ -432,15 +489,18 @@ class WorkerTest(unittest.TestCase):
         devices = 20
         connector = self.start([(200, b'{"flag_set": "AQ=="}')] * (devices + 1),
                                lambda device_id, kind, flag_set: delivered.put(device_id))
-        before = set(threading.enumerate())
         for number in range(devices):
             connector.check_in(f"d{number}", None)
         self.assertEqual(sorted(delivered.get(timeout=WAIT_S) for _ in range(devices)),
                          sorted(f"d{number}" for number in range(devices)))
         deadline = time.monotonic() + WAIT_S
-        for thread in set(threading.enumerate()) - before:
+        # The fake IoF has a thread for each connection the connector keeps, which is not one.
+        def workers():
+            return [thread for thread in threading.enumerate() if "(_run)" in thread.name]
+
+        for thread in workers():
             thread.join(timeout=max(0, deadline - time.monotonic()))
-        self.assertEqual(set(threading.enumerate()), before)
+        self.assertEqual(workers(), [])
         # A device that checks in again gets a new worker.
         connector.check_in("d0", None)
         self.assertEqual(delivered.get(timeout=WAIT_S), "d0")
