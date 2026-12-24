@@ -214,6 +214,7 @@ def test_the_list_finds_devices_by_their_last_check_in(app, seeded):
     expect(page).to_have_url(re.compile("seen_within=7h"))
 
     # The URL is a link to the same list, and going back to the one before.
+    app.settle()
     page.reload()
     expect(page.get_by_label("Seen within, how many")).to_have_value("7")
     expect(page.get_by_label("Seen within, unit")).to_have_value("h")
