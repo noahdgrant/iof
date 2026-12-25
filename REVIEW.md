@@ -1,6 +1,20 @@
 # Review
 
-What review reads hardest and leaves out. Read by `ns-review`.
+What a review of a change here must know. Read by `ns-review`, by the risk classifier that says whether a person must look at a change before it merges, and by Claude Code's `/code-review`.
+
+## What this is
+
+IoF turns new firmware behaviour on and off on devices in the field. An operator runs the server themselves, and firmware developers build the agent into their products. What it must do is in the [requirements](requirements/iof.md).
+
+## Where the risks are
+
+- The agent, on every platform: what it accepts from the network, when it reverts, and what it writes to storage. It runs in devices nobody may be able to reach, and a fix needs a firmware update.
+- The keys: the one that signs flag sets, the connector keys and the operator keys.
+- The server's targeting, disabling and freezing of flags, which decide what a whole fleet runs.
+- The protocol and what the server stores. Agents, connectors and installs already in use depend on both, whatever version they run.
+- The workflows and scripts that build and publish a release, for every install takes what they make.
+
+A mistake in one of these is costly, for a later release does not reach a device that is cut off, or take back a key that got out. Wording, a guide, a test or the look of the web UI is cheap: the next release fixes it.
 
 ## Where review looks hardest
 

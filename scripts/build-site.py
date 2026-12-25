@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lays out what Zola builds the website from, from the repository's own Markdown, so no
 page is a copy: the home page is the README's introduction and the sections named in
-HOME_SECTIONS, the guides are docs/*.md, and the posts are site/blog/*.md.
+HOME_SECTIONS, the guides are docs/*.md but NOT_GUIDES, and the posts are site/blog/*.md.
 
 Usage: build-site.py <repository> <empty directory> [--base-url URL] [--drafts]
 
@@ -23,6 +23,8 @@ import sys
 import tomllib
 
 HOME_SECTIONS = ('Try it', 'How the parts fit together', 'Where to start')
+# In docs, and for working on IoF.
+NOT_GUIDES = ('CODING_STANDARDS.md',)
 PICTURES = ('.gif', '.jpg', '.png', '.svg')
 ASSETS = ('favicon.ico', 'logo-dark.svg', 'logo-light.svg', 'social-preview.png')
 FRONT_MATTER = {'title': str, 'date': datetime.date, 'draft': bool, 'description': str}
@@ -155,7 +157,8 @@ class Site:
         (self.stage / 'config.toml').write_text(
             re.sub(r'^base_url = .*$', f'base_url = {json.dumps(self.base_url)}', config, flags=re.M))
 
-        guides = sorted(f'docs/{file.name}' for file in (self.root / 'docs').glob('*.md'))
+        guides = sorted(f'docs/{file.name}' for file in (self.root / 'docs').glob('*.md')
+                        if file.name not in NOT_GUIDES)
         for source in guides:
             self.pages[source] = f'guides/{pathlib.Path(source).stem}.md'
         posts = {}

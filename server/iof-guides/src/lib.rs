@@ -32,7 +32,13 @@ pub struct Guide {
 /// The Markdown in `docs` that is for working on IoF, or no guide, which ships in neither `iof-server` nor
 /// `iof`: a file, or a folder ending in `/`. A test fails on a guide in `docs` that neither
 /// ships nor is here.
-pub const LEFT_OUT: &[&str] = &["agents/", "assets/", "hardware-tests.md", "release.md"];
+pub const LEFT_OUT: &[&str] = &[
+    "CODING_STANDARDS.md",
+    "agents/",
+    "assets/",
+    "hardware-tests.md",
+    "release.md",
+];
 
 /// The groups the guides are listed in, in the order they are shown: each by what a reader is
 /// trying to do.

@@ -2,9 +2,12 @@
 
 - **Requirements and designs**: `requirements/iof.md` and `design/<area>.md`, edited in place. Cite the `IOF-n` IDs a change answers; never renumber or reuse one. A new design holds its own choices and their reasons, with no ADR. Most later changes, such as to wording, layout, colour or a control, only edit the design. Write an ADR only when a change to a requirement or to a design already built is costly to reverse, or rejects an alternative someone would likely propose again; if unsure, write none and ask. It goes in `design/<area>/decisions/` (`requirements/iof/decisions/` for requirements); `scripts/check-docs.py` says how. ADRs record engineering decisions, not which guides exist or what they say: taking such content out of a requirement keeps its ID and needs no ADR.
 - **Words**: the Terms in `requirements/iof.md`.
-- **Code**: `.nightshift/coding-standards.md`.
-- **Checks**: `scripts/check.sh [<part>...]`, in the background. [How to run](docs/agents/how-to-run.md) says the rest.
-- **Commits and PRs**: Conventional Commits titles. Every PR needs an issue first, which the PR closes. Open it as a draft, which runs the quick checks; marking it ready runs them all.
+- **Coding standards**: `docs/CODING_STANDARDS.md`.
+- **Checks**: `scripts/check.sh [<part>...]`, in the background. [How to run](docs/agents/how-to-run.md) says the rest. `.nightshift/check` holds the command that runs the quick ones, which pass before a change is done.
+- **Titles**: the title of a commit is a Conventional Commit, `type(scope): subject`, and its change request has the same title.
+- **Issues**: each change closes an issue, with the line `Closes #<number>` in its commit's body and at the end of its change request's. With no issue for the work, open one first. Only a release closes none.
+- **One commit**: a change request holds exactly one commit. Amend it for a later change, and rebase onto the base branch instead of merging it in.
+- **Drafts**: open a change request as a draft, which runs the quick checks; marking it ready runs them all.
 
 ## Rules
 
