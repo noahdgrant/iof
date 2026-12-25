@@ -70,17 +70,17 @@ Flag sets are signed with ECDSA P-256 over SHA-256. The reference says what chec
 Build. A build that stops names the setting that is missing or wrong.
 
 <!-- x-release-please-start-version -->
-[agent/core/include/iof/core.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/core/include/iof/core.h
-[agent/core/include/iof/platform.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/core/include/iof/platform.h
-[connectors/ble-android]: https://github.com/noahdgrant/iof/tree/v0.5.0/connectors/ble-android
-[connectors/ble-gateway]: https://github.com/noahdgrant/iof/tree/v0.5.0/connectors/ble-gateway
-[connectors/lwm2m-leshan]: https://github.com/noahdgrant/iof/tree/v0.5.0/connectors/lwm2m-leshan
-[connectors/mqtt]: https://github.com/noahdgrant/iof/tree/v0.5.0/connectors/mqtt
-[connectors/serial]: https://github.com/noahdgrant/iof/tree/v0.5.0/connectors/serial
-[design/agent.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/design/agent.md
-[docs/ci.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/ci.md
-[docs/custom-protocol.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/custom-protocol.md
-[docs/firmware.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/firmware.md
-[docs/firmware.md#set-the-settings]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/firmware.md#set-the-settings
-[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.5.0/requirements/iof.md#terms
+[agent/core/include/iof/core.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/core/include/iof/core.h
+[agent/core/include/iof/platform.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/core/include/iof/platform.h
+[connectors/ble-android]: https://github.com/noahdgrant/iof/tree/v0.6.0/connectors/ble-android
+[connectors/ble-gateway]: https://github.com/noahdgrant/iof/tree/v0.6.0/connectors/ble-gateway
+[connectors/lwm2m-leshan]: https://github.com/noahdgrant/iof/tree/v0.6.0/connectors/lwm2m-leshan
+[connectors/mqtt]: https://github.com/noahdgrant/iof/tree/v0.6.0/connectors/mqtt
+[connectors/serial]: https://github.com/noahdgrant/iof/tree/v0.6.0/connectors/serial
+[design/agent.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/design/agent.md
+[docs/ci.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/ci.md
+[docs/custom-protocol.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/custom-protocol.md
+[docs/firmware.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/firmware.md
+[docs/firmware.md#set-the-settings]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/firmware.md#set-the-settings
+[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.6.0/requirements/iof.md#terms
 <!-- x-release-please-end -->

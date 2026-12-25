@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "iof-plugin-actions",
  "serde",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-actions"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-example"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "iof-plugin",
  "serde_json",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-lookup"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "getrandom",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-probe"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "iof-plugin",
  "serde_json",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-rollout-schedules"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "iof-plugin",
  "serde",
