@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/noahdgrant/iof/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** GET /v1/release-notes lists the releases, and GET /v1/release-notes/{version} gives one release's notes, in place of one answer with the whole changelog.
+
+### Features
+
+* **server:** release notes come one release at a time, in the API and the web UI (IOF-396, IOF-59) ([#785](https://github.com/noahdgrant/iof/issues/785)) ([dbb239a](https://github.com/noahdgrant/iof/commit/dbb239afcdade3ec4c996b448d4c687d14085ea2))
+
 ## [0.5.0](https://github.com/noahdgrant/iof/compare/v0.4.0...v0.5.0) (2026-12-24)
 
 

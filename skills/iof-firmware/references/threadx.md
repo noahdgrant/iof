@@ -20,9 +20,9 @@ Ask for, beside the shared settings:
 **Check:** build for the target.
 
 <!-- x-release-please-start-version -->
-[agent/ports/threadx/include/iof/threadx_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/ports/threadx/include/iof/threadx_mqtt.h
-[agent/ports/threadx/include/iof/threadx_serial.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/ports/threadx/include/iof/threadx_serial.h
-[docs/threadx.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/threadx.md
-[samples/threadx/mqtt]: https://github.com/noahdgrant/iof/tree/v0.5.0/samples/threadx/mqtt
-[samples/threadx/serial]: https://github.com/noahdgrant/iof/tree/v0.5.0/samples/threadx/serial
+[agent/ports/threadx/include/iof/threadx_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/ports/threadx/include/iof/threadx_mqtt.h
+[agent/ports/threadx/include/iof/threadx_serial.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/ports/threadx/include/iof/threadx_serial.h
+[docs/threadx.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/threadx.md
+[samples/threadx/mqtt]: https://github.com/noahdgrant/iof/tree/v0.6.0/samples/threadx/mqtt
+[samples/threadx/serial]: https://github.com/noahdgrant/iof/tree/v0.6.0/samples/threadx/serial
 <!-- x-release-please-end -->

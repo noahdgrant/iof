@@ -18,9 +18,9 @@ Ask for, beside the shared settings:
 **Check:** build for the target.
 
 <!-- x-release-please-start-version -->
-[agent/ports/baremetal/include/iof/baremetal_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/ports/baremetal/include/iof/baremetal_mqtt.h
-[agent/ports/baremetal/include/iof/baremetal_serial.h]: https://github.com/noahdgrant/iof/blob/v0.5.0/agent/ports/baremetal/include/iof/baremetal_serial.h
-[docs/bare-metal.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/bare-metal.md
-[samples/baremetal/mqtt]: https://github.com/noahdgrant/iof/tree/v0.5.0/samples/baremetal/mqtt
-[samples/baremetal/serial]: https://github.com/noahdgrant/iof/tree/v0.5.0/samples/baremetal/serial
+[agent/ports/baremetal/include/iof/baremetal_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/ports/baremetal/include/iof/baremetal_mqtt.h
+[agent/ports/baremetal/include/iof/baremetal_serial.h]: https://github.com/noahdgrant/iof/blob/v0.6.0/agent/ports/baremetal/include/iof/baremetal_serial.h
+[docs/bare-metal.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/bare-metal.md
+[samples/baremetal/mqtt]: https://github.com/noahdgrant/iof/tree/v0.6.0/samples/baremetal/mqtt
+[samples/baremetal/serial]: https://github.com/noahdgrant/iof/tree/v0.6.0/samples/baremetal/serial
 <!-- x-release-please-end -->
