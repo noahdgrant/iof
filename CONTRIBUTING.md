@@ -23,9 +23,9 @@ Each state the tests reach is saved as a picture under `tests/ui/screenshots`, a
 
 ## Send a change
 
-Open an issue first: a pull request closes one. Give the pull request a [Conventional Commits](https://www.conventionalcommits.org) title, `type(scope): subject`.
+Open an issue first: a pull request closes one. A pull request holds one commit. Give both the same [Conventional Commits](https://www.conventionalcommits.org) title, `type(scope): subject`, and end the commit's message and the pull request's description with `Closes #<number>`.
 
-The rules for the code and the repository are in [AGENTS.md](AGENTS.md) and the [coding standards](.nightshift/coding-standards.md). They apply to people as much as to coding agents.
+The rules for the code and the repository are in [AGENTS.md](AGENTS.md) and the [coding standards](docs/CODING_STANDARDS.md). They apply to people as much as to coding agents.
 
 ## Requirements and designs
 

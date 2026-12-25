@@ -66,6 +66,7 @@ echo "[not a link](nowhere.md) {{ and }} {# this #}"
 ## Next
 MD
   printf '# Install IoF\n\n## 2. Make a key\n\nWords.\n' >"$r/docs/install.md"
+  echo '# Coding standards' >"$r/docs/CODING_STANDARDS.md"
   echo '#pragma once' >"$r/agent/iof.h"
   echo '# Thing' >"$r/design/thing.md"
   printf '# Done\n\n| Status | Accepted |\n' >"$r/design/thing/decisions/2026-01-01-done.md"
@@ -127,6 +128,9 @@ has guides/quickstart/index.html '${{ secrets.X }}'
 has guides/quickstart/index.html '<code>[text](nowhere.md)</code>'
 has guides/quickstart/index.html '[not a link](nowhere.md) {{ and }} {# this #}'
 lacks guides/install/index.html mermaid.min.js
+# The coding standards are no guide.
+lacks guides/index.html "Coding standards"
+[ ! -e "$r/out/guides/coding-standards" ] || fail "the coding standards have a page"
 has blog/index.html "A published post"
 has blog/published/index.html "href=\"$base/guides/quickstart/\""
 has blog/published/index.html "href=\"$repo/blob/main/design/thing.md\""

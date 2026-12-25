@@ -2,7 +2,7 @@
 
 The website is at <https://noahdgrant.github.io/iof/>, built by [Zola](https://www.getzola.org/) and deployed by [`.github/workflows/site.yml`](../.github/workflows/site.yml) on each push to `main`. Zola is one program with no Node build, it has drafts and a blog built in, and it refuses a broken link between pages. `scripts/build-site.sh` pins its version.
 
-No page is a copy. `scripts/build-site.py` makes the home page from the [README](../README.md) and the guides from the `.md` files directly in [`docs/`](../docs), so change those. A link in them to a file the site has no page for goes to that file on GitHub.
+No page is a copy. `scripts/build-site.py` makes the home page from the [README](../README.md) and the guides from the `.md` files directly in [`docs/`](../docs), except the coding standards, so change the README and those files. A link in them to a file the site has no page for goes to that file on GitHub.
 
 ## Look at it on your machine
 

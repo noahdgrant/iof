@@ -1,6 +1,6 @@
 name: PR closes a unit
 
-# A change request must close the unit it answers (.nightshift/coding-standards.md).
+# A commit's body names the issue it closes, and that issue exists (AGENTS.md).
 #
 # It also fails from a change of base branch until the checks have started again
 # (scripts/check-new-base.sh), as All checks still holds the result for the old base.
@@ -40,20 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        # GitHub lists the units a PR closes only once the Closes line names a
-        # unit that exists. It can lag a few seconds behind an edit, so retry.
-        run: |
-          for attempt in 1 2 3; do
-            closes="$(gh pr view "$PR" -R "$REPO" --json closingIssuesReferences \
-              -q '[.closingIssuesReferences[] | "#\(.number)"] | join(" ")')"
-            if [ -n "$closes" ]; then
-              echo "PR closes $closes"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::The PR body must end with 'Closes #<unit>', naming a unit that exists. See .nightshift/coding-standards.md."
-          exit 1
+        run: bash .github/scripts/check-conventions.sh issue
       - name: The checks ran for this base branch
         if: always()
         env:
