@@ -1,6 +1,6 @@
 # Stack
 
-What the repository is built with. Read by `ns-triage` and `ns-design-doc`. Most of it is planned; the designs under `design/` are the source, and a folder named here may not exist yet.
+What the repository is built with. Read by `ns-triage` and `ns-sdlc-plan`. Most of it is planned; the designs under `design/` are the source, and a folder named here may not exist yet.
 
 - **Server and command-line tool**: Rust. One program, `iof-server`; a client crate, `iof-client`, for the server's operator API; and one command, `iof`, built on that crate. SQLite holds all state. The server design says how it resolves flags, signs sets and serves both APIs. Folder: `server`, being built.
 - **Device agent core**: portable C (C99) with no operating system dependency, using [zcbor](https://github.com/NordicSemiconductor/zcbor) for CBOR. Folders: `agent/core`; `agent/ports/posix`, the platform layer Linux and NuttX share (design: `design/posix.md`), with files for storage and P-256 signatures checked by OpenSSL 3 libcrypto, or by mbedTLS 3 on NuttX; `agent/ports/nuttx`, its build into NuttX and the tests that run on NuttX's simulator; `agent/ports/chip` and `agent/ports/freertos-common`, what FreeRTOS, ThreadX, bare metal and ESP-IDF share (design: `design/platforms.md`, whose table says which folder is whose); and `agent/test-support/platform`, a test platform that can simulate a power cut and a crash.
