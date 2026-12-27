@@ -16,4 +16,6 @@ CLAUDE.md @noahdgrant
 REVIEW.md @noahdgrant
 CODEOWNERS @noahdgrant
 /docs/CODING_STANDARDS.md @noahdgrant
+/docs/agents/deploy.md @noahdgrant
 /docs/agents/how-to-run.md @noahdgrant
+/docs/policies/ @noahdgrant
