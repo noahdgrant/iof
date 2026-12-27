@@ -10,6 +10,7 @@
 /.nightshift/ @noahdgrant
 .claude/ @noahdgrant
 /scripts/ @noahdgrant
+/server/deny.toml @noahdgrant
 AGENTS.md @noahdgrant
 CLAUDE.md @noahdgrant
 REVIEW.md @noahdgrant
