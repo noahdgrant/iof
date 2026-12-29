@@ -1,6 +1,6 @@
 # How to run
 
-How to run and verify the repository. Read by `ns-sdlc-verify`.
+How to run and verify the repository. Read by `ns-sdlc-review`.
 
 ## Run the check parts
 
