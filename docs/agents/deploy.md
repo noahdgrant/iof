@@ -119,7 +119,7 @@ What is checked before the release instead: nothing is attached until every chec
 
 ## Guarded commands
 
-A session runs none of these, as the page says above. A hook of `ns` stops one that is about to run by mistake: the harness asks first, and only the owner may say yes. Where nobody can be asked, the command is refused. The hook knows a command by its text alone, so it does not see one that a script or another tool runs, nor every other spelling of it. This page forbids those just the same.
+A session runs none of these, as the page says above. A hook of `ns` stops one that is about to run by mistake: the harness asks first, and only the owner may say yes. Where nobody can be asked, the command is refused. The hook knows a command by its text alone, and of other tools only one that merges a pull request, so it does not see what a script or another tool runs, nor every other spelling of a command. This page forbids those just the same.
 
 `gh run rerun` is not on the list, since its text does not say which workflow it re-runs, and re-running a failed check is fine. Look at the run first: one of `Release` that has a tag is the owner's.
 
