@@ -29,15 +29,15 @@ Follow the [Zephyr guide][docs/zephyr.md] section by section, and read each head
 **Check:** build for `native_sim` as the [sample][samples/zephyr/lwm2m] does.
 
 <!-- x-release-please-start-version -->
-[docs/hardware-tests.md#p256-m-on-a-chip-with-no-crypto-accelerator]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/hardware-tests.md#p256-m-on-a-chip-with-no-crypto-accelerator
-[docs/zephyr.md]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md
-[docs/zephyr.md#1-add-iof-to-westyml]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#1-add-iof-to-westyml
-[docs/zephyr.md#2-set-the-agents-settings]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#2-set-the-agents-settings
-[docs/zephyr.md#3-give-it-its-devicetree-and-subsystems]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#3-give-it-its-devicetree-and-subsystems
-[docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag
-[docs/zephyr.md#5-connect-it-to-the-lwm2m-client]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#5-connect-it-to-the-lwm2m-client
-[docs/zephyr.md#6-or-connect-it-over-ble]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#6-or-connect-it-over-ble
-[docs/zephyr.md#7-or-connect-it-over-mqtt]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#7-or-connect-it-over-mqtt
-[docs/zephyr.md#8-or-connect-it-over-a-serial-link]: https://github.com/noahdgrant/iof/blob/v0.5.0/docs/zephyr.md#8-or-connect-it-over-a-serial-link
-[samples/zephyr/lwm2m]: https://github.com/noahdgrant/iof/tree/v0.5.0/samples/zephyr/lwm2m
+[docs/hardware-tests.md#p256-m-on-a-chip-with-no-crypto-accelerator]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/hardware-tests.md#p256-m-on-a-chip-with-no-crypto-accelerator
+[docs/zephyr.md]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md
+[docs/zephyr.md#1-add-iof-to-westyml]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#1-add-iof-to-westyml
+[docs/zephyr.md#2-set-the-agents-settings]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#2-set-the-agents-settings
+[docs/zephyr.md#3-give-it-its-devicetree-and-subsystems]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#3-give-it-its-devicetree-and-subsystems
+[docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag
+[docs/zephyr.md#5-connect-it-to-the-lwm2m-client]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#5-connect-it-to-the-lwm2m-client
+[docs/zephyr.md#6-or-connect-it-over-ble]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#6-or-connect-it-over-ble
+[docs/zephyr.md#7-or-connect-it-over-mqtt]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#7-or-connect-it-over-mqtt
+[docs/zephyr.md#8-or-connect-it-over-a-serial-link]: https://github.com/noahdgrant/iof/blob/v0.6.0/docs/zephyr.md#8-or-connect-it-over-a-serial-link
+[samples/zephyr/lwm2m]: https://github.com/noahdgrant/iof/tree/v0.6.0/samples/zephyr/lwm2m
 <!-- x-release-please-end -->

@@ -13,5 +13,5 @@ manifest:
           - zcbor
     - name: iof
       url: https://github.com/noahdgrant/iof
-      revision: v0.5.0 # x-release-please-version
+      revision: v0.6.0 # x-release-please-version
       path: modules/lib/iof

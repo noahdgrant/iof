@@ -92,9 +92,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: noahdgrant/iof/ci/flag-sync@v0.5.0
+      - uses: noahdgrant/iof/ci/flag-sync@v0.6.0
         with:
-          iof-version: 0.5.0
+          iof-version: 0.6.0
           folder: flags
           server: https://iof.example.net
           key: ${{ secrets.IOF_KEY }}
@@ -126,9 +126,9 @@ A dry run comments on the pull request with the job's token, which needs `pull-r
 <!-- x-release-please-start-version -->
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/noahdgrant/iof/v0.5.0/ci/flag-sync/gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/noahdgrant/iof/v0.6.0/ci/flag-sync/gitlab-ci.yml
 variables:
-  IOF_VERSION: "0.5.0"
+  IOF_VERSION: "0.6.0"
   IOF_FLAGS_FOLDER: flags
   IOF_SERVER: https://iof.example.net
 ```
